@@ -48,6 +48,18 @@ final class CoastalUITests: XCTestCase {
         XCTAssertTrue(element.isHittable)
     }
 
+    /// A full swipe can skip a row in the short list below the pinned preview.
+    @MainActor
+    private func revealRow(_ row: XCUIElement, in app: XCUIApplication) {
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.76))
+        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<8 where !row.exists || !row.isHittable {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
+        XCTAssertTrue(row.isHittable)
+    }
+
     @MainActor
     private func addWheels(_ app: XCUIApplication, name: String, increments: Int = 0, smallerPulley: Bool = false) {
         let new = app.buttons["newSetup"]
@@ -476,7 +488,7 @@ extension CoastalUITests {
         XCTAssertTrue(side.waitForExistence(timeout: 4))
         side.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
         let name = app.textFields["Name"]
-        reveal(name, in: app)
+        revealRow(name, in: app)
         name.tap()
         name.typeText("Midnight\n")
         app.tabBars.buttons["Board"].tap()
@@ -626,7 +638,8 @@ extension CoastalUITests {
         XCTAssertFalse(app.buttons["Pair Again"].exists)
         app.tabBars.buttons["Garage"].tap()
         let auto = app.switches["Connect automatically"].firstMatch
-        XCTAssertTrue(auto.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 4))
+        revealRow(auto, in: app)
         XCTAssertEqual(auto.value as? String, "1")
     }
 

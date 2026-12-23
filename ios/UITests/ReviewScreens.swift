@@ -64,6 +64,7 @@ final class ReviewScreens: XCTestCase {
         app.launch()
         let watch = app.buttons["Apple Watch"]
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 8))
+        capture(app, "Garage-offline")
         for _ in 0..<5 where !watch.exists || !watch.isHittable { app.swipeUp() }
         XCTAssertTrue(watch.isHittable)
         watch.tap()
@@ -100,6 +101,21 @@ final class ReviewScreens: XCTestCase {
         app.buttons["Save"].tap()
         XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
         capture(app, "Your-board-custom")
+    }
+
+    @MainActor
+    func testCompactBoard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-compact-board"]
+        app.launch()
+        let start = app.buttons["Start ride"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        capture(app, "Board-compact")
+        app.swipeUp()
+        let mileage = app.buttons["openMileage"]
+        XCTAssertTrue(mileage.isHittable)
+        XCTAssertLessThanOrEqual(mileage.frame.maxY, start.frame.minY)
+        capture(app, "Board-compact-controls")
     }
 
     @MainActor

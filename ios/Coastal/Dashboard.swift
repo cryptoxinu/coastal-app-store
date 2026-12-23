@@ -27,27 +27,24 @@ struct Dashboard: View {
     private var parked: Bool { session.connected || session.unlocking || session.refreshingServices }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                header
-                if session.active == nil, let finished = session.finished,
-                   let ride = p.rides.first(where: { $0.id == finished.id }) {
-                    FinishedRideCard(session: session, finished: finished, ride: ride)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 12) {
+                    header
+                    if session.active == nil, let finished = session.finished,
+                       let ride = p.rides.first(where: { $0.id == finished.id }) {
+                        FinishedRideCard(session: session, finished: finished, ride: ride)
+                    }
+                    if let ride = session.active {
+                        RecordingPanel(session: session, ride: ride) { sheet = .speed }
+                    } else if parked {
+                        parkedPanel
+                    } else {
+                        ConnectPanel(session: session, perform: perform, showGuide: { sheet = .guide })
+                    }
                 }
-                if let ride = session.active {
-                    RecordingPanel(session: session, ride: ride) { sheet = .speed }
-                } else if parked {
-                    parkedPanel
-                } else {
-                    ConnectPanel(session: session, perform: perform, showGuide: { sheet = .guide })
-                }
+                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
             }
-            .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
-        }
-        .background(Color.road.ignoresSafeArea())
-        .buttonStyle(.plain)
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 // Above Start ride, so it is never scrolled out of sight. Sheets show their own.
                 if let notice = session.notice, !sheetShowsNotice {
@@ -74,6 +71,9 @@ struct Dashboard: View {
                 rideButton
             }
         }
+        .background(Color.road.ignoresSafeArea())
+        .buttonStyle(.plain)
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $review) { BoardReview(session: session) }
         .sheet(item: $sheet) { item in
             switch item {
@@ -329,6 +329,7 @@ private struct ControlSheet<Content: View>: View {
 
 private struct BoardHero: View {
     let session: BoardSession
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var p: Preferences { session.prefs }
 
     var body: some View {
@@ -336,7 +337,7 @@ private struct BoardHero: View {
             VStack(spacing: 0) {
                 BoardArtwork(setup: p.setup, underside: p.profile.underneath,
                              look: p.profile.look, color: p.activeSetup?.color ?? .charcoal)
-                    .frame(height: 200)
+                    .frame(height: typeSize.isAccessibilitySize ? 144 : 200)
                     .background(Ellipse().fill(Color.ink.opacity(0.09)).blur(radius: 36))
                 HStack(spacing: 8) {
                     Text(p.setupTitle).font(.subheadline.weight(.medium))

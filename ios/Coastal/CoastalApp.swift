@@ -93,12 +93,23 @@ struct CoastalApp: App {
 
     var body: some Scene {
         WindowGroup {
-            updatingWatch(tabs)
+            updatingWatch(reviewSize)
                 .task { launched() }
                 .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
                 .onOpenURL(perform: open)
                 .sessionAlerts(session)
         }
+    }
+
+    // Exercise the smallest supported screen size on the shared CI simulator.
+    @ViewBuilder private var reviewSize: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-compact-board") {
+            tabs.frame(width: 375, height: 667).clipped()
+        } else { tabs }
+        #else
+        tabs
+        #endif
     }
 
     // The screen is built in pieces because older Xcode versions give up on one long chain.
