@@ -4,7 +4,7 @@ import Foundation
 /// Usable Boosted pack energy, from published pack ratings and cell specifications.
 /// SR (12S1P, Mini S): 99 Wh published, 2.5 Ah × 39.6 V. XR (13S2P, Mini X, Plus, Stealth):
 /// 199 Wh published but 4.002 Ah × 46.8 V ≈ 187 Wh, so Coastal uses about 190 Wh.
-/// An unreported pack is the one the model shipped with, and XR for V2, which sold with either.
+/// Without a report or plausible capacity, V2 has no known stock pack.
 enum PackCapacity {
     static let standardRange = 99.0
     static let extendedRange = 190.0
@@ -12,12 +12,21 @@ enum PackCapacity {
     static let minimumPercent = 5
 
     /// `reported` is false when the pack size is assumed.
-    static func wattHours(pack: Int?, model: BoardModel? = nil) -> (wattHours: Double, reported: Bool) {
-        switch pack {
-        case 1: (standardRange, true)
-        case 2: (extendedRange, true)
-        default: (model?.stockPack == 1 ? standardRange : extendedRange, false)
+    static func wattHours(pack: Int?, model: BoardModel? = nil) -> (wattHours: Double?, reported: Bool) {
+        switch pack ?? model?.stockPack {
+        case 1: (standardRange, pack != nil)
+        case 2: (extendedRange, pack != nil)
+        default: (nil, false)
         }
+    }
+}
+
+extension Ride {
+    var packWattHours: Double? { PackCapacity.wattHours(pack: estimatedPack, model: setup.model).wattHours }
+
+    var energyWh: Double? {
+        guard spent >= PackCapacity.minimumPercent, let packWattHours else { return nil }
+        return Double(spent) / 100 * packWattHours
     }
 }
 
@@ -85,7 +94,7 @@ struct RideAnalysis: Sendable {
     let movingMPH: Double?
     let maxMPH: Double?
     let batteryUsed: Int?
-    let packWattHours: Double
+    let packWattHours: Double?
     let packReported: Bool
     let energyWh: Double?
     let whPerMile: Double?
@@ -132,10 +141,9 @@ struct RideAnalysis: Sendable {
         duration = ride.duration
         averageMPH = ride.duration > 0 && ride.miles > 0 ? ride.miles * 3600 / ride.duration : nil
         batteryUsed = ride.spent >= 0 ? ride.spent : nil
-        let pack = PackCapacity.wattHours(pack: ride.pack, model: ride.setup.model)
-        packWattHours = pack.wattHours
-        packReported = pack.reported
-        let energy = ride.spent >= PackCapacity.minimumPercent ? Double(ride.spent) / 100 * packWattHours : nil
+        packWattHours = ride.packWattHours
+        packReported = ride.pack != nil
+        let energy = ride.energyWh
         energyWh = energy
         partialRoute = route?.partial ?? false
 
@@ -421,7 +429,7 @@ struct RideAnalysis: Sendable {
 
     /// Range on a full charge and on the charge left, at this ride's efficiency.
     var projectedRange: (full: Double, left: Double)? {
-        guard let whPerMile, whPerMile > 0 else { return nil }
+        guard let packWattHours, let whPerMile, whPerMile > 0 else { return nil }
         let full = packWattHours / whPerMile
         return (full, full * Double(remainingPercent) / 100)
     }
@@ -513,7 +521,7 @@ enum RideInsights {
     static func typicalWhPerMile(_ rides: [Ride], like ride: Ride) -> Double? {
         let values = rides.filter {
             $0.id != ride.id && $0.setup.sameParts(as: ride.setup) && !$0.interrupted && $0.spent >= PackCapacity.minimumPercent && $0.miles >= 0.5
-        }.map { Double($0.spent) / 100 * PackCapacity.wattHours(pack: $0.pack, model: $0.setup.model).wattHours / $0.miles }.sorted()
+        }.compactMap { ride in ride.energyWh.map { $0 / ride.miles } }.sorted()
         guard values.count >= 2 else { return nil }
         return GPSCalibration.median(values)
     }

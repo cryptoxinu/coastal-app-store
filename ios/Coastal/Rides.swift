@@ -74,6 +74,9 @@ struct Ride: Codable, Identifiable, Equatable {
     var clean = true
     /// Reported battery pack: 1 = SR, 2 = XR. Nil when the pack didn't report.
     var pack: Int?
+    /// Kept separate so a capacity estimate never becomes a reported pack.
+    var inferredPack: Int?
+    var estimatedPack: Int? { pack ?? inferredPack }
     /// GPS ÷ board speed on steady stretches, when GPS was on.
     var gpsCheck: GPSCheck?
     /// The planned trip this ride was a skate leg of. Nil for ordinary rides and for rides saved before trips existed.
@@ -116,6 +119,7 @@ struct Ride: Codable, Identifiable, Equatable {
         ticks = counter
         mode = board.selection
         pack = board.packCode
+        if pack == nil { inferredPack = board.estimatedPack }
     }
 
     var canCalibrate: Bool { miles >= 1 && !interrupted && clean }
