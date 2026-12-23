@@ -377,7 +377,11 @@ final class TripSession {
             armWake()
             return
         }
-        let guide = TripGuide(option: snapshot.option.restoringRoutes(snapshot.routes), alternatives: [], destination: snapshot.destination, live: LiveTransit(),
+        let saved = snapshot.option
+        let restored = saved.restoringRoutes(snapshot.routes)
+        // A corrected footpath changes the skate leg numbers. Its old promise no longer applies.
+        if restored != saved { promises?.switched(trip: snapshot.id) }
+        let guide = TripGuide(option: restored, alternatives: [], destination: snapshot.destination, live: LiveTransit(),
                               control: control, source: source, clock: clock, id: snapshot.id)
         guide.resume(at: snapshot.leg, started: snapshot.started, legStarted: snapshot.legStarted, platform: snapshot.platform,
                      exclusions: snapshot.exclusions ?? [])

@@ -18,7 +18,8 @@ final class FakePromises: TripPromising {
     /// Each reroute's skate leg and new way, nil for a walk.
     private(set) var ways: [(leg: Int, way: LegReroute)?] = []
     func bind(ride: UUID, option: String, leg: Int, trip: UUID, baseline: TripPromise.Baseline) {}
-    func switched(trip: UUID) {}
+    private(set) var switches: [UUID] = []
+    func switched(trip: UUID) { switches.append(trip) }
     func closed(trip: UUID, arrived: Bool) { closed.append(arrived) }
     func rerouted(trip: UUID, skating: (leg: Int, way: LegReroute)?) {
         reroutes += 1
@@ -227,6 +228,18 @@ final class TripAutoTests: XCTestCase {
     }
 
     // MARK: 1–5, 15 · Reroute
+
+    func testCorrectingASavedFootpathDropsItsOldSkatingPrediction() {
+        let trip = guide(skate(to: (1000, 1000), meters: 2000, minutes: 8))
+        let walk = FrozenRoute(path: corner.path, steps: corner.steps, mode: .walkingFallback, meters: 2000, notices: [])
+        let store = TripStore(url: folder.appending(path: "trip.json"))
+        store.save(TripSnapshot(trip, routes: [0: walk], navigator: .coast, at: clock.now))
+        trips.loadResumable()
+        trips.resume(control: rides, source: NoLiveTimes())
+        XCTAssertEqual(trips.guide?.leg.kind, .walk)
+        XCTAssertEqual(promises.switches, [trip.id])
+        XCTAssertTrue(rides.boundaries.isEmpty)
+    }
 
     func testWalkingOnlyRerouteDoesNotReplaceSkateGuidance() async throws {
         reroutes.walkingOnly = true
