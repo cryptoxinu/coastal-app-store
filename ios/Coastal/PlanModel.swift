@@ -786,7 +786,7 @@ struct TripPlanner: Sendable {
     private typealias StreetProfile = (quality: RouteQuality, safety: RoadSafety)
 
     private func profile(_ route: PlannedRoute, _ data: PlanData) -> StreetProfile? {
-        guard !route.walking, let start = route.path.first, data.terrain?.contains(start) == true,
+        guard !route.walking,
               let stretches = data.streets?.stretches(of: route.path), let mix = StreetMap.profile(stretches) else { return nil }
         return (mix.quality, mix.safety)
     }
@@ -921,9 +921,9 @@ struct TripPlanner: Sendable {
     /// 1 plus the traffic and rough-surface weight of a skate route, from the street map already loaded. Plan picks a
     /// leg's streets by time times this; a mid-trip reroute picks the same way (S22), with no new requests.
     static func streetFactor(_ path: [Spot], walking: Bool, data: PlanData?) -> Double {
-        guard !walking, let data, let start = path.first, data.terrain?.contains(start) == true,
-              let stretches = data.streets?.stretches(of: path), let mix = StreetMap.profile(stretches) else { return 1 }
-        return 1 + TripScore.streetWeight(mix.quality, mix.safety)
+        guard !walking else { return 1 }
+        let mix = data?.streets?.profile(of: path)
+        return 1 + TripScore.streetWeight(mix?.quality, mix?.safety)
     }
 }
 

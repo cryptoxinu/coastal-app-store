@@ -90,7 +90,7 @@ enum StreetKind: String, CaseIterable, Sendable {
 
 /// What the skated part of a route runs on, as shares of its distance. The shares don't overlap: each stretch
 /// counts once, surface first, so a poor stretch of a painted lane is poor pavement. A greenway is a separate
-/// path, so it beats a poor rating that belongs to the road beside it. Anything unmatched is a shared street.
+/// path, so it beats a poor rating that belongs to the road beside it. Unmatched distance is excluded from the mix.
 struct RouteQuality: Equatable, Sendable {
     var greenway = 0.0
     /// A protected lane that isn't a greenway.
@@ -100,8 +100,10 @@ struct RouteQuality: Equatable, Sendable {
     var poor = 0.0
     /// Unpaved, boardwalk, sidewalk or plaza.
     var unpaved = 0.0
+    /// The shares above are of this fraction of the route.
+    var coverage = 1.0
 
-    var shared: Double { max(0, 1 - greenway - protectedLane - painted - poor - unpaved) }
+    var shared: Double { coverage > 0 ? max(0, 1 - greenway - protectedLane - painted - poor - unpaved) : 0 }
     /// Greenway or protected lane.
     var protected: Double { greenway + protectedLane }
     var lanes: Double { protected + painted }
@@ -219,8 +221,9 @@ struct RoadSafety: Equatable, Sendable {
     var quietLane = 0.0
     var busyLane = 0.0
     var busyNoLane = 0.0
-    /// A quiet street without a lane, and any stretch with no match at all.
-    var quiet: Double { max(0, 1 - separated - quietLane - busyLane - busyNoLane) }
+    var coverage = 1.0
+    /// A known quiet street without a lane.
+    var quiet: Double { coverage > 0 ? max(0, 1 - separated - quietLane - busyLane - busyNoLane) : 0 }
     var busy: Double { busyLane + busyNoLane }
 
     /// Legs weighted by their miles.
@@ -260,9 +263,9 @@ struct SafetyScore: Equatable, Sendable {
 
     /// One short line when the mix is worth knowing. Nil for an ordinary mix.
     var note: String? {
-        if safety.busyNoLane >= 0.5 { return "Mostly busy roads without bike lanes." }
-        if safety.busyNoLane >= 0.25 { return "Some busy roads without bike lanes." }
-        if safety.separated >= 0.6 { return "Mostly protected lanes." }
+        if safety.busyNoLane * coverage >= 0.5 { return "Mostly busy roads without bike lanes." }
+        if safety.busyNoLane * coverage >= 0.25 { return "Some busy roads without bike lanes." }
+        if safety.separated * coverage >= 0.6 { return "Mostly protected lanes." }
         return nil
     }
 
@@ -274,7 +277,7 @@ struct SafetyScore: Equatable, Sendable {
 struct Stretch: Equatable, Sendable {
     enum Lane: Equatable, Sendable { case separated, painted, none }
     let meters: Double
-    let surface: StreetKind
+    let surface: StreetKind?
     /// From the bike lanes only, so poor asphalt doesn't erase a lane.
     let lane: Lane
     /// Beside a truck route, a street posted 30 mph or more, or a Vision Zero priority corridor.
@@ -334,23 +337,34 @@ struct StreetMap: Sendable {
     func profile(of path: [Spot]) -> (quality: RouteQuality, safety: RoadSafety)? { Self.profile(stretches(of: path)) }
 
     static func profile(_ stretches: [Stretch]) -> (quality: RouteQuality, safety: RoadSafety)? {
-        guard !stretches.isEmpty else { return nil }
-        let total = Double(stretches.count)
-        func share(_ test: (Stretch) -> Bool) -> Double { Double(stretches.filter(test).count) / total }
-        let quality = RouteQuality(greenway: share { $0.surface == .greenway }, protectedLane: share { $0.surface == .protected },
-                                   painted: share { $0.surface == .painted }, poor: share { $0.surface == .poor },
-                                   unpaved: share { $0.surface == .avoid })
-        let safety = RoadSafety(separated: share { $0.lane == .separated }, quietLane: share { $0.lane == .painted && !$0.busy },
-                                busyLane: share { $0.lane == .painted && $0.busy }, busyNoLane: share { $0.lane == .none && $0.busy })
+        func meters(_ includes: (Stretch) -> Bool) -> Double {
+            stretches.reduce(0) { $0 + (includes($1) ? $1.meters : 0) }
+        }
+        let total = meters { _ in true }
+        let pavement = meters { $0.surface != nil }
+        // A protected lane separates the rider from traffic. Paint alone says nothing about traffic volume.
+        let traffic = meters { $0.lane == .separated || $0.busy }
+        guard total > 0, pavement > 0 || traffic > 0 else { return nil }
+        func share(_ kind: StreetKind) -> Double { pavement > 0 ? meters { $0.surface == kind } / pavement : 0 }
+        func exposure(_ lane: Stretch.Lane) -> Double {
+            traffic > 0 ? meters { $0.lane == lane && (lane == .separated || $0.busy) } / traffic : 0
+        }
+        let quality = RouteQuality(greenway: share(.greenway), protectedLane: share(.protected), painted: share(.painted),
+                                   poor: share(.poor), unpaved: share(.avoid), coverage: pavement / total)
+        let safety = RoadSafety(separated: exposure(.separated), busyLane: exposure(.painted), busyNoLane: exposure(.none),
+                                coverage: traffic / total)
         return (quality, safety)
     }
 
-    func quality(of path: [Spot]) -> RouteQuality? { profile(of: path)?.quality }
+    func quality(of path: [Spot]) -> RouteQuality? {
+        guard let quality = profile(of: path)?.quality, quality.coverage > 0 else { return nil }
+        return quality
+    }
 
     /// One kind per stretch. Unpaved first, then greenway (a separate path, so a poor rating nearby is the road's),
     /// then poor pavement, which applies to any lane painted or built on that road.
-    static func surface(_ kinds: Set<StreetKind>) -> StreetKind {
-        [.avoid, .greenway, .poor, .protected, .painted].first(where: kinds.contains) ?? .shared
+    static func surface(_ kinds: Set<StreetKind>) -> StreetKind? {
+        [.avoid, .greenway, .poor, .protected, .painted, .shared].first(where: kinds.contains)
     }
 
     private func nearby(_ spot: Spot, bearing: Double, in grid: [Cell: [Piece]]) -> [Piece] {

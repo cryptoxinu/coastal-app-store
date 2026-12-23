@@ -74,16 +74,29 @@ struct TripOption: Identifiable, Equatable, Sendable {
 
     /// What the skated legs run on. Walking legs and legs without street data are left out.
     var quality: RouteQuality? {
-        RouteQuality.blend(draft.moves.compactMap { move in move.walking ? nil : move.quality.map { ($0, move.miles) } })
+        var mix = RouteQuality.blend(draft.moves.compactMap { move in
+            move.walking ? nil : move.quality.map { ($0, move.miles * $0.coverage) }
+        })
+        mix?.coverage = coverage
+        return mix
     }
 
     /// Traffic beside the skated legs, from the same street data as `quality`.
     var roads: RoadSafety? {
-        RoadSafety.blend(draft.moves.compactMap { move in move.walking ? nil : move.safety.map { ($0, move.miles) } })
+        var mix = RoadSafety.blend(draft.moves.compactMap { move in
+            move.walking ? nil : move.safety.map { ($0, move.miles * $0.coverage) }
+        })
+        mix?.coverage = trafficCoverage
+        return mix
     }
 
     /// Skated miles on legs with street data. A leg whose street route failed keeps a straight-line guess with none.
-    var coveredMiles: Double { draft.moves.reduce(0) { $0 + ($1.walking || $1.quality == nil ? 0 : $1.miles) } }
+    var coveredMiles: Double { draft.moves.reduce(0) { $0 + ($1.walking ? 0 : $1.miles * ($1.quality?.coverage ?? 0)) } }
+    var trafficCoverage: Double {
+        guard skateMiles > 0 else { return 0 }
+        let miles = draft.moves.reduce(0.0) { $0 + ($1.walking ? 0 : $1.miles * ($1.safety?.coverage ?? 0)) }
+        return min(1, miles / skateMiles)
+    }
     /// The share of skated miles with street data, 0 to 1.
     var coverage: Double { skateMiles > 0 ? min(1, coveredMiles / skateMiles) : 0 }
     /// Under this coverage Coastal makes no claim about the whole route: no score, and no Smoothest.
@@ -99,8 +112,8 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// Road safety of the skated legs, under the same rule as `road`. Without enough street data it says nothing,
     /// never that a route is calm.
     var safety: SafetyScore? {
-        guard skateMiles > 0.05, let roads, coverage >= Self.minimumCoverage else { return nil }
-        return SafetyScore(roads, coverage: coverage)
+        guard skateMiles > 0.05, let roads, trafficCoverage >= Self.minimumCoverage else { return nil }
+        return SafetyScore(roads, coverage: trafficCoverage)
     }
 
     /// When to set off for the first live departure, by the same rule as trip guidance. Nil once that is
@@ -307,8 +320,9 @@ enum TripScore {
             default: break
             }
             // Traffic beside the board, worse without a lane. Street data, not crash risk.
-            if let roads = option.roads { verdict.add(.busyRoads, skating * busyWeight(roads)) }
-            if let quality = option.quality { verdict.add(.rough, skating * quality.rough) }
+            if let roads = option.roads { verdict.add(.busyRoads, skating * busyWeight(roads) * option.trafficCoverage) }
+            if let quality = option.quality { verdict.add(.rough, skating * quality.rough * option.coverage) }
+            verdict.add(nil, skating * unknownWeight(surface: option.coverage, traffic: option.trafficCoverage))
             // At night, traffic matters more. Without street data every stretch counts a little.
             if context.dark { verdict.add(.dark, skating * (option.roads.map { 0.2 * $0.busy } ?? 0.1)) }
         }
@@ -326,7 +340,14 @@ enum TripScore {
 
     /// Minutes added per skated minute for traffic without a lane and rough surface. Used to pick a skate leg's street route.
     static func streetWeight(_ quality: RouteQuality?, _ roads: RoadSafety?) -> Double {
-        (roads.map(busyWeight) ?? 0) + (quality?.rough ?? 0)
+        let surface = quality?.coverage ?? 0, traffic = roads?.coverage ?? 0
+        return (roads.map(busyWeight) ?? 0) * traffic + (quality?.rough ?? 0) * surface
+            + unknownWeight(surface: surface, traffic: traffic)
+    }
+
+    /// Missing evidence must not win a tie with a known smooth, separated route.
+    private static func unknownWeight(surface: Double, traffic: Double) -> Double {
+        0.05 * (1 - surface) + 0.10 * (1 - traffic)
     }
 
     static func busyWeight(_ roads: RoadSafety) -> Double { 0.3 * roads.busyNoLane + 0.1 * roads.busyLane }
@@ -375,7 +396,7 @@ enum TripScore {
     }
 
     /// Up to half a minute for the roughest route, nothing for a perfect one or one without skating.
-    static func roadWeight(_ option: TripOption) -> Double { 0.5 * (1 - Double(option.road?.value ?? 100) / 100) }
+    static func roadWeight(_ option: TripOption) -> Double { 0.5 * (1 - Double(option.road?.value ?? (option.skateMiles > 0 ? 50 : 100)) / 100) }
 
     static func smoothest(_ options: [TripOption], _ context: TripContext) -> String? { smoothest(options) { _ in context } }
 
@@ -415,7 +436,7 @@ enum TripScore {
         case .batteryShort: return "not enough battery"
         case .batteryTight: return "battery is tight"
         case .busyRoads:
-            let bare = option.roads?.busyNoLane ?? 0
+            let bare = (option.roads?.busyNoLane ?? 0) * option.trafficCoverage
             return bare >= 0.5 ? "mostly busy roads without bike lanes" : bare >= 0.25 ? "some busy roads without bike lanes" : "busy roads"
         case .dark: return option.roads == nil ? "dark streets" : "dark busy streets"
         case .rough: return "rough pavement"
@@ -455,14 +476,14 @@ enum TripScore {
     /// comparison isn't named. Without street data on both routes there is nothing to say about their streets,
     /// so neither gets a note.
     static func routes(calm: TripOption, busy: TripOption, _ context: TripContext, now: Date) -> (calm: String?, busy: String?) {
-        guard calm.road != nil, calm.safety != nil, busy.road != nil, busy.safety != nil else { return (nil, nil) }
+        guard calm.safety != nil, busy.safety != nil else { return (nil, nil) }
         let why = judge(busy, context).worse(than: judge(calm, context)).flatMap { cause -> Cause? in
             switch cause {
             case .busyRoads, .dark, .rough: cause
             default: nil
             }
         }
-        let gain = if (calm.roads?.separated ?? 0) >= 0.5 { "protected lanes most of the way" } else {
+        let gain = if (calm.roads?.separated ?? 0) * calm.trafficCoverage >= 0.5 { "protected lanes most of the way" } else {
             switch why {
             case .busyRoads, .dark: "calmer streets"
             case .rough: "smoother pavement"
@@ -539,8 +560,8 @@ enum TripScore {
                 let mode = other.kind == .walk ? "walking" : "transit"
                 return "\(Int(other.minutes - best.minutes)) min faster than \(mode)."
             }
-            guard (best.quality?.lanes ?? 0) >= 0.5 else { return "Best balance of time and effort." }
-            return "\(Int((best.quality?.lanes ?? 0) * 100))% bike lanes."
+            guard (best.quality?.lanes ?? 0) * best.coverage >= 0.5 else { return "Best balance of time and effort." }
+            return "\(Int((best.quality?.lanes ?? 0) * best.coverage * 100))% bike lanes."
         }
         // The weather the skate would have met.
         let road = context(skate ?? best).weather?.road

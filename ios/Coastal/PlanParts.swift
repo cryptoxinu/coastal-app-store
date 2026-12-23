@@ -340,6 +340,12 @@ struct OptionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let road = option.road, let quality = option.quality { roadRow(road, quality) }
+            else if let safety = option.safety { SafetyBadge(safety: safety).accessibilityLabel(safety.spoken) }
+            if selected, option.skateMiles > 0.05, option.safety == nil || option.road == nil {
+                let missing = option.safety == nil && option.road == nil ? "Pavement and traffic unknown"
+                    : option.safety == nil ? "Traffic unknown" : "Pavement unknown"
+                Text(missing).font(.footnote).foregroundStyle(Color.quiet)
+            }
             if let note {
                 Text(note).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet).lineLimit(2)
             }
