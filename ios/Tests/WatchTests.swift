@@ -106,6 +106,22 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(WatchCommandReply.cancelled.outcome, .idle)
     }
 
+    /// The iPhone says "Saving", then can't save. That can happen before its first answer reaches the Watch.
+    func testALateFailureReplacesTheAnswerOnTheWatch() {
+        let tap = Date.now
+        var failed = packet(at: tap.addingTimeInterval(1), connected: false)
+        failed.rideNotice = "Ride not saved yet. Check iPhone"
+        let answered = tap.addingTimeInterval(2)
+        let refused = WatchCommandReply.refused("Ride not saved yet. Check iPhone")
+        XCTAssertEqual(WatchCommandReply.finishing.failure(in: failed, sent: tap, answered: answered), refused)
+        XCTAssertNil(WatchCommandReply.starting.failure(in: failed, sent: tap, answered: answered),
+                     "An earlier start's notice says nothing about this one")
+        XCTAssertEqual(WatchCommandReply.starting.failure(in: failed, sent: tap, answered: tap), refused)
+        XCTAssertNil(WatchCommandReply.saved.failure(in: failed, sent: tap, answered: tap))
+        failed.rideNotice = nil
+        XCTAssertNil(WatchCommandReply.finishing.failure(in: failed, sent: tap, answered: tap))
+    }
+
     func testReplyDecodingIsBoundedAndRoundTrips() throws {
         let reply = WatchCommandReply.refused("Connect board on iPhone")
         XCTAssertEqual(WatchCommandReply.decode(try JSONEncoder().encode(reply)), reply)

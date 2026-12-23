@@ -358,6 +358,7 @@ final class WidgetBridgeTests: XCTestCase {
         session.endRide()
         activity.sync(session, foreground: true)
         XCTAssertTrue(session.archivePending)
+        XCTAssertEqual(session.watchRideNotice(at: .now), BoardSession.notSavedNotice, "The Watch must hear it too")
         XCTAssertEqual(host.ends.count, 1)
         XCTAssertNil(host.ends[0])
     }

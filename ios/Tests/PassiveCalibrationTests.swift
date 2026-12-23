@@ -427,6 +427,27 @@ final class PassiveCalibrationTests: XCTestCase {
         XCTAssertGreaterThan(try miles(2), try miles(1) * 1.2)
     }
 
+    /// The board went away before the new battery gave its size. The last ride's battery was another one.
+    @MainActor
+    func testOfflineRangeNeverBorrowsAnotherBatterysSize() throws {
+        func miles(ridden pack: Int) throws -> Double {
+            let suite = UUID().uuidString
+            let store = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { store.removePersistentDomain(forName: suite) }
+            let id = UUID()
+            let date = t0.addingTimeInterval(-600).timeIntervalSinceReferenceDate
+            let session = awaySession(store, id: id, source: UUID().uuidString + "/44332211", json:
+                #"{"board":"\#(id.uuidString)","battery":60,"date":\#(date),"mode":1,"source":"\#(id.uuidString)/11223344"}"#)
+            var ride = try XCTUnwrap(Ride(board: .demo, source: id.uuidString + "/44332211", setup: session.prefs.setup,
+                                          at: t0.addingTimeInterval(-7200)))
+            ride.pack = pack
+            session.prefs.rides = [ride]
+            XCTAssertEqual(session.ownRides.count, 1)
+            return try XCTUnwrap(session.shownRange).estimate.miles
+        }
+        XCTAssertEqual(try miles(ridden: 2), try miles(ridden: 1), accuracy: 0.001)
+    }
+
     /// An older saved last reading has no mode or pack. With no recorded ride, the passive trips supply both.
     @MainActor
     func testAnOldLastReadingFallsBackToPassiveTrips() throws {

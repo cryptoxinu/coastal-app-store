@@ -50,6 +50,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     @ObservationIgnored private var pendingAcks: [Data] = []
     /// A start the iPhone may still be acting on, so ending the workout must withdraw it.
     @ObservationIgnored private var startSentAt: Date?
+    @ObservationIgnored private var commandSentAt: Date?
     @ObservationIgnored private var store = WatchPacketStore(defaults: .standard)
     @ObservationIgnored private var reloads = ComplicationReloadPolicy()
     @ObservationIgnored private var savedSummary: WatchComplication?
@@ -172,8 +173,9 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     }
 
     private func setStatus(_ reply: WatchCommandReply) {
-        commandStatus = reply
-        commandStatusAt = .now
+        let now = Date.now
+        commandStatus = packet.flatMap { reply.failure(in: $0, sent: commandSentAt, answered: now) } ?? reply
+        commandStatusAt = now
     }
 
     private func sendPendingCommand() {
@@ -199,6 +201,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         expiry?.cancel()
         pendingCommand = nil
         startSentAt = command.kind == .startRide ? command.issuedAt : nil
+        commandSentAt = command.issuedAt
         WCSession.default.sendMessageData(data, replyHandler: { @Sendable [weak self] data in
             let reply = WatchCommandReply.decode(data) ?? .refused("Update Coastal on iPhone")
             Task { @MainActor [weak self] in self?.setStatus(reply) }
@@ -303,10 +306,9 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
             forgetBoard()
         }
         if incoming.rideStart != nil { startSentAt = nil }
-        if let notice = incoming.rideNotice, commandStatus?.outcome == .starting,
-           let at = commandStatusAt, incoming.sentAt > at {
+        if let failed = commandStatus?.failure(in: incoming, sent: commandSentAt, answered: commandStatusAt) {
             startSentAt = nil
-            setStatus(.refused(notice))
+            setStatus(failed)
         }
         if incoming.connected && !incoming.readings.isEmpty { readings = incoming }
         store.save(incoming, readings: readings, at: .now)

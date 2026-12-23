@@ -69,6 +69,17 @@ struct WatchCommandReply: Codable, Equatable, Sendable {
     static let otherRide = Self(outcome: .idle, message: "That ride already ended")
     static func refused(_ message: String) -> Self { Self(outcome: .refused, message: message) }
 
+    /// The iPhone accepted a request that then failed, and says so in a later packet. `sent` is the tap and
+    /// `answered` is when this reply arrived.
+    func failure(in packet: WatchPacket, sent: Date?, answered: Date?) -> Self? {
+        // A start's packet can still carry an earlier start's notice, so only one sent after the reply counts. A finish
+        // can fail before its reply arrives, and a new ride clears earlier notices, so there the tap counts.
+        guard let notice = packet.rideNotice,
+              let after = outcome == .starting ? answered : outcome == .finishing ? sent : nil,
+              packet.sentAt > after else { return nil }
+        return .refused(notice)
+    }
+
     static func decode(_ data: Data) -> WatchCommandReply? {
         guard data.count <= 1024 else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)

@@ -707,7 +707,7 @@ extension BoardSession {
                                  modes: modes, current: lastMode,
                                  capacity: board.capacityCount ?? (connected ? nil : savedReading?.capacity),
                                  model: prefs.shownModel,
-                                 pack: connected ? board.estimatedPack : savedReading?.pack ?? ownRides.first?.estimatedPack,
+                                 pack: connected ? board.estimatedPack : savedReading?.pack ?? ownRides.first { $0.source == rangeSource }?.estimatedPack,
                                  chosen: prefs.chosenRange,
                                  hour: RangeInputs.hour(clock()))
         if let cached = rangeCache, cached.inputs == inputs { return cached.model }

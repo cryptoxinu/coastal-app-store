@@ -380,6 +380,8 @@ extension BoardSession {
     /// same ride boundary as the Dashboard buttons: a fresh odometer read, then start or finish. Nothing here writes,
     /// or changes modes or lights.
     func handleWatch(_ command: WatchCommand) -> WatchCommandReply {
+        if let withdrawn = command.withdraws { withdrawnWatchStart = withdrawn }
+        if command.kind == .startRide, let withdrawnWatchStart, command.issuedAt <= withdrawnWatchStart { return .cancelled }
         if command.kind == .endRide, cancelRideFromWatch(sent: command.withdraws) { return .cancelled }
         if command.kind == .startRide {
             if active == nil { watchStartSent = command.issuedAt }
@@ -396,7 +398,7 @@ extension BoardSession {
         case .requestFinish:
             requestBoundary(.finish)
             guard active == nil else { return .finishing }
-            return archivePending ? .refused("Ride not saved yet. Check iPhone") : .saved
+            return archivePending ? .refused(Self.notSavedNotice) : .saved
         }
     }
 }

@@ -176,6 +176,9 @@ final class BoardSession: NSObject {
     private var watchStart = false
     /// When the Watch sent the start that is pending or recording, so a late withdrawal ends that ride and no other.
     @ObservationIgnored var watchStartSent: Date?
+    /// When the last start taken back on the Watch was sent. Messages can arrive out of order, so that start may
+    /// still come and must not begin a ride.
+    @ObservationIgnored var withdrawnWatchStart: Date?
     /// The recording ride came from that Watch start.
     @ObservationIgnored private(set) var rideFromWatch = false
     /// The ride before it went on after a gap with no answer from the battery. If another battery answers later, the
@@ -1054,6 +1057,7 @@ final class BoardSession: NSObject {
                 defaults.removeObject(forKey: "inProgress")
                 defaults.removeObject(forKey: Self.endedKey)
                 archivePending = false
+                rideNotice = nil
             }
             return true
         } catch {
@@ -1371,6 +1375,7 @@ final class BoardSession: NSObject {
         } else {
             ride.finish(demo ? board : rideSample(ride), at: now, interrupted: interrupted || rideGap != nil)
         }
+        if !demo { keepFinished(ride) }
         finished = FinishedRide(id: ride.id, note: ride.interrupted && !interrupted ? "Incomplete final readings." : nil)
         if gps.tracking {
             ride.gpsMiles = gps.hasFix ? gps.miles : nil
@@ -1379,24 +1384,31 @@ final class BoardSession: NSObject {
         }
         if let check = routes.finish(ride) { ride.gpsCheck = check }
         if !demo, routes.writeFailed { notice = "Route may be incomplete." }
-        if !demo {
-            // The finished ride first, so a history that can't be written now still has all of it after a restart.
-            archivePending = true
-            if let data = try? JSONEncoder().encode(ride) {
-                defaults.set(data, forKey: "inProgress")
-                defaults.set(true, forKey: Self.endedKey)
-            }
-        }
+        if !demo { keepFinished(ride) }
         unconfirmedPack = nil
         rideFromWatch = false
         prefs.rides.insert(ride, at: 0)
         active = nil
+        // The Watch was told the ride is being saved, so it must also hear that it wasn't.
+        if archivePending { rideNotice = (Self.notSavedNotice, clock()) }
         rideGap = nil
         if !disconnecting { publishReadings() }
         guard !demo, !disconnecting else { return }
         updateSubscriptions()
         if background { releaseLink() }
     }
+
+    /// Before the route files and the history, so a crash or a full disk at any point after this keeps the ride.
+    /// The flag goes first: a kill between the two then leaves the last checkpoint as a finished ride, never a
+    /// finished ride that could resume.
+    private func keepFinished(_ ride: Ride) {
+        archivePending = true
+        guard let data = try? JSONEncoder().encode(ride) else { return }
+        defaults.set(true, forKey: Self.endedKey)
+        defaults.set(data, forKey: "inProgress")
+    }
+
+    static let notSavedNotice = "Ride not saved yet. Check iPhone"
 
     /// A simulated board with stock parts. The demo has its own temporary profile.
     func preview(model: BoardModel = .miniX) {

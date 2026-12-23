@@ -40,6 +40,20 @@ final class LinkFixesTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(WatchCommand.decode(command.encoded(), now: now)).withdraws, sent)
     }
 
+    /// Watch messages can arrive out of order: the cancel first, then the start it took back.
+    @MainActor
+    func testAStartThatArrivesAfterItsCancelNeverBegins() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: defaults)
+        let taken = WatchCommand(kind: .startRide, issuedAt: now)
+        let later = WatchCommand(kind: .startRide, issuedAt: now.addingTimeInterval(5))
+        XCTAssertEqual(session.handleWatch(WatchCommand(kind: .endRide, issuedAt: now.addingTimeInterval(1), withdraws: now)), .idle)
+        XCTAssertEqual(session.handleWatch(taken), .cancelled)
+        XCTAssertNotEqual(session.handleWatch(later), .cancelled, "A new tap is a new start")
+    }
+
     func testWorkoutStartedForAnEndedPhoneRideEnds() {
         let ride = now.addingTimeInterval(-10)
         func packet(_ rideStart: Date?, sent: Date) -> WatchPacket {
