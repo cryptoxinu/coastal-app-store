@@ -1,3 +1,96 @@
 # Roadmap
 
-Being rewritten after the December 2026 plan review.
+What Coastal does, what comes next and how each step is judged. Update it in the same change as the work.
+
+Status: ✅ done · 🔨 being built · ⏳ next · 💤 later · 🔒 needs a real board or a decision first
+
+## What Coastal is
+
+A companion for Boosted boards: charge, speed, miles left, rides, and trips that mix skating, walking and transit. It works without an account, keeps rides and locations on the phone, has no ads and costs nothing. iPhone and Android are native apps that share data and test cases, not code.
+
+## Foundation
+
+| | Step | Done when |
+| --- | --- | --- |
+| ✅ | One public repo for both apps, with safety checks on every push | Private details, keys and picture metadata are caught before they land |
+| ✅ | Design system for both apps | [DESIGN.md](DESIGN.md) |
+| 🔨 | iPhone and Watch builds and tests on GitHub's free Macs | Unit, screen and trip tests all pass on `main` |
+| 🔨 | Android builds, tests and an installable APK on GitHub | Every push produces an APK |
+| ✅ | New York schedules rebuilt and hosted daily on GitHub Pages | The app picks up a new schedule without an app update |
+| 🔨 | Shared test cases | Both apps give the same distance, range and mode for the same board |
+
+## Phase 1: Boards, setups and looks
+
+For riders with one board or five. Nothing comes preset: riders make their own setups.
+
+| | Step | Done when |
+| --- | --- | --- |
+| 🔨 | Fix saved boards taking another board's model or wheels | Switching boards mid-connection never changes the saved one, with a test that failed first |
+| 🔨 | A profile for each board: name, look, setup, calibration, reserve | A second board inherits nothing from the first |
+| 🔨 | Wheel and pulley setups that riders name, reuse, edit and delete | Rides keep the setup they were ridden on, even after it's deleted |
+| 🔨 | Looks: stock, finishes such as Orange camo, or the rider's own photo | The preview shows the rider's wheels, color and pulley |
+| 🔨 | Rides in their own file | Changing a setting never rewrites ride history |
+| 🔨 | Cleaner Board, Your board and Garage screens | Reviewed on the smallest phone and at the largest text |
+| ⏳ | More finishes, chosen by riders | A finish is a picture and one entry, not new code |
+
+## Phase 2: Plan from anywhere
+
+| | Step | Done when |
+| --- | --- | --- |
+| 🔨 | From and To in either order, swap, and no location needed | A rider who refuses location can still plan |
+| 🔨 | Location trouble never hides a good plan or hangs | Every request ends within 12 seconds |
+| 🔨 | Regions as data | A rider in Denver or Berlin sees nothing about New York |
+| ⏳ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance |
+| ⏳ | Bundle fresh New York schedules | Buses covered past January 2, 2027 |
+| ⏳ | San Francisco: Muni and BART schedules, then Muni live times | Added as data plus one region entry |
+| 💤 | Spoken directions and Watch guidance | |
+
+The trip planner that exists today stays. Swapping it out would cost months and gain riders nothing.
+
+## Phase 3: Android
+
+| | Step | Done when |
+| --- | --- | --- |
+| 🔨 | Board, setups, looks, rides and demo, reading only | Installs from an APK, and its numbers match the iPhone's |
+| ⏳ | Signed releases | A new APK installs over the old one and keeps rides |
+| 🔒 | First connections to real boards | Tested on Android 8 to 11 and 12 or later, on phones from two makers |
+| 💤 | Plan, with open maps and no billing key | |
+| 💤 | Widget | |
+
+## Phase 4: Ready for other people
+
+| | Step | Done when |
+| --- | --- | --- |
+| ⏳ | First run: what Coastal does, age check, riding risks, terms | Agreement is recorded by document version; declining still leaves privacy, export and help |
+| ⏳ | Privacy screen: permissions, export, delete rides and places | Matches what the app really does |
+| ⏳ | Our own transit marks and a store-safe set of board art | No route bullets or maker logos that need permission |
+| ⏳ | Accessibility pass on both apps | VoiceOver and TalkBack can finish every main task |
+| 🔒 | TestFlight, then the App Store and Play | The release checklist below |
+
+## Phase 5: Controls
+
+Changing modes or lights stays off until that exact board and firmware has been tested on real hardware. Each one needs a confirmed board, fresh readings, a parked board that isn't charging and a rider who asked. 🔒
+
+A first connection to any untested board only reads. Riders can choose to share a report of what the board answered, with serial numbers removed, so support grows from evidence.
+
+## Left out on purpose
+
+- **Accounts and sync.** Nothing here needs one. Backups and export cover a new phone.
+- **Firebase, analytics, ads and paid services.**
+- **A free-form dashboard editor.** One clear Board screen beats a layout tool.
+- **Presets for popular wheels.** Riders know their parts. Sharing a setup by link can come later.
+
+## Known limits
+
+- The MTA often posts a new bus schedule about a week before it starts. The daily job joins the old and new files so there's no gap, and warns when fewer than seven days are left.
+- GitHub pauses daily jobs after 60 days without a commit. Start Schedules by hand if that happens.
+- GitHub runs at most five Mac jobs at once, so the iPhone tests build once and share it.
+
+## Before any release
+
+- Both workflows pass on the release commit.
+- Pairing, a dropped link, a failed connection and recovery were tried on a real board. The notes name the board and firmware.
+- An upgrade keeps boards, setups and rides.
+- Offline, an expired schedule and a relay that's down all leave a usable app.
+- Someone who didn't write it reviewed Bluetooth, ride data, location and deletion.
+- Privacy answers, credits and terms match the app.
