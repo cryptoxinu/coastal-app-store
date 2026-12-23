@@ -21,11 +21,11 @@ class ConsentTest {
 
     @Test fun bundleIsPinnedAndEveryRouteChecksMaterialChanges() {
         val pinned = mapOf(
-            "terms" to ("draft-1" to "42a619626e5790711660ae82d1d1c383baa99ca99b9dcff41b4c45ca094741ec"),
-            "safety" to ("draft-1" to "b2afda1b8b36d8d7a12d42583cb26719af62c935ecba095d82c5ae442bb05869"),
-            "privacy" to ("draft-1" to "58f4b0ab845ad4e21a958134ba06fee266ea535ed7bcae1aacad398606353ca0"),
-            "health-data" to ("draft-1" to "2a0617ba9d759ce43c72937743a25a610fba459a15f7a9c2385b3d5a915dc92a"),
-            "notices" to ("draft-1" to "61b7ae114c10938848340b77fd01eaabba1f7153c2d63df66e76d6c5c09f850e")
+"terms" to ("draft-2" to "14a0fb4bf5808de78c2ac4e2087ca3f0385326677df98d4ca5ce4ac34b9bbf71"),
+            "safety" to ("draft-2" to "dc98753b9fbf53b4a539e522e659c74b757a3e4177aefcfc85a00b43a30ab093"),
+            "privacy" to ("draft-2" to "478b9ede9eca2149b5f60b86c10c5f9ac3cd3aae8c2a683916ba87f54c06276a"),
+            "health-data" to ("draft-2" to "f6aec2be57259b41b0082d4d26cde02cb337f9b39f5dfd20f530d355409603fd"),
+            "notices" to ("draft-2" to "42840d2bed76aea331a4201858237ddcda2a289ffda721ec41f50c18bd0763a4")
         )
         val agreement = policies.record(1, true, true)
         assertEquals(pinned, agreement.documents.associate { it.id to (it.version to it.sha256) })

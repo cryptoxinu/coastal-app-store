@@ -30,7 +30,7 @@ class Policies private constructor(val documents: List<Document>, val text: Map<
     fun allowed(entry: Entry, agreement: Agreement?): Boolean {
         if (entry == Entry.Finish) return true
         if (agreement == null || !agreement.adultAndTerms || !agreement.acceptsRisk || documents.isEmpty()) return false
-        return documents.filter { it.id == "terms" || it.id == "safety" }.all { current ->
+        return documents.filter { it.requiresAgreement }.all { current ->
             agreement.documents.any { saved -> saved.id == current.id && saved.version == current.version &&
                 saved.sha256 == current.sha256 && saved.requiresAgreement }
         }
@@ -47,7 +47,7 @@ class Policies private constructor(val documents: List<Document>, val text: Map<
             fun bytes(name: String) = context.assets.open(name).use { it.readBytes() }
             val docs = Json.decodeFromString<Manifest>(bytes("manifest.json").decodeToString()).documents
             require(docs.map { it.id }.distinct().size == docs.size)
-            require(docs.filter { it.requiresAgreement }.map { it.id }.containsAll(listOf("terms", "safety")))
+            require(docs.filter { it.requiresAgreement }.map { it.id }.toSet() == setOf("terms", "safety"))
             require(docs.any { it.id == "privacy" })
             val text = docs.associate { document ->
                 require(document.id.matches(Regex("[a-z-]+")))

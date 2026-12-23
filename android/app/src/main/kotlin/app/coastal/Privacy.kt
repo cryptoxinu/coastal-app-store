@@ -25,8 +25,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 
-private const val contact = ""
-
 private const val riskSummary = "Riding an electric skateboard can seriously injure or kill you. " +
     "Coastal's battery, range, speed and routes can be wrong, and the app can stop or disconnect at any time. " +
     "Trust what you see and feel over the app. You use it at your own risk."
@@ -180,7 +178,7 @@ fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review
             if (!recording) Action("Review terms", click = review)
             DocumentLinks(policies, policies.documents.map { it.id })
             Text("Contact", style = heading)
-            Text(contact.ifEmpty { "Contact details are pending for this preview." })
+            DocumentBody(policies.text.getValue("terms").substringAfter("## Contact").substringBefore("## ").trim())
         }
         Panel {
             Text("Remove data", style = heading)

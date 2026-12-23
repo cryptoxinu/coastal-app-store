@@ -27,6 +27,7 @@ data class SavedRide(@PrimaryKey val id: String, val start: Long, val data: Stri
     }
 }
 
+@Serializable
 @Entity(tableName = "points", primaryKeys = ["rideId", "time"], foreignKeys = [
     ForeignKey(entity = SavedRide::class, parentColumns = ["id"], childColumns = ["rideId"],
         onDelete = ForeignKey.CASCADE)
