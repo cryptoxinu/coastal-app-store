@@ -93,7 +93,7 @@ struct WatchDashboard: Codable, Equatable, Sendable {
     var healthSaving: Bool?
     var heartRateShown: Bool?
     var complicationFocus: WatchComplicationFocus?
-    /// Added in build 20. Nil is On, so dashboards saved before it decode as On.
+    /// Older dashboards carry no opt-in.
     var tripWorkouts: Bool?
 
     static let defaultPages: [WatchPage] = [.ride, .board, .gps, .dashboard]

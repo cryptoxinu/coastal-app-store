@@ -8,6 +8,7 @@ final class HealthChoice {
     private static let versionKey = "healthPolicyVersion"
     private let version: String?
     private static let cutoffKey = "heartRateDiscardedThrough"
+    @ObservationIgnored var onDisable: (() -> Void)?
     private(set) var choice: Bool?
     private var discardedThrough: Date
     var enabled: Bool { choice == true }
@@ -36,6 +37,7 @@ final class HealthChoice {
         if enabled == false { defaults.removeObject(forKey: HeartRateInbox.legacyKey) }
         choice = enabled
         defaults.set(enabled, forKey: Self.permissionKey)
+        if enabled == false { onDisable?() }
     }
 }
 

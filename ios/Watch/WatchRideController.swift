@@ -60,6 +60,10 @@ final class WatchRideController {
         workout.onRecovered = { [weak self] running in self?.recovered(running) }
         workout.onStartFailed = { [weak self] in self?.perform(self?.desk.startFailed(now: .now) ?? .none) }
         workout.setHealthAllowed(receiver.healthAllowed)
+        if !receiver.healthAllowed {
+            desk.stopWorkouts()
+            save()
+        }
         if let settings = receiver.packet?.dashboard { workout.savesToHealth = settings.savesToHealth }
         // A start HealthKit delivered before this controller existed.
         if let configuration = WatchAppDelegate.pendingStart {
@@ -145,7 +149,9 @@ final class WatchRideController {
             link = WatchRideLink()
             phoneRide = nil
             phoneRideEnd = nil
-            perform(desk.nothingRecovered(now: .now))
+            desk.stopWorkouts()
+            save()
+            arm()
             return
         }
         workout.savesToHealth = packet.dashboard.savesToHealth

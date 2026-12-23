@@ -101,6 +101,15 @@ struct WatchTripDesk: Sendable {
 
     // MARK: Workout
 
+    /// Withdrawal cancels even a queued start, without dropping navigation.
+    mutating func stopWorkouts() {
+        owner = nil
+        next = nil
+        restored = false
+        refusal = nil
+        acks = []
+    }
+
     /// The phone opened the workout. Apple Watch runs one at a time: a running or starting one is reused, and one
     /// still ending is waited for.
     mutating func phoneStart(now: Date, phase: WatchWorkoutPhase, activity: UInt? = nil) -> Command {

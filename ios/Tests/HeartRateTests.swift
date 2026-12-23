@@ -254,12 +254,20 @@ final class HeartRateTests: XCTestCase {
         inbox.receive(WatchHeartRate(rideStart: later, trace: trace(from: later, seconds: 60)), rides: &rides, at: .now)
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.heartRateInboxURL.path))
 
-        session.forgetHeartRate(store: store)
+        let health = HealthChoice(defaults: defaults, arguments: [])
+        health.onDisable = { session.forgetHeartRate(store: store) }
+        health.set(true)
+        health.set(false)
         XCTAssertNil(session.prefs.rides[0].heartSummary)
         XCTAssertNil(try store.loadHeartRate(ride.id))
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.heartRateInboxURL.path))
         XCTAssertNotNil(try store.load(ride.id), "The route stays")
         XCTAssertFalse(files(in: store).contains { $0.hasSuffix(RouteStore.heartRateSuffix) })
+    }
+
+    func testErasingHeartRateReportsAnUnreadableDirectory() throws {
+        let store = try unwritableStore()
+        XCTAssertFalse(store.deleteAllHeartRates())
     }
 
     func testDeletingARideDeletesItsHeartRateButDeletingRoutesKeepsIt() throws {

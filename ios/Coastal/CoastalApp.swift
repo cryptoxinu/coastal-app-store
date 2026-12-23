@@ -82,8 +82,16 @@ final class CoastalState {
             guard !access.erasing, health.accepts(start), WatchReset.accepts(start) else { return }
             session?.receiveHeartRate(payload)
         }
-        if health.choice == false { session.forgetHeartRate() }
-        else { session.migrateHeartRate() }
+        health.onDisable = { [weak session] in session?.forgetHeartRate() }
+        if health.choice == false {
+            session.forgetHeartRate()
+        } else if health.enabled {
+            session.migrateHeartRate()
+        } else {
+            // A rider may still be reviewing a new policy. Expire old transfers without attaching any.
+            var inbox = HeartRateInbox()
+            inbox.expire(at: .now)
+        }
         if !access.permits(.background) {
             watch.publish(WatchPacket(sentAt: .now, connected: false, recording: false, dashboard: WatchDashboard(),
                                       setup: "", readings: [:], noBoard: true))
@@ -270,7 +278,10 @@ private struct CoastalRoot: View {
             }
             .onChange(of: session.prefs.reserve) { publishWatch() }
             .onChange(of: state.health.choice) { _, choice in
-                if choice == false { session.forgetHeartRate() }
+                if choice == true {
+                    session.migrateHeartRate()
+                    session.receiveHeartRate(nil)
+                }
                 publishWatch()
             }
             .onChange(of: session.prefs.boardName) { publishWatch() }

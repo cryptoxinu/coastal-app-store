@@ -212,13 +212,17 @@ struct WatchSettings: View {
                 Text("Units follow Garage.")
             }
             Button("Reset watch settings") {
-                dashboard = WatchDashboard()
-                dashboard.showsHeartRate = health.enabled
-            }
-                .disabled(dashboard == WatchDashboard())
+                dashboard = resetLayout
+            }.disabled(dashboard == resetLayout)
         }
         .navigationTitle("Apple Watch")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var resetLayout: WatchDashboard {
+        var layout = WatchDashboard()
+        layout.showsHeartRate = health.enabled && dashboard.showsHeartRate
+        return layout
     }
 
     private var accentPicker: some View {
