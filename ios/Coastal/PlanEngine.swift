@@ -526,7 +526,8 @@ enum TripScore {
             // Coastal's own ways only: Apple's time is shown beside Coastal's transit, never argued with.
             if let other = options.filter({ $0.kind != .skate && $0.kind != .apple && $0.running }).min(by: { $0.minutes < $1.minutes }),
                other.minutes - best.minutes >= 2 {
-                return "\(Int(other.minutes - best.minutes)) min faster than transit."
+                let mode = other.kind == .walk ? "walking" : "transit"
+                return "\(Int(other.minutes - best.minutes)) min faster than \(mode)."
             }
             guard (best.quality?.lanes ?? 0) >= 0.5 else { return "Best balance of time and effort." }
             return "\(Int((best.quality?.lanes ?? 0) * 100))% bike lanes."

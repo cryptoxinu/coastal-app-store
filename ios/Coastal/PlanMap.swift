@@ -24,27 +24,19 @@ extension StreetKind {
     }
 }
 
-/// Official MTA line colors.
 enum LineColor {
-    static func ui(_ line: String) -> UIColor {
-        func rgb(_ hex: Int) -> UIColor {
-            UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
-        }
-        return switch line {
-        case "1", "2", "3": rgb(0xEE352E)
-        case "4", "5", "6": rgb(0x00933C)
-        case "7": rgb(0xB933AD)
-        case "A", "C", "E": rgb(0x2850AD)
-        case "B", "D", "F", "M": rgb(0xFF6319)
-        case "G": rgb(0x6CBE45)
-        case "J", "Z": rgb(0x996633)
-        case "L": rgb(0xA7A9AC)
-        case "N", "Q", "R", "W": rgb(0xFCCC0A)
-        case "S": rgb(0x808183)
-        default: rgb(0x1D6FD0)
-        }
+    static func ui(_ line: String, in pack: RegionPack?) -> UIColor {
+        let hex = pack?.lineColors[line] ?? 0x1D6FD0
+        return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
-    static func text(_ line: String) -> Color { ["N", "Q", "R", "W", "L", "G"].contains(line) ? .black : .white }
+
+    static func ui(_ ride: TransitRide) -> UIColor {
+        ui(ride.bus ? "bus" : ride.line, in: RegionPack.transit(for: [ride]))
+    }
+
+    static func text(_ ride: TransitRide) -> Color {
+        !ride.bus && RegionPack.transit(for: [ride])?.darkLabels.contains(ride.line) == true ? .black : .white
+    }
 }
 
 /// MKMapView draws each street type as one MKMultiPolyline, which SwiftUI’s Map can’t do.
@@ -69,6 +61,7 @@ struct PlanMap: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, MKMapViewDelegate {
+        var pack: RegionPack?
         var initialCenter: Spot?
         var hasStreets = false
         var paths: [TripPath] = []
@@ -93,7 +86,7 @@ struct PlanMap: UIViewRepresentable {
             let color: UIColor = switch line.style {
             case .skate: UIColor(Color.ember)
             case .walk: .white
-            case .ride(let name): LineColor.ui(name)
+            case .ride(let name): LineColor.ui(name, in: pack)
             }
             renderer.strokeColor = line.casing ? UIColor(white: 0.04, alpha: 0.9) : color
             renderer.lineWidth = line.casing ? 10 : 6
@@ -213,6 +206,7 @@ struct PlanMap: UIViewRepresentable {
             if resized || recenter != state.recenter { show(map, state) }
             return
         }
+        state.pack = RegionPack.transit(for: option?.rides ?? [])
         state.paths = paths
         state.places = [origin, destination]
         for overlay in map.overlays where overlay is StreetOverlay { map.renderer(for: overlay)?.alpha = paths.isEmpty ? 1 : 0.35 }
@@ -244,7 +238,7 @@ struct PlanMap: UIViewRepresentable {
         }
         if let origin { pin(origin.name, origin.spot, .white) }
         for ride in option?.draft.rides ?? [] {
-            for stop in [ride.from, ride.to] { pin(stop.name, stop.spot, LineColor.ui(ride.line)) }
+            for stop in [ride.from, ride.to] { pin(stop.name, stop.spot, LineColor.ui(ride)) }
         }
         if let destination { pin(destination.name, destination.spot, .white, end: true) }
         let spots = [origin?.spot, destination?.spot].compactMap { $0 } + paths.flatMap(\.spots)

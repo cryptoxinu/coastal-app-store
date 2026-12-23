@@ -140,19 +140,20 @@ struct ReminderCenter: Sendable {
 @MainActor @Observable
 final class ScheduleStatus {
     static let shared = ScheduleStatus(region: {
-        let last = UserDefaults.standard.string(forKey: lastKey)
-        return RegionPack.all.first { $0.id == last } ?? RegionPack.lastLocation.flatMap { RegionPack.covering($0) }
-    })
+        RegionPack.lastLocation.flatMap { RegionPack.covering($0) }
+    }, defaults: .standard)
+    private let defaults: UserDefaults?
     private let region: () -> RegionPack?
     private var pack: RegionPack?
     private var revision = 0
     private static let lastKey = "plan.region"
 
     /// Keep only an identifier, never either endpoint, for the next launch.
-    func planned(in next: RegionPack?) {
-        UserDefaults.standard.set(next?.id, forKey: Self.lastKey)
-        guard select(next) else { return }
-        Task { await check() }
+    @discardableResult
+    func planned(in next: RegionPack?, now: Date = .now) -> Task<Void, Never>? {
+        defaults?.set(next?.id, forKey: Self.lastKey)
+        guard select(next) else { return nil }
+        return Task { await check(now: now) }
     }
 
     @discardableResult private func select(_ next: RegionPack?) -> Bool {
@@ -173,13 +174,14 @@ final class ScheduleStatus {
     @ObservationIgnored private let refresh: @Sendable (RegionPack) async -> Bool
     @ObservationIgnored private let center: ReminderCenter
 
-    init(region: @escaping () -> RegionPack?, center: ReminderCenter = .live,
+    init(region: @escaping () -> RegionPack?, defaults: UserDefaults? = nil, center: ReminderCenter = .live,
          ends: @escaping @Sendable (RegionPack) async -> [TransitPart: ServiceDay] = { await $0.store.ends() },
          refresh: @escaping @Sendable (RegionPack) async -> Bool = { pack in
              guard let url = pack.updates else { return false }
              return await pack.store.refreshIfDue(base: url, at: .now)
          }) {
         self.region = region
+        self.defaults = defaults
         self.read = ends
         self.refresh = refresh
         self.center = center
@@ -193,7 +195,8 @@ final class ScheduleStatus {
     /// While a warning shows, also checks for a newer timetable when one is due, so the warning clears once the
     /// update is out without waiting for Plan to be opened. An unreachable timetable server changes nothing here.
     func check(now: Date = .now) async {
-        select(region())
+        let last = defaults?.string(forKey: Self.lastKey)
+        select(RegionPack.all.first { $0.id == last } ?? region())
         let version = revision
         guard let pack else {
             await ScheduleWarning.scheduleReminders([:], now: now, center: center)

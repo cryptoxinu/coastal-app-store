@@ -508,12 +508,11 @@ struct TripGuideView: View {
         .font(.footnote).foregroundStyle(Color.quiet)
     }
 
-    /// The MTA credit, only on a trip with a train or bus. MTA terms: don't claim the data is timely, and say it may
-    /// lag when it comes through a server.
+    /// Credit the timetable's agency and flag the delay when times come through a server.
     nonisolated static func timesFooter(_ rides: [TransitRide], live: Bool) -> String? {
-        guard !rides.isEmpty else { return nil }
-        let noun = !rides.isEmpty && rides.allSatisfy(\.bus) ? "Bus times" : rides.contains(where: \.bus) ? "Times" : "Train times"
-        return live ? "\(noun) are MTA data passed on by Coastal’s server and can lag behind." : "Times are from the MTA timetable, not live."
+        guard let agency = RegionPack.transit(for: rides)?.agency else { return nil }
+        let noun = rides.allSatisfy(\.bus) ? "Bus times" : rides.contains(where: \.bus) ? "Times" : "Train times"
+        return live ? "\(noun) are \(agency) data passed on by Coastal’s server and can lag behind." : "Times are from the \(agency) timetable, not live."
     }
 
     private var locationText: String? {

@@ -942,6 +942,10 @@ final class PlanModelTests: XCTestCase {
         let again = try XCTUnwrap(model.plan?.created)
         await model.load()
         XCTAssertEqual(model.plan?.created, again, "Nothing new, no new plan")
+        model.close()
+        TimetableStore.noteActivation()
+        await model.load()
+        try await settle { model.phase == .ready && (model.plan?.created ?? again) > again }
     }
 
     /// Without a refresh hook the planner fetches nothing: tests and samples stay off the network.

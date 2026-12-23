@@ -81,7 +81,7 @@ final class TimetableStoreTests: XCTestCase {
         TimetableRelayStub.reset()
     }
 
-    private func store(fail: (@Sendable (URL) -> Bool)? = nil) -> TimetableStore {
+    private func store(parts: [TransitPart] = TransitPart.allCases, fail: (@Sendable (URL) -> Bool)? = nil) -> TimetableStore {
         let root = root!, record = record!
         return TimetableStore(environment: .init(
             directory: root.appending(path: "store"),
@@ -95,7 +95,7 @@ final class TimetableStoreTests: XCTestCase {
                 record.wrote(url, main: Thread.isMainThread)
                 if fail?(url) == true { throw CocoaError(.fileWriteOutOfSpace) }
                 try data.write(to: url)
-            }))
+            }), parts: parts)
     }
 
     private static func sha(_ data: Data) -> String { TimetableStore.hex(SHA256.hash(data: data)) }
@@ -142,6 +142,20 @@ final class TimetableStoreTests: XCTestCase {
     private var bundledSubway: String { String(Self.sha(W.deflate(F.three().data())).prefix(12)) }
 
     // MARK: Success
+
+    func testOnlyTheRegionsPartsAreLoadedAndUpdated() async {
+        let store = store(parts: [.bus])
+        let sha = publish([(.subway, newSubway())])[0]
+        let updated = await store.refreshIfDue(base: server, at: now)
+        XCTAssertFalse(updated)
+        XCTAssertEqual(TimetableRelayStub.count("/v1/timetable/parts/\(sha).ctt.z"), 0)
+        let parts = await store.timetables(at: now)
+        XCTAssertEqual(parts.map(\.part), [.bus])
+        let ends = await store.ends()
+        XCTAssertEqual(Set(ends.keys), [.bus])
+        let due = await store.isDue(at: now + 13 * 3600)
+        XCTAssertFalse(due, "The absence of subway data is expected here")
+    }
 
     func testNewPartIsVerifiedAndActivated() async throws {
         let store = store()
@@ -496,6 +510,41 @@ final class ScheduleWarningTests: XCTestCase {
     }
 
     private let busFirst: [TransitPart: ServiceDay] = [.bus: ServiceDay(value: 20270102), .subway: ServiceDay(value: 20270110)]
+
+    @MainActor
+    func testLastPlanSetsAndClearsWarningsWithoutLocationPermission() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let center = Center(), server = Server(busFirst)
+        func launch() -> ScheduleStatus {
+            ScheduleStatus(region: { nil }, defaults: defaults, center: center.center, ends: { _ in server.ends() },
+                           refresh: { _ in server.refresh() })
+        }
+        let status = launch(), now = at("20261230")
+        await status.planned(in: .bundled, now: now)?.value
+        XCTAssertNotNil(status.warning)
+        let reopened = launch()
+        await reopened.check(now: now)
+        XCTAssertNotNil(reopened.warning)
+        await reopened.planned(in: nil, now: now)?.value
+        XCTAssertNil(reopened.warning)
+        XCTAssertTrue(center.pending.isEmpty)
+        let outside = launch()
+        await outside.check(now: now)
+        XCTAssertNil(outside.warning)
+    }
+
+    func testSchedulesUseTheRegionDayWhenThePhoneIsAlreadyOnTomorrow() throws {
+        let moment = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-01-03T03:30:00Z"))
+        var phone = Calendar(identifier: .gregorian)
+        phone.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        let local = RegionPack.bundled.calendar
+        XCTAssertEqual(ServiceDay(containing: moment, calendar: phone).value, 20270103)
+        XCTAssertEqual(ServiceDay(containing: moment, calendar: local).value, 20270102)
+        XCTAssertEqual(ScheduleWarning.check(busFirst, now: moment, calendar: local)?.modes.first?.ended, false)
+        XCTAssertEqual(ScheduleWarning.check(busFirst, now: moment, calendar: phone)?.modes.first?.ended, true)
+    }
 
     @MainActor
     func testLeavingCoverageClearsTheWarningAndPendingReminders() async {
