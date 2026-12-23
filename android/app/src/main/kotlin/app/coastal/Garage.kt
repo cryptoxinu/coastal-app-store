@@ -24,7 +24,7 @@ data class Profile(
     val finish: Finish = Finish.Stock, val photo: String? = null, val kit: String? = null,
     val calibration: Map<String, Double> = emptyMap(), val reserve: Int = 15,
     val mileage: Mileage? = null, val underside: Boolean = false,
-    val last: LastReading? = null, val fullBatterySeen: Boolean = false
+    val last: LastReading? = null, val seenNotices: Set<String> = emptySet()
 ) {
     fun setup(parts: Parts?): Setup? = model?.let {
         val base = Setup(it, parts)
@@ -37,7 +37,8 @@ val demoBoard = Profile(DEMO, "Mini X", BoardModel.MiniX)
 @Serializable
 data class Garage(
     val boards: List<Profile> = emptyList(), val selected: String? = null,
-    val kits: List<Kit> = emptyList(), val metric: Boolean? = null, val routes: Boolean = false
+    val kits: List<Kit> = emptyList(), val metric: Boolean? = null, val routes: Boolean = false,
+    val agreement: Agreement? = null, val declined: Boolean = false
 ) {
     val board get() = boards.find { it.id == selected }
     val kit get() = kits.find { it.id == board?.kit }

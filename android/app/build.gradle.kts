@@ -8,6 +8,7 @@ plugins {
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 android {
+    sourceSets.getByName("main").assets.srcDir("../../shared/legal")
     sourceSets.getByName("test").resources.srcDir("../../shared/vectors")
     namespace = "app.coastal.android"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -25,7 +26,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {

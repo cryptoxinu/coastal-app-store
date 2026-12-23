@@ -1,0 +1,90 @@
+package app.coastal.android
+
+import android.app.Application
+import app.coastal.core.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class ConsentTest {
+    private val context get() = RuntimeEnvironment.getApplication()
+    private val policies by lazy { Policies.load(context) }
+
+    @Test fun bundleIsPinnedAndEveryRouteChecksMaterialChanges() {
+        val pinned = mapOf(
+            "terms" to ("draft-1" to "42a619626e5790711660ae82d1d1c383baa99ca99b9dcff41b4c45ca094741ec"),
+            "safety" to ("draft-1" to "b2afda1b8b36d8d7a12d42583cb26719af62c935ecba095d82c5ae442bb05869"),
+            "privacy" to ("draft-1" to "58f4b0ab845ad4e21a958134ba06fee266ea535ed7bcae1aacad398606353ca0"),
+            "health-data" to ("draft-1" to "2a0617ba9d759ce43c72937743a25a610fba459a15f7a9c2385b3d5a915dc92a"),
+            "notices" to ("draft-1" to "61b7ae114c10938848340b77fd01eaabba1f7153c2d63df66e76d6c5c09f850e")
+        )
+        val agreement = policies.record(1, true, true)
+        assertEquals(pinned, agreement.documents.associate { it.id to (it.version to it.sha256) })
+        val altered = agreement.copy(documents = agreement.documents.map {
+            if (it.id == "terms") it.copy(version = "old") else it
+        })
+        for (entry in Entry.entries) {
+            assertEquals(entry == Entry.Finish, policies.allowed(entry, null))
+            assertEquals(entry == Entry.Finish, policies.allowed(entry, altered))
+            assertTrue(policies.allowed(entry, agreement))
+        }
+        assertFalse(policies.allowed(Entry.Start, agreement.copy(documents = agreement.documents.map {
+            if (it.id == "safety") it.copy(sha256 = "changed") else it
+        })))
+        assertTrue(policies.allowed(Entry.Connect, agreement.copy(documents =
+            agreement.documents.filter { it.requiresAgreement })))
+    }
+
+    @Test fun exportAndErasureIncludeRoutesAndProtectHardwareIdentifiers() = runBlocking {
+        withTimeout(20000) {
+            val storage = Storage(context)
+            val kit = Kit("Garden", Parts(86, 55), Wheel.Blue)
+            val board = demoBoard.copy(id = "radio-address", identity = Identity(BoardModel.MiniX, 3,
+                listOf(1), listOf(1,2,3), listOf(12345678)), last = LastReading(1, 80, 2, null, 2, 87654321L))
+            val garage = Garage(agreement = policies.record(1, true, true)).save(kit).save(board)
+            storage.save(garage)
+            val ride = Ride(board.id, garage.setup!!, 0, 0, 80, 87654321L, emptyList())
+            storage.checkpoint(ride, false)
+            storage.journal.append(Point(ride.id, 1, 0.0, 0.0, 0))
+            val export = storage.export(garage)
+            for (value in listOf("radio-address", "12345678", "87654321", "motorId", "packId"))
+                assertFalse(export.contains(value))
+            for (value in listOf("Garden", "agreement", "latitude", "Mini X")) assertTrue(export.contains(value))
+            storage.erase(false)
+            assertTrue(storage.rides.first().isEmpty())
+            assertEquals(garage, storage.garage.first())
+            val photo = File(context.noBackupFilesDir, "photo.jpg").apply { writeText("photo") }
+            val cache = File(context.cacheDir, "copy.gpx").apply { writeText("cache") }
+            val backup = context.getDatabasePath("coastal.db.damaged-copy").apply { writeText("bad") }
+            storage.erase(true)
+            assertEquals(Garage(), storage.garage.first())
+            assertTrue(storage.preferences.data.first().asMap().isEmpty())
+            assertFalse(listOf(photo, cache, backup).any { it.exists() })
+            storage.checkpoint(ride, false)
+            assertEquals(ride, storage.rides.first().single())
+        }
+    }
+
+    @Test fun launchRemovesExportsAndOnlyExpiredBackups() = runBlocking {
+        val storage = Storage(context)
+        val stale = context.getDatabasePath("coastal.db.damaged-expired")
+        stale.parentFile!!.mkdirs()
+        stale.writeText("expired")
+        stale.setLastModified(1)
+        val recent = context.getDatabasePath("coastal.db.damaged-current").apply { writeText("current") }
+        val copy = File(context.cacheDir, "exports/test.gpx").apply { parentFile!!.mkdirs(); writeText("route") }
+        storage.cleanup()
+        assertFalse(copy.exists())
+        assertFalse(stale.exists())
+        assertTrue(recent.exists())
+    }
+}

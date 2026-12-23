@@ -12,7 +12,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.*
 import app.coastal.core.Ride
 import kotlinx.coroutines.flow.*
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 private val key = stringPreferencesKey("garage")
 private val codec = Json { ignoreUnknownKeys = true }
@@ -49,13 +51,18 @@ abstract class RideDatabase : RoomDatabase() {
     abstract fun journal(): Journal
 }
 
+@Serializable
+private data class Export(val garage: Garage, val rides: List<Ride>, val routes: List<Point>)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class Storage(private val context: Context) {
     internal val preferences = PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("coastal") }
     val error = MutableStateFlow<String?>(null)
-    private val db = Room.databaseBuilder(context, RideDatabase::class.java, "coastal.db")
+    private fun open() = Room.databaseBuilder(context, RideDatabase::class.java, "coastal.db")
         .openHelperFactory(SafeDatabase { error.value = "The rides database was damaged. We kept a copy and started a new one." })
         .build()
-    val journal = db.journal()
+    private val database = MutableStateFlow(open())
+    val journal get() = database.value.journal()
     val garage = preferences.data.map { prefs ->
         val raw = prefs[key] ?: return@map Garage()
         try {
@@ -72,7 +79,7 @@ class Storage(private val context: Context) {
         }
     }.catch { report("Couldn’t open your garage.", it) }
 
-    val rides = journal.history().map { rows ->
+    val rides = database.flatMapLatest { it.journal().history() }.map { rows ->
         val readable = rows.mapNotNull { row ->
             try { row.ride() } catch (e: IllegalArgumentException) {
                 Log.w("Coastal", "Unreadable ride (${e.javaClass.simpleName})")
@@ -82,7 +89,7 @@ class Storage(private val context: Context) {
         val missing = rows.size - readable.size
         if (missing > 0) error.value = "Couldn’t read $missing saved " + if (missing == 1) "ride." else "rides."
         readable
-    }.catch { report("Couldn’t open your rides.", it) }
+    }.flowOn(Dispatchers.IO).catch { report("Couldn’t open your rides.", it) }
 
     fun report(message: String, cause: Throwable) {
         Log.e("Coastal", "$message (${cause.javaClass.simpleName})")
@@ -108,4 +115,56 @@ class Storage(private val context: Context) {
     suspend fun checkpoint(ride: Ride, recording: Boolean) {
         journal.checkpoint(SavedRide(ride.id, ride.start, codec.encodeToString(ride), recording))
     }
+
+    suspend fun export(garage: Garage): String = withContext(Dispatchers.IO) {
+        val aliases = mutableMapOf<String, String>()
+        fun alias(id: String) = aliases.getOrPut(id) { if (id == DEMO) DEMO else "board-${aliases.size + 1}" }
+        val safe = garage.copy(boards = garage.boards.map {
+            it.copy(id = alias(it.id), identity = null, last = it.last?.copy(packId = null), photo = null)
+        }, selected = garage.selected?.let(::alias))
+        val history = rides.first().map { it.copy(board = alias(it.board), packId = null) }
+        val points = history.flatMap { journal.route(it.id).first() }
+        Json { prettyPrint = true; encodeDefaults = true; explicitNulls = false }
+            .encodeToString(Export(safe, history, points))
+    }
+
+    private fun remove(file: File) {
+        if (file.exists()) check(file.deleteRecursively()) { "Local copy could not be removed" }
+    }
+
+    private fun removeBackups(before: Long) {
+        val folder = context.getDatabasePath("coastal.db").parentFile ?: return
+        folder.listFiles().orEmpty().filter { it.name.startsWith("coastal.db.damaged-") &&
+            it.lastModified() <= before }.forEach(::remove)
+    }
+
+    suspend fun cleanup() = withContext(Dispatchers.IO) {
+        val cutoff = System.currentTimeMillis() - 30L * 86400000
+        remove(File(context.cacheDir, "exports"))
+        removeBackups(cutoff)
+        preferences.edit { prefs ->
+            for (key in prefs.asMap().keys) {
+                if (key.name.startsWith("damaged-garage-") &&
+                    (key.name.substringAfterLast('-').toLongOrNull() ?: Long.MAX_VALUE) <= cutoff)
+                    prefs.remove(stringPreferencesKey(key.name))
+            }
+        }
+    }
+
+    suspend fun erase(everything: Boolean) = withContext(Dispatchers.IO) {
+        val old = database.value
+        old.clearAllTables()
+        if (everything) {
+            old.close()
+            try {
+                val db = context.getDatabasePath("coastal.db")
+                check(context.deleteDatabase(db.name) || !db.exists())
+            } finally { database.value = open() }
+            preferences.edit { it.clear() }
+            removeBackups(Long.MAX_VALUE)
+            context.noBackupFilesDir.listFiles().orEmpty().filter { it.extension == "jpg" }.forEach(::remove)
+            context.cacheDir.listFiles().orEmpty().forEach(::remove)
+        } else remove(File(context.cacheDir, "exports"))
+    }
+
 }
