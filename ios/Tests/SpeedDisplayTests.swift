@@ -192,7 +192,7 @@ extension SpeedDisplayTests {
         let probe = LocationProbe()
         let gps = RideGPS { probe }
         let session = BoardSession(defaults: defaults, gps: gps)
-        session.weather = StartWeather.Source(forecast: BestForecast([ColdForecast()]), fix: { nil })
+        session.weather = StartWeather.Source(forecast: BestForecast([ColdForecast()], deadline: .seconds(60)), fix: { nil })
         session.prefs.useGPS = true
         session.simulateConnection(board: .demo, id: UUID())
         session.beginRide()

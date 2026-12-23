@@ -77,7 +77,7 @@ struct RegionPack: Sendable, Identifiable {
     }()
 
     static let bundled = RegionPack(
-        skating: Skating(allowed: true, notice: "New York City says electric skateboards aren't legal to ride here. Walk or take transit instead."),
+        skating: Skating(allowed: true, notice: "Skating directions are for information only. New York City says electric skateboards aren't legal to ride here. Whether you ride is your decision."),
         id: "nyc", name: "New York", latitude: 40.49...40.92, longitude: -74.26 ... -73.69,
         timeZone: TimeZone(identifier: "America/New_York")!, transitParts: [.bus: "bus", .subway: "subway"],
         streets: "PlanStreets", elevation: "PlanElevation", bridges: riverCrossings,

@@ -233,7 +233,7 @@ final class RoadQualityTests: XCTestCase {
 
     func testBoardReusesPlansRecentForecastWithoutFetching() async throws {
         let rainy = hours { if $0 == 0 { $1.chance = 0.8 } }
-        let forecast = BestForecast([Fixed(hours: rainy)])
+        let forecast = BestForecast([Fixed(hours: rainy)], deadline: .seconds(60))
         let here = TripFix(spot: Spot(lat: 40.705, lon: -74), accuracy: 30, time: now.addingTimeInterval(540))
         let empty = await StartWeather.check(fetch: false, forecast: forecast, at: now, fix: here)
         XCTAssertNil(empty, "Nothing fetched yet, and fetching isn't allowed")
@@ -251,7 +251,7 @@ final class RoadQualityTests: XCTestCase {
     /// M12: Board's note needs a recent fix near the rider. No fix, or an old one, gives no note and no request.
     func testBoardNeedsARecentFixNearTheRider() async throws {
         let rainy = hours { if $0 == 0 { $1.chance = 0.8 } }
-        let forecast = BestForecast([Fixed(hours: rainy)])
+        let forecast = BestForecast([Fixed(hours: rainy)], deadline: .seconds(60))
         _ = try await forecast.hours(at: a, around: now)
         let later = now.addingTimeInterval(600)
         let noFix = await StartWeather.check(fetch: true, forecast: forecast, at: later, fix: nil)

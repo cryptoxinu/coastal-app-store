@@ -249,7 +249,7 @@ final class PlanEnergyTests: XCTestCase {
         session.preview()
         let here = TripFix(spot: home, accuracy: 20, time: .now)
         func fetched(_ weather: Weather) async throws -> BestForecast {
-            let forecast = BestForecast([weather])
+            let forecast = BestForecast([weather], deadline: .seconds(60))
             _ = try await forecast.hours(at: home, around: .now)
             return forecast
         }
@@ -292,7 +292,7 @@ final class PlanEnergyTests: XCTestCase {
                 return (observed + later, WeatherCredit(name: "Test", page: URL(string: "https://example.com")!))
             }
         }
-        let forecast = BestForecast([Station()])
+        let forecast = BestForecast([Station()], deadline: .seconds(60))
         _ = try await forecast.hours(at: home, around: .now)
         let session = BoardSession(defaults: try store())
         session.preview()

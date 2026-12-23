@@ -39,11 +39,11 @@
     {
       "id": "notices",
       "title": "Notices and Credits",
-      "version": "draft-3",
+      "version": "draft-4",
       "effectiveDate": "2026-12-23",
-      "sha256": "9c4fa82929d93ae22f1758d8934ba050f039bb5a0e25a3661055999df5109f78",
+      "sha256": "89105ca282e0b94032e72c5a2d3356329b90017116647dd91bf0f18ecc66adf0",
       "requiresAgreement": false,
-      "changes": "Says that live Bay Area train times may be late or wrong."
+      "changes": "Says that skating directions in New York City are for information only."
     }
   ]
 }

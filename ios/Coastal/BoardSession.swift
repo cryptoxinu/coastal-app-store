@@ -1505,10 +1505,18 @@ final class BoardSession: NSObject {
         evaluateLink(at: clock())
     }
 
+    /// The app under test can open real Bluetooth on its own when the simulator is slow. A simulated board replaces it.
+    private func leaveRadio() {
+        precondition(peripheral == nil, "A real board is connected")
+        manager?.delegate = nil
+        manager = nil
+        phase = .idle
+    }
+
     /// `saved` uses a record from an earlier link, if there is one, exactly like a real connection.
     /// `silent` fields are offered by the controller but never answer.
     func simulateConnection(board: Snapshot, id: UUID, silent: Set<Field> = []) {
-        precondition(state == .offline && manager == nil)
+        leaveRadio()
         firstConnection = isNewBoard(id)
         savedID = id
         linkBoard = id
@@ -1521,7 +1529,7 @@ final class BoardSession: NSObject {
 
     /// A saved, trusted board without a radio.
     func simulateSavedBoard(_ id: UUID, lostPairing: Bool = false) {
-        precondition(state == .offline && manager == nil)
+        leaveRadio()
         savedID = id
         prefs.controllerRecords[id.uuidString] = ControllerRecord(.demo)
         guard lostPairing else { return }
@@ -1531,7 +1539,7 @@ final class BoardSession: NSObject {
 
     /// The saved board is out of range, so the request stays pending.
     func simulateLooking() {
-        precondition(state == .offline && manager == nil)
+        leaveRadio()
         if savedID == nil { savedID = UUID() }
         phase = .connecting(deadline: nil)
     }

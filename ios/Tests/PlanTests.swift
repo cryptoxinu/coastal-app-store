@@ -448,10 +448,10 @@ final class PlanWeatherTests: XCTestCase {
 
     func testForecastFallsBack() async throws {
         let spot = Spot(lat: 40.7, lon: -74)
-        let credit = try await BestForecast([Source(name: nil), Source(name: "B")]).hours(at: spot, around: start).1
+        let credit = try await BestForecast([Source(name: nil), Source(name: "B")], deadline: .seconds(60)).hours(at: spot, around: start).1
         XCTAssertEqual(credit.name, "B")
         do {
-            _ = try await BestForecast([Source(name: nil)]).hours(at: spot, around: start)
+            _ = try await BestForecast([Source(name: nil)], deadline: .seconds(60)).hours(at: spot, around: start)
             XCTFail("Expected an error")
         } catch {}
     }

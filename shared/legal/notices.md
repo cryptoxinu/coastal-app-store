@@ -6,7 +6,7 @@ Coastal is an independent app for select Boosted skateboards. It is not affiliat
 
 ## Where you can ride
 
-**New York City.** New York City says electric skateboards are not legal to ride there. Walk or take transit instead, and check with the MTA before you bring your board.
+**New York City.** New York City says electric skateboards are not legal to ride there. Skating directions there are for information only and don't mean that you may ride. Whether you ride is your decision. Check with the MTA before you bring your board.
 
 **California, including San Francisco.** California restricts electric skateboards. Boards that can go faster than 20 mph, or that average 1,000 watts or more, don't qualify for its street rules. Many Boosted boards may not qualify. We can't check your board or your route.
 
