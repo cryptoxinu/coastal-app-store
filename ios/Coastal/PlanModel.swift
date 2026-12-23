@@ -2,7 +2,7 @@ import CoreLocation
 import MapKit
 import Observation
 
-struct PlanPlace: Equatable, Sendable {
+struct PlanPlace: Codable, Equatable, Sendable {
     let name: String
     let spot: Spot
     var isHere = false
@@ -207,13 +207,13 @@ final class PlanSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegate
     private(set) var results: [MKLocalSearchCompletion] = []
     private(set) var failed = false
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
-    static let region = MKCoordinateRegion(center: .init(latitude: 40.73, longitude: -73.95),
+    private(set) var region = MKCoordinateRegion(center: .init(latitude: 40.73, longitude: -73.95),
                                            span: .init(latitudeDelta: 0.45, longitudeDelta: 0.5))
 
     override init() {
         super.init()
         completer.delegate = self
-        completer.region = Self.region
+        completer.region = region
         completer.resultTypes = [.address, .pointOfInterest]
     }
 
@@ -229,7 +229,7 @@ final class PlanSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegate
         failed = (error as? MKError)?.code != .placemarkNotFound
     }
 
-    static func resolve(_ request: MKLocalSearch.Request) async throws -> PlanPlace? {
+    func resolve(_ request: MKLocalSearch.Request) async throws -> PlanPlace? {
         request.region = region
         guard let item = try await MKLocalSearch(request: request).start().mapItems.first else { return nil }
         let point = item.placemark.coordinate
@@ -824,6 +824,7 @@ final class PlanModel {
     @ObservationIgnored private var dataUpdates = 0
     private(set) var phase = Phase.empty
     private(set) var plan: TripPlan?
+    private(set) var recent: [PlanPlace]
     private(set) var destination: PlanPlace?
     private(set) var origin: PlanPlace?
     var selected: String?
@@ -861,6 +862,9 @@ final class PlanModel {
         self.comparisons = comparisons
         self.planner = planner
         self.defaults = defaults
+        recent = Self.read([PlanPlace].self, "plan.recent", defaults)?.filter {
+            !$0.isHere && CLLocationCoordinate2DIsValid($0.spot.coordinate)
+        } ?? []
         checks = TripCheckStore.all(in: defaults)
         promise = Self.read(TripPromise.self, "plan.promise", defaults)
 
@@ -910,8 +914,22 @@ final class PlanModel {
             resolving = false
             done(problem)
             guard let place else { return }
-            if asStart { start(from: place) } else { go(to: place) }
+            pick(place, asStart: asStart)
         }
+    }
+
+    /// Only places the rider chose. Never keep a GPS fix in history.
+    func pick(_ place: PlanPlace, asStart: Bool) {
+        if !place.isHere {
+            recent = [place] + recent.filter { $0.spot != place.spot }.prefix(7)
+            write(recent, "plan.recent")
+        }
+        if asStart { start(from: place) } else { go(to: place) }
+    }
+
+    func clearRecent() {
+        recent = []
+        defaults.removeObject(forKey: "plan.recent")
     }
 
     func cancelSearch() {

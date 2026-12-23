@@ -7,8 +7,10 @@ struct PlanView: View {
     let model: PlanModel
     @Environment(TripSession.self) private var trips
     @State private var starting: TripStart?
-    @State private var query = ""
-    @State private var choosingStart = false
+    private enum Field: String, Identifiable { case from = "From", to = "To"; var id: String { rawValue } }
+    @State private var fromQuery = ""
+    @State private var toQuery = ""
+    @State private var choosingPoint: Field?
     @State private var editingBattery = false
     @State private var showStreets = true
     @State private var showLegend = false
@@ -18,7 +20,7 @@ struct PlanView: View {
     @State private var recenter = 0
     @State private var handoff = PlanHandoff(opener: PlanMaps.forLaunch)
     @GestureState private var drag: CGFloat = 0
-    @FocusState private var searching: Bool
+    @FocusState private var editing: Field?
     @Namespace private var modeSpace
     @Environment(\.scenePhase) private var scene
     @Environment(\.openURL) private var openURL
@@ -34,7 +36,8 @@ struct PlanView: View {
         PlanRider(session, saved: model.savedCharge(boardKey ?? "none"), timing: model.timing(for: checkBoard))
     }
     private var motion: Animation? { reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84) }
-    private var isSearching: Bool { searching || !query.isEmpty }
+    private var isSearching: Bool { editing != nil }
+    private var query: String { editing == .from ? fromQuery : toQuery }
     private var refreshing: Bool { Self.refreshes(visible: visible, active: scene == .active, plan: model.plan != nil, guiding: trips.guide != nil) }
 
     /// Plan fetches live times only while it is on screen with a plan, the app is in front, and no trip runs: a trip
@@ -46,7 +49,7 @@ struct PlanView: View {
     var body: some View {
         GeometryReader { space in
             ZStack(alignment: .bottom) {
-                PlanMap(streets: model.data?.streets, showStreets: showStreets, option: model.option,
+                PlanMap(region: model.search.region, streets: model.data?.streets, showStreets: showStreets, option: model.option,
                         origin: model.origin, destination: model.destination, bottom: restingHeight(space.size.height),
                         recenter: recenter)
                     .ignoresSafeArea()
@@ -126,6 +129,11 @@ struct PlanView: View {
                 withAnimation(motion) { model.update(current) }
             }
         }
+        .sheet(item: $choosingPoint) { field in
+            PlanPointPicker(from: field == .from, region: model.search.region) { place in
+                model.pick(place, asStart: field == .from)
+            }
+        }
         .sheet(isPresented: $showLegend) { legend }
         .tripChooser($starting)
     }
@@ -138,51 +146,87 @@ struct PlanView: View {
     // MARK: Search
 
     private var searchBar: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet).accessibilityHidden(true)
-                .dynamicTypeSize(...Self.chromeGlyphs)
-            TextField("Destination", text: $query, prompt: prompt)
-                .focused($searching).submitLabel(.search).autocorrectionDisabled()
-                .onSubmit { submit() }
-                .onChange(of: query) { _, text in searchProblem = nil; model.search.update(text) }
+        HStack(spacing: 4) {
+            VStack(spacing: 0) {
+                field(.from, $fromQuery, model.origin)
+                Divider()
+                field(.to, $toQuery, model.destination)
+            }
             if model.resolving { ProgressView() }
-            if searching || !query.isEmpty || model.destination != nil {
-                Button {
-                    model.cancelSearch()
-                    if !searching && query.isEmpty { model.clear() }
-                    endSearch()
-                } label: {
-                    Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44)
+            if isSearching {
+                Button { endSearch() } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Cancel search")
+            } else {
+                VStack(spacing: 0) {
+                    Button { model.swap() } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Swap places")
+                        .disabled(model.origin == nil && model.destination == nil)
+                    if model.destination != nil || model.origin != nil {
+                        Button { model.clear() } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Clear destination")
+                    }
                 }
-                    .foregroundStyle(Color.quiet).layoutPriority(1).accessibilityShowsLargeContentViewer()
-                    .accessibilityLabel(searching || !query.isEmpty ? "Cancel search" : "Clear destination")
             }
         }
-        .padding(.leading, 14).frame(minHeight: 50)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(.white.opacity(0.08)))
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .font(.body).buttonStyle(.plain)
+        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 4)
+        .background(Color.surface, in: .rect(cornerRadius: 22))
+        .padding(.horizontal, 20).padding(.vertical, 8)
+        .onChange(of: editing) { old, new in
+            model.cancelSearch()
+            searchProblem = nil
+            if old == .from { fromQuery = "" }
+            if old == .to { toQuery = "" }
+            model.search.update(new == nil ? "" : query)
+        }
+        .onChange(of: query) { _, text in
+            model.cancelSearch()
+            searchProblem = nil
+            model.search.update(text)
+        }
     }
 
-    private var prompt: Text {
-        if choosingStart { return Text("Start from") }
-        guard let name = model.destination?.name, !searching else { return Text("Where to?") }
-        return Text(name).foregroundStyle(.white)
+    private func field(_ field: Field, _ text: Binding<String>, _ place: PlanPlace?) -> some View {
+        HStack(spacing: 8) {
+            Text(field.rawValue).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
+                .fixedSize().accessibilityHidden(true)
+            let hint = field == .from && model.locationAllowed && model.destination?.isHere != true ? "My location" : "Choose place"
+            TextField(field.rawValue, text: text, prompt: Text(editing == field ? "Search" : place?.name ?? hint)
+                .foregroundStyle(place == nil || editing == field ? Color.quiet : .primary))
+                .focused($editing, equals: field).submitLabel(.search).autocorrectionDisabled()
+                .accessibilityIdentifier("plan" + field.rawValue)
+                .accessibilityValue(editing == field ? text.wrappedValue : place?.name ?? hint)
+                .onSubmit { submit() }
+        }.frame(minHeight: 44)
     }
 
     private func endSearch() {
-        query = ""
-        searching = false
-        choosingStart = false
+        model.cancelSearch()
+        editing = nil
+        fromQuery = ""
+        toQuery = ""
         searchProblem = nil
     }
 
     private var suggestions: some View {
         List {
-            if choosingStart {
-                Button { endSearch(); model.useMyLocation() } label: { Label("My location", systemImage: "location") }
-                    .listRowBackground(Color.surface)
+            if let field = editing, query.isEmpty {
+                if model.locationAllowed {
+                    Button { endSearch(); model.useMyLocation(asStart: field == .from) } label: {
+                        Label("My location", systemImage: "location")
+                    }.listRowBackground(Color.surface)
+                }
+                Button { endSearch(); choosingPoint = field } label: {
+                    Label("Choose on map", systemImage: "mappin.and.ellipse")
+                }.listRowBackground(Color.surface)
+                if !model.recent.isEmpty {
+                    Section("Recent places") {
+                        ForEach(model.recent, id: \.spot) { place in
+                            Button(place.name) { endSearch(); model.pick(place, asStart: field == .from) }
+                        }
+                        Button("Clear recent places") { model.clearRecent() }
+                    }.listRowBackground(Color.surface)
+                }
             }
             if let searchProblem { Text(searchProblem).foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
             else if model.search.failed { Text("Search isn’t available. Check your connection.").foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
@@ -195,7 +239,7 @@ struct PlanView: View {
                 }.listRowBackground(Color.surface)
             }
         }
-        .buttonStyle(.plain).scrollContentBackground(.hidden).scrollDismissesKeyboard(.immediately)
+        .buttonStyle(.plain).scrollContentBackground(.hidden).scrollDismissesKeyboard(.never)
         .accessibilityIdentifier("planSuggestions")
     }
 
@@ -208,7 +252,8 @@ struct PlanView: View {
 
     private func pick(_ request: MKLocalSearch.Request) {
         guard !model.resolving else { return }
-        model.choose(asStart: choosingStart, find: { try await PlanSearch.resolve(request) }) { problem in
+        guard let editing else { return }
+        model.choose(asStart: editing == .from, find: { try await model.search.resolve(request) }) { problem in
             if let problem { searchProblem = problem } else { endSearch() }
         }
     }
@@ -268,7 +313,7 @@ struct PlanView: View {
     private func restingHeight(_ height: CGFloat) -> CGFloat { model.plan == nil ? 190 : min(height * 0.6, 470) }
 
     private func panel(_ height: CGFloat) -> some View {
-        let low = restingHeight(height), high = height - 70
+        let low = restingHeight(height), high = max(0, height - (typeSize.isAccessibilitySize ? 172 : 116))
         let base = expanded && model.plan != nil ? high : low
         return VStack(spacing: 0) {
             let grip = Capsule().fill(.white.opacity(0.25)).frame(width: 38, height: 5).frame(maxWidth: .infinity, minHeight: 26)

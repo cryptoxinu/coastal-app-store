@@ -49,6 +49,7 @@ enum LineColor {
 
 /// MKMapView draws each street type as one MKMultiPolyline, which SwiftUI’s Map can’t do.
 struct PlanMap: UIViewRepresentable {
+    let region: MKCoordinateRegion
     let streets: StreetMap?
     let showStreets: Bool
     let option: TripOption?
@@ -171,7 +172,7 @@ struct PlanMap: UIViewRepresentable {
         map.preferredConfiguration = style
         map.isPitchEnabled = false
         map.showsCompass = false
-        map.region = PlanSearch.region
+        map.region = region
         return map
     }
 

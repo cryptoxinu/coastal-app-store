@@ -65,6 +65,39 @@ final class PlanLocationTests: XCTestCase {
         }
     }
 
+    func testDestinationFirstWithoutPermissionAndSwap() {
+        manager.allowed = false
+        let model = model()
+        model.pick(end, asStart: false)
+        XCTAssertNil(model.origin)
+        XCTAssertEqual(model.locator.state, .idle)
+        XCTAssertEqual(model.phase, .empty)
+        model.pick(start, asStart: true)
+        XCTAssertEqual(model.phase, .planning)
+        model.swap()
+        XCTAssertEqual(model.origin, end)
+        XCTAssertEqual(model.destination, start)
+        model.clear()
+        model.pick(end, asStart: true)
+        XCTAssertEqual(model.recent, [end, start])
+        model.clearRecent()
+        XCTAssertTrue(model.recent.isEmpty)
+    }
+
+    func testMyLocationCanBeTheDestination() {
+        let model = model()
+        model.useMyLocation(asStart: false)
+        model.locator.locationManager(manager, didUpdateLocations: [CLLocation(latitude: end.spot.lat, longitude: end.spot.lon)])
+        model.locationChanged()
+        XCTAssertNil(model.origin)
+        XCTAssertEqual(model.destination?.isHere, true)
+        model.start(from: start)
+        XCTAssertEqual(model.phase, .planning)
+        model.swap()
+        XCTAssertEqual(model.origin?.isHere, true)
+        XCTAssertTrue(model.recent.isEmpty)
+    }
+
     func testSilentRequestTimesOut() async {
         let locator = PlanLocator(timeout: .zero, makeManager: { self.manager })
         locator.find()
