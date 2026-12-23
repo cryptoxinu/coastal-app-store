@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Deliberately decode only portable rider data. No pairing, controls, consent or phone settings.
 struct BackupImport: Sendable {
     static let byteLimit = 64 * 1024 * 1024
-    enum Problem: Error { case invalid, changed, occupied }
+    enum Problem: Error { case invalid, changed }
 
     private struct File: Decodable {
         let version: Int
@@ -138,10 +138,11 @@ struct BackupImport: Sendable {
         }
         guard prefs.valid else { throw Problem.invalid }
 
-        // No existing attachment can be overwritten, including an orphan after a crash.
+        // A file already here stays as it is. It can outlive its ride when the ride list was damaged or an import was cut
+        // short, and it mustn't stop the ride from coming back.
         var created: [URL] = []
         func save(_ url: URL, write: () throws -> Void) throws {
-            guard !FileManager.default.fileExists(atPath: url.path) else { throw Problem.occupied }
+            guard !FileManager.default.fileExists(atPath: url.path) else { return }
             created.append(url)
             try write()
         }

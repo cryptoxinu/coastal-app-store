@@ -56,6 +56,17 @@ class RecordingTest {
         } finally { controller.destroy() }
     }
 
+    @Test fun lapsedLocationAccessIsReportedWhenRoutesAreOn() {
+        val controller = Robolectric.buildService(RideService::class.java).create()
+        try {
+            open()
+            app.garage.value = app.garage.value!!.copy(routes = true)
+            controller.get().onStartCommand(Intent(), 0, 1)
+            assertNotNull(app.active.value)
+            assertTrue(app.storage.error.value.orEmpty().contains("without a route"))
+        } finally { controller.destroy() }
+    }
+
     @Test fun destroyingServiceEndsRecordingAndReleasesLock() {
         val controller = Robolectric.buildService(RideService::class.java).create()
         val lock = try {

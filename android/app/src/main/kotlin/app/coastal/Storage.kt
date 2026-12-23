@@ -3,9 +3,12 @@ package app.coastal.android
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -57,8 +60,13 @@ private data class Export(val garage: Garage, val rides: List<Ride>, val routes:
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class Storage(private val context: Context) {
-    internal val preferences = PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("coastal") }
     val error = MutableStateFlow<String?>(null)
+    private val settings = context.preferencesDataStoreFile("coastal")
+    internal val preferences = PreferenceDataStoreFactory.create(corruptionHandler = ReplaceFileCorruptionHandler {
+        settings.copyTo(File(settings.path + ".damaged-" + UUID.randomUUID()))
+        error.value = "Your settings were damaged. We kept a copy and opened an empty garage. Your rides are still here."
+        emptyPreferences()
+    }) { settings }
     private fun open() = Room.databaseBuilder(context, RideDatabase::class.java, "coastal.db")
         .openHelperFactory(SafeDatabase { error.value = "The rides database was damaged. We kept a copy and started a new one." })
         .build()
@@ -117,6 +125,12 @@ class Storage(private val context: Context) {
         journal.checkpoint(SavedRide(ride.id, ride.start, codec.encodeToString(ride), recording))
     }
 
+    /// A route shared from this ride goes with it.
+    suspend fun delete(id: String) = withContext(Dispatchers.IO) {
+        journal.delete(id)
+        remove(File(context.cacheDir, "exports"))
+    }
+
     suspend fun export(garage: Garage): String = withContext(Dispatchers.IO) {
         val aliases = mutableMapOf<String, String>()
         fun alias(id: String) = aliases.getOrPut(id) { if (id == DEMO) DEMO else "board-${aliases.size + 1}" }
@@ -134,9 +148,10 @@ class Storage(private val context: Context) {
     }
 
     private fun removeBackups(before: Long) {
-        val folder = context.getDatabasePath("coastal.db").parentFile ?: return
-        folder.listFiles().orEmpty().filter { it.name.startsWith("coastal.db.damaged-") &&
-            it.lastModified() <= before }.forEach(::remove)
+        for (live in listOf(context.getDatabasePath("coastal.db"), settings)) {
+            live.parentFile?.listFiles().orEmpty().filter { it.name.startsWith(live.name + ".damaged-") &&
+                it.lastModified() <= before }.forEach(::remove)
+        }
     }
 
     suspend fun cleanup() = withContext(Dispatchers.IO) {

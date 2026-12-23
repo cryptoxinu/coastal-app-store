@@ -117,10 +117,8 @@ extension BoardSession {
     /// payload that arrives during the demo waits until the rider's own rides are back. With
     /// "Show heart rate" off, nothing is added, whatever the Watch sent before it heard.
     func receiveHeartRate(_ payload: WatchHeartRate?, store: RouteStore = .shared) {
-        guard demo || prefs.watchLayout.showsHeartRate else {
-            forgetHeartRate(store: store)
-            return
-        }
+        // Never deletes here: unreadable settings fall back to "off", which isn't the rider's choice.
+        guard demo || prefs.watchLayout.showsHeartRate else { return }
         var inbox = HeartRateInbox(store: store)
         guard payload != nil || !inbox.pending.isEmpty else { return }
         var rides = demo ? [] : prefs.rides

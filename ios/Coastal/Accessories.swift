@@ -383,7 +383,7 @@ struct BatteryLog: View {
                 }
                 ForEach(session.prefs.balanceNotes.filter { $0.source == session.source }) { item in
                     LabeledContent(item.date.formatted(date: .abbreviated, time: .shortened), value: "\(item.millivolts) mV")
-                        .swipeActions { Button("Delete", role: .destructive) { session.prefs.balanceNotes.removeAll { $0.id == item.id } } }
+                        .swipeActions(allowsFullSwipe: false) { Button("Delete", role: .destructive) { session.prefs.balanceNotes.removeAll { $0.id == item.id } } }
                 }
             } footer: { Text(Self.footer) }
         }.navigationTitle("Battery log").navigationBarTitleDisplayMode(.inline)

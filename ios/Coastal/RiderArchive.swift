@@ -116,7 +116,21 @@ struct RiderArchive: Encodable {
     let saveRoutes: Bool
     let reserveAlerts: Bool?
 
-    static func data(prefs: Preferences, recent: [PlanPlace], decision: RiderAccess.Decision? = nil, routes: RouteStore = .shared) throws -> Data {
+    struct Output {
+        let data: Data
+        /// Photos, routes, logs and heart rate files that couldn't be read. One of them never stops the export.
+        let leftOut: Int
+    }
+
+    static func data(prefs: Preferences, recent: [PlanPlace], decision: RiderAccess.Decision? = nil, routes: RouteStore = .shared) throws -> Output {
+        var leftOut = 0
+        func read<T>(_ load: () throws -> T?) -> T? {
+            do { return try load() } catch {
+                Logger(subsystem: "Coastal", category: "Privacy").error("Export left out a file, code \((error as NSError).code)")
+                leftOut += 1
+                return nil
+            }
+        }
         func boardID(_ source: String) -> UUID? {
             guard let key = source.split(separator: "/").first else { return nil }
             if key.hasPrefix("profile:"), let id = UUID(uuidString: String(key.dropFirst("profile:".count))) {
@@ -125,23 +139,26 @@ struct RiderArchive: Encodable {
             guard let id = UUID(uuidString: String(key)) else { return nil }
             return prefs.profiles.first { $0.peripheral == id }?.id
         }
-        let boards = try prefs.profiles.map { profile in
-            let photo = try profile.look.photoID.map { try Data(contentsOf: BoardPhoto.file($0)) }
+        let boards = prefs.profiles.map { profile in
+            // Phone backups leave photos out, so a restored iPhone can have the look without its picture.
+            let photo = profile.look.photoID.flatMap { id in read { try Data(contentsOf: BoardPhoto.file(id)) } }
+            let look = profile.look.photoID != nil && photo == nil ? BoardLook.stock : profile.look
             return Board(id: profile.id, name: profile.name, model: profile.model?.name,
                          reportedModel: profile.reported, modelOverride: profile.override,
                          activeSetup: profile.activeSetup, reservePercent: profile.reserve, calibration: profile.tuning,
-                         startingRange: profile.startingRange, look: profile.look, undersideFirst: profile.underneath,
+                         startingRange: profile.startingRange, look: look, undersideFirst: profile.underneath,
                          photoPNG: photo, mileage: prefs.mileage?[profile.peripheral?.uuidString ?? "profile:" + profile.id.uuidString])
         }
         let rides = try prefs.rides.map { ride in
             try Task.checkCancellation()
-            let route = try routes.load(ride.id)
-            let heart = try routes.loadHeartRate(ride.id) ?? ride.heartRate
+            let route = read { try routes.load(ride.id) }
+            let log = read { try routes.loadLog(ride.id) }
+            let heart = read { try routes.loadHeartRate(ride.id) } ?? ride.heartRate
             return Recording(id: ride.id, start: ride.start, end: ride.end, startTicks: ride.startTicks, ticks: ride.ticks,
                              clean: ride.clean, pack: ride.pack, gpsCheck: ride.gpsCheck, segments: ride.segments,
                              board: boardID(ride.source), trip: ride.tripID, setup: ride.setup, setupName: ride.setupName,
                              model: ride.setup.model?.name, summary: RideExport(ride), route: route?.points.map(Point.init),
-                             partialRoute: route?.partial, log: try routes.loadLog(ride.id),
+                             partialRoute: route?.partial, log: log,
                              heartRate: heart?.samples.map { Pulse(time: $0.time, bpm: $0.bpm) })
         }
         let notes = prefs.balanceNotes.map { Balance(board: boardID($0.source), date: $0.date, millivolts: $0.millivolts) }
@@ -166,18 +183,18 @@ struct RiderArchive: Encodable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(archive)
+        return Output(data: try encoder.encode(archive), leftOut: leftOut)
     }
 
     private static let folder = FileManager.default.temporaryDirectory.appending(path: "CoastalExport")
 
-    static func write(_ prefs: Preferences, decision: RiderAccess.Decision?) async throws -> URL {
-        let data = try data(prefs: prefs, recent: RecentPlaces.local.read(), decision: decision)
+    static func write(_ prefs: Preferences, decision: RiderAccess.Decision?) async throws -> (url: URL, leftOut: Int) {
+        let output = try data(prefs: prefs, recent: RecentPlaces.local.read(), decision: decision)
         try Task.checkCancellation()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appending(path: "Coastal-\(UUID()).json")
-        try data.write(to: url, options: [.atomic, .completeFileProtection])
-        return url
+        try output.data.write(to: url, options: [.atomic, .completeFileProtection])
+        return (url, output.leftOut)
     }
 
     static func cleanUp() {

@@ -128,7 +128,7 @@ private fun Home(app: Coastal) {
         if (app.permits(Entry.Connect) && app.allowed(ACCESS_FINE_LOCATION)) app.garage.value?.let { value -> app.save(value.copy(routes = true)) }
         else app.problem("Routes are off. You can record a ride without location.")
     }
-    val notifications = rememberLauncherForActivityResult(RequestPermission()) { app.startRide() }
+    val rideAccess = rememberLauncherForActivityResult(RequestMultiplePermissions()) { app.startRide() }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             try {
@@ -271,11 +271,15 @@ private fun Home(app: Coastal) {
                 }, ::back)
                 Screen.Board -> Dashboard(garage, live, rides, active, paused, ::edit, ::find,
                     { access(live.address ?: profile?.id) }, app::pair, {
+                        // "Only this time" ends with the app, so a rider with routes on is asked again.
+                        val missing = buildList {
+                            if (Build.VERSION.SDK_INT >= 33) add(POST_NOTIFICATIONS)
+                            if (garage.routes) { add(ACCESS_COARSE_LOCATION); add(ACCESS_FINE_LOCATION) }
+                        }.filterNot(app::allowed)
                         when {
                             active != null -> app.stopRide()
                             !app.permits(Entry.Start, true) -> Unit
-                            Build.VERSION.SDK_INT >= 33 && !app.allowed(POST_NOTIFICATIONS) && profile?.id != DEMO ->
-                                notifications.launch(POST_NOTIFICATIONS)
+                            missing.isNotEmpty() && profile?.id != DEMO -> rideAccess.launch(missing.toTypedArray())
                             else -> app.startRide()
                         }
                     }, {

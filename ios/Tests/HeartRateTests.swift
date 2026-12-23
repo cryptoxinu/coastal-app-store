@@ -265,6 +265,38 @@ final class HeartRateTests: XCTestCase {
         XCTAssertFalse(files(in: store).contains { $0.hasSuffix(RouteStore.heartRateSuffix) })
     }
 
+    @MainActor
+    func testUnreadableSettingsAndNotNowNeverDeleteSavedHeartRate() throws {
+        let (defaults, suite) = try defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = temporaryStore()
+        let session = BoardSession(defaults: defaults)
+        session.prefs.watchLayout.showsHeartRate = true
+        let ride = F.ride(start: .now.addingTimeInterval(-1200), seconds: 900)
+        session.prefs.rides = [ride]
+        session.receiveHeartRate(WatchHeartRate(rideStart: ride.start, trace: trace(from: ride.start, seconds: 900)),
+                                 store: store)
+        // Damaged settings come back as defaults, with heart rate off.
+        session.prefs.watchLayout = WatchDashboard()
+        session.receiveHeartRate(nil, store: store)
+        XCTAssertNotNil(try store.loadHeartRate(ride.id))
+
+        let health = HealthChoice(defaults: defaults, arguments: [])
+        health.onDisable = { session.forgetHeartRate(store: store) }
+        health.set(true)
+        // Someone else is riding, and they say "Not now".
+        health.set(nil)
+        health.set(false)
+        XCTAssertNotNil(try store.loadHeartRate(ride.id))
+        XCTAssertNotNil(session.prefs.rides[0].heartSummary)
+        XCTAssertFalse(HealthChoice(defaults: defaults, arguments: []).deletionDue, "The next launch leaves it alone too")
+
+        health.set(true)
+        health.set(false)
+        XCTAssertNil(try store.loadHeartRate(ride.id))
+        XCTAssertTrue(HealthChoice(defaults: defaults, arguments: []).deletionDue, "A locked phone gets another try")
+    }
+
     func testErasingHeartRateReportsAnUnreadableDirectory() throws {
         let store = try unwritableStore()
         XCTAssertFalse(store.deleteAllHeartRates())

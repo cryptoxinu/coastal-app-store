@@ -54,7 +54,7 @@ final class BackupTests: XCTestCase {
         XCTAssertTrue(reopened.writable.isEmpty)
     }
 
-    func testExportRoundTripKeepsFilesAndRefusesToReplaceAnExistingRoute() throws {
+    func testExportRoundTripKeepsAnExistingRouteAndStillAddsTheRide() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -78,24 +78,45 @@ final class BackupTests: XCTestCase {
         let log = RideLog(rideID: ride.id, start: start, board: [BoardSample(time: start, battery: 82)])
         try source.save(route)
         try source.save(log)
-        let exported = try RiderArchive.data(prefs: prefs, recent: [], routes: source)
+        let exported = try RiderArchive.data(prefs: prefs, recent: [], routes: source).data
         let backup = try BackupImport(data: exported)
         let session = BoardSession(defaults: defaults, ridesURL: root.appending(path: "Rides.json"))
         let preview = backup.preview(in: session.prefs)
         let existing = RideRoute(rideID: ride.id, start: start)
         try destination.save(existing)
-        XCTAssertThrowsError(try session.restore(backup, preview: preview, store: destination))
-        XCTAssertEqual(try destination.load(ride.id), existing)
-        XCTAssertTrue(session.prefs.rides.isEmpty)
-        destination.deleteRoute(ride.id)
+        // The ride list was damaged but this file survived. The ride must still come back.
         try session.restore(backup, preview: preview, store: destination)
-        XCTAssertEqual(try destination.load(ride.id)?.points, route.points)
+        XCTAssertEqual(try destination.load(ride.id), existing)
         XCTAssertEqual(try destination.loadLog(ride.id), log)
         XCTAssertEqual(session.prefs.rides.first?.id, ride.id)
         XCTAssertTrue(session.prefs.controllerRecords.isEmpty)
-        let roundTrip = try RiderArchive.data(prefs: session.prefs, recent: [], routes: destination)
+        let roundTrip = try RiderArchive.data(prefs: session.prefs, recent: [], routes: destination).data
         XCTAssertFalse(String(decoding: roundTrip, as: UTF8.self).contains(address.uuidString))
         XCTAssertTrue(try BackupImport(data: roundTrip).preview(in: session.prefs).empty)
+    }
+
+    func testExportLeavesOutUnreadableFilesAndCanStillBeImported() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let routes = RouteStore(directory: root.appending(path: "Routes"), thumbnails: root.appending(path: "Thumbs"))
+        var prefs = Preferences()
+        prefs.profile.reported = .miniX
+        // A photo that a phone backup didn't bring along.
+        prefs.profile.look = .photo(UUID())
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let ride = try XCTUnwrap(Ride(board: .demo, source: "profile:" + prefs.profile.id.uuidString, setup: prefs.setup, at: start))
+        prefs.rides = [ride]
+        try routes.save(RideLog(rideID: ride.id, start: start, board: [BoardSample(time: start, battery: 82)]))
+        try Data("broken".utf8).write(to: routes.url(for: ride.id))
+        let output = try RiderArchive.data(prefs: prefs, recent: [], routes: routes)
+        XCTAssertEqual(output.leftOut, 2)
+        let preview = try BackupImport(data: output.data).preview(in: Preferences())
+        XCTAssertEqual(preview.rides, 1)
+        XCTAssertEqual(preview.boards, 1)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: output.data) as? [String: Any])
+        let recording = try XCTUnwrap((json["rides"] as? [[String: Any]])?.first)
+        XCTAssertNil(recording["route"])
+        XCTAssertNotNil(recording["log"], "One broken file doesn't take the others with it")
     }
 
     func testOptionalPassiveHistoryIsCompatibleWithTheSameBackupVersion() throws {

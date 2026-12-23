@@ -138,7 +138,12 @@ struct PrivacyView: View {
                 guard !state.session.riderDataUnavailable, UIApplication.shared.isProtectedDataAvailable else { throw CocoaError(.fileReadNoPermission) }
                 let file = try await RiderArchive.write(prefs, decision: state.access.decision)
                 try Task.checkCancellation()
-                sharing = ExportFile(url: file)
+                status = switch file.leftOut {
+                case 0: nil
+                case 1: "1 photo or ride file couldn’t be read, so your export doesn’t include it."
+                default: "\(file.leftOut) photos or ride files couldn’t be read, so your export doesn’t include them."
+                }
+                sharing = ExportFile(url: file.url)
             } catch {
                 RiderArchive.cleanUp()
                 Logger(subsystem: "Coastal", category: "Privacy").error("Export failed, code \((error as NSError).code)")

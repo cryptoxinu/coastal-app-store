@@ -162,7 +162,7 @@ final class ReadyTests: XCTestCase {
         var route = RideRoute(rideID: ride.id, start: ride.start)
         route.points = [RoutePoint(time: ride.start, latitude: 1.25, longitude: 2.5, horizontalAccuracy: 5)]
         try routes.save(route)
-        let data = try RiderArchive.data(prefs: prefs, recent: [PlanPlace(name: "Pier", spot: Spot(lat: 1, lon: 2))], routes: routes)
+        let data = try RiderArchive.data(prefs: prefs, recent: [PlanPlace(name: "Pier", spot: Spot(lat: 1, lon: 2))], routes: routes).data
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(json["version"] as? Int, 1)
         XCTAssertEqual((json["dashboard"] as? [String: Any])?["version"] as? Int, 1)
@@ -193,7 +193,7 @@ final class ReadyTests: XCTestCase {
         prefs.rides = try [source, source + "/pack", "profile:" + UUID().uuidString].map {
             try XCTUnwrap(Ride(board: .demo, source: $0, setup: prefs.setup, at: .now))
         }
-        let data = try RiderArchive.data(prefs: prefs, recent: [])
+        let data = try RiderArchive.data(prefs: prefs, recent: []).data
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let rides = try XCTUnwrap(json["rides"] as? [[String: Any]])
         XCTAssertEqual(rides.compactMap { $0["board"] as? String }, [id.uuidString, id.uuidString])

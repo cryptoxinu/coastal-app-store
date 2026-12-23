@@ -490,6 +490,6 @@ class Coastal : Application(), RideHost {
     }
 
     fun delete(id: String) {
-        if (active.value?.id != id) writes.trySend { storage.journal.delete(id) }
+        if (active.value?.id != id) writes.trySend { storage.delete(id) }
     }
 }

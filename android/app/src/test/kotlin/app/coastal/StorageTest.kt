@@ -66,6 +66,32 @@ class StorageTest {
         assertNotNull(storage.error.value)
     }
 
+    @Test fun damagedSettingsFileOpensAnEmptyGarageAndKeepsACopy() = storageTest {
+        val context = RuntimeEnvironment.getApplication()
+        val file = java.io.File(context.filesDir, "datastore/coastal.preferences_pb")
+        file.parentFile!!.mkdirs()
+        val bytes = ByteArray(64) { -1 }
+        file.writeBytes(bytes)
+        val storage = Storage(context)
+        assertEquals(Garage(), storage.garage.first())
+        fun copies() = file.parentFile!!.listFiles().orEmpty().filter { it.name.contains(".damaged-") }
+        assertArrayEquals(bytes, copies().single().readBytes())
+        assertNotNull(storage.error.value)
+        storage.erase(true)
+        assertTrue(copies().isEmpty())
+    }
+
+    @Test fun deletingARideRemovesItsSharedRoute() = storageTest {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = Storage(context)
+        val ride = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, emptyList())
+        storage.checkpoint(ride, false)
+        val shared = java.io.File(context.cacheDir, "exports/route.gpx").apply { parentFile!!.mkdirs(); writeText("route") }
+        storage.delete(ride.id)
+        assertTrue(storage.rides.first().isEmpty())
+        assertFalse(shared.exists())
+    }
+
     @Test fun damagedRowDoesNotHideTheOtherRides() = storageTest {
         val storage = Storage(RuntimeEnvironment.getApplication())
         val ride = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, listOf(Segment(1, 0, 90)))
@@ -81,8 +107,11 @@ class StorageTest {
         db.parentFile!!.mkdirs()
         val bytes = ByteArray(4096) { 17 }
         db.writeBytes(bytes)
+        // Last ridden before the winter. The copy still lasts 30 days from today.
+        db.setLastModified(1)
         val storage = Storage(context)
         assertTrue(storage.rides.first().isEmpty())
+        storage.cleanup()
         assertTrue(db.parentFile!!.listFiles().orEmpty().any { it.name.startsWith("coastal.db.damaged") &&
             it.readBytes().contentEquals(bytes) })
     }

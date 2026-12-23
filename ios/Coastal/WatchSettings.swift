@@ -173,7 +173,7 @@ struct WatchSettings: View {
                 .accessibilityIdentifier("watchPages")
                 accentPicker
             }
-            HealthSettings(dashboard: $dashboard)
+            HealthSettings(dashboard: $dashboard, hasSaved: preferences.rides.contains { $0.heartSummary != nil })
             Section {
                 Toggle("Start with iPhone rides", isOn: $dashboard.startsWithPhoneRide)
                     .accessibilityIdentifier("watchAutoStart")

@@ -69,6 +69,7 @@ class RideService : Service(), LocationListener {
         }
         renew.run()
         if (route) startLocation()
+        else if (host.wantsRoute) host.problem("Location access is off. Recording without a route.")
         handler.post(update)
         return START_NOT_STICKY
     }

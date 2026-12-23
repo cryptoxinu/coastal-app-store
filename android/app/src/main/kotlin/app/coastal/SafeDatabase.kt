@@ -45,7 +45,12 @@ internal class SafeDatabase(private val warn: () -> Unit) : SupportSQLiteOpenHel
         val backup = file.path + ".damaged-" + UUID.randomUUID()
         for (suffix in listOf("-wal", "-shm", "-journal", "")) {
             val source = File(file.path + suffix)
-            if (source.exists()) check(source.renameTo(File(backup + suffix)))
+            val copy = File(backup + suffix)
+            if (source.exists()) {
+                check(source.renameTo(copy))
+                // The 30 days start now, not when the last ride was saved.
+                copy.setLastModified(System.currentTimeMillis())
+            }
         }
         warn()
     }

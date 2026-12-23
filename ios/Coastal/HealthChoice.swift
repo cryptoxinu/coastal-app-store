@@ -8,10 +8,13 @@ final class HealthChoice {
     private static let versionKey = "healthPolicyVersion"
     private let version: String?
     private static let cutoffKey = "heartRateDiscardedThrough"
+    private static let deletionKey = "heartRateDeletionDue"
     @ObservationIgnored var onDisable: (() -> Void)?
     private(set) var choice: Bool?
     private var discardedThrough: Date
     var enabled: Bool { choice == true }
+    /// The rider asked for saved heart rate to be deleted. Checked at launch, in case files were locked the first time.
+    var deletionDue: Bool { !enabled && defaults.bool(forKey: Self.deletionKey) }
 
     init(defaults: UserDefaults = .standard, arguments: [String] = ProcessInfo.processInfo.arguments,
          version: String? = LegalDocuments.bundled?.documents.first { $0.id == "health-data" }?.version) {
@@ -27,7 +30,9 @@ final class HealthChoice {
 
     func accepts(_ sampleStart: Date) -> Bool { enabled && sampleStart > discardedThrough }
 
+    /// Only turning it off deletes saved heart rate. "Not now" and a change of rider leave it alone.
     func set(_ enabled: Bool?, at time: Date = .now) {
+        let turnedOff = self.enabled && enabled == false
         if enabled != true {
             discardedThrough = max(time, discardedThrough)
             defaults.set(discardedThrough, forKey: Self.cutoffKey)
@@ -37,13 +42,22 @@ final class HealthChoice {
         if enabled == false { defaults.removeObject(forKey: HeartRateInbox.legacyKey) }
         choice = enabled
         defaults.set(enabled, forKey: Self.permissionKey)
-        if enabled == false { onDisable?() }
+        if enabled == true { defaults.removeObject(forKey: Self.deletionKey) }
+        if turnedOff { deleteSaved() }
+    }
+
+    func deleteSaved() {
+        defaults.set(true, forKey: Self.deletionKey)
+        onDisable?()
     }
 }
 
 struct HealthSettings: View {
     @Environment(HealthChoice.self) private var health
     @Binding var dashboard: WatchDashboard
+    /// Whether any saved ride still has heart rate.
+    let hasSaved: Bool
+    @State private var asking = false
 
     var body: some View {
         Section {
@@ -52,8 +66,21 @@ struct HealthSettings: View {
                 Button("Use heart rate") { choose(true) }.frame(minHeight: 44)
                 Button("Not now") { choose(false) }.frame(minHeight: 44)
             } else {
-                Toggle("Use heart rate and workouts", isOn: Binding(get: { health.enabled }, set: { choose($0) }))
-                    .accessibilityIdentifier("healthChoice")
+                Toggle("Use heart rate and workouts", isOn: Binding(get: { health.enabled }, set: { on in
+                    if on { choose(true) } else { asking = true }
+                }))
+                .accessibilityIdentifier("healthChoice")
+                .alert("Turn off heart rate?", isPresented: $asking) {
+                    Button("Turn off and delete", role: .destructive) { choose(false) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This deletes the heart rate saved with your rides on this iPhone. Your rides, routes and Health workouts stay.")
+                }
+            }
+            if !health.enabled, hasSaved {
+                ConfirmButton(title: "Delete saved heart rate", question: "Delete saved heart rate?", confirm: "Delete",
+                              detail: "Heart rate is removed from every ride on this iPhone. Your rides, routes and Health workouts stay.",
+                              action: health.deleteSaved)
             }
         } header: {
             Text(health.choice == nil ? "Use heart rate with your rides?" : "Heart rate & workouts")

@@ -39,10 +39,13 @@ jobs:
             --ks-pass env:PASSWORD --out out/coastal.apk "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" verify --print-certs out/coastal.apk | tee certs.txt
           grep -qi "SHA-256 digest: $CERT" certs.txt || { echo "::error::Signed with the wrong key."; exit 1; }
-          if "$tools/aapt" dump permissions out/coastal.apk | grep -q android.permission.INTERNET; then
+          # Written to files first: a closed pipe would fail the step, and a failed dump would look like a pass.
+          "$tools/aapt" dump permissions out/coastal.apk > permissions.txt
+          if grep -q android.permission.INTERNET permissions.txt; then
             echo "::error::The offline app must not request internet access."; exit 1
           fi
-          "$tools/aapt" dump badging out/coastal.apk | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
+          "$tools/aapt" dump badging out/coastal.apk > badging.txt
+          head -1 badging.txt | tee -a "$GITHUB_STEP_SUMMARY"
           (cd out && sha256sum coastal.apk > coastal.apk.sha256)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: coastal-apk, path: out, retention-days: 90, if-no-files-found: error }
