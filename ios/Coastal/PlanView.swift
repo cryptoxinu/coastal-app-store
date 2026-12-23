@@ -99,10 +99,9 @@ struct PlanView: View {
             } else if arguments.contains("-plan-sample"), !arguments.contains("-plan-typed"), model.destination == nil {
                 let earlier = arguments.contains("-plan-earlier")
                 model.start(from: PlanPlace(name: earlier ? "My location" : "Domino Park",
-                                           spot: Spot(lat: 40.7146, lon: -73.9681), isHere: earlier))
+                                           spot: TripPlanner.sampleStart, isHere: earlier))
                 if arguments.contains("-plan-short") {
-                    // At the sample's 3 mph, 0.29 miles is under six minutes even before comparing it to skating.
-                    model.go(to: PlanPlace(name: "Waterfront", spot: Spot(lat: 40.7178, lon: -73.9646)))
+                    model.go(to: TripPlanner.shortEnd)
                 } else {
                     model.go(to: PlanPlace(name: "Bryant Park", spot: Spot(lat: 40.7536, lon: -73.9832)))
                 }

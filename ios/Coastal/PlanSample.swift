@@ -17,6 +17,10 @@ extension TripPlanner {
     }
 
     #if DEBUG
+    static let sampleStart = Spot(lat: 40.7146, lon: -73.9681)
+    // A walk under six minutes at the sample's 3 mph.
+    static let shortEnd = PlanPlace(name: "Waterfront", spot: Spot(lat: 40.7178, lon: -73.9646))
+
     static func forArguments(_ arguments: [String], now: Date = .now) -> TripPlanner {
         var planner = TripPlanner()
         planner.timetables = TripPlanner.refreshTimetable
