@@ -191,6 +191,11 @@ class Coastal : Application(), RideHost {
         val id = state.address ?: return
         val snapshot = state.snapshot
         val model = snapshot.model ?: return
+        if (state.phase == Phase.Changed && current.boards.any { it.id == id }) {
+            finding = false
+            connecting = null
+            if (current.selected != id) save(current.copy(selected = id))
+        }
         if (state.phase != Phase.Live) return
         finding = false
         connecting = null

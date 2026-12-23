@@ -25,7 +25,11 @@ android {
     buildFeatures { compose = true }
     testOptions.unitTests {
         isIncludeAndroidResources = true
-        all { it.systemProperty("roborazzi.test.record", "true") }
+        all {
+            it.systemProperty("roborazzi.test.record", "true")
+            it.maxHeapSize = "2g"
+            it.testLogging.events("started", "failed", "passed")
+        }
     }
 }
 

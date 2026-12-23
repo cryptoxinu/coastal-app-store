@@ -7,13 +7,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.*
 import app.coastal.core.Ride
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 
-internal val Context.preferences by preferencesDataStore("coastal")
 private val key = stringPreferencesKey("garage")
 private val codec = Json { ignoreUnknownKeys = true }
 
@@ -50,17 +50,18 @@ abstract class RideDatabase : RoomDatabase() {
 }
 
 class Storage(private val context: Context) {
+    internal val preferences = PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("coastal") }
     val error = MutableStateFlow<String?>(null)
     private val db = Room.databaseBuilder(context, RideDatabase::class.java, "coastal.db")
         .openHelperFactory(SafeDatabase { error.value = "The rides database was damaged. We kept a copy and started a new one." })
         .build()
     val journal = db.journal()
-    val garage = context.preferences.data.map { prefs ->
+    val garage = preferences.data.map { prefs ->
         val raw = prefs[key] ?: return@map Garage()
         try {
             codec.decodeFromString<Garage>(raw)
         } catch (e: IllegalArgumentException) {
-            context.preferences.edit {
+            preferences.edit {
                 if (it[key] == raw) {
                     it[stringPreferencesKey("damaged-garage-${System.currentTimeMillis()}")] = raw
                     it.remove(key)
@@ -90,7 +91,7 @@ class Storage(private val context: Context) {
 
     suspend fun save(value: Garage) {
         var replaced = emptyList<String>()
-        context.preferences.edit { prefs ->
+        preferences.edit { prefs ->
             val prior = prefs[key]?.let { codec.decodeFromString<Garage>(it) }
             replaced = prior?.boards.orEmpty().mapNotNull { it.photo } - value.boards.mapNotNull { it.photo }.toSet()
             prefs[key] = codec.encodeToString(value)
