@@ -62,7 +62,8 @@ private fun Pairing(state: BoardState, pair: () -> Unit) {
 }
 
 @Composable
-fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String) -> Unit, pair: () -> Unit) {
+fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String) -> Unit, pair: () -> Unit,
+           saved: List<Profile> = emptyList()) {
     val busy = state.phase in setOf(Phase.Connecting, Phase.Services, Phase.Fields)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -87,9 +88,14 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
                     Pairing(state, pair)
                     state.address?.let { Action("Reconnect") { connect(it) } }
                 }
-                search.results.forEach { result ->
+                if (search.results.isNotEmpty()) Label("Not sure? Move away from other boards and scan again.")
+                search.results.forEachIndexed { index, result ->
+                    val known = saved.find { it.id == result.address }
+                    val twins = search.results.count { it.hint.name == result.hint.name } > 1
+                    val title = result.hint.name + if (twins) " · ${index + 1}" else ""
                     Panel {
-                        Text(result.hint.name, style = heading)
+                        Text(title, style = heading)
+                        if (known != null) Label("Saved · ${known.name}", charge)
                         if (result.hint.pairing == true) Label("Pairing signal", charge)
                         result.hint.version?.let { Label("Advertised v$it") }
                         Action("Connect", enabled = !busy) { connect(result.address) }
@@ -98,7 +104,7 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
             }
         }
         Footer {
-            Action(if (search.scanning) "Searching…" else if (busy) "Connecting…" else "Search for 20 seconds",
+            Action(if (search.scanning) "Searching…" else if (busy) "Connecting…" else if (search.results.isNotEmpty()) "Scan again" else "Search for 20 seconds",
                 primary = true, enabled = !search.scanning && !busy, click = scan)
         }
     }
@@ -190,7 +196,7 @@ fun Dashboard(
     val estimate = if (mode != null && battery != null) range?.estimate(mode, battery, profile.reserve) else null
     val speed = setup?.let { board.stockMph?.times(it.factor)?.let(::abs) }
     val status = when {
-        paused -> "Ride paused · Waiting for readings"
+        paused -> "Ride paused · " + (state.message ?: "Waiting for readings")
         state.phase == Phase.Demo -> "Demo · Simulated readings"
         state.phase == Phase.Live && state.ready -> "Connected"
         state.phase == Phase.Live -> "Connected · Limited readings"
@@ -271,8 +277,8 @@ fun Dashboard(
             }
         }
         if (connected || active != null) Footer {
-            val enabled = state.ready && board.charging == false && board.ticks != null && mode != null
-            if (active == null && !enabled) Label(if (board.charging == true) "Unplug the charger first." else "Waiting for complete board readings.")
+            val enabled = state.canRecord
+            if (active == null && !enabled) Label(if (board.charging == true) "Unplug to start a ride" else "Waiting for complete board readings.")
             Action(if (active != null) "Finish ride" else "Start ride", primary = true,
                 enabled = active != null || enabled, click = ride)
         }

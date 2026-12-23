@@ -87,10 +87,15 @@ struct RangeModel: TripEnergy, Equatable {
     /// The range formula decompiled from the original app. Its ratio is the pack against the SR pack,
     /// so in Eco a ratio of 1 gives the SR's rated 7 miles.
     enum Boosted {
+        static func inferredPack(capacity: UInt32?) -> Int? {
+            guard let capacity, (1_500_000...8_000_000).contains(capacity) else { return nil }
+            return capacity >= 3_000_000 ? 2 : 1
+        }
+
         /// From the capacity count when it reads plausibly, else the model's rated range for its pack.
         static func ratio(capacity: UInt32?, model: BoardModel?, pack: Int? = nil) -> Double? {
-            if let capacity, (1_500_000...8_000_000).contains(capacity) {
-                return Double(capacity) / (capacity >= 3_000_000 ? 2_000_000 : 2_400_000)
+            if let capacity, let inferred = inferredPack(capacity: capacity) {
+                return Double(capacity) / (inferred == 2 ? 2_000_000 : 2_400_000)
             }
             return model?.ratedMiles(pack: pack).map { $0 / BoardModel.standardMiles }
         }
@@ -700,7 +705,8 @@ extension BoardSession {
             ?? prefs.shownModel?.modeCount ?? 3
         let inputs = RangeInputs(rides: prefs.rides, trips: calibrationTrips, source: rangeSource, setup: prefs.setup,
                                  modes: modes, current: lastMode, capacity: board.capacityCount,
-                                 model: prefs.shownModel, pack: board.packCode ?? ownRides.first?.pack, chosen: prefs.chosenRange,
+                                 model: prefs.shownModel, pack: connected ? board.estimatedPack : ownRides.first?.estimatedPack,
+                                 chosen: prefs.chosenRange,
                                  hour: RangeInputs.hour(clock()))
         if let cached = rangeCache, cached.inputs == inputs { return cached.model }
         let model = RangeModel(history: inputs.rides, trips: inputs.trips, source: inputs.source, setup: inputs.setup,

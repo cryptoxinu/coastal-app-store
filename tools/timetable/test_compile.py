@@ -5,6 +5,7 @@ import datetime, hashlib, json, pathlib, struct, sys, tempfile, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from unittest import mock
+import alerts
 import daily
 import compile as ctt_compile  # noqa: E402
 import ctt  # noqa: E402
@@ -463,6 +464,33 @@ class PublishTests(unittest.TestCase):
 
 
 class RegionTests(unittest.TestCase):
+    def test_ten_day_warning_includes_the_last_day_and_expired_parts(self):
+        part = [{'part': 'bus', 'validThrough': 20270102}]
+        self.assertEqual(daily.expiry('nyc', part, day(20261222)), [])
+        for date in (20261223, 20270102, 20270103):
+            self.assertEqual(daily.expiry('nyc', part, day(date)), ['nyc bus schedule ends 2027-01-02.'])
+
+    @mock.patch.object(alerts, 'api')
+    def test_issue_create_reopen_update_and_recovery(self, api):
+        other = {'user': {'login': 'rider'}, 'body': alerts.MARKER, 'number': 1, 'state': 'open'}
+        api.return_value = [[other]]
+        alerts.report(['nyc update failed.'], 'https://example.org')
+        self.assertEqual(api.call_args.args[1], 'POST')
+        body = api.call_args.args[2]['body']
+        self.assertIn('nyc update failed.', body)
+        issue = dict(other, user={'login': 'github-actions[bot]'}, number=2, body=body)
+        api.return_value = [[other], [issue]]
+        for state in ['closed', 'open']:
+            issue['state'] = state
+            alerts.report(['sf update failed.'], 'https://example.org')
+            path, method, change = api.call_args.args
+            self.assertTrue(path.endswith('/2'))
+            self.assertEqual((method, change['state']), ('PATCH', 'open'))
+            self.assertIn('sf update failed.', change['body'])
+        alerts.report([], 'https://example.org')
+        self.assertEqual(api.call_args.args[2], {'state': 'closed'})
+
+
     def test_bart_service_uses_the_calendar_when_feed_info_lags(self):
         b = fixtures.Builder('20260112', '20260830')
         b.service('weekday', '1111100', '20260810', '20270108')
@@ -503,7 +531,9 @@ class RegionTests(unittest.TestCase):
                     mock.patch.object(daily, 'restore', lambda url, folder: write(folder, 'old')):
                 site = pathlib.Path(tmp)
                 for key, path in [('nyc', 'v1/timetable'), ('sf', 'sf/v1/timetable')]:
-                    daily.stage(key, ctt_compile.REGIONS[key], site, [])
+                    warnings = []
+                    daily.stage(key, ctt_compile.REGIONS[key], site, [], warnings)
+                    self.assertEqual(warnings, [f'{key} update failed.'] if key == failed else [])
                     self.assertEqual((site / path / 'manifest.json').read_text(), 'old' if key == failed else 'new')
                     self.assertTrue((site / path / 'parts/old').exists())
                     self.assertEqual((site / path / 'parts/new').exists(), key != failed)

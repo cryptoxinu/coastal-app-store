@@ -561,6 +561,31 @@ extension BoardSession {
             r.open()
             precondition(r.connects == n + 1 && r.s.savedID == nil && r.s.status == .newRider)
         }
+        for disconnect in [false, true] {
+            run("remote scan leaves a pending link or deliberate disconnect alone: \(disconnect)") { r in
+                r.firstLink()
+                r.rest()
+                r.open()
+                if disconnect { r.s.disconnect(); r.closed() }
+                let attempts = r.connects
+                let cancellations = r.central.cancellations
+                let hold = r.s.hold
+                let scanner = RemoteScanner()
+                scanner.start()
+                let radio = CBCentralManager.remote!
+                scanner.centralManagerDidUpdateState(radio)
+                precondition(radio.scanServices == [CBUUID(string: BoardAdvertisement.handheld)])
+                scanner.centralManager(radio, didDiscover: r.peer, advertisementData: [
+                    CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: Field.vehicle)]
+                ], rssi: -55)
+                precondition(scanner.state == .scanning)
+                scanner.stop(.ended)
+                r.advance(15)
+                precondition(radio.attempts.isEmpty && !radio.isScanning && r.s.nearby.isEmpty)
+                precondition(r.connects == attempts && r.central.cancellations == cancellations && r.s.hold == hold)
+                precondition(r.peer.state == (disconnect ? .disconnected : .connecting))
+            }
+        }
         run("the remote turns on mid-session") { r in
             r.parked()
             let n = r.connects
@@ -1483,6 +1508,39 @@ extension BoardSession {
             r.peer.state = .disconnected
             s.centralManager(central, didDisconnectPeripheral: r.peer, error: nil)
             precondition(UIApplication.shared.expirations.isEmpty && central.attempts.count == 1)
+        }
+        run("a Watch start cold-launches a locked phone after first unlock") { r in
+            r.verified()
+            r.s.disconnect()
+            r.closed()
+            let url = FileManager.default.temporaryDirectory.appending(path: r.key).appending(path: "Rides.json")
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            _ = BoardSession(defaults: r.defaults, ridesURL: url)
+            let s = BoardSession(defaults: r.defaults, ridesURL: url, protectedDataAvailable: { false })
+            s.clock = { r.now }
+            s.enteredBackground()
+            precondition(s.startRideFromWatch() == .connecting)
+            let central = CBCentralManager.current!
+            central.peers = [r.peer]
+            s.centralManagerDidUpdateState(central)
+            precondition(central.attempts == [r.peer.identifier])
+            r.peer.state = .connected
+            s.centralManager(central, didConnect: r.peer)
+            s.peripheral(r.peer, didDiscoverServices: nil)
+            for service in r.peer.queries { s.peripheral(r.peer, didDiscoverCharacteristicsFor: service, error: nil) }
+            r.peer.queries.removeAll()
+            for _ in 0..<200 where s.active == nil {
+                if let (c, enabled) = r.peer.switching.first {
+                    r.peer.switching.removeFirst()
+                    c.isNotifying = enabled
+                    s.peripheral(r.peer, didUpdateNotificationStateFor: c, error: nil)
+                } else if let c = r.peer.reads.first {
+                    r.peer.reads.removeFirst()
+                    s.peripheral(r.peer, didUpdateValueFor: c, error: nil)
+                } else { break }
+            }
+            precondition(s.active != nil && s.pending == nil && r.peer.writes.isEmpty)
+            s.disconnect()
         }
         run("a Watch start says why it can't connect") { r in
             precondition(r.s.startRideFromWatch() == .refused("Pair your board on iPhone"))

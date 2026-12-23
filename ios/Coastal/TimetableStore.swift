@@ -191,6 +191,13 @@ actor TimetableStore {
         }
     }
 
+    func stopForDeletion() async {
+        inFlight?.cancel()
+        _ = await inFlight?.value
+        cache.removeAll()
+        cleaned = false
+    }
+
     // MARK: Refresh
 
     /// Fetches newer parts when they're due. True when a new part was activated. Concurrent calls share one check.

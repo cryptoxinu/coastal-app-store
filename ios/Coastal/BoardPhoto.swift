@@ -9,7 +9,7 @@ enum BoardPhoto {
     /// The longest side kept, enough for the Board tab at 3x.
     nonisolated static let maxSide: CGFloat = 1536
 
-    private static func file(_ id: UUID) -> URL {
+    nonisolated static func file(_ id: UUID) -> URL {
         URL.applicationSupportDirectory.appending(path: "Board-\(id).png")
     }
 
@@ -20,9 +20,13 @@ enum BoardPhoto {
     private nonisolated static let log = Logger(subsystem: "Coastal", category: "BoardPhoto")
 
     /// Saves a picked photo, cut out from its background when Vision finds the board. False when it can't be read.
+    private(set) static var generation = 0
+    static func cancelImports() { generation += 1 }
+
     static func set(_ data: Data, id: UUID) async -> Bool {
+        let started = generation
         guard let png = await Task.detached(priority: .userInitiated, operation: { Self.prepare(data) }).value,
-              UIImage(data: png) != nil else { return false }
+              generation == started, UIImage(data: png) != nil else { return false }
         do {
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try png.write(to: file(id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

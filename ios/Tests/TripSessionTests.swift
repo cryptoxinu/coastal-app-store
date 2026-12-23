@@ -9,6 +9,8 @@ import XCTest
 @MainActor @Observable
 final class FollowRides: TripRideControl {
     var connected = true
+    var rideAtBinding: Ride?
+    var interruptedRide: UUID?
     var recording: (id: UUID, trip: UUID?)?
     var awaitingMileage = false
     var link: UUID? = UUID()
@@ -447,13 +449,35 @@ final class TripSessionTests: XCTestCase {
         XCTAssertEqual(trips.status, "Street directions unavailable")
     }
 
+    func testFastTurnsExpireOnEverySurfaceAndStraysMuteThem() throws {
+        trips.start(guide(skateOption()), routes: [0: Grid.routeA], navigator: .coast)
+        for i in 0...16 {
+            drive([TripFix(spot: Grid.spot(Double(i) * 5, 0), accuracy: 5, time: Grid.start + Double(i) / 2)])
+        }
+        let expires = try XCTUnwrap(trips.follower?.cueExpiry)
+        XCTAssertEqual(expires.timeIntervalSince(Grid.start), 10, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(watch.sent.last).validUntil.timeIntervalSince(expires), 0, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(host.staleDates.last ?? nil).timeIntervalSince(expires), 0, accuracy: 0.01)
+        let stops = speech.stops
+        clock.now = expires
+        trips.wakeUp()
+        XCTAssertGreaterThan(speech.stops, stops)
+        XCTAssertEqual(trips.state.phase, .paused)
+        XCTAssertEqual(trips.state.text, "Turns paused. Stop safely.")
+        drive([TripFix(spot: Grid.spot(100, 15), accuracy: 5, time: Grid.start + 12)])
+        XCTAssertEqual(trips.state.phase, .turn)
+        drive([TripFix(spot: Grid.spot(150, 15), accuracy: 5, time: Grid.start + 17)])
+        XCTAssertNil(watch.sent.last?.distance)
+        XCTAssertEqual(host.updates.last?.phase, .paused)
+    }
+
     func testAGPSGapPausesTurnsAndSaysSoEverywhere() {
         trips.start(guide(skateOption()), routes: [0: Grid.routeA], navigator: .coast)
         drive(Grid.fixes([(0, 0), (10, 0), (20, 0)]))
         let stops = speech.stops
         clock.now = Grid.start + 30
         trips.tick()
-        XCTAssertEqual(trips.status, "GPS weak · Turns paused")
+        XCTAssertEqual(trips.state.text, "Turns paused. Stop safely.")
         XCTAssertEqual(host.updates.last?.phase, .paused)
         XCTAssertGreaterThan(speech.stops, stops, "A waiting prompt is dropped")
         drive(Grid.fixes([(60, 0), (70, 0)], from: Grid.start + 31))

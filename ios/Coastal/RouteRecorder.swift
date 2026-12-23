@@ -49,8 +49,8 @@ final class RouteRecorder {
     func recoverInterrupted() { store.recoverJournals() }
 
     /// Called with each live board reading during the ride.
-    func observe(_ board: Snapshot, at now: Date) {
-        guard log?.record(board, at: now) == true else { return }
+    func observe(_ board: Snapshot, model: BoardModel? = nil, at now: Date) {
+        guard log?.record(board, model: model, at: now) == true else { return }
         dirty = true
         checkpoint(at: now)
     }
@@ -143,7 +143,7 @@ final class RouteRecorder {
                 horizontalAccuracy: fix.horizontalAccuracy, gpsSpeed: speed,
                 battery: nil, boardMPH: nil, power: nil, mode: nil)
         }
-        let boardMPH: Double? = board.fresh(.speed, at: now) ? board.stockMPH.map { abs($0) * setup.factor } : nil
+        let boardMPH: Double? = board.fresh(.speed, at: now) ? board.stockMPH(for: setup.model).map { abs($0) * setup.factor } : nil
         return RoutePoint(
             time: fix.timestamp, latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude,
             altitude: (0...20).contains(vertical) ? fix.altitude : nil,

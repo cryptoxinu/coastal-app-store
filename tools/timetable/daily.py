@@ -52,10 +52,6 @@ def rebuild(key, region, scratch, previous, assets):
     manifest = ctt.verify(output, compiler.number(today))
     if {part['part'] for part in manifest['parts']} != set(region['parts']):
         raise ValueError('incomplete generation')
-    for part in manifest['parts']:
-        left = (compiler.day(part['validThrough']) - today).days
-        if left < 7:
-            print(f"::warning::{key} {part['part']} ends in {left} days.")
     # Keep just the current generation in the backup, not a growing chain of older parts.
     if backup.exists() and all(item.get('reused') for item in json.loads((output / 'report.json').read_text()).values()):
         return output
@@ -68,7 +64,16 @@ def rebuild(key, region, scratch, previous, assets):
     return output
 
 
-def stage(key, region, site, assets):
+def expiry(key: str, parts: list[dict], today) -> list[str]:
+    messages = []
+    for part in parts:
+        end = compiler.day(part['validThrough'])
+        if (end - today).days <= 10:
+            messages.append(f"{key} {part['part']} schedule ends {end.isoformat()}.")
+    return messages
+
+
+def stage(key, region, site, assets, warnings):
     destination = site / region['path']
     with tempfile.TemporaryDirectory() as tmp:
         scratch = pathlib.Path(tmp)
@@ -77,6 +82,7 @@ def stage(key, region, site, assets):
         try:
             restore(url, previous)
         except (OSError, ValueError, KeyError) as error:
+            warnings.append(f'{key} could not restore the published schedule.')
             print(f'::warning::{key} could not restore Pages ({error}). Trying the release backup.')
             if previous.exists():
                 shutil.rmtree(previous)
@@ -85,6 +91,7 @@ def stage(key, region, site, assets):
         try:
             output = rebuild(key, region, scratch, previous, assets)
         except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.SubprocessError) as error:
+            warnings.append(f'{key} update failed.')
             print(f'::warning::{key} update failed ({error}). Keeping the previous schedule.')
             if previous.exists():
                 output = previous
@@ -102,5 +109,18 @@ def stage(key, region, site, assets):
 if __name__ == '__main__':
     assets = subprocess.check_output(['gh', 'release', 'view', 'transit-sources', '--json', 'assets',
                                       '--jq', '.assets[].name'], text=True, timeout=60).splitlines()
-    if not sum(stage(key, region, pathlib.Path('site'), assets) for key, region in compiler.REGIONS.items()):
+    warnings = []
+    site = pathlib.Path('site')
+    published = False
+    for key, region in compiler.REGIONS.items():
+        if stage(key, region, site, assets, warnings):
+            published = True
+            manifest = json.loads((site / region['path'] / 'manifest.json').read_text())
+            for message in expiry(key, manifest['parts'], compiler.local_today(region)):
+                print(f'::warning::{message}')
+                warnings.append(message)
+    if 'GITHUB_OUTPUT' in os.environ:
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+            print('warnings=' + json.dumps(warnings), file=stream)
+    if not published:
         sys.exit('No schedules to publish')

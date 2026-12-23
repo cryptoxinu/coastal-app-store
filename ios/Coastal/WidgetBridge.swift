@@ -157,6 +157,19 @@ final class WidgetBridge {
         last = store.read()
     }
 
+    func clearForDeletion() throws {
+        if let url = store.url { try RiderData.remove(url) }
+        defaults.removeObject(forKey: "widgetBoard")
+        forgetDisplay()
+    }
+
+    func forgetDisplay() {
+        last = nil
+        glance = nil
+        policy = WidgetReloadPolicy()
+        reload()
+    }
+
     func update(_ session: BoardSession, _ packet: WatchPacket,
                 foreground: Bool = UIApplication.shared.applicationState == .active) {
         guard !session.demo else { return }

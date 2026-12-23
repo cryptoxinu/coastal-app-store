@@ -4,9 +4,9 @@ A companion app for Boosted skateboards, for riders who lost the original one. F
 
 **In development.** There is no store release yet. The [roadmap](docs/ROADMAP.md) says what works and what is next.
 
-Coastal connects to the board over Bluetooth, recognizes the model, and shows charge, speed, distance and a range estimate that learns from how you ride. It records rides on your phone and plans trips that mix skating, walking and transit. There is no account, no ads and no tracking.
+Coastal connects to the board over Bluetooth, recognizes the model, and shows charge, speed, distance and a range estimate. It records rides on your phone. The iPhone app also learns from how you ride and plans trips that mix skating, walking and transit. There is no account, no ads and no tracking. To plan a trip, the iPhone app sends your searches and trip points to Apple Maps and a rounded location to the National Weather Service. The Android app has no internet access.
 
-It has been ridden on a Mini X. The Dual, Dual+, Plus, Stealth and Mini S are set up from Boosted's published specs and still need riders to confirm them.
+An earlier version was ridden on one Mini X. The current version hasn't been confirmed on a real board yet. The Dual, Dual+, Plus, Stealth and Mini S are set up from Boosted's published specs and still need riders to confirm them.
 
 Coastal is an independent project. It isn't made or endorsed by Boosted.
 

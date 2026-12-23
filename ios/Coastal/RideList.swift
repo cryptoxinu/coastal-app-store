@@ -35,10 +35,12 @@ struct RideList: View {
                         NavigationLink { RideDetail(session: session, ride: ride) } label: {
                             HStack(spacing: 12) {
                                 if !typeSize.isAccessibilitySize {
-                                    RouteThumbnail(ride: ride, demo: session.demo && ride.source == "demo")
+                                    RouteThumbnail(ride: ride, demo: session.demo && ride.source == "demo").accessibilityHidden(true)
                                 }
                                 VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
+                                    let headline = typeSize.isAccessibilitySize
+                                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+                                    headline {
                                         Text("\(p.number(ride.miles, digits: 2)) \(p.unit)").font(.title3.bold())
                                         Spacer()
                                         Text(ride.start, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(.secondary)
@@ -99,8 +101,7 @@ struct RideList: View {
     private func summary(_ ride: Ride) -> String {
         var parts = [Duration.seconds(ride.duration).formatted(.time(pattern: ride.duration >= 3600 ? .hourMinute : .minuteSecond))]
         if ride.interrupted { parts.append("Partial") } else { parts.append("\(ride.spent)% used") }
-        if ride.spent >= PackCapacity.minimumPercent, ride.miles >= 0.1 {
-            let wh = Double(ride.spent) / 100 * PackCapacity.wattHours(pack: ride.pack, model: ride.setup.model).wattHours
+        if let wh = ride.energyWh, ride.miles >= 0.1 {
             parts.append("\(p.efficiency(wh / ride.miles)) \(p.efficiencyUnit) Est.")
         }
         return parts.joined(separator: " · ")

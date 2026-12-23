@@ -96,6 +96,8 @@ actor AppleTransitLimit {
     static let interval: TimeInterval = 120
     private var asked: [String: Date] = [:]
 
+    func clearForDeletion() { asked.removeAll() }
+
     /// Claims the pair's turn, or false when it was taken less than `interval` ago.
     func claim(_ key: String, at now: Date) -> Bool {
         if let last = asked[key], now >= last, now.timeIntervalSince(last) < Self.interval { return false }

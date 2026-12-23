@@ -1,0 +1,173 @@
+import XCTest
+@testable import Coastal
+
+final class ReadyTests: XCTestCase {
+    @MainActor func testAgreementIsVersionedAndDeclineDoesNotBlockReview() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = RiderAccess(defaults: defaults, arguments: [])
+        XCTAssertTrue(access.firstRun)
+        XCTAssertFalse(access.allowed)
+        access.decide(false)
+        let declined = RiderAccess(defaults: defaults, arguments: [])
+        XCTAssertFalse(declined.allowed)
+        XCTAssertFalse(declined.firstRun)
+        let now = Date(timeIntervalSince1970: 1234567)
+        declined.decide(true, at: now)
+        let saved = RiderAccess(defaults: defaults, arguments: [])
+        XCTAssertEqual(saved.decision?.date, now)
+        XCTAssertTrue(saved.allowed)
+        XCTAssertFalse(saved.firstRun)
+        let documents = try XCTUnwrap(saved.decision?.documents)
+        let updated = documents.map { doc in
+            LegalDocument(id: doc.id, title: doc.title, version: "later", effectiveDate: doc.effectiveDate,
+                          sha256: doc.sha256, requiresAgreement: doc.requiresAgreement)
+        }
+        let changed = RiderAccess(defaults: defaults, arguments: [], documents: updated)
+        XCTAssertFalse(changed.allowed)
+        XCTAssertTrue(changed.firstRun)
+    }
+
+    func testBundledFilesMatchManifestAndVersionHistory() throws {
+        let legal = try LegalDocuments(bundle: .main)
+        // Append a pin for each new version. An existing version must keep its original bytes.
+        let versions = [
+            "terms@draft-1": "42a619626e5790711660ae82d1d1c383baa99ca99b9dcff41b4c45ca094741ec",
+            "safety@draft-1": "b2afda1b8b36d8d7a12d42583cb26719af62c935ecba095d82c5ae442bb05869",
+            "privacy@draft-1": "58f4b0ab845ad4e21a958134ba06fee266ea535ed7bcae1aacad398606353ca0",
+            "health-data@draft-1": "2a0617ba9d759ce43c72937743a25a610fba459a15f7a9c2385b3d5a915dc92a",
+            "notices@draft-1": "61b7ae114c10938848340b77fd01eaabba1f7153c2d63df66e76d6c5c09f850e",
+        ]
+        for doc in legal.documents {
+            XCTAssertEqual(versions[doc.id + "@" + doc.version], doc.sha256)
+        }
+    }
+
+    func testAllLaunchPathsRequireSetupAndExistingRidesCanFinish() {
+        let locked = SetupGate(approved: false)
+        for entry in SetupGate.Entry.allCases {
+            XCTAssertFalse(locked.permits(entry))
+            XCTAssertTrue(SetupGate(approved: true).permits(entry))
+        }
+        XCTAssertTrue(locked.permits(.watch, continuing: true))
+        XCTAssertTrue(locked.permits(.reconnect, continuing: true))
+        XCTAssertFalse(locked.permits(.recording, continuing: true))
+        XCTAssertFalse(locked.permits(.controls, continuing: true))
+    }
+
+    @MainActor func testSetupPrecedesWatchConnectionAndChargerChecks() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = RiderAccess(defaults: defaults, arguments: [])
+        let command = WatchCommand(kind: .startRide, issuedAt: .now)
+        var checked = false
+        let denied = access.handleWatch(command, recording: false) {
+            checked = true
+            return .refused("Charging")
+        }
+        XCTAssertEqual(denied, .refused(SetupGate.instruction))
+        XCTAssertFalse(checked)
+        let end = WatchCommand(kind: .endRide, issuedAt: .now)
+        XCTAssertEqual(access.handleWatch(end, recording: true) { .finishing }, .finishing)
+        access.decide(true)
+        XCTAssertEqual(access.handleWatch(command, recording: false) { .refused("Charging") }, .refused("Charging"))
+        WatchReset.record(command.issuedAt, in: defaults)
+        XCTAssertEqual(access.handleWatch(command, recording: false) { .starting }, .refused(SetupGate.instruction))
+    }
+
+    func testWatchRequiresTheBundledRevision() throws {
+        var packet = WatchPacket(sentAt: .now, connected: false, recording: false, dashboard: WatchDashboard(),
+                                 setup: "", readings: [:])
+        XCTAssertFalse(SetupGate.watch(packet).permits(.watch))
+        packet.setupRevision = "old"
+        XCTAssertFalse(SetupGate.watch(packet).permits(.watch))
+        packet.setupRevision = try XCTUnwrap(SetupGate.revision)
+        XCTAssertTrue(SetupGate.watch(packet).permits(.watch))
+    }
+
+    func testDelayedWatchDataCannotRestoreErasedHistory() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let time = Date(timeIntervalSince1970: 1000)
+        WatchReset.record(time, in: defaults)
+        WatchReset.record(time.addingTimeInterval(-60), in: defaults)
+        XCTAssertFalse(WatchReset.accepts(time, in: defaults))
+        XCTAssertFalse(WatchReset.accepts(time.addingTimeInterval(-10), in: defaults))
+        XCTAssertTrue(WatchReset.accepts(time.addingTimeInterval(1), in: defaults))
+    }
+
+    @MainActor func testExportKeepsRouteAndSetupWithoutHardwareIdentity() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let routes = RouteStore(directory: root, thumbnails: root)
+        let peripheral = UUID()
+        var prefs = Preferences()
+        GarageStore.scope(&prefs, to: peripheral)
+        prefs.profile.name = "Harbor"
+        prefs.profile.reported = .miniX
+        prefs.saveSetup(WheelSetup(name: "Cruise", mm: 90, teeth: 56, color: .orange))
+        let ride = try XCTUnwrap(Ride(board: .demo, source: peripheral.uuidString + "/private-pack", setup: prefs.setup, at: .now))
+        prefs.rides = [ride]
+        var route = RideRoute(rideID: ride.id, start: ride.start)
+        route.points = [RoutePoint(time: ride.start, latitude: 1.25, longitude: 2.5, horizontalAccuracy: 5)]
+        try routes.save(route)
+        let data = try RiderArchive.data(prefs: prefs, recent: [PlanPlace(name: "Pier", spot: Spot(lat: 1, lon: 2))], routes: routes)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["version"] as? Int, 1)
+        let recording = try XCTUnwrap((json["rides"] as? [[String: Any]])?.first)
+        XCTAssertEqual(recording["id"] as? String, ride.id.uuidString)
+        XCTAssertEqual(recording["board"] as? String, prefs.profile.id.uuidString)
+        XCTAssertEqual((recording["setup"] as? [String: Any])?["id"] as? String, prefs.activeSetup?.id.uuidString)
+        let text = String(decoding: data, as: UTF8.self)
+        for word in ["Harbor", "Cruise", "Pier", "latitude", "1.25"] { XCTAssertTrue(text.contains(word)) }
+        for word in [peripheral.uuidString, "private-pack", "peripheral", "controllerRecords"] { XCTAssertFalse(text.contains(word)) }
+    }
+
+    @MainActor func testRestoredBoardKeepsHistoryWithoutPairing() throws {
+        var prefs = Preferences()
+        prefs.profile.reported = .miniX
+        let id = prefs.profile.id
+        let source = "profile:" + id.uuidString
+        prefs.rides = try [source, source + "/pack", "profile:" + UUID().uuidString].map {
+            try XCTUnwrap(Ride(board: .demo, source: $0, setup: prefs.setup, at: .now))
+        }
+        let data = try RiderArchive.data(prefs: prefs, recent: [])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rides = try XCTUnwrap(json["rides"] as? [[String: Any]])
+        XCTAssertEqual(rides.compactMap { $0["board"] as? String }, [id.uuidString, id.uuidString])
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("profile:"))
+    }
+
+    @MainActor func testDeletionIncludesRecoveryCopiesAndKeepsUnrelatedFiles() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = RiderData(support: root, caches: root, defaults: defaults, domain: suite, temporary: root, widget: root)
+        let history = ["Rides.json", "Rides.json.unreadable-old",
+                       "Rides-\(UUID()).json", "Rides-\(UUID()).json.unreadable-old", "Routes/old.journal", "Routes/old.heart.json",
+                       "CoastalExport/archive.json", "widget.json", "RouteThumbnails/old.png", "trip.json", "Plan/transitComparisons.json"]
+        let other = ["Garage.open", "Plan/recent.json.unreadable", "Board-\(UUID()).png", "Plan/recent.json", "Timetable/active.json", "Timetable-sf/active.json"]
+        for name in history + other + ["unrelated"] {
+            let file = root.appending(path: name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: file)
+        }
+        for key in ["inProgress", "garageBackup-old", "paired", "plan.checks"] { defaults.set(true, forKey: key) }
+        try store.erase(everything: false)
+        for name in history { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
+        for name in other { XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
+        XCTAssertNil(defaults.object(forKey: "inProgress"))
+        XCTAssertNil(defaults.object(forKey: "garageBackup-old"))
+        XCTAssertTrue(defaults.bool(forKey: "paired"))
+        try store.erase(everything: true)
+        for name in other { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
+        XCTAssertNil(defaults.object(forKey: "garageBackup-old"))
+        XCTAssertNil(defaults.object(forKey: "paired"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "unrelated").path))
+    }
+}

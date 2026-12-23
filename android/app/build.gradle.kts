@@ -5,7 +5,10 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 android {
+    sourceSets.getByName("test").resources.srcDir("../../shared/vectors")
     namespace = "app.coastal.android"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {

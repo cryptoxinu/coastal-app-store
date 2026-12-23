@@ -5,6 +5,7 @@ final class CoastalUITests: XCTestCase {
     func testDemoRecordAndRestore() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let demo = app.buttons["Try the demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 60))
@@ -81,6 +82,7 @@ final class CoastalUITests: XCTestCase {
     func testWheelSwitch() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let art = app.buttons["boardArtwork"]
         XCTAssertTrue(art.waitForExistence(timeout: 60))
@@ -103,6 +105,7 @@ extension CoastalUITests {
     func testBeamsIsOneTapFromTheDashboard() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
         XCTAssertTrue(lights.waitForExistence(timeout: 60))
@@ -128,6 +131,7 @@ extension CoastalUITests {
     @MainActor
     func testDeckFlipsWithoutConnecting() {
         let app = XCUIApplication()
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let art = app.buttons["boardArtwork"]
         XCTAssertTrue(art.waitForExistence(timeout: 60))
@@ -163,6 +167,7 @@ extension CoastalUITests {
     func testBatteryScreensNeverClaimBatteryHealth() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 60))
         app.buttons["yourBoard"].tap()
@@ -186,6 +191,7 @@ extension CoastalUITests {
     func testGarageReadingsSayStockOdometer() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
         let readings = app.buttons["Readings"]
@@ -208,6 +214,7 @@ extension CoastalUITests {
     func testRangeSetupLivesOnBatteryAndRange() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-fresh-demo", "-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 60))
         app.buttons["yourBoard"].tap()
@@ -232,6 +239,7 @@ extension CoastalUITests {
     func testEfficiencyUsesSimulatedRides() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 60))
         app.buttons["yourBoard"].tap()
@@ -252,6 +260,7 @@ extension CoastalUITests {
     func testDetectedModesRequireConfirmation() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo-model", "4"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let dashboard = app.buttons["Ride mode, Expert, 3 of 5"]
         XCTAssertTrue(dashboard.waitForExistence(timeout: 60))
@@ -284,6 +293,7 @@ extension CoastalUITests {
     func testWheelArtworkAndRemote() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let art = app.buttons["boardArtwork"]
         XCTAssertTrue(art.waitForExistence(timeout: 60))
@@ -304,7 +314,8 @@ extension CoastalUITests {
         let remote = app.buttons["Remote"]
         reveal(remote, in: app)
         remote.tap()
-        XCTAssertTrue(app.staticTexts["No remote signal seen"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Coastal can’t check this for you."].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["No remote signal seen"].firstMatch.exists)
         attach(app, "Remote")
     }
 }
@@ -314,6 +325,7 @@ extension CoastalUITests {
     func testCustomSetupIsNamedAndReturnsToStock() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let art = app.buttons["boardArtwork"]
         XCTAssertTrue(art.waitForExistence(timeout: 60))
@@ -334,6 +346,7 @@ extension CoastalUITests {
     func testDemoModelShowsThatBoardsStockSetupAndModes() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo-model", "5"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 60))
         XCTAssertEqual(app.buttons["boardTitle"].label, "Boosted Mini S")
@@ -357,6 +370,7 @@ extension CoastalUITests {
     func testTripOriginLeavesControllerMileageAlone() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let link = app.buttons["openMileage"]
         XCTAssertTrue(link.waitForExistence(timeout: 60))
@@ -381,6 +395,7 @@ extension CoastalUITests {
     func testBoardShowsOneEstimateAndBatteryDetailsIncludeRatedRange() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let range = app.buttons["openRange"]
         XCTAssertTrue(range.waitForExistence(timeout: 60))
@@ -404,6 +419,7 @@ extension CoastalUITests {
     func testBeamsBrightnessStartupAndBrake() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let lights = app.buttons["beamsSettings"]
         XCTAssertTrue(lights.waitForExistence(timeout: 60))
@@ -435,6 +451,7 @@ extension CoastalUITests {
     func testPairingGuideCanBeReadAndCancelledOffline() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let guide = app.buttons["How to pair"]
         XCTAssertTrue(guide.waitForExistence(timeout: 60))
@@ -466,6 +483,7 @@ extension CoastalUITests {
     func testConnectScansDirectlyAndReportsUnavailableBluetooth() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let connect = app.buttons["Connect"]
         XCTAssertTrue(connect.waitForExistence(timeout: 60))
@@ -483,6 +501,7 @@ extension CoastalUITests {
     func testDashboardShowsTheChosenSideAndName() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let customize = app.buttons["yourBoard"]
         XCTAssertTrue(customize.waitForExistence(timeout: 60))
@@ -508,6 +527,7 @@ extension CoastalUITests {
     func testConnectEndsScanAndSurfacesUnavailableBoard() {
         let app = XCUIApplication()
         app.launchArguments = ["-expired-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let connect = app.buttons["connectBoard"]
         XCTAssertTrue(connect.waitForExistence(timeout: 60))
@@ -529,6 +549,7 @@ extension CoastalUITests {
     func testRideDeletionRequiresConfirmation() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-rides"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60))
@@ -562,6 +583,7 @@ extension CoastalUITests {
     func testUnlistedBoardShowsReadingsAndNoUnlock() {
         let app = XCUIApplication()
         app.launchArguments = ["-read-only-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let tile = app.descendants(matching: .any)["beamsToggle"].firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 60))
@@ -580,7 +602,7 @@ extension CoastalUITests {
     @MainActor
     func testFirstLinkOffersOneUnlockAndChangesNothing() {
         let app = XCUIApplication()
-        app.launchArguments = ["-read-only-board", "-listed-fixture"]
+        app.launchArguments = ["-read-only-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
         XCTAssertTrue(lights.waitForExistence(timeout: 60))
@@ -601,7 +623,7 @@ extension CoastalUITests {
     @MainActor
     func testFirstLinkKeepsModesLocked() {
         let app = XCUIApplication()
-        app.launchArguments = ["-read-only-board", "-listed-fixture"]
+        app.launchArguments = ["-read-only-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         let modes = app.buttons["rideMode"]
         XCTAssertTrue(modes.waitForExistence(timeout: 60))
@@ -614,7 +636,7 @@ extension CoastalUITests {
     @MainActor
     func testChangedBoardIsReviewedOnceAndStaysLocked() {
         let app = XCUIApplication()
-        app.launchArguments = ["-changed-board", "-listed-fixture"]
+        app.launchArguments = ["-changed-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Board changed"].firstMatch.waitForExistence(timeout: 60))
         app.buttons["Review"].tap()
@@ -634,6 +656,7 @@ extension CoastalUITests {
     func testAQuickTripHomeKeepsTheBoardConnected() {
         let app = XCUIApplication()
         app.launchArguments = ["-read-only-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let connected = app.buttons["Connected"]
         XCTAssertTrue(connected.waitForExistence(timeout: 60))
@@ -650,6 +673,7 @@ extension CoastalUITests {
     func testReturningBoardIsFoundWithoutATap() {
         let app = XCUIApplication()
         app.launchArguments = ["-remembered-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         // The name follows the model an earlier run detected, if any.
         let looking = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Looking for Boosted ", "…"))
@@ -669,6 +693,7 @@ extension CoastalUITests {
     func testWatchEditorFromGarage() {
         let app = XCUIApplication()
         app.launchArguments = ["-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let watch = app.buttons["Apple Watch"].firstMatch
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
@@ -723,6 +748,7 @@ extension CoastalUITests {
     func testSwipeSpeedSourcesAndReturn() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         app.buttons["Start ride"].tap()
@@ -763,6 +789,7 @@ extension CoastalUITests {
     func testPairAgainShowsHowToForgetTheOldPairing() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-lost-pairing"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let pair = app.buttons["Pair Again"]
         XCTAssertTrue(pair.waitForExistence(timeout: 60))
@@ -783,6 +810,7 @@ extension CoastalUITests {
     func testPlanTabStartsEmptyAndAcceptsABatteryLevel() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 60))
@@ -802,6 +830,7 @@ extension CoastalUITests {
     func testPlanCardShowsRoadQualityBarAndScore() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-battery", "80"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let quality = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Road quality '")).firstMatch
         XCTAssertTrue(quality.waitForExistence(timeout: 60))
@@ -820,6 +849,7 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "04:30", "-plan-battery", "80",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let quality = app.descendants(matching: .any)["roadQuality"].firstMatch
         XCTAssertTrue(quality.waitForExistence(timeout: 60))
@@ -842,6 +872,7 @@ extension CoastalUITests {
         app.terminate()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(quality.waitForExistence(timeout: 60))
         // A card whose id names two rides, "line:from:to" each, whatever the lines are called.
@@ -856,6 +887,7 @@ extension CoastalUITests {
     func testRainyPlanShowsTheWarningBanner() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-rain", "-plan-battery", "80"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let banner = app.descendants(matching: .any)["weatherWarning"]
         XCTAssertTrue(banner.waitForExistence(timeout: 60))
@@ -913,6 +945,7 @@ extension CoastalUITests {
         let app = XCUIApplication()
         // A full battery, the same on every run.
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "100"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         // VoiceOver reads a card's tag first.
         let recommended = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-' AND label BEGINSWITH 'Recommended'")).firstMatch
@@ -950,6 +983,7 @@ extension CoastalUITests {
     func testPlanNamesEveryHandoffToMaps() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "5"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let skate = app.buttons["option-skate"]
         XCTAssertTrue(skate.waitForExistence(timeout: 60))
@@ -974,6 +1008,7 @@ extension CoastalUITests {
     func testAppleTransitCardOpensMapsAndSaysWhenItCannot() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80", "-plan-maps-fails"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let card = app.buttons["option-apple"]
         XCTAssertTrue(card.waitForExistence(timeout: 60), "Shown even though Coastal's own transit is quicker")
@@ -1013,6 +1048,7 @@ extension CoastalUITests {
     func testPlanShowsScheduledStepsAndAppleCard() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let apple = app.buttons["option-apple"]
         XCTAssertTrue(apple.waitForExistence(timeout: 60))
@@ -1046,6 +1082,7 @@ extension CoastalUITests {
         app.terminate()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(apple.waitForExistence(timeout: 60))
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: known, evaluatedWith: apple)], timeout: 10), .completed, apple.label)
@@ -1072,6 +1109,7 @@ extension CoastalUITests {
     func testPlanSaysBelowReserveInWords() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "5"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let skate = app.buttons["option-skate"]
         XCTAssertTrue(skate.waitForExistence(timeout: 60))
@@ -1082,6 +1120,7 @@ extension CoastalUITests {
 
         app.terminate()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-' AND label CONTAINS 'arrive with '")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 60), "A card's battery is read as an arrival, not a bare percent")
@@ -1093,6 +1132,7 @@ extension CoastalUITests {
     func testEmptyPlanHasNoDeadHandleAndThePlainLegend() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-local"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 60))
         XCTAssertFalse(app.buttons["Show details"].exists, "Nothing to show yet")
@@ -1113,6 +1153,7 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let first = app.buttons["mode-0"], second = app.buttons["mode-1"]
         for _ in 0..<12 where !(first.exists && first.isHittable) { nudge(app) }
@@ -1136,6 +1177,7 @@ extension CoastalUITests {
     func testSelectedTransitCardDoesNotRepeatLeaveBy() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-live-sample", "-plan-clock", "12:00", "-plan-battery", "80"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-' AND label BEGINSWITH 'Recommended'")).firstMatch
         XCTAssertTrue(selected.waitForExistence(timeout: 60))
@@ -1156,6 +1198,7 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-short", "-plan-clock", "12:00", "-plan-battery", "80",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(labelled(app, "Short walk · leave the board.").waitForExistence(timeout: 60), "The plan is ready")
         let whole = app.buttons["Show whole route"]
@@ -1179,6 +1222,7 @@ extension CoastalUITests {
     func testAShortTripRecommendsWalking() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-short", "-plan-clock", "12:00", "-plan-battery", "80"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(labelled(app, "Short walk · leave the board.").waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["quick-walk"].exists, "Walking starts in one tap")
@@ -1197,6 +1241,7 @@ extension CoastalUITests {
     func testRideDetailShowsRouteChartsAndEvents() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-rides"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60))
@@ -1243,6 +1288,7 @@ extension CoastalUITests {
     func testWidgetLinksOpenTheirScreen() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-read-only-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Connected"].waitForExistence(timeout: 60))
         app.open(try XCTUnwrap(URL(string: "coastal://beams")))
@@ -1261,6 +1307,7 @@ extension CoastalUITests {
     func testBeamsLinkOpensTheBoardWhenOffline() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-remembered-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.staticTexts["statusTitle"].waitForExistence(timeout: 60))
         app.tabBars.buttons["Rides"].tap()
@@ -1276,6 +1323,7 @@ extension CoastalUITests {
     func testBeamsTileTapTogglesAndLongPressOpensSettings() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
         XCTAssertTrue(lights.waitForExistence(timeout: 60))
@@ -1302,6 +1350,7 @@ extension CoastalUITests {
     func testRideMapShowsHeartRateLayerForDemoRide() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-rides"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60))

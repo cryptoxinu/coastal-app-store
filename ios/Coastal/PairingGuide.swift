@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PairingGuide: View {
     let guide: PairingSteps
+    var canConnect = true
     let start: () -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -24,9 +25,11 @@ struct PairingGuide: View {
             }
             .background(Color.road.ignoresSafeArea())
             .safeAreaInset(edge: .bottom) {
-                Button(action: start) { Text("Connect").primaryAction() }
+                if canConnect {
+                    Button(action: start) { Text("Connect").primaryAction() }
                     .buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 10).background(.ultraThinMaterial)
                     .accessibilityIdentifier("guideConnect")
+                }
             }
             .navigationTitle(guide.title).navigationBarTitleDisplayMode(.inline)
             .toolbar {

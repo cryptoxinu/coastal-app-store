@@ -132,7 +132,8 @@ final class BoardSession: NSObject {
     private(set) var chargeHistory = ChargeHistory()
     private(set) var discovered: Set<Field> = []
     private(set) var access: [Field: FieldAccess] = [:]
-    private(set) var remote: RemoteSighting?
+    private(set) var unsupportedBoards: [String] = []
+    private var excludedDevices: Set<UUID> = []
     private(set) var nearby: [Nearby] = []
     private(set) var boardScan: BoardScan?
     private(set) var scanIssue: ScanIssue?
@@ -243,6 +244,17 @@ final class BoardSession: NSObject {
         didSet { syncClock() }
     }
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    /// Privacy always describes the rider’s garage, even while the demo is showing.
+    var riderPreferences: Preferences { savedPrefs ?? prefs }
+    var riderDataUnavailable: Bool { !garageOpened || garage.blocked }
+    func retireStorage() {
+        garageOpened = false
+        archivePending = false
+        onWatchPacket = nil
+        savedPrefs = nil
+        prefs = Preferences()
+    }
+
     @ObservationIgnored private var savedPrefs: Preferences?
     @ObservationIgnored private var garageOpened = false
     @ObservationIgnored private var demoTick = 0
@@ -257,8 +269,8 @@ final class BoardSession: NSObject {
     private static let settingsFields: [Field] = [.model, .modeCount, .firmware, .battery, .motorID, .motorFirmware]
 
     init(defaults: UserDefaults = .standard, gps: RideGPS = RideGPS(), routes: RouteRecorder = RouteRecorder(),
-         ridesURL: URL? = nil) {
-        garage = GarageStore(defaults: defaults, ridesURL: ridesURL)
+         ridesURL: URL? = nil, protectedDataAvailable: @escaping () -> Bool = { UIApplication.shared.isProtectedDataAvailable }) {
+        garage = GarageStore(defaults: defaults, ridesURL: ridesURL, protectedDataAvailable: protectedDataAvailable)
         self.defaults = defaults
         self.gps = gps
         self.routes = routes
@@ -282,12 +294,14 @@ final class BoardSession: NSObject {
         text: "The original data was kept for recovery.")
 
     private func openGarage() {
+        let fallback = garage.settingsUnavailable ? prefs : nil
         garageOpened = false
-        prefs = garage.load(fallback: garage.settingsUnavailable ? prefs : nil)
+        let loaded = garage.load(fallback: fallback)
         guard !garage.settingsUnavailable else {
             message = Self.historyAlert
             return
         }
+        prefs = loaded
         savedID = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
         for flag in BoardFlag.allCases {
             if let old = defaults.string(forKey: flag.rawValue), let id = UUID(uuidString: old) {
@@ -295,7 +309,7 @@ final class BoardSession: NSObject {
             }
         }
         if let savedID { loadConnectionSettings(for: savedID) }
-        confirmedLights = Set(defaults.stringArray(forKey: "confirmedBeamsPower") ?? [])
+        confirmedLights = Set(defaults.stringArray(forKey: "confirmedBeamsPower") ?? []).intersection(prefs.controllerRecords.keys)
         lastReading = defaults.data(forKey: "lastReading")
             .flatMap { try? JSONDecoder().decode(LastReading.self, from: $0) }
             .flatMap { $0.board == savedID && (0...100).contains($0.battery) ? $0 : nil }
@@ -400,7 +414,7 @@ final class BoardSession: NSObject {
     // MARK: The saved board
 
     private var wantsLink: Bool {
-        guard !demo, mayHoldLink else { return false }
+        guard garageOpened, !demo, mayHoldLink else { return false }
         if chosen != nil { return true }
         return savedID != nil && hold == .none && (autoConnect || asked || rideNeedsLink)
     }
@@ -464,6 +478,13 @@ final class BoardSession: NSObject {
 
     private func connect(_ device: CBPeripheral, deadline: Date?, overdue: Bool) {
         guard let manager else { return }
+        if let excluded = BoardAdvertisement.exclusion(name: device.name ?? "", services: []) {
+            phase = .idle
+            chosen = nil
+            failure = .unsupported
+            unsupportedBoards = [excluded.message].compactMap { $0 }
+            return
+        }
         linkRecord = prefs.controllerRecords[device.identifier.uuidString]
         linkBoard = device.identifier
         peripheral = device
@@ -1302,7 +1323,7 @@ final class BoardSession: NSObject {
 
     /// A simulated board with stock parts. The demo has its own temporary profile.
     func preview(model: BoardModel = .miniX) {
-        guard !demo, !connected else { return }
+        guard garageOpened, !demo, !connected else { return }
         closeLink()
         scanIssue = nil
         failure = nil
@@ -1344,14 +1365,13 @@ final class BoardSession: NSObject {
     }
 
     func scan() {
-        guard !demo, !background, !connected, active == nil else { return }
+        guard garageOpened, !demo, !background, !connected, active == nil else { return }
         cancelRideRequest(nil, watch: "No ride. iPhone is looking for boards")
         closeLink()
         chosen = nil
         if hold != .pairing { hold = .none }
         if let savedID { pairingRemoved = hasFlag(.pairingRemoved, for: savedID) }
         failure = nil
-        remote = nil
         scanWanted = true
         phase = .scanning(deadline: clock() + 45)
         prepare()
@@ -1364,6 +1384,8 @@ final class BoardSession: NSObject {
 
     private func startScan(_ central: CBCentralManager) {
         let scan = BoardScan(start: clock())
+        unsupportedBoards = []
+        excludedDevices = []
         boardScan = scan
         phase = .scanning(deadline: scan.deadline)
         if !lookup {
@@ -1427,6 +1449,8 @@ final class BoardSession: NSObject {
         scanWanted = false
         lookup = false
         boardScan = nil
+        unsupportedBoards = []
+        excludedDevices = []
         nearby.removeAll()
         candidates.removeAll()
     }
@@ -1703,7 +1727,7 @@ final class BoardSession: NSObject {
 
     /// Close the old link before displaying a different saved board. Connection still goes through ensureConnection.
     func selectBoard(_ id: UUID) {
-        guard !demo, canSwitchBoard, id != savedID, prefs.profiles.contains(where: { $0.peripheral == id }) else { return }
+        guard garageOpened, !demo, canSwitchBoard, id != savedID, prefs.profiles.contains(where: { $0.peripheral == id }) else { return }
         disconnect()
         lastReading = nil
         finished = nil
@@ -1717,7 +1741,7 @@ final class BoardSession: NSObject {
 
     /// The rider's Disconnect, the end of the demo, or Forget board.
     func disconnect(forget: Bool = false) {
-        guard !disconnecting else { return }
+        guard garageOpened, !disconnecting else { return }
         if demo {
             if let photo = prefs.profile.look.photoID { BoardPhoto.remove(photo) }
             if let savedPrefs { prefs = savedPrefs; self.savedPrefs = nil }
@@ -1863,12 +1887,14 @@ final class BoardSession: NSObject {
         // A waiting ride request keeps battery and charging current, even in the background.
         let policy = PollPolicy(recording: rideNeedsLink, background: background,
                                 lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled, inspecting: inspecting,
-                                controlScreen: controlScreen)
+                                controlScreen: controlScreen, lightingScreen: lightingScreen)
         for field in [Field.speed, .odometer, .battery, .charging, .mode, .modeCount, .lights, .power] {
             guard let c = chars[field], c.properties.contains(.read), reads.mayStart(field, at: now),
                   !services.isDraining(field, c), let period = policy.interval(field) else { continue }
             let due: Bool
-            if access[field]?.subscribed == true {
+            if field == .mode && !background {
+                due = board.dates[field].map { now.timeIntervalSince($0) >= period || now < $0 } ?? true
+            } else if access[field]?.subscribed == true {
                 due = !board.fresh(field, at: now, seconds: policy.silentInterval(field) ?? period)
             } else if field == .speed {
                 due = speedRead.pollDue(at: now, period: period)
@@ -2040,7 +2066,7 @@ final class BoardSession: NSObject {
         }
         guard writable.contains(field) else { return .unavailable }
         if board.isCharging == true { return .charging }
-        if let speed = board.stockMPH, speed != 0 { return .moving }
+        if let speed = board.rawSpeed, speed != 0 { return .moving }
         if field == .mode {
             guard [3, 4, 6].contains(board.byte(.model)) else { return .unavailable }
             return modeFieldsAvailable && board.modeBlocker(baseline: baseline, at: time) == nil ? nil : .checking
@@ -2410,11 +2436,18 @@ extension BoardSession: @preconcurrency CBCentralManagerDelegate {
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
         guard central === manager, state == .scanning, !background,
               boardScan?.acceptsResults(at: clock()) == true else { return }
-        if let sighting = RemoteSighting(services: BoardAdvertisement.advertisedServices(advertisementData), rssi: RSSI.intValue,
-                                         time: clock()) {
-            remote = sighting
+        if let excluded = BoardAdvertisement.exclusion(advertisementData, fallback: device.name) {
+            excludedDevices.insert(device.identifier)
+            candidates[device.identifier] = nil
+            nearby.removeAll { $0.id == device.identifier }
+            if !lookup, let message = excluded.message, !unsupportedBoards.contains(message) {
+                unsupportedBoards.append(message)
+            }
             return
         }
+        guard !excludedDevices.contains(device.identifier),
+              let match = BoardAdvertisement(advertisement: advertisementData, fallback: device.name,
+                                             remembered: device.identifier == savedID) else { return }
         if lookup {
             guard device.identifier == savedID else { return }
             endDiscovery()
@@ -2422,8 +2455,6 @@ extension BoardSession: @preconcurrency CBCentralManagerDelegate {
             connect(device, deadline: nil, overdue: false)
             return
         }
-        guard let match = BoardAdvertisement(advertisement: advertisementData, fallback: device.name,
-                                             remembered: device.identifier == savedID) else { return }
         addCandidate(device, match: match, rssi: RSSI.intValue, systemConnected: false)
     }
 
@@ -2767,7 +2798,7 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         if board.byte(.battery) == nil || board.byte(.charging) == nil { active?.clean = false }
         active?.observe(rideSample(ride), at: now)
         // The route keeps the real readings, gaps included.
-        routes.observe(board, at: now)
+        routes.observe(board, model: ride.setup.model, at: now)
         if field == .battery { checkReserve() }
         if now.timeIntervalSince(persisted) > 15 { checkpoint() }
     }

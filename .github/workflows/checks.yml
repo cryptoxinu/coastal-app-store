@@ -1,7 +1,7 @@
 # Quick checks on every push: nothing private in the tree, and the data and server tools still work.
 name: Checks
 on:
-  push: { branches: [main] }
+  push: { branches: ['**'] }
   pull_request:
   workflow_dispatch:
 permissions: { contents: read }
