@@ -20,7 +20,7 @@ In 2017, Boosted recalled some second-generation Dual+ boards because the batter
 
 - **Maps, search and directions** come from Apple Maps.
 - **New York transit.** Schedule data obtained from the MTA and served by Coastal. Coastal isn't affiliated with or licensed by the MTA. Times may be wrong or out of date. If live times are shown, they may not be real time because of a lag between the MTA's data and Coastal's.
-- **San Francisco Bay Area trains.** Schedules come from the transit agency's public data, provided as is. Coastal isn't affiliated with the agency.
+- **San Francisco Bay Area trains.** Schedules and live times come from the transit agency's public data, provided as is. Live times may be late or wrong. Coastal isn't affiliated with the agency.
 - **Weather.** Forecast data from the National Weather Service. Ride advice is Coastal's own, not an official forecast or warning.
 - **Streets.** Street data from NYC Open Data, including NYC DOT, changed by Coastal. Provided as is. Not endorsed by the City of New York.
 - **Stations.** Station and entrance data from New York State Open Data.

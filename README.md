@@ -29,7 +29,7 @@ Coastal 0.1.0 runs on Android 8.0 and later. Download **coastal-debug** from a p
 unzip it and open the APK on your phone. These are temporary development builds. Each clean runner
 uses a new debug key, so installing another build may require uninstalling the old one and losing its local data.
 
-Choose **Try the demo** to explore without Bluetooth. For a real board, choose **Find my board** and
+Choose **Try the demo** to explore without Bluetooth. For a real board, choose **Connect a board** and
 follow the wake-up steps. Android reads the board. It cannot change modes, lights or other settings.
 The first connection polls. Later connections can subscribe to charge and odometer readings after
 checking the saved controller identity. Real-board compatibility still needs rider testing.

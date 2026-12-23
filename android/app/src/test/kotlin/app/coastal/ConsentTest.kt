@@ -21,11 +21,11 @@ class ConsentTest {
 
     @Test fun bundleIsPinnedAndEveryRouteChecksMaterialChanges() {
         val pinned = mapOf(
-"terms" to ("draft-2" to "14a0fb4bf5808de78c2ac4e2087ca3f0385326677df98d4ca5ce4ac34b9bbf71"),
+            "terms" to ("draft-2" to "14a0fb4bf5808de78c2ac4e2087ca3f0385326677df98d4ca5ce4ac34b9bbf71"),
             "safety" to ("draft-2" to "dc98753b9fbf53b4a539e522e659c74b757a3e4177aefcfc85a00b43a30ab093"),
             "privacy" to ("draft-4" to "164e8cfbd6da70f9259b3c65d315225f7e02c712a1615569a3d9e238382e1697"),
             "health-data" to ("draft-4" to "c303f62d025034eec81c44edef984c940219609e2b40970abd678649cff304e2"),
-            "notices" to ("draft-2" to "42840d2bed76aea331a4201858237ddcda2a289ffda721ec41f50c18bd0763a4")
+            "notices" to ("draft-3" to "9c4fa82929d93ae22f1758d8934ba050f039bb5a0e25a3661055999df5109f78")
         )
         val agreement = policies.record(1, true, true)
         assertEquals(pinned, agreement.documents.associate { it.id to (it.version to it.sha256) })
