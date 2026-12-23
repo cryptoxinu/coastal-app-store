@@ -7,7 +7,10 @@ data class Target(val address: String, val saved: Boolean = false, val identity:
                   val mileage: Mileage? = null)
 data class Operation(val field: Field, val notify: Boolean = false)
 
+enum class Power { On, Off, Denied }
+
 interface Radio {
+    fun power() = Power.On
     fun bonding(): Boolean = false
     fun bonded(): Boolean = false
     fun connect(address: String, generation: Long): Boolean
@@ -19,7 +22,7 @@ interface Radio {
 data class BoardState(
     val phase: Phase = Phase.Idle, val snapshot: Snapshot = Snapshot(), val message: String? = null,
     val address: String? = null, val ready: Boolean = false, val reset: Boolean = false,
-    val forgetPairing: Boolean = false, val generation: Long = 0L
+    val forgetPairing: Boolean = false, val generation: Long = 0L, val rideStart: Long? = null
 )
 
 // Called on the main thread. The baseline is frozen for one GATT lifetime.
@@ -68,7 +71,7 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     }
 
     // Called only after storage acknowledges the new record. Never promote this link.
-    fun saved(address: String, identity: Identity) {
+    fun saved(address: String, identity: Identity?) {
         if (address == target?.address && target?.identity == null && snapshot.identity() == identity)
             target = target?.copy(saved = true, identity = identity)
     }

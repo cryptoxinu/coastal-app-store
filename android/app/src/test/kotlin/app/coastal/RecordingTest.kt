@@ -148,4 +148,12 @@ class RecordingTest {
         assertEquals(kit.parts, ride.setup.parts)
         app.finish(false)
     }
+
+    @Test fun chargerSampleBeforeStartIsInsufficient() {
+        open()
+        app.received(board().copy(rideStart = null))
+        assertFalse(app.begin())
+        assertNull(app.active.value)
+    }
+
 }

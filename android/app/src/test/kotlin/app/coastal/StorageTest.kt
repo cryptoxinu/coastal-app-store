@@ -113,4 +113,17 @@ class StorageTest {
         assertEquals(kit.parts, ride.setup.parts)
         assertEquals(DEMO, updated.forget("other").selected)
     }
+
+    @Test fun forgettingOfflineBoardKeepsItsRidesAfterRelaunch() = storageTest {
+        val storage = Storage(RuntimeEnvironment.getApplication())
+        val profile = demoBoard.copy(id = "retired")
+        val garage = Garage().save(profile)
+        storage.save(garage)
+        val ride = Ride(profile.id, garage.setup!!, 0, 0, 90, null, emptyList())
+        storage.checkpoint(ride, false)
+        storage.save(garage.forget(profile.id))
+        assertNull(storage.garage.first().board)
+        assertEquals(ride, storage.rides.first().single())
+    }
+
 }
