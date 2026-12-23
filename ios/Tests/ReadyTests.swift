@@ -9,12 +9,12 @@ final class ReadyTests: XCTestCase {
         let access = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertTrue(access.firstRun)
         XCTAssertFalse(access.allowed)
-        access.decide(false)
+        access.decide(false, terms: false, risks: false)
         let declined = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertFalse(declined.allowed)
         XCTAssertFalse(declined.firstRun)
         let now = Date(timeIntervalSince1970: 1234567)
-        declined.decide(true, at: now)
+        declined.decide(true, terms: true, risks: true, at: now)
         let saved = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertEqual(saved.decision?.date, now)
         XCTAssertTrue(saved.allowed)
@@ -27,6 +27,32 @@ final class ReadyTests: XCTestCase {
         let changed = RiderAccess(defaults: defaults, arguments: [], documents: updated)
         XCTAssertFalse(changed.allowed)
         XCTAssertTrue(changed.firstRun)
+        XCTAssertEqual(Set(changed.updates.map(\.id)), ["safety", "terms"])
+        let policyOnly = zip(documents, updated).map { $0.id == "privacy" ? $1 : $0 }
+        XCTAssertTrue(RiderAccess(defaults: defaults, arguments: [], documents: policyOnly).allowed)
+    }
+
+    @MainActor func testNeitherOneBoxNorDecliningWithBothCheckedUnlocksTheApp() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = RiderAccess(defaults: defaults, arguments: [])
+        for (terms, risks) in [(false, false), (false, true), (true, false)] {
+            access.decide(true, terms: terms, risks: risks)
+            XCTAssertNil(access.decision)
+            XCTAssertFalse(access.allowed)
+        }
+        access.decide(false, terms: true, risks: true)
+        XCTAssertTrue(access.decision?.termsChecked == true && access.decision?.risksChecked == true)
+        for entry in SetupGate.Entry.allCases { XCTAssertFalse(access.permits(entry)) }
+        access.decide(true, terms: true, risks: true)
+        XCTAssertTrue(access.allowed)
+        XCTAssertEqual(access.decision?.timeZone, TimeZone.current.identifier)
+        access.newRider()
+        let reopened = RiderAccess(defaults: defaults, arguments: [])
+        XCTAssertFalse(reopened.allowed)
+        XCTAssertTrue(reopened.firstRun)
+        XCTAssertFalse(defaults.bool(forKey: RiderAccess.adultKey))
     }
 
     func testBundledFilesMatchManifestAndVersionHistory() throws {
@@ -71,7 +97,7 @@ final class ReadyTests: XCTestCase {
         XCTAssertFalse(checked)
         let end = WatchCommand(kind: .endRide, issuedAt: .now)
         XCTAssertEqual(access.handleWatch(end, recording: true) { .finishing }, .finishing)
-        access.decide(true)
+        access.decide(true, terms: true, risks: true)
         XCTAssertEqual(access.handleWatch(command, recording: false) { .refused("Charging") }, .refused("Charging"))
         WatchReset.record(command.issuedAt, in: defaults)
         XCTAssertEqual(access.handleWatch(command, recording: false) { .starting }, .refused(SetupGate.instruction))

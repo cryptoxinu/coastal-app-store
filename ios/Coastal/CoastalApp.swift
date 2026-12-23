@@ -174,6 +174,9 @@ private struct CoastalRoot: View {
                     sceneChanged(scene)
                 }
             }
+            .onChange(of: access.decision?.date) {
+                if !access.allowed { trial = nil; tab = 0 }
+            }
             .onChange(of: trial?.demo) { _, active in if active == false { trial = nil } }
             .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
@@ -185,7 +188,8 @@ private struct CoastalRoot: View {
 
     @ViewBuilder private var content: some View {
         if access.firstRun && trial == nil && session.active == nil && trips.guide == nil {
-            Introduction(demo: tryDemo)
+            if access.decision != nil || access.switchingRider { NavigationStack { TermsView() } }
+            else { Introduction(demo: tryDemo) }
         } else { tabs }
     }
 
@@ -207,13 +211,15 @@ private struct CoastalRoot: View {
             NavigationStack {
                 if access.permits(.pairing) || shown.demo || shown.active != nil {
                     Dashboard(session: shown, link: $link)
-                } else { LimitedBoard(demo: tryDemo) }
+                } else { LimitedBoard() }
             }
                 .tabItem { Label("Board", systemImage: "gauge.with.dots.needle.50percent") }.tag(0)
-            NavigationStack { RideList(session: shown) }
-                .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
-            NavigationStack { PlanView(session: shown, model: plan) }
-                .tabItem { Label("Plan", systemImage: "map") }.tag(3)
+            if access.allowed || shown.demo || shown.active != nil || trips.guide != nil {
+                NavigationStack { RideList(session: shown) }
+                    .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
+                NavigationStack { PlanView(session: shown, model: plan) }
+                    .tabItem { Label("Plan", systemImage: "map") }.tag(3)
+            }
             NavigationStack { Garage(session: shown, state: state, reset: reset) { tab = 0 } }
                 .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
         }

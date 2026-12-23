@@ -11,6 +11,7 @@ struct PrivacyView: View {
     let shown: BoardSession
     let reset: () -> Void
     @State private var deletion: Deletion?
+    @State private var newRider = false
     @State private var problem: String?
     @State private var status: String?
     @State private var sharing: ExportFile?
@@ -56,6 +57,9 @@ struct PrivacyView: View {
                             .navigationTitle("Your decision").background(Color.road)
                     }
                 }
+                if state.access.allowed {
+                    Button("Someone else is riding") { newRider = true }.disabled(!canDelete || shown.demo)
+                }
                 if let address = Self.contact, let url = URL(string: "mailto:" + address) {
                     Link("Contact", destination: url)
                 } else {
@@ -85,6 +89,19 @@ struct PrivacyView: View {
         .navigationTitle("Legal & privacy").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(Color.road)
         .task(id: scene) { if scene == .active { permissions = await Permission.current() } }
+        .confirmationDialog("Review agreements for another rider?", isPresented: $newRider, titleVisibility: .visible) {
+            Button("Review agreements") {
+                guard canDelete, !shown.demo else { return }
+                state.access.newRider()
+                state.session.disconnect()
+                state.watch.publish(WatchPacket(sentAt: .now, connected: false, recording: false,
+                                                dashboard: WatchDashboard(), setup: "", readings: [:], noBoard: true))
+                reset()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The next rider must confirm their age and accept both agreements. Saved data stays on this iPhone.")
+        }
         .confirmationDialog(deletion?.question ?? "", isPresented: Binding(get: { deletion != nil }, set: {
             if !$0 { deletion = nil }
         }), titleVisibility: .visible, presenting: deletion) { item in
