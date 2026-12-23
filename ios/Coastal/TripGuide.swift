@@ -420,6 +420,8 @@ final class TripGuide: Identifiable {
     private(set) var state = State.active
     private(set) var live: LiveTransit
     private(set) var fix: TripFix?
+    private var routed: (meters: Double, time: Date)?
+    private var secondsPerMeter: Double?
     /// Shown under the current step, such as a board that isn't connected.
     private(set) var notice: String?
     /// A skate leg is here but no ride is recording. One tap starts it: location, a resume or a reconnection never
@@ -573,6 +575,7 @@ final class TripGuide: Identifiable {
     /// `exclusions` are the runs a feed had ruled out, so the timetable never offers them back.
     func resume(at index: Int, started: Date, legStarted: Date? = nil, platform: Date? = nil, exclusions: [LiveTransit.Exclusion] = []) {
         guard legs.indices.contains(index) else { return }
+        resetRouteTiming()
         self.index = index
         self.started = started
         live.held = exclusions
@@ -687,6 +690,7 @@ final class TripGuide: Identifiable {
         // A ride carrying on belongs to the new way now, so it no longer matches the old way's leg.
         if let ride = control.recording, ride.trip == id { claimed?(ride.id, other.id, 0, .unknown) }
         legs = TripLeg.build(other, destination: destination)
+        resetRouteTiming()
         index = 0
         legStarted = clock()
         reachedPlatform = nil
@@ -725,10 +729,36 @@ final class TripGuide: Identifiable {
     // MARK: Location
 
     /// A fix on a followed street leg. The route follower, not the end radius, decides when it's done.
-    func track(_ fix: TripFix) {
+    func track(_ fix: TripFix, remaining: Double? = nil) {
         guard state == .active else { return }
+        if let remaining { routed = (remaining, fix.time) }
         self.fix = fix
         checkAim(now: clock(), feeds: false)
+    }
+
+    func rerouted(meters: Double, seconds: Double, at now: Date) {
+        guard meters > 0, seconds > 0, leg.kind != .ride else { return }
+        secondsPerMeter = seconds / meters
+        routed = (meters, now)
+        checkAim(now: now, feeds: false)
+    }
+
+    private func resetRouteTiming() {
+        routed = nil
+        secondsPerMeter = nil
+    }
+
+    func routedMeters(at now: Date) -> Double? {
+        guard let routed, abs(now.timeIntervalSince(routed.time)) <= TripProgress.oldest else { return nil }
+        return routed.meters
+    }
+
+    func minutesLeft(at now: Date) -> Double {
+        guard let meters = routedMeters(at: now), leg.miles > 0, leg.minutes > 0 else {
+            return TripTiming.minutesLeft(on: leg, fix: fix, started: legStarted, now: now)
+        }
+        let pace = secondsPerMeter ?? (leg.minutes * 60 / (leg.miles * 1609.344))
+        return meters * pace / 60 + leg.stairs
     }
 
     func ingest(_ fix: TripFix) {
@@ -750,6 +780,7 @@ final class TripGuide: Identifiable {
         // When the rider is on the next ride's platform, as its countdown counted it: the stairs still ahead and any
         // change inside the station. Off a train, from now.
         let platform = leaving.kind == .ride ? now.addingTimeInterval(legs[index + 1].transfer * 60) : reaching(index + 1, now: now)
+        resetRouteTiming()
         index += 1
         legStarted = now
         reachedPlatform = leg.kind == .ride ? platform : nil
@@ -893,7 +924,7 @@ final class TripGuide: Identifiable {
         if leg.kind == .ride {
             start = max(now, rideArrival(now: now))
         } else {
-            minutes = TripTiming.minutesLeft(on: leg, fix: fix, started: legStarted, now: now)
+            minutes = minutesLeft(at: now)
         }
         if target > index + 1 { minutes += legs[(index + 1)..<target].reduce(0) { $0 + $1.planned } }
         // On the platform means after any change inside the station.
@@ -965,7 +996,7 @@ final class TripGuide: Identifiable {
     /// When the rider should reach the door: the rest of this leg, then each ride at its aimed or next run.
     func doorArrival(now: Date) -> Date {
         var time = leg.kind == .ride ? max(now, rideArrival(now: now))
-            : now.addingTimeInterval(TripTiming.minutesLeft(on: leg, fix: fix, started: legStarted, now: now) * 60)
+            : now.addingTimeInterval(minutesLeft(at: now) * 60)
         for next in legs.indices where next > index {
             let leg = legs[next]
             guard let ride = leg.ride else { time += leg.planned * 60; continue }

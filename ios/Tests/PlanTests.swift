@@ -478,8 +478,7 @@ final class PlanStreetTests: XCTestCase {
         let along = try XCTUnwrap(map.quality(of: [Spot(lat: 40.705, lon: -74), Spot(lat: 40.715, lon: -74)]))
         XCTAssertEqual(along.protected, 1, accuracy: 0.01)
         XCTAssertEqual(along.greenway, 0)
-        let across = try XCTUnwrap(map.quality(of: [Spot(lat: 40.71, lon: -74.01), Spot(lat: 40.71, lon: -73.99)]))
-        XCTAssertEqual(across.protected, 0)
+        XCTAssertNil(map.quality(of: [Spot(lat: 40.71, lon: -74.01), Spot(lat: 40.71, lon: -73.99)]))
         XCTAssertNil(map.quality(of: []))
     }
 }

@@ -139,10 +139,11 @@ struct TripGuideView: View {
     }
 
     private func remaining(_ leg: TripLeg, _ now: Date) -> String {
-        let minutes = TripTiming.minutesLeft(on: leg, fix: guide.fix, started: guide.legStarted, now: now)
+        let minutes = guide.minutesLeft(at: now)
         // Stairs come last, so the street part is what's left before them.
         let miles = leg.minutes > 0 ? leg.miles * min(3, max(0, minutes - leg.stairs) / leg.minutes) : leg.miles
-        return "\(TurnWords.distance(miles * 1609.344, metric: prefs.metric)), about \(max(1, Int(minutes.rounded()))) min"
+        let meters = guide.routedMeters(at: now) ?? miles * 1609.344
+        return "\(TurnWords.distance(meters, metric: prefs.metric)), about \(max(1, Int(minutes.rounded()))) min"
     }
 
     /// The train or bus the rider is on or waiting for: where to get off, and when it leaves or arrives, with the

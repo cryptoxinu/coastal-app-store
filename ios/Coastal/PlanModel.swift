@@ -450,7 +450,7 @@ struct TripPlan: Sendable {
     /// The banner for the selected option, when rain, snow or ice meets it. It names the recommended way.
     func banner(for option: TripOption) -> String? {
         guard let weather = context(for: option).weather, let lead = weather.warning(at: updated),
-              let most = options.map(\.skateMinutes).max(), most > 0.5 else { return nil }
+              let most = options.map(\.skateMinutes).max(), options.contains(where: { $0.skateMiles > 0 }) else { return nil }
         guard let recommended else { return lead + (weather.road == .ice ? " Don’t skate." : " Skate with care.") }
         if case .rain = weather.road, recommended.id == option.id, option.skateMinutes > TripScore.shortSkate {
             return "\(lead) This way still has \(Int(option.skateMinutes.rounded())) min of skating."
@@ -635,6 +635,7 @@ struct TripPlanner: Sendable {
     /// Street routes for transit legs in one plan, leading options first. Apple throttles apps that ask too often;
     /// a leg past the budget keeps its straight-line guess.
     static let legRoutes = 8
+    var legBudget = Self.legRoutes
     static let farthestSkate = 25.0
     /// Straight-line miles. Farther than this, walking the whole way isn't worth offering.
     static let farthestWalk = 1.5
@@ -683,7 +684,7 @@ struct TripPlanner: Sendable {
         var chosen = TripScore.shortlist(leading, count: 4)
         if let walk = leading.first(where: { $0.walkMiles > 0 }), !chosen.contains(where: { $0.id == walk.id }) { chosen.append(walk) }
         // The leg budget goes to the leading options first.
-        var left = Self.legRoutes
+        var left = min(Self.legRoutes, max(0, legBudget))
         let quotas = chosen.map { option in
             let wanted = option.draft.moves.filter { !$0.inStation && $0.from.miles(to: $0.to) > TripLeg.streetRouteMiles }.count
             defer { left -= min(left, wanted) }
@@ -786,7 +787,7 @@ struct TripPlanner: Sendable {
     private typealias StreetProfile = (quality: RouteQuality, safety: RoadSafety)
 
     private func profile(_ route: PlannedRoute, _ data: PlanData) -> StreetProfile? {
-        guard !route.walking, let start = route.path.first, data.terrain?.contains(start) == true,
+        guard !route.walking,
               let stretches = data.streets?.stretches(of: route.path), let mix = StreetMap.profile(stretches) else { return nil }
         return (mix.quality, mix.safety)
     }
@@ -891,7 +892,7 @@ struct TripPlanner: Sendable {
                     wind += leg.headwindMPH * move.miles
                 }
                 draft.steps[index] = .move(move)
-                paths.append(TripPath(spots: path, style: move.walking ? .walk : .skate))
+                paths.append(TripPath(spots: path, style: move.walking ? .walk : .skate, approximate: !routed))
             }
         }
         var result = TripOption(id: option.id, kind: .transit, draft: draft)
@@ -921,9 +922,9 @@ struct TripPlanner: Sendable {
     /// 1 plus the traffic and rough-surface weight of a skate route, from the street map already loaded. Plan picks a
     /// leg's streets by time times this; a mid-trip reroute picks the same way (S22), with no new requests.
     static func streetFactor(_ path: [Spot], walking: Bool, data: PlanData?) -> Double {
-        guard !walking, let data, let start = path.first, data.terrain?.contains(start) == true,
-              let stretches = data.streets?.stretches(of: path), let mix = StreetMap.profile(stretches) else { return 1 }
-        return 1 + TripScore.streetWeight(mix.quality, mix.safety)
+        guard !walking else { return 1 }
+        let mix = data?.streets?.profile(of: path)
+        return 1 + TripScore.streetWeight(mix?.quality, mix?.safety)
     }
 }
 

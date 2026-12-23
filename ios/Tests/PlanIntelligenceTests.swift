@@ -156,10 +156,10 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertNil(score.note, "It has a lane, so no line about bare busy roads")
     }
 
-    func testAQuietLaneIsCalmAndABareBusyStreetIsNot() throws {
-        let quiet = SafetyScore(try XCTUnwrap(StreetMap(lines: [.painted: [avenue]]).profile(of: avenue)).safety)
-        XCTAssertEqual(quiet.value, 88)
-        XCTAssertEqual(quiet.grade, .calm)
+    func testAPaintedLaneIsNotEvidenceOfQuietTraffic() throws {
+        let painted = try XCTUnwrap(StreetMap(lines: [.painted: [avenue]]).profile(of: avenue))
+        XCTAssertEqual(painted.safety.coverage, 0, "Paint alone cannot tell us the street is quiet")
+        XCTAssertEqual(painted.quality.painted, 1)
 
         let bare = SafetyScore(try XCTUnwrap(StreetMap(lines: [:], busy: [avenue]).profile(of: avenue)).safety)
         XCTAssertEqual(bare.value, 15)
@@ -180,11 +180,35 @@ final class PlanIntelligenceTests: XCTestCase {
         }
     }
 
+    func testEmptyStreetGridAndTenPercentCoverageCannotEarnAGrade() async throws {
+        let empty = StreetMap(lines: [:])
+        XCTAssertNil(empty.profile(of: avenue))
+        let endOfLane = Spot(lat: south.lat + (north.lat - south.lat) / 10, lon: south.lon)
+        let partial = StreetMap(lines: [.protected: [[south, endOfLane]]])
+        for map in [empty, partial] {
+            let data = PlanData(streets: map, terrain: try await bundled().terrain, transit: nil, subwayExpired: false, busExpired: false)
+            let result = try await plan(from: south, to: north, data: data)
+            let route = try XCTUnwrap(result.options.first { $0.kind == .skate })
+            XCTAssertLessThan(route.coverage, 0.2)
+            XCTAssertLessThan(route.trafficCoverage, 0.2)
+            XCTAssertNil(route.road)
+            XCTAssertNil(route.safety)
+            XCTAssertGreaterThan(TripPlanner.streetFactor(avenue, walking: false, data: data), 1)
+        }
+    }
+
+    func testTrafficAndPavementHaveIndependentCoverage() throws {
+        let busy = try XCTUnwrap(StreetMap(lines: [:], busy: [avenue]).profile(of: avenue))
+        XCTAssertEqual(busy.quality.coverage, 0)
+        XCTAssertEqual(busy.safety.coverage, 1)
+        let pavement = try XCTUnwrap(StreetMap(lines: [.poor: [avenue]]).profile(of: avenue))
+        XCTAssertEqual(pavement.quality.coverage, 1)
+        XCTAssertEqual(pavement.safety.coverage, 0)
+    }
+
     func testCrossingABusyStreetDoesNotCount() throws {
         let crossing = [Spot(lat: 40.704, lon: -74.003), Spot(lat: 40.704, lon: -73.997)]
-        let roads = try XCTUnwrap(StreetMap(lines: [:], busy: [crossing]).profile(of: avenue)).safety
-        XCTAssertEqual(roads.busy, 0)
-        XCTAssertEqual(SafetyScore(roads).grade, .calm)
+        XCTAssertNil(StreetMap(lines: [:], busy: [crossing]).profile(of: avenue))
     }
 
     /// Lane T reads each stretch's lane and traffic.
@@ -241,10 +265,9 @@ final class PlanIntelligenceTests: XCTestCase {
         // Atlantic Ave, Vanderbilt Av to Bedford Av: a truck route without a lane.
         let atlantic = try score([Spot(lat: 40.68348, lon: -73.96689), Spot(lat: 40.68064, lon: -73.95337)])
         XCTAssertEqual(atlantic.grade, .busy)
-        // A block south, along Pacific St: a quiet street.
-        let pacific = try score([Spot(lat: 40.68268, lon: -73.96689), Spot(lat: 40.67984, lon: -73.95337)])
-        XCTAssertNotEqual(pacific.grade, .busy)
-        XCTAssertGreaterThan(pacific.value, atlantic.value + 30)
+        // Pacific St is absent from the busy corridors. That doesn't establish a quiet street.
+        let pacific = streets.profile(of: [Spot(lat: 40.68268, lon: -73.96689), Spot(lat: 40.67984, lon: -73.95337)])
+        XCTAssertLessThan(pacific?.safety.coverage ?? 0, TripOption.minimumCoverage)
         // The Hudson River Greenway, right beside 12th Ave's traffic, and the Williamsburg Bridge path.
         XCTAssertEqual(try score([Spot(lat: 40.75415, lon: -74.00726), Spot(lat: 40.76144, lon: -74.00204)]).grade, .calm)
         XCTAssertEqual(try score([Spot(lat: 40.7138, lon: -73.9727), Spot(lat: 40.7158, lon: -73.9790)]).grade, .calm)
@@ -485,6 +508,24 @@ final class PlanIntelligenceTests: XCTestCase {
         let far = try await plan(from: bedford, to: unionSquare)
         XCTAssertGreaterThan(bedford.miles(to: unionSquare), TripPlanner.farthestWalk)
         XCTAssertFalse(far.options.contains { $0.kind == .walk })
+    }
+
+    func testShortFastSkateStillChecksIceAndReserve() throws {
+        let now = try date(16, 12)
+        let short = skate("skate", miles: 0.08)
+        var freezing = WeatherHour(date: now, celsius: -2)
+        freezing.millimeters = 2
+        freezing.chance = 1
+        let ice = plan([short], rider: rider(95), hours: [freezing], at: now)
+        let option = try XCTUnwrap(ice.options.first)
+        XCTAssertLessThan(option.skateMinutes, 0.5)
+        XCTAssertEqual(ice.verdicts[option.id]?.blocker, .ice)
+        XCTAssertTrue(ice.banner(for: option)?.contains("Icy") == true)
+        for miles in [0.08, 0.03] {
+            let low = plan([skate("skate", miles: miles)], rider: rider(10), at: now)
+            XCTAssertEqual(low.verdicts["skate"]?.blocker, .batteryShort)
+            XCTAssertNil(low.best)
+        }
     }
 
     func testIceOrRainOnAShortTripWalks() async throws {
@@ -870,6 +911,17 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(TripPlanner.legRoutes, 8)
         XCTAssertLessThanOrEqual(counted.requests.count, 1 + 8, "The skate and eight legs")
         XCTAssertGreaterThan(counted.requests.count, 1)
+        let before = counted.requests.count
+        planner.legBudget = 0
+        let exhausted = try await planner.plan(from: unionSquare, to: bushwick, rider: rider(95), data: try await bundled(), at: try date(16, 12))
+        let guesses = exhausted.options.filter { $0.kind == .transit }.flatMap { option in
+            option.paths.filter { path in
+                option.draft.moves.contains { $0.straightGuess && path.spots == [$0.from, $0.to] }
+            }
+        }
+        XCTAssertFalse(guesses.isEmpty, "The remaining station links exhausted the street request budget")
+        XCTAssertTrue(guesses.allSatisfy(\.approximate))
+        XCTAssertEqual(counted.requests.count, before + 1, "Only the full skate route")
         XCTAssertFalse(plan.mapsBusy)
     }
 
