@@ -226,6 +226,23 @@ final class TripGuideTests: XCTestCase {
 
     // MARK: Departures
 
+    func testRoutedPlatformDetourMovesTheSuggestedTrainAndKeepsStationTime() throws {
+        let feed = live([train("L", [("L08", 5), ("L03", 14)]), train("L", [("L08", 12), ("L03", 21)])])
+        let rides = FakeRides()
+        let trip = TripGuide(option: mixed(feed), alternatives: [], destination: "Bryant Park", live: feed,
+                             control: rides, source: FixedLive(live: feed), clock: { [now] in now })
+        let near = fix(Spot(lat: bedford.lat - 0.0009, lon: bedford.lon))
+        trip.track(near, remaining: 100)
+        XCTAssertEqual(trip.board(for: 1, now: now)?.departures.first?.departs, now + 300)
+        trip.rerouted(meters: 1100, seconds: 330, at: now)
+        XCTAssertEqual(trip.reaching(1, now: now), now + 450, "Street time plus two minutes inside the station")
+        XCTAssertEqual(trip.board(for: 1, now: now)?.departures.first?.departs, now + 720)
+        trip.track(near, remaining: 900)
+        XCTAssertEqual(trip.reaching(1, now: now).timeIntervalSince(now), 390, accuracy: 0.01)
+        trip.next()
+        XCTAssertNil(trip.routedMeters(at: now))
+    }
+
     func testNextDeparturesAreCatchableTrainsInOrder() {
         let feed = live([
             train("L", [("L08", 1), ("L03", 10)]),   // Gone before the rider is ready

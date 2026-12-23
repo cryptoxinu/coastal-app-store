@@ -767,6 +767,9 @@ final class TripSession {
         revision += 1
         let follower = RouteFollower(route: best)
         self.follower = follower
+        let duration = best.walking ? best.meters / RerouteRanking.walkingSpeed
+            : ranking().leg(best, start: now, mode: guide.option.battery?.mode).total
+        guide.rerouted(meters: best.meters, seconds: duration, at: now)
         let longer = Int(((best.meters - was) / pace(guide.leg, walking: best.walking) / 60).rounded())
         note = RouteNote(text: longer > 0 ? "New route · \(longer) min longer" : "New route", at: now)
         if let cue = follower.cues.first(where: { $0.turn != .arrive }) { voice.say("Next, " + cue.text.prefix(1).lowercased() + cue.text.dropFirst()) }
@@ -829,7 +832,8 @@ final class TripSession {
             if var follower {
                 let events = follower.ingest(fix, now: clock())
                 self.follower = follower
-                guide.track(fix)
+                let matched = follower.guiding && follower.fix?.time == fix.time
+                guide.track(fix, remaining: matched ? follower.remaining : nil)
                 handle(events, alert: &alert, tap: &tap)
                 if pendingReroute { settleOwed(from: fix) }
             } else {
