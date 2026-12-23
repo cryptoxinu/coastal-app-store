@@ -1,26 +1,25 @@
 #!/usr/bin/env python3
-"""Compile MTA GTFS schedules into Coastal's CTT1 timetable parts. Standard library only, and it runs on
+"""Compile regional GTFS schedules into Coastal's CTT1 timetable parts. Standard library only, and it runs on
 macOS's own /usr/bin/python3 (3.9).
 
-  python3 -I tools/timetable/compile.py --cache <dir> --out <dir> --parts subway,bus
+  python3 -I tools/timetable/compile.py --cache <dir> --out <dir> [--region nyc] [--parts subway,bus]
           [--first YYYYMMDD] [--today YYYYMMDD] [--slice routes.json] [--offline]
           [--previous <published dir>] [--bundle shared/plan-data/timetable]
 
-The cache keeps each feed's current archive and, during an MTA schedule change, the previous one.
+The cache keeps each feed's current archive and, during a schedule change, the previous one.
 The output gets parts/<sha256>.ctt.z, report.json and, written last, manifest.json. The reader in
 ctt.py verifies the format. Any validation failure stops
 the compile with a message, and nothing is written.
 """
 import argparse, collections, csv, datetime, hashlib, io, json, math, pathlib, re, struct, sys, urllib.request, zipfile, zlib
 
-MTA = 'https://rrgtfsfeeds.s3.amazonaws.com/'
-FEEDS = {'subway': ['gtfs_supplemented'], 'bus': ['gtfs_m', 'gtfs_b', 'gtfs_bx', 'gtfs_q', 'gtfs_si', 'gtfs_busco']}
+REGIONS = {p.stem: json.loads(p.read_text()) for p in sorted(pathlib.Path(__file__).with_name('regions').glob('*.json'))}
+DEFAULT = REGIONS['nyc']
+FEEDS = DEFAULT['parts']  # The original New York slice fixtures.
 PART_ID, MODE = {'subway': 1, 'bus': 2}, {'subway': 0, 'bus': 3}
 ENTRANCES = 'https://data.ny.gov/resource/i9wp-a4ja.json?$limit=5000'
 ENTRANCE_COUNT = 'https://data.ny.gov/resource/i9wp-a4ja.json?$select=count(*)'
 STATIONS = 'https://data.ny.gov/resource/39hk-dx4f.json?$limit=2000'
-WEST, SOUTH, EAST, NORTH = -74.26, 40.49, -73.69, 40.92  # tools/plandata/build.py
-EXPRESS = ('BM', 'BXM', 'QM', 'SIM', 'X')  # The MTA bars personal electric vehicles from express buses.
 BASE_SERVICE = re.compile(r'(Weekday|Saturday|Sunday)(_C\d+)?$')
 SUBWAY_KEY = re.compile(r'\d{6}_[A-Z0-9]+\.{1,2}[NS]')  # 000650_L..N, 036000_GS.N: what GTFS-rt sends
 NONE = 0xFFFFFFFF
@@ -32,8 +31,12 @@ AMBIGUOUS, APPROXIMATE = 1, 2
 ACCESSIBLE, BUS = 1, 2
 ENTRANCE_KIND = (('stair', 0), ('elevator', 1), ('escalator', 2), ('ramp', 3), ('easement', 3))
 FORMAT = 1
-COMPILER = hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()[:16]  # Reuse a part only from this code.
 Reused = collections.namedtuple('Reused', 'entry data')
+
+
+def compiler_id(region):
+    # Changes to a different region's sources shouldn't make riders download this one again.
+    return hashlib.sha256(pathlib.Path(__file__).read_bytes() + json.dumps(region).encode()).hexdigest()[:16]
 
 
 class CompileError(Exception):
@@ -100,7 +103,8 @@ def encode(points):
 class Feed:
     """One GTFS archive: a .zip, a folder of .txt files, or a dict of file name to text (tests)."""
 
-    def __init__(self, name, source, url='', last_modified=''):
+    def __init__(self, name, source, url='', last_modified='', options=None):
+        self.options = options or {}
         self.name, self.url, self.last_modified = name, url, last_modified
         if isinstance(source, dict):
             self.files = {k: v.encode() if isinstance(v, str) else v for k, v in source.items()}
@@ -166,7 +170,8 @@ def calendar(feed):
             dated[sid][date] = kind == '1'
     need(weekly or dated, f'{feed.name}: calendar.txt and calendar_dates.txt are both missing or empty')
     info = feed.first('feed_info.txt') or {}
-    if info.get('feed_start_date') and info.get('feed_end_date'):
+    # Some publishers update calendar.txt but leave the previous season's feed_info dates.
+    if not feed.options.get('calendarSpan') and info.get('feed_start_date') and info.get('feed_end_date'):
         span = (day(info['feed_start_date']), day(info['feed_end_date']))
     else:
         dates = [d for _, a, b in weekly.values() for d in (a, b)] + [d for x in dated.values() for d in x]
@@ -228,6 +233,7 @@ class Part:
     def __init__(self, kind, first, last):
         self.kind, self.first, self.last = kind, first, last
         self.routes = {}  # name -> colour
+        self.modes = {}
         self.stops = {}  # id -> {feed: [trips, name, lat, lon]}
         self.patterns = collections.defaultdict(dict)  # (route, dir, stops, flags) -> trip identity -> [bits, shapes]
         self.transfers = {}
@@ -260,9 +266,12 @@ class Part:
         self.counts['sourceCalls'] += len(calls)
 
 
-def read_feed(part, feed, cal, lo, hi, routes_wanted):
+def read_feed(part, feed, cal, lo, hi, routes_wanted, region):
     """Validates one archive and adds its trips active in [lo, hi] to the part."""
     kind, name = part.kind, feed.name
+    mta = region.get('mta')
+    west, south, east, north = region['bounds']
+    excluded = tuple(region.get('excludeBusPrefixes', []))
     source = (name, feed.sha256)
     first, last = part.first, part.last
     lo, hi = max(lo, first), min(hi, last)
@@ -283,7 +292,7 @@ def read_feed(part, feed, cal, lo, hi, routes_wanted):
         need(not parent or parent in stops, f'{name}: stop {sid} has unknown parent_station {parent}')
     point = (lambda sid: stops[sid][3] or sid) if kind == 'subway' else (lambda sid: sid)
 
-    c, rows = feed.rows('routes.txt', ('route_id',), ('route_short_name', 'route_color'))
+    c, rows = feed.rows('routes.txt', ('route_id',), ('route_short_name', 'route_color', 'route_type'))
     routes = {}
     for r in rows:
         rid = r[c['route_id']].strip()
@@ -291,7 +300,8 @@ def read_feed(part, feed, cal, lo, hi, routes_wanted):
         short = r[c['route_short_name']].strip() if 'route_short_name' in c else ''
         colour = r[c['route_color']].strip() if 'route_color' in c else ''
         need(not colour or re.fullmatch(r'[0-9A-Fa-f]{6}', colour), f'{name}: route {rid} has colour {colour!r}')
-        routes[rid] = (rid if kind == 'subway' else short or rid, int(colour, 16) if colour else NONE)
+        mode = r[c['route_type']].strip() if 'route_type' in c else ''
+        routes[rid] = (rid if mta and kind == 'subway' else short or rid, int(colour, 16) if colour else NONE, mode)
 
     c, rows = feed.rows('trips.txt', ('route_id', 'service_id', 'trip_id'), ('trip_headsign', 'direction_id', 'shape_id'))
     trips, every = {}, set()
@@ -302,7 +312,7 @@ def read_feed(part, feed, cal, lo, hi, routes_wanted):
         need(rid in routes, f'{name}: trip {tid} has unknown route {rid}')
         need(sid in cal[0] or sid in cal[1], f'{name}: trip {tid} has unknown service {sid}')
         route = routes[rid][0]
-        if kind == 'bus' and route.upper().startswith(EXPRESS):
+        if kind == 'bus' and route.upper().startswith(excluded):
             part.counts['expressTripsDropped'] += 1
             continue
         if routes_wanted is not None and route not in routes_wanted:
@@ -313,7 +323,7 @@ def read_feed(part, feed, cal, lo, hi, routes_wanted):
         direction = r[c['direction_id']].strip() if 'direction_id' in c else ''
         need(direction in ('', '0', '1'), f'{name}: trip {tid} has direction_id {direction!r}')
         key = tid
-        if kind == 'subway':
+        if mta and kind == 'subway':
             found = SUBWAY_KEY.search(tid)
             if found:
                 key = found.group(0)
@@ -322,6 +332,10 @@ def read_feed(part, feed, cal, lo, hi, routes_wanted):
         trips[tid] = (route, int(direction or 0), (r[c['trip_headsign']] if 'trip_headsign' in c else '').strip(),
                       (r[c['shape_id']] if 'shape_id' in c else '').strip() if kind == 'subway' else '', bits, key)
         part.routes.setdefault(route, routes[rid][1])
+        if not mta and routes[rid][2]:
+            mode = int(routes[rid][2])
+            need(0 <= mode <= 255, f'{name}: route {rid} has unsupported mode {mode}')
+            part.modes[route] = mode
 
     c, rows = feed.rows('stop_times.txt', ('trip_id', 'arrival_time', 'departure_time', 'stop_id', 'stop_sequence'),
                         ('pickup_type', 'drop_off_type'))
@@ -380,12 +394,19 @@ def read_feed(part, feed, cal, lo, hi, routes_wanted):
 
     for sid, calls in used.items():
         stop_name, lat, lon, _ = stops[sid]
-        need(SOUTH <= lat <= NORTH and WEST <= lon <= EAST, f'{name}: stop {sid} at {lat}, {lon} is outside New York')
+        need(south <= lat <= north and west <= lon <= east,
+             f"{name}: stop {sid} at {lat}, {lon} is outside {region['name']}")
         part.stops.setdefault(sid, {})[name] = [calls, stop_name, lat, lon]
 
     if kind == 'subway' and feed.has('transfers.txt'):
-        c, rows = feed.rows('transfers.txt', ('from_stop_id', 'to_stop_id'), ('min_transfer_time',))
+        specific = ('from_route_id', 'from_trip_id', 'to_route_id', 'to_trip_id')
+        c, rows = feed.rows('transfers.txt', ('from_stop_id', 'to_stop_id'), ('min_transfer_time', 'transfer_type') + specific)
         for r in rows:
+            # A timed connection for a particular pair of trains isn't a station-wide shortcut.
+            if not mta and any(r[c[key]] for key in specific if key in c):
+                continue
+            if not mta and 'transfer_type' in c and r[c['transfer_type']] == '3':
+                continue
             a, b = r[c['from_stop_id']].strip(), r[c['to_stop_id']].strip()
             need(a in stops and b in stops, f'{name}: transfer {a} to {b} names an unknown stop')
             wait = r[c['min_transfer_time']].strip() if 'min_transfer_time' in c else ''
@@ -533,7 +554,7 @@ def pack(part, valid, planned, entrances, stations, compiled):
 
     route_names = sorted(part.routes)
     route_index = {r: i for i, r in enumerate(route_names)}
-    route_bytes = b''.join(struct.pack('<IIB3x', strings(r), part.routes[r], MODE[kind]) for r in route_names)
+    route_bytes = b''.join(struct.pack('<IIB3x', strings(r), part.routes[r], part.modes.get(r, MODE[kind])) for r in route_names)
 
     # Shapes, deduplicated by their points.
     shape_ids, shape_list = {}, []
@@ -658,7 +679,7 @@ def deflate(raw):
 
 # ---------------------------------------------------------------- one part, end to end
 
-def compile_part(kind, groups, today, first=None, routes=None, entrances=None, stations=None, compiled=None):
+def compile_part(kind, groups, today, first=None, routes=None, entrances=None, stations=None, compiled=None, region=DEFAULT):
     """groups: one [previous?, current] list of Feeds per source feed. Returns (raw CTT1 bytes, info)."""
     plans = [coverage(g, today) for g in groups]
     valid_from = max(span[0] for _, span in plans)
@@ -672,8 +693,8 @@ def compile_part(kind, groups, today, first=None, routes=None, entrances=None, s
     planned = 0
     for segments, _ in plans:
         for feed, cal, lo, hi in segments:
-            read_feed(part, feed, cal, lo, hi, routes)
-            if kind == 'subway':
+            read_feed(part, feed, cal, lo, hi, routes, region)
+            if region.get('mta') and kind == 'subway':
                 planned = max(planned, planned_through({s: {d: on for d, on in x.items() if lo <= d <= hi}
                                                         for s, x in cal[1].items()}))
     need(part.patterns, f'{kind}: no trips')
@@ -685,7 +706,7 @@ def compile_part(kind, groups, today, first=None, routes=None, entrances=None, s
     return raw, info
 
 
-def reusable(kind, groups, today, folder, cache):
+def reusable(kind, groups, today, folder, cache, region=DEFAULT):
     """The published part to keep instead of recompiling: same sources, same compiler, still valid. A part
     recompiled from unchanged sources would differ only in META.compiled and cost the app a download."""
     folder, cache = pathlib.Path(folder), pathlib.Path(cache)
@@ -695,7 +716,7 @@ def reusable(kind, groups, today, folder, cache):
     except (OSError, ValueError):
         return None
     entry = next((p for p in previous.get('parts', []) if p.get('part') == kind), None)
-    if not entry or entry.get('format') != FORMAT or known.get(entry['sha256']) != COMPILER:
+    if not entry or entry.get('format') != FORMAT or known.get(entry['sha256']) != compiler_id(region):
         return None
     if not entry['validFrom'] <= number(today) <= entry['validThrough']:
         return None
@@ -709,7 +730,7 @@ def reusable(kind, groups, today, folder, cache):
     return Reused(entry, data) if hashlib.sha256(data).hexdigest() == entry['sha256'] else None
 
 
-def remember(cache, manifest, previous=None):
+def remember(cache, manifest, previous=None, region=DEFAULT):
     """Records which compiler made each published part, for reusable(). Keeps the current and previous parts."""
     path = pathlib.Path(cache) / 'compiled.json'
     try:
@@ -718,7 +739,7 @@ def remember(cache, manifest, previous=None):
         known = {}
     keep = {p['sha256'] for m in (manifest, previous or {}) for p in m.get('parts', [])}
     known = {sha: c for sha, c in known.items() if sha in keep}
-    known.update({p['sha256']: known.get(p['sha256'], COMPILER) for p in manifest['parts']})
+    known.update({p['sha256']: known.get(p['sha256'], compiler_id(region)) for p in manifest['parts']})
     path.write_text(json.dumps(known, indent=1, sort_keys=True))
 
 
@@ -761,13 +782,18 @@ def http(url, headers=None):
     return urllib.request.urlopen(request, timeout=600)
 
 
-def fetch_feed(cache, name, today):
+def feed_url(name, region):
+    options = region.get('feeds', {}).get(name, {})
+    return options.get('url') or region['url'].format(name=name)
+
+
+def fetch_feed(cache, name, today, region=DEFAULT):
     """Refreshes <name>.zip in the cache. When a new archive arrives and the cached one still covers
     today, the cached one becomes <name>.previous.zip, so a schedule change has both."""
     cache = pathlib.Path(cache)
     meta_path, zip_path = cache / f'{name}.json', cache / f'{name}.zip'
     meta = json.loads(meta_path.read_text()) if meta_path.exists() and zip_path.exists() else {}
-    url = MTA + name + '.zip'
+    url = feed_url(name, region)
     headers = {'If-Modified-Since': meta['lastModified']} if meta.get('lastModified') else {}
     try:
         response = http(url, headers)
@@ -788,10 +814,11 @@ def fetch_feed(cache, name, today):
     temporary.write_bytes(data)
     Feed(name, temporary)  # Fails here on a damaged archive, before anything is replaced.
     if zip_path.exists():
-        span = calendar(Feed(name, zip_path))[2]
+        span = calendar(Feed(name, zip_path, options=region.get('feeds', {}).get(name)))[2]
         if span[0] <= today <= span[1]:
             zip_path.replace(cache / f'{name}.previous.zip')
-            meta_path.replace(cache / f'{name}.previous.json')
+            if meta_path.exists():
+                meta_path.replace(cache / f'{name}.previous.json')
     temporary.replace(zip_path)
     meta_path.write_text(json.dumps({'url': url, 'lastModified': modified, 'sha256': sha}))
 
@@ -811,7 +838,7 @@ def fetch_json(cache, name, url, count_url=None):
     (pathlib.Path(cache) / f'{name}.json').write_text(json.dumps(rows))
 
 
-def cached_feeds(cache, names):
+def cached_feeds(cache, names, region=DEFAULT):
     groups = []
     for name in names:
         group = []
@@ -820,7 +847,8 @@ def cached_feeds(cache, names):
             if path.exists():
                 meta_path = path.with_suffix('.json')
                 meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
-                group.append(Feed(name, path, meta.get('url', MTA + name + '.zip'), meta.get('lastModified', '')))
+                group.append(Feed(name, path, meta.get('url', feed_url(name, region)), meta.get('lastModified', ''),
+                                  region.get('feeds', {}).get(name)))
         need((pathlib.Path(cache) / f'{name}.zip').exists(), f'{name}: not in the cache')
         groups.append(group)
     return groups
@@ -830,9 +858,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--cache', required=True, type=pathlib.Path)
     parser.add_argument('--out', required=True, type=pathlib.Path)
-    parser.add_argument('--parts', default='subway,bus')
+    parser.add_argument('--region', choices=REGIONS, default='nyc')
+    parser.add_argument('--parts')
     parser.add_argument('--first', help='first service day, yyyymmdd (default: today minus 14 days)')
-    parser.add_argument('--today', help='New York service date, yyyymmdd (default: now)')
+    parser.add_argument('--today', help='local service date, yyyymmdd (default: now)')
     parser.add_argument('--slice', type=pathlib.Path, help='JSON {"subway": [routes], "bus": [routes]}')
     parser.add_argument('--offline', action='store_true', help='use the cache only')
     parser.add_argument('--compiled', help='timestamp to record, ISO 8601 UTC (default: now)')
@@ -840,16 +869,18 @@ def main(argv=None):
     parser.add_argument('--previous', type=pathlib.Path,
                         help='published folder (manifest.json, parts/): keep its part when nothing changed')
     args = parser.parse_args(argv)
-    kinds = [k for k in args.parts.split(',') if k]
+    region = REGIONS[args.region]
+    feeds = region['parts']
+    kinds = args.parts.split(',') if args.parts is not None else list(feeds)
     try:
-        need(kinds and all(k in FEEDS for k in kinds), f'--parts must name subway and/or bus, not {args.parts}')
-        today = day(args.today) if args.today else new_york_today()
+        need(kinds and all(k in feeds for k in kinds), f'--parts must name subway and/or bus, not {args.parts}')
+        today = day(args.today) if args.today else local_today(region)
         args.cache.mkdir(parents=True, exist_ok=True)
         if not args.offline:
             for kind in kinds:
-                for name in FEEDS[kind]:
-                    fetch_feed(args.cache, name, today)
-            if 'subway' in kinds:
+                for name in feeds[kind]:
+                    fetch_feed(args.cache, name, today, region)
+            if region.get('mta') and 'subway' in kinds:
                 fetch_json(args.cache, 'entrances', ENTRANCES, ENTRANCE_COUNT)
                 fetch_json(args.cache, 'stations', STATIONS)
         wanted = json.loads(args.slice.read_text()) if args.slice else {}
@@ -858,19 +889,20 @@ def main(argv=None):
         parts = []
         for kind in kinds:
             routes = set(wanted[kind]) if kind in wanted else None
-            entrances, stations = (load('entrances'), load('stations')) if kind == 'subway' else (None, None)
-            need(kind != 'subway' or (entrances and stations), 'subway: entrances.json or stations.json missing from the cache')
-            groups = cached_feeds(args.cache, FEEDS[kind])
-            kept = reusable(kind, groups, today, args.previous, args.cache) if args.previous and not args.slice else None
+            entrances, stations = (load('entrances'), load('stations')) if region.get('mta') and kind == 'subway' else (None, None)
+            need(not region.get('mta') or kind != 'subway' or (entrances and stations), 'subway: entrances.json or stations.json missing from the cache')
+            groups = cached_feeds(args.cache, feeds[kind], region)
+            kept = reusable(kind, groups, today, args.previous, args.cache, region) if args.previous and not args.slice else None
             parts.append(kept or compile_part(kind, groups, today, day(args.first) if args.first else None, routes,
-                                              entrances, stations, compiled))
+                                              entrances, stations, compiled, region))
         manifest = publish(args.out, parts, compiled)
         if args.bundle:
             args.bundle.mkdir(parents=True, exist_ok=True)
             for entry in manifest['parts']:
-                (args.bundle / f"{entry['part']}.ctt.z").write_bytes((args.out / entry['path']).read_bytes())
+                prefix = '' if args.region == 'nyc' else args.region + '-'
+                (args.bundle / f"{prefix}{entry['part']}.ctt.z").write_bytes((args.out / entry['path']).read_bytes())
         previous = args.previous / 'manifest.json' if args.previous else None
-        remember(args.cache, manifest, json.loads(previous.read_text()) if previous and previous.exists() else None)
+        remember(args.cache, manifest, json.loads(previous.read_text()) if previous and previous.exists() else None, region)
     except CompileError as e:
         print(f'compile failed: {e}', file=sys.stderr)
         return 1
@@ -881,9 +913,9 @@ def main(argv=None):
     return 0
 
 
-def new_york_today():
+def local_today(region):
     import zoneinfo
-    return datetime.datetime.now(zoneinfo.ZoneInfo('America/New_York')).date()
+    return datetime.datetime.now(zoneinfo.ZoneInfo(region['zone'])).date()
 
 
 if __name__ == '__main__':

@@ -8,8 +8,8 @@ struct RegionPack: Sendable, Identifiable {
     let longitude: ClosedRange<Double>
     let timeZone: TimeZone
     let transitParts: [TransitPart: String]
-    let streets: String
-    let elevation: String
+    let streets: String?
+    let elevation: String?
     typealias Bridge = (middle: Spot, deck: Double, reach: Double, level: (Spot, Spot)?)
     let bridges: [Bridge]
     let live: (any LiveSource)?
@@ -59,7 +59,19 @@ struct RegionPack: Sendable, Identifiable {
         return nil
     }
 
-    static let all = [bundled]
+    static let all = [bundled, sanFrancisco]
+    private static let sanFrancisco: RegionPack = {
+        let surface = Bundle.main.url(forResource: "sf-bus", withExtension: "ctt.z") != nil
+        return RegionPack(
+            id: "sf", name: "San Francisco", latitude: 37.33...38.04, longitude: -122.56 ... -121.74,
+            timeZone: TimeZone(identifier: "America/Los_Angeles")!,
+            transitParts: surface ? [.subway: "sf-subway", .bus: "sf-bus"] : [.subway: "sf-subway"],
+            streets: nil, elevation: nil, bridges: [], live: nil,
+            legend: surface ? "Schedules from BART and Muni." : "Transit covers BART only. Schedules from Bay Area Rapid Transit.",
+            agency: surface ? "BART and Muni" : "BART", lineColors: [:], darkLabels: [], liveCredit: nil,
+            updates: TimetableStore.configured?.appending(path: "sf"), cache: "Timetable-sf")
+    }()
+
     static let bundled = RegionPack(
         id: "nyc", name: "New York", latitude: 40.49...40.92, longitude: -74.26 ... -73.69,
         timeZone: TimeZone(identifier: "America/New_York")!, transitParts: [.bus: "bus", .subway: "subway"],

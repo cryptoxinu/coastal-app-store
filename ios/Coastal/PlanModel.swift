@@ -320,8 +320,8 @@ struct PlanData: Sendable {
         await Task.detached(priority: .userInitiated) {
             func file(_ name: String) -> Data? { bundle.url(forResource: name, withExtension: "json").flatMap { try? Data(contentsOf: $0) } }
             let transit = await TransitMap.load(at: date, in: pack)
-            return PlanData(streets: file(pack.streets).flatMap { try? StreetMap(data: $0) },
-                            terrain: file(pack.elevation).flatMap { Terrain(data: $0, bridges: pack.bridges) },
+            return PlanData(streets: pack.streets.flatMap(file).flatMap { try? StreetMap(data: $0) },
+                            terrain: pack.elevation.flatMap(file).flatMap { Terrain(data: $0, bridges: pack.bridges) },
                             transit: transit,
                             subwayExpired: pack.transitParts[.subway] != nil && transit?.covers(.subway, at: date) != true,
                             busExpired: pack.transitParts[.bus] != nil && transit?.covers(.bus, at: date) != true)

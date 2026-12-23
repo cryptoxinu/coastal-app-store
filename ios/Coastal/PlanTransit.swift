@@ -142,7 +142,7 @@ struct TransitMap: Sendable, ScheduleSource {
         network = TransitNetwork(parts: parts, calendar: calendar)
         stops = network.stops
         infos = parts.map(\.info)
-        notes = infos.filter { $0.part == .subway && date.timeIntervalSince($0.compiled) > Self.staleData }.map { info in
+        notes = infos.filter { $0.plannedThrough != nil && date.timeIntervalSince($0.compiled) > Self.staleData }.map { info in
             "Subway planned changes may be missing (data from \(info.compiled.formatted(.dateTime.month(.abbreviated).day())))."
         }
     }
