@@ -1,0 +1,48 @@
+# Builds an APK that installs over the last one and keeps the rider's data. Started by hand, from main only.
+# The signing key lives in the `android-release` environment, which no other branch or pull request can use.
+name: Android release
+on:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: android-release, cancel-in-progress: false }
+defaults: { run: { shell: bash } }
+env:
+  # Phones refuse an update signed by another key, so a wrong key must stop the job here.
+  CERT: b07618728a9669c66c1ed44bf81b57ca74bed98050e213dbfdc0ced666fd965c
+jobs:
+  build:
+    name: Signed APK
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: android-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: '25' }
+      # No Gradle cache here: a release never uses files another branch could have written.
+      - name: Test and build
+        working-directory: android
+        run: ./gradlew --no-daemon :core:test :board:testDebugUnitTest :app:testDebugUnitTest assembleRelease -PversionCode=${{ github.run_number }}
+      - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          trap 'rm -f "$RUNNER_TEMP/key.p12"' EXIT
+          (umask 077; base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/key.p12")
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
+          mkdir out
+          "$tools/zipalign" -P 16 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/key.p12" --ks-type PKCS12 --ks-key-alias coastal \
+            --ks-pass env:PASSWORD --out out/coastal.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --print-certs out/coastal.apk | tee certs.txt
+          grep -qi "SHA-256 digest: $CERT" certs.txt || { echo "::error::Signed with the wrong key."; exit 1; }
+          if "$tools/aapt" dump permissions out/coastal.apk | grep -q android.permission.INTERNET; then
+            echo "::error::The offline app must not request internet access."; exit 1
+          fi
+          "$tools/aapt" dump badging out/coastal.apk | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd out && sha256sum coastal.apk > coastal.apk.sha256)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: coastal-apk, path: out, retention-days: 90, if-no-files-found: error }
