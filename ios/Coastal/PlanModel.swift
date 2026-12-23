@@ -16,6 +16,7 @@ struct PlannedRoute: Equatable, Sendable {
     var walking = false
     /// Apple's route with its turns, kept so the leg follows the exact route the rider accepts.
     var frozen: FrozenRoute?
+    var onFoot: Bool { walking || frozen?.walking == true }
 }
 
 enum PlanFailure: Error, Equatable {
@@ -449,7 +450,7 @@ struct TripPlan: Sendable {
     /// The banner for the selected option, when rain, snow or ice meets it. It names the recommended way.
     func banner(for option: TripOption) -> String? {
         guard let weather = context(for: option).weather, let lead = weather.warning(at: updated),
-              let most = options.map(\.skateMinutes).max(), most > 0.5 else { return nil }
+              let most = options.map(\.skateMinutes).max(), options.contains(where: { $0.skateMiles > 0 }) else { return nil }
         guard let recommended else { return lead + (weather.road == .ice ? " Don’t skate." : " Skate with care.") }
         if case .rain = weather.road, recommended.id == option.id, option.skateMinutes > TripScore.shortSkate {
             return "\(lead) This way still has \(Int(option.skateMinutes.rounded())) min of skating."
@@ -634,6 +635,7 @@ struct TripPlanner: Sendable {
     /// Street routes for transit legs in one plan, leading options first. Apple throttles apps that ask too often;
     /// a leg past the budget keeps its straight-line guess.
     static let legRoutes = 8
+    var legBudget = Self.legRoutes
     static let farthestSkate = 25.0
     /// Straight-line miles. Farther than this, walking the whole way isn't worth offering.
     static let farthestWalk = 1.5
@@ -673,7 +675,8 @@ struct TripPlanner: Sendable {
 
         var detailed: [TripOption] = []
         let skate = await skateResult
-        let routed = (try? skate.get()) ?? []
+        let answers = (try? skate.get()) ?? []
+        let routed = answers.filter { !$0.onFoot }
         let skates = routed.map { skating($0, id: "skate", from: start, to: end, data: data, weather: weather) }
         // Real streets for the leading options only.
         let leading = TripScore.ranked(drafts.map { $0.timed(rider, mode: mode, live: times, at: now) }, context)
@@ -681,7 +684,7 @@ struct TripPlanner: Sendable {
         var chosen = TripScore.shortlist(leading, count: 4)
         if let walk = leading.first(where: { $0.walkMiles > 0 }), !chosen.contains(where: { $0.id == walk.id }) { chosen.append(walk) }
         // The leg budget goes to the leading options first.
-        var left = Self.legRoutes
+        var left = min(Self.legRoutes, max(0, legBudget))
         let quotas = chosen.map { option in
             let wanted = option.draft.moves.filter { !$0.inStation && $0.from.miles(to: $0.to) > TripLeg.streetRouteMiles }.count
             defer { left -= min(left, wanted) }
@@ -705,6 +708,8 @@ struct TripPlanner: Sendable {
             if straight <= Self.farthestWalk || RegionPack.covering(start, to: end) == nil {
                 detailed.append(await walking(routed[pick], from: start, to: end, apple))
             }
+        } else if let foot = answers.first(where: \.onFoot) {
+            detailed.append(await walking(foot, from: start, to: end, apple))
         }
         detailed += streets
         try Task.checkCancellation()
@@ -715,6 +720,7 @@ struct TripPlanner: Sendable {
                             credit: credit, created: now, subwayExpired: data.subwayExpired, busExpired: data.busExpired,
                             mapsBusy: await apple.busy, dataNotes: data.transit?.notes ?? [], banned: banned)
         if case .failure(let failure) = skate { plan.skateFailure = failure }
+        else if routed.isEmpty { plan.skateFailure = .noRoute }
         plan.update(rider, mode: mode, live: times, at: now)
         return plan
     }
@@ -781,7 +787,7 @@ struct TripPlanner: Sendable {
     private typealias StreetProfile = (quality: RouteQuality, safety: RoadSafety)
 
     private func profile(_ route: PlannedRoute, _ data: PlanData) -> StreetProfile? {
-        guard !route.walking, let start = route.path.first, data.terrain?.contains(start) == true,
+        guard !route.walking,
               let stretches = data.streets?.stretches(of: route.path), let mix = StreetMap.profile(stretches) else { return nil }
         return (mix.quality, mix.safety)
     }
@@ -800,11 +806,10 @@ struct TripPlanner: Sendable {
         option.paths = [TripPath(spots: route.path, style: .skate)]
         option.notices = route.notices
         option.conditions = conditions
-        if route.walking { option.routeNote = Self.walkingPath }
         return option
     }
 
-    static let walkingPath = "No bike route here; using a walking path."
+    static let walkingPath = "No cycling route for this stretch. Walk and carry your board."
 
     /// The quickest route by Coastal's own timing when Coastal picked another, whatever Apple's order, or
     /// else a route with clearly calmer, smoother streets. When Coastal picked a route other than Apple's first and
@@ -829,15 +834,17 @@ struct TripPlanner: Sendable {
     /// Walk on Apple's walking route. The skate's route is reused only when it already was Apple's walking
     /// answer; otherwise one walking request. Without one, the time is an estimate and there are no turns.
     private func walking(_ skate: PlannedRoute, from start: Spot, to end: Spot, _ apple: AppleAsk) async -> TripOption {
-        var foot = skate.frozen?.walked
-        if foot == nil { foot = (try? await route(start, end, walking: true, apple))?.first?.frozen?.walked }
-        var move = TransitMove(from: start, to: end, toward: "", miles: foot?.miles ?? start.miles(to: end) * Self.streetDetour,
+        let answer = skate.onFoot ? skate : (try? await route(start, end, walking: true, apple))?.first
+        let foot = answer?.frozen?.walked
+        var move = TransitMove(from: start, to: end, toward: "", miles: foot?.miles ?? answer?.miles ?? start.miles(to: end) * Self.streetDetour,
                                minutes: 0, walking: true)
         move.route = foot
         move.unverified = foot == nil
         var option = TripOption(id: "walk", kind: .walk, draft: Itinerary(steps: [.move(move)], extraFares: 0))
-        if let foot {
-            option.paths = [TripPath(spots: foot.path, style: .walk)]
+        if let answer {
+            option.paths = [TripPath(spots: answer.path, style: .walk)]
+            option.notices = answer.notices
+            if skate.onFoot { option.routeNote = Self.walkingPath }
         } else {
             option.paths = [TripPath(spots: [start, end], style: .walk, approximate: true)]
             option.routeNote = Self.walkEstimate
@@ -863,14 +870,17 @@ struct TripPlanner: Sendable {
                 // Past the quota, only a route already fetched.
                 if far, let route = await street(move, data: data, mph: mph, asking ? apple : nil) {
                     move.miles = route.miles
+                    if route.onFoot && !move.walking {
+                        move.walking = true
+                        walkingPath = true
+                    }
                     streets = move.walking ? nil : profile(route, data)
                     move.quality = streets?.quality
                     move.safety = streets?.safety
                     path = route.path
-                    move.route = route.frozen
+                    move.route = move.walking ? route.frozen?.walked : route.frozen
                     routed = true
                     notices += route.notices
-                    walkingPath = walkingPath || (!move.walking && route.walking)
                 }
                 if !move.walking {
                     let leg = conditions(path, data: data, weather: weather)
@@ -882,7 +892,7 @@ struct TripPlanner: Sendable {
                     wind += leg.headwindMPH * move.miles
                 }
                 draft.steps[index] = .move(move)
-                paths.append(TripPath(spots: path, style: move.walking ? .walk : .skate))
+                paths.append(TripPath(spots: path, style: move.walking ? .walk : .skate, approximate: !routed))
             }
         }
         var result = TripOption(id: option.id, kind: .transit, draft: draft)
@@ -899,7 +909,9 @@ struct TripPlanner: Sendable {
     private func street(_ move: TransitMove, data: PlanData, mph: Double, _ apple: AppleAsk?) async -> PlannedRoute? {
         guard let found = try? await route(move.from, move.to, walking: move.walking, apple) else { return nil }
         guard !move.walking else { return found.first }
-        return found.min { a, b in
+        let cycling = found.filter { !$0.onFoot }
+        guard !cycling.isEmpty else { return found.first }
+        return cycling.min { a, b in
             func cost(_ route: PlannedRoute) -> Double {
                 route.miles / mph * 60 * Self.streetFactor(route.path, walking: route.walking, data: data)
             }
@@ -910,9 +922,9 @@ struct TripPlanner: Sendable {
     /// 1 plus the traffic and rough-surface weight of a skate route, from the street map already loaded. Plan picks a
     /// leg's streets by time times this; a mid-trip reroute picks the same way (S22), with no new requests.
     static func streetFactor(_ path: [Spot], walking: Bool, data: PlanData?) -> Double {
-        guard !walking, let data, let start = path.first, data.terrain?.contains(start) == true,
-              let stretches = data.streets?.stretches(of: path), let mix = StreetMap.profile(stretches) else { return 1 }
-        return 1 + TripScore.streetWeight(mix.quality, mix.safety)
+        guard !walking else { return 1 }
+        let mix = data?.streets?.profile(of: path)
+        return 1 + TripScore.streetWeight(mix?.quality, mix?.safety)
     }
 }
 
@@ -1534,10 +1546,10 @@ final class PlanModel {
     /// Call when a guided trip's ride starts on skate leg `leg` of `option`, counting skate legs from 0. That ride
     /// alone is compared with that leg's time. A ride on another way than the promised one means the rider switched,
     /// so no leg's time applies any more.
-    func bind(ride: UUID, option: String, leg: Int) {
+    func bind(ride: UUID, option: String, leg: Int, baseline: TripPromise.Baseline) {
         guard var promise, promise.trip != nil, promise.legs != nil else { return }
         if promise.option == option {
-            promise.bind(ride: ride, leg: leg)
+            promise.bind(ride: ride, leg: leg, baseline: baseline)
         } else {
             forget(&promise)
         }
@@ -1597,7 +1609,7 @@ final class PlanModel {
     /// The arrival while riding the planned ride, or a guided trip's skate leg, from the charge it has used so far.
     /// Nil for any other ride, and once a mode change or gap means the plan's rate no longer applies.
     func progress(_ ride: Ride) -> Arrival? {
-        guard let promise, promise.ride == ride.id || promise.bound?[ride.id] != nil, ride.clean, !ride.interrupted, ride.segments == nil else { return nil }
+        guard let promise, promise.ride == ride.id || promise.bound?[ride.id] != nil else { return nil }
         return promise.arrival(ride, reserve: rider.reserve)
     }
 
@@ -1693,9 +1705,9 @@ extension PlanRider {
 
 /// The trip session tells the plan about its guided trip, whichever tab is showing.
 extension PlanModel: TripPromising {
-    func bind(ride: UUID, option: String, leg: Int, trip: UUID) {
+    func bind(ride: UUID, option: String, leg: Int, trip: UUID, baseline: TripPromise.Baseline) {
         guard promise?.trip == trip else { return }
-        bind(ride: ride, option: option, leg: leg)
+        bind(ride: ride, option: option, leg: leg, baseline: baseline)
     }
 
     func closed(trip: UUID, arrived: Bool) {

@@ -1,0 +1,1 @@
+{"version":1,"id":"00000000-0000-4000-8000-000000000004","started":10,"saved":20,"destination":"Loop","steps":[{"move":{"_0":{"from":{"lat":0,"lon":0},"to":{"lat":0,"lon":0.001},"toward":"Loop","miles":0.07,"minutes":2,"station":0,"inStation":false,"walking":true}}}]}

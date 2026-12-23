@@ -379,9 +379,15 @@ final class RouteStore: Sendable {
         }
     }
 
+    /// Drain queued checkpoint writes before the privacy screen removes the store.
+    func flush() { queue.sync {} }
+
     func saveThumbnail(_ data: Data, for id: UUID) throws {
-        try Self.prepare(thumbnails)
-        try data.write(to: thumbnailURL(for: id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try queue.sync {
+            guard exists(id) else { return }
+            try Self.prepare(thumbnails)
+            try data.write(to: thumbnailURL(for: id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 
     private static func prepare(_ folder: URL) throws {
@@ -413,6 +419,8 @@ extension Snapshot {
         }
     }
 
+    var estimatedPack: Int? { packCode ?? RangeModel.Boosted.inferredPack(capacity: capacityCount) }
+
     /// Battery pack: 1 = SR, 2 = XR. Field.packModel reports 1 or 2, or text such as "B3SR".
     /// Pack firmware 1.x is SR and 2.x is XR. Unknown when the two disagree.
     var packCode: Int? {
@@ -427,5 +435,17 @@ extension Snapshot {
         if let bytes = values[.packFirmware], bytes.count >= 3, [1, 2].contains(bytes[0]) { firmware = Int(bytes[0]) }
         if let model, let firmware, model != firmware { return nil }
         return model ?? firmware
+    }
+}
+
+extension RideRoute {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.saved(.version, default: Self.currentVersion)
+        rideID = try c.decode(UUID.self, forKey: .rideID)
+        start = try c.decode(Date.self, forKey: .start)
+        finished = try c.saved(.finished, default: false)
+        interrupted = try c.saved(.interrupted, default: false)
+        points = try c.samples(.points, damaged: &interrupted)
     }
 }

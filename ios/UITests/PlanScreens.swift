@@ -5,6 +5,7 @@ extension ReviewScreens {
     func testPlanScreens() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-typed", "-plan-clock", "12:00"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let from = app.textFields["planFrom"], to = app.textFields["planTo"]
         XCTAssertTrue(from.waitForExistence(timeout: 60))
@@ -48,6 +49,7 @@ extension ReviewScreens {
 
         app.terminate()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-earlier", "-plan-clock", "12:00"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.staticTexts["Using your earlier location"].waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["Retry"].exists)
@@ -58,6 +60,7 @@ extension ReviewScreens {
             app.terminate()
             app.launchArguments = ["-plan", "-plan-sample", "-plan-berlin", "-plan-clock", large ? "06:00" : "18:00"]
             if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+            app.launchArguments.append("-skip-first-run")
             app.launch()
             XCTAssertTrue(skate.waitForExistence(timeout: 60))
             XCTAssertTrue(app.descendants(matching: .any)["flatRange"].firstMatch.exists)

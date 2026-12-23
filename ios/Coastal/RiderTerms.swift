@@ -1,0 +1,169 @@
+import SwiftUI
+
+struct Introduction: View {
+    let demo: () -> Void
+    @State private var safety = false
+    @State private var terms = false
+
+    var body: some View {
+        if terms {
+            NavigationStack { TermsView() }
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    BoardArtwork(setup: Setup(model: .miniS), underside: safety).frame(maxHeight: 220)
+                        .frame(maxWidth: .infinity).accessibilityHidden(true)
+                    Text(safety ? "Before you ride" : "Coastal")
+                        .font(.system(.largeTitle, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
+                    if safety {
+                        Text(AssentCopy.safetySummary)
+                    } else {
+                        Text("See your board’s charge and estimated range, record rides and plan a trip by board or transit.")
+                        Text("You can pair on the Board tab or explore with a sample board.").foregroundStyle(Color.quiet)
+                    }
+                    Button { if safety { terms = true } else { safety = true } } label: {
+                        Text(safety ? "Read terms" : "Continue").primaryAction()
+                    }.buttonStyle(.plain)
+                    if !safety {
+                        Button("Try the demo", action: demo).frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                }.padding(20).id(safety)
+            }
+        }
+    }
+}
+
+struct LimitedBoard: View {
+    @Environment(RiderAccess.self) private var access
+    let demo: () -> Void
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                BoardArtwork(setup: Setup(model: .miniX), underside: false).frame(maxHeight: 196).frame(maxWidth: .infinity).accessibilityHidden(true)
+                Text("Pairing, ride recording and trip guidance are off until you agree to the terms.")
+                Button { access.reviewing = true } label: { Text("Review terms").primaryAction() }.buttonStyle(.plain)
+                Button("Try the demo", action: demo).frame(maxWidth: .infinity, minHeight: 44)
+                Text("Find help, export or delete your data in Garage.").foregroundStyle(Color.quiet)
+            }.padding(20)
+        }.navigationTitle("Board").background(Color.road)
+    }
+}
+
+enum AssentCopy {
+    static let safetySummary = "PLACEHOLDER — Riding risk summary pending review."
+    static let terms = "I'm 18 or older. I agree to the terms and acknowledge the privacy policy."
+    static let risks = "I understand and accept the riding risks."
+}
+
+struct TermsView: View {
+    @Environment(RiderAccess.self) private var access
+    @Environment(\.dismiss) private var dismiss
+    @State private var terms = false
+    @State private var risks = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Terms & safety").font(.title.bold()).accessibilityAddTraits(.isHeader)
+                if let legal = LegalDocuments.bundled {
+                    Text(AssentCopy.safetySummary)
+                    ForEach(legal.documents) { doc in
+                        NavigationLink {
+                            DocumentView(document: doc, text: legal.text[doc.id] ?? "")
+                        } label: {
+                            Label(doc.title, systemImage: "doc.text").frame(minHeight: 44)
+                        }
+                    }
+                    if !access.allowed {
+                        box(AssentCopy.terms, checked: $terms, id: "termsBox")
+                        box(AssentCopy.risks, checked: $risks, id: "riskBox")
+                        Button { access.decide(true) } label: { Text("Agree and continue").primaryAction() }
+                            .buttonStyle(.plain).disabled(!terms || !risks).opacity(terms && risks ? 1 : 0.55)
+                            .accessibilityHint(terms && risks ? "" : "Check both boxes to continue.")
+                        Button { access.decide(false) } label: {
+                            Text("Decline").font(.headline).foregroundStyle(Color.ink)
+                                .frame(maxWidth: .infinity, minHeight: 56)
+                                .background(Color.raised, in: RoundedRectangle(cornerRadius: 18))
+                        }.buttonStyle(.plain)
+                        Text("You can still try the demo, get help and manage your data in Garage.").foregroundStyle(Color.quiet)
+                    }
+                    if let decision = access.decision {
+                        DecisionRecord(decision: decision)
+                    }
+                } else {
+                    Text("Coastal couldn’t verify its documents. Update the app to finish setup.")
+                    Button("Continue without pairing") { access.continueWithoutSetup() }.frame(minHeight: 44)
+                }
+            }.padding(20)
+        }.background(Color.road)
+        .toolbar {
+            if access.reviewing { Button("Done") { dismiss() } }
+        }
+    }
+
+    private func box(_ label: String, checked: Binding<Bool>, id: String) -> some View {
+        Button { checked.wrappedValue.toggle() } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: checked.wrappedValue ? "checkmark.square.fill" : "square")
+                    .foregroundStyle(Color.ember)
+                Text(label).fixedSize(horizontal: false, vertical: true)
+            }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
+            .accessibilityValue(checked.wrappedValue ? "Checked" : "Unchecked")
+            .accessibilityIdentifier(id)
+    }
+}
+
+struct DocumentView: View {
+    let document: LegalDocument
+    let text: String
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Effective \(document.effectiveDate) · \(document.version)").font(.footnote).foregroundStyle(Color.quiet)
+                ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
+                    if paragraph.hasPrefix("#") {
+                        Text(String(paragraph.drop(while: { $0 == "#" || $0 == " " })))
+                            .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    } else { Text(.init(paragraph)) }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(20).textSelection(.enabled)
+        }.background(Color.road).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct DecisionRecord: View {
+    let decision: RiderAccess.Decision
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(decision.agreed ? "Agreement recorded" : "Declined").font(.headline)
+            Text(decision.date.formatted(date: .long, time: .standard))
+            Text("Coastal \(decision.appVersion) (\(decision.build))")
+            ForEach(decision.documents) { doc in
+                Text("\(doc.title) · \(doc.version)")
+                Text("SHA-256 \(doc.sha256)").font(.caption.monospaced()).foregroundStyle(Color.quiet)
+            }
+        }.textSelection(.enabled)
+    }
+}
+
+struct RiskNotice: View {
+    let text: String
+    @AppStorage private var seen: Bool
+
+    init(id: String, text: String) {
+        self.text = text
+        _seen = AppStorage(wrappedValue: false, "riskNotice." + id)
+    }
+
+    var body: some View {
+        if !seen {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(text, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+                Button("Got it") { seen = true }.frame(minHeight: 44)
+            }.panel()
+        }
+    }
+}

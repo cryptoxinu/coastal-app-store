@@ -53,24 +53,28 @@ extension Color {
     }
 }
 
-/// A neutral deck and two trucks, independent of the model artwork.
+/// A neutral fallback until the board reports a model.
 struct BoardSilhouette: View {
     var body: some View {
         Canvas { context, size in
             context.scaleBy(x: size.width / 300, y: size.height / 200)
             context.translateBy(x: 150, y: 100)
             context.rotate(by: .degrees(-24))
-            for x in [-80, 80] {
-                for y in [-39, 27] {
-                    let wheel = CGRect(x: x - 14, y: y, width: 28, height: 12)
-                    context.fill(Path(roundedRect: wheel, cornerRadius: 4), with: .color(.bearing))
+            for x: CGFloat in [-110, 110] {
+                context.fill(Path(roundedRect: CGRect(x: x - 4, y: -40, width: 8, height: 80), cornerRadius: 4), with: .color(.bearing))
+                for y: CGFloat in [-33, 33] {
+                    let tire = Path(roundedRect: CGRect(x: x - 14, y: y - 9, width: 28, height: 18), cornerRadius: 5)
+                    context.fill(tire, with: .linearGradient(Gradient(colors: [.hub, .bearing, .shadowInk]),
+                        startPoint: CGPoint(x: x - 14, y: y), endPoint: CGPoint(x: x + 14, y: y)))
+                    context.stroke(tire, with: .color(.quiet.opacity(0.6)), lineWidth: 1)
                 }
             }
-            let deck = Path(roundedRect: CGRect(x: -133, y: -32, width: 266, height: 64), cornerRadius: 32)
-            context.fill(deck, with: .color(.raised))
+            let deck = Path(roundedRect: CGRect(x: -130, y: -30, width: 260, height: 60), cornerRadius: 19)
+            context.fill(deck, with: .linearGradient(Gradient(colors: [.steel, .raised, .hub]),
+                startPoint: CGPoint(x: -130, y: -30), endPoint: CGPoint(x: 130, y: 30)))
             context.stroke(deck, with: .color(.quiet), lineWidth: 1.5)
-            for x in [-88, -72, 72, 88] {
-                for y in [-10, 10] {
+            for x: CGFloat in [-116, -104, 104, 116] {
+                for y: CGFloat in [-10, 10] {
                     context.fill(Path(ellipseIn: CGRect(x: x - 2, y: y - 2, width: 4, height: 4)), with: .color(.bearing))
                 }
             }

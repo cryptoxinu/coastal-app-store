@@ -85,19 +85,19 @@ struct BatteryTrail: View {
     }
 }
 
-/// A subway bullet or bus badge.
+/// One neutral label for every transit service.
 struct LineBadge: View {
     let ride: TransitRide
     var size: CGFloat = 26
 
     var body: some View {
-        let isCircle = !ride.bus && ride.line.count == 1
         Text(ride.line)
-            .font(.system(size: size * (isCircle ? 0.62 : 0.46), weight: .bold)).foregroundStyle(LineColor.text(ride))
-            .padding(.horizontal, isCircle ? 0 : 7)
-            .frame(minWidth: size, minHeight: size)
-            .background(Color(LineColor.ui(ride)), in: RoundedRectangle(cornerRadius: isCircle ? size / 2 : 7, style: .continuous))
-            .fixedSize()
+            .font(.caption.bold()).foregroundStyle(Color.ink)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .frame(minWidth: size + 12, minHeight: size)
+            .background(Color.raised, in: Capsule())
+            .overlay(Capsule().stroke(Color.quiet))
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(ride.bus ? "\(ride.line) bus" : "\(ride.line) train")
     }
 }
@@ -340,6 +340,12 @@ struct OptionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let road = option.road, let quality = option.quality { roadRow(road, quality) }
+            else if let safety = option.safety { SafetyBadge(safety: safety).accessibilityLabel(safety.spoken) }
+            if selected, option.skateMiles > 0.05, option.safety == nil || option.road == nil {
+                let missing = option.safety == nil && option.road == nil ? "Pavement and traffic unknown"
+                    : option.safety == nil ? "Traffic unknown" : "Pavement unknown"
+                Text(missing).font(.footnote).foregroundStyle(Color.quiet)
+            }
             if let note {
                 Text(note).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet).lineLimit(2)
             }
@@ -553,7 +559,7 @@ struct OptionCard: View {
     }
     private func tint(_ step: TransitStep) -> Color {
         switch step {
-        case .ride(let ride): Color(LineColor.ui(ride))
+        case .ride: Color.quiet
         case .move(let move): move.walking || move.inStation ? .white.opacity(0.2) : Color.ember.opacity(0.6)
         }
     }

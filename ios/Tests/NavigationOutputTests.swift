@@ -13,6 +13,15 @@ final class NavigationOutputTests: XCTestCase {
 
     // MARK: Watch packet
 
+    func testDelayedTapIsDiscardedAtPredictedPassage() throws {
+        var inbox = WatchNavInbox()
+        let nav = WatchNav(trip: trip, sequence: 1, sentAt: Grid.start, validUntil: Grid.start + 2, leg: .skate,
+                           title: "Skate", symbol: "arrow.turn.up.left", distance: "60 ft", text: "Turn left",
+                           progress: 0.5, tap: .init(id: "left", kind: .turn))
+        XCTAssertNil(inbox.receive(try nav.encoded(), now: Grid.start + 2))
+        XCTAssertFalse(nav.shown(at: Grid.start + 2).current)
+    }
+
     func testTheWatchTapsOnceForAFreshCue() {
         var inbox = WatchNavInbox()
         let now = Grid.start
@@ -90,7 +99,7 @@ final class NavigationOutputTests: XCTestCase {
         XCTAssertNil(inbox.current)
     }
 
-    func testAnOldTurnGivesWayToCheckIPhone() throws {
+    func testAnOldTurnGivesWayToAPauseWarning() throws {
         let packet = try JSONDecoder().decode(WatchNav.self, from: nav(1, sent: Grid.start))
         let fresh = packet.shown(at: Grid.start + 10)
         XCTAssertEqual(fresh.symbol, "arrow.turn.up.left")
@@ -101,7 +110,7 @@ final class NavigationOutputTests: XCTestCase {
         XCTAssertEqual(old.symbol, "location.slash", "As the Live Activity does")
         XCTAssertFalse(old.current, "Drawn in white, not the accent")
         XCTAssertNil(old.distance)
-        XCTAssertEqual(old.text, "Check iPhone", "The old instruction is never taken as current")
+        XCTAssertEqual(old.text, "Turns paused. Stop safely.", "The old instruction is never taken as current")
         XCTAssertNil(old.status, "Said once")
     }
 

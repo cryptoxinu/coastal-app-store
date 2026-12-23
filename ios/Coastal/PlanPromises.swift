@@ -17,6 +17,9 @@ final class PromiseKeeper {
     /// What the last settle saw. The rides live inside the session's preferences, so any settings write wakes the
     /// observation; only a change to the rides, the board or the trip settles again (delta audit N5).
     private var seen: Seen?
+    private var retired = false
+
+    func retire() { retired = true }
 
     private struct Seen: Equatable {
         let active: Ride?
@@ -46,6 +49,7 @@ final class PromiseKeeper {
     func start() { settle() }
 
     private func settle() {
+        guard !retired else { return }
         let (active, saved, board, open) = withObservationTracking {
             let (active, saved, board) = rides()
             return (active, saved, board, trips?.guide?.id ?? trips?.resumable?.id)

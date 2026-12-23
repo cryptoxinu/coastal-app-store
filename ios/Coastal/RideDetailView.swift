@@ -169,8 +169,13 @@ struct RideDetail: View {
             }
             .tint(Color.ink)
             .accessibilityIdentifier("moreStats")
-            Text("\(ride.initial)% → \(ride.remaining)% of a \(Int(a.packWattHours)) Wh \(a.packReported ? "pack" : "pack (assumed)")")
-                .font(.caption).foregroundStyle(Color.quiet)
+            Group {
+                if let capacity = a.packWattHours {
+                    Text("\(ride.initial)% → \(ride.remaining)% of a \(Int(capacity)) Wh \(a.packReported ? "pack" : "pack (estimated)")")
+                } else {
+                    Text("\(ride.initial)% → \(ride.remaining)% · Pack size unknown")
+                }
+            }.font(.caption).foregroundStyle(Color.quiet)
             if let hardest = a.hardestSegment, metric == .energy, a.segments.count > 2 {
                 Button {
                     selection = (hardest.startMeters + hardest.meters / 2) / RideAnalysis.metersPerMile * p.conversion
