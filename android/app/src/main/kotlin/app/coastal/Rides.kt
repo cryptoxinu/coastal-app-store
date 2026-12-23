@@ -106,7 +106,7 @@ fun RideDetail(ride: Ride, metric: Boolean?, points: List<Point>, share: () -> U
             Label("Setup")
             Text("${ride.setupName ?: if (ride.setup.parts == null) "Stock" else "Custom"} · ${ride.setup.fitted.detail}", style = heading)
             ride.wheelColor?.let { Detail("Wheel color", it) }
-            Detail("Ride mode", ride.segments.joinToString(" → ") { modes[it.mode] })
+            Detail("Ride mode", ride.segments.joinToString(" → ") { modes[it.mode] }.ifEmpty { "Unknown" })
         }
         if (points.size >= 2) Action("Share GPX", true, click = share)
         Action("Delete ride", danger = true) { confirm = true }
