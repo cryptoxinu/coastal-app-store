@@ -1,0 +1,23 @@
+{
+  "tolerance": 0.000001,
+  "speed": [64, 242], "mph": -10,
+  "odometer": [16, 39, 0, 0],
+  "modes": ["Beginner", "Eco", "Expert", "Pro", "Hyper"],
+  "boards": [
+    {"code":1, "name":"Boosted Dual", "count":3, "miles":0.36128, "eco":7},
+    {"code":2, "name":"Boosted Dual+", "count":4, "miles":0.36128, "eco":7},
+    {"code":3, "name":"Boosted Plus", "count":4, "miles":0.38386, "eco":14},
+    {"code":4, "name":"Boosted Stealth", "count":5, "miles":0.38386, "eco":14},
+    {"code":5, "name":"Boosted Mini S", "count":3, "miles":0.36128, "eco":7},
+    {"code":6, "name":"Boosted Mini X", "count":3, "miles":0.36128, "eco":14}
+  ],
+  "unknown": [0, 7, 255],
+  "ecoTolerance": 0.1,
+  "parts": [
+    {"model":6, "mm":105, "teeth":56, "factor":1.3125},
+    {"model":6, "mm":105, "teeth":63, "factor":1.166666667},
+    {"model":6, "mm":85, "teeth":56, "factor":1.0625},
+    {"model":4, "mm":90, "teeth":56, "factor":1.058823529},
+    {"model":5, "mm":80, "teeth":60, "factor":0.933333333}
+  ]
+}
