@@ -5,6 +5,7 @@ struct CoastalApp: App {
     // Do not open the garage, start a Watch session or write caches before the first age check.
     // A confirmed rider still gets background Watch launches, which have no active scene.
     @State private var state: CoastalState? = initialState()
+    @State private var resetSender: WatchSender?
 
     private static func initialState() -> CoastalState? {
         #if DEBUG
@@ -20,10 +21,20 @@ struct CoastalApp: App {
     var body: some Scene {
         WindowGroup {
             if let current = state {
-                CoastalRoot(state: current) { state = Self.initialState() }
-                    .id(ObjectIdentifier(current))
+                CoastalRoot(state: current) {
+                    state = Self.initialState()
+                    if state == nil, current.access.erasing {
+                        // Erasure may return to the age check. Queue the reset even if setup never resumes.
+                        let sender = WatchSender()
+                        resetSender = sender
+                        sender.start()
+                    }
+                }.id(ObjectIdentifier(current))
             } else if #available(iOS 26.2, *) {
-                AgeCheckView { state = CoastalState() }
+                AgeCheckView {
+                    resetSender = nil
+                    state = CoastalState()
+                }
             }
         }
     }
