@@ -128,7 +128,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     func timed(_ rider: PlanRider, mode: Int?, live: LiveTransit, at now: Date) -> TripOption {
         var result = self
         func plans(_ conditions: TripConditions) -> [ModePlan] {
-            guard skateMiles > 0.05, let charge = rider.charge, let energy = rider.energy else { return [] }
+            guard skateMiles > 0, let charge = rider.charge, let energy = rider.energy else { return [] }
             return ModePlan.all(energy, miles: skateMiles, conditions: conditions, charge: charge.percent, reserve: rider.reserve, modes: rider.modes)
         }
         result.modes = plans(result.conditions)
@@ -306,7 +306,8 @@ enum TripScore {
         guard option.running, option.kind != .apple else { return Verdict() }
         var verdict = Verdict(cost: option.minutes)
         let skating = option.skateMinutes
-        if skating > 0.5 {
+        if option.skateMiles > 0 {
+            if context.weather?.road == .ice { return Verdict(blocker: .ice) }
             switch option.battery?.oneWay.reach {
             case .short: return Verdict(blocker: .batteryShort)
             case .tight: verdict.add(.batteryTight, 12)
@@ -314,7 +315,6 @@ enum TripScore {
             }
             if option.battery?.oneWay.reach == .ok, option.battery?.roundTrip.reach == .short { verdict.add(.batteryTight, 3) }
             switch context.weather?.road {
-            case .ice: return Verdict(blocker: .ice)
             case .rain(let date): verdict.add(.rain(date), (skating > shortSkate ? 20 : 10) + skating * 2)
             case .wet: verdict.add(.wet, 4 + skating * 0.5)
             default: break

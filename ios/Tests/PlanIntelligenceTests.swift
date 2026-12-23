@@ -510,6 +510,24 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertFalse(far.options.contains { $0.kind == .walk })
     }
 
+    func testShortFastSkateStillChecksIceAndReserve() throws {
+        let now = try date(16, 12)
+        let short = skate("skate", miles: 0.08)
+        var freezing = WeatherHour(date: now, celsius: -2)
+        freezing.millimeters = 2
+        freezing.chance = 1
+        let ice = plan([short], rider: rider(95), hours: [freezing], at: now)
+        let option = try XCTUnwrap(ice.options.first)
+        XCTAssertLessThan(option.skateMinutes, 0.5)
+        XCTAssertEqual(ice.verdicts[option.id]?.blocker, .ice)
+        XCTAssertTrue(ice.banner(for: option)?.contains("Icy") == true)
+        for miles in [0.08, 0.03] {
+            let low = plan([skate("skate", miles: miles)], rider: rider(10), at: now)
+            XCTAssertEqual(low.verdicts["skate"]?.blocker, .batteryShort)
+            XCTAssertNil(low.best)
+        }
+    }
+
     func testIceOrRainOnAShortTripWalks() async throws {
         let mccarren = Spot(lat: 40.7190, lon: -73.9560)
         let ice = try await plan(from: bedford, to: mccarren, weather: { $0.celsius = -3; $0.millimeters = 1 })

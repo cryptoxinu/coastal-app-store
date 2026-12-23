@@ -450,7 +450,7 @@ struct TripPlan: Sendable {
     /// The banner for the selected option, when rain, snow or ice meets it. It names the recommended way.
     func banner(for option: TripOption) -> String? {
         guard let weather = context(for: option).weather, let lead = weather.warning(at: updated),
-              let most = options.map(\.skateMinutes).max(), most > 0.5 else { return nil }
+              let most = options.map(\.skateMinutes).max(), options.contains(where: { $0.skateMiles > 0 }) else { return nil }
         guard let recommended else { return lead + (weather.road == .ice ? " Don’t skate." : " Skate with care.") }
         if case .rain = weather.road, recommended.id == option.id, option.skateMinutes > TripScore.shortSkate {
             return "\(lead) This way still has \(Int(option.skateMinutes.rounded())) min of skating."
