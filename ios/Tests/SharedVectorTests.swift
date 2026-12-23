@@ -48,4 +48,86 @@ final class SharedVectorTests: XCTestCase {
             XCTAssertEqual(setup.factor, row.factor, accuracy: v.tolerance)
         }
     }
+
+    private struct RangeVectors: Decodable {
+        struct History: Decodable {
+            let rides, mode, initial, spent: Int
+            let miles, seconds: Double
+        }
+        struct Row: Decodable {
+            let mode, charge, reserve: Int
+            let trained: Bool
+            let expected, tolerance: Double
+        }
+        struct TwoMode: Decodable {
+            let count, slot, excluded: UInt8
+            let name: String
+        }
+        struct Trip: Decodable {
+            let start, end: UInt32
+            let distance, total, reset, tolerance: Double
+        }
+        let model, mm, teeth: Int
+        let capacity: [UInt32]
+        let ratios, unweighted: [Double]
+        let modes: [Int]
+        let formulaTolerance: Double
+        let history: History
+        let cases: [Row]
+        let twoMode: TwoMode
+        let trip: Trip
+    }
+
+    func testSharedRangeAndTrips() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "range", withExtension: "json"))
+        let v = try JSONDecoder().decode(RangeVectors.self, from: Data(contentsOf: url))
+        let model = try XCTUnwrap(BoardModel(rawValue: v.model))
+        let setup = Setup(model: model, parts: Parts(mm: v.mm, teeth: v.teeth))
+        for (i, capacity) in v.capacity.enumerated() {
+            XCTAssertEqual(RangeModel.Boosted.ratio(capacity: capacity, model: model), v.ratios[i])
+        }
+        for mode in v.modes {
+            let miles = RangeModel.Boosted.miles(mode: mode, ratio: 1, pounds: 0)
+            XCTAssertEqual(miles, v.unweighted[mode], accuracy: v.formulaTolerance)
+        }
+        let h = v.history
+        var board = Snapshot.demo
+        board.ingest(.model, [UInt8(v.model)])
+        board.ingest(.modeCount, [UInt8(v.modes.count)])
+        board.ingest(.mode, [UInt8(h.mode)])
+        board.ingest(.battery, [UInt8(h.initial)])
+        var history: [Ride] = []
+        for day in 0..<h.rides {
+            let start = Date(timeIntervalSince1970: Double(day) * 86400)
+            var ride = try XCTUnwrap(Ride(board: board, source: "deck", setup: setup, at: start))
+            ride.ticks += UInt32(setup.ticks(miles: h.miles).rounded())
+            ride.remaining = h.initial - h.spent
+            ride.end = start.addingTimeInterval(h.seconds)
+            history.append(ride)
+        }
+        for row in v.cases {
+            let range = RangeModel(history: row.trained ? history : [], source: "deck", setup: setup,
+                                   modes: v.modes.count, model: model)
+            let estimate = try XCTUnwrap(range.range(mode: row.mode, charge: row.charge, reserve: row.reserve))
+            XCTAssertEqual(estimate.miles, row.expected, accuracy: row.tolerance)
+            XCTAssertEqual(estimate.rides, row.trained ? h.rides : 0)
+        }
+        board.ingest(.modeCount, [v.twoMode.count])
+        board.ingest(.mode, [v.twoMode.slot])
+        XCTAssertEqual(board.modeName, v.twoMode.name)
+        board.ingest(.mode, [v.twoMode.excluded])
+        XCTAssertNil(board.modeName)
+        let trip = v.trip
+        board.ingest(.odometer, withUnsafeBytes(of: trip.start.littleEndian) { Array($0) })
+        var first = try XCTUnwrap(Mileage(board, previous: nil))
+        first.restartTrip(setup: Setup(model: model))
+        board.ingest(.odometer, withUnsafeBytes(of: trip.end.littleEndian) { Array($0) })
+        var next = try XCTUnwrap(Mileage(board, previous: first))
+        XCTAssertEqual(try XCTUnwrap(next.trip), trip.distance, accuracy: trip.tolerance)
+        XCTAssertEqual(next.total, trip.total, accuracy: trip.tolerance)
+        next.restartTrip(setup: Setup(model: model))
+        XCTAssertEqual(try XCTUnwrap(next.trip), trip.reset, accuracy: trip.tolerance)
+        board.ingest(.odometer, withUnsafeBytes(of: trip.start.littleEndian) { Array($0) })
+        XCTAssertNil(try XCTUnwrap(Mileage(board, previous: next)).trip)
+    }
 }

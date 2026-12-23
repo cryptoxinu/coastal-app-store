@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.*
 import android.util.Log
+import android.location.LocationManager
+import android.provider.Settings
 import app.coastal.core.*
 import java.util.UUID
 
@@ -17,6 +19,12 @@ val scanPermissions get() = if (Build.VERSION.SDK_INT >= 31) arrayOf(BLUETOOTH_S
     else arrayOf(ACCESS_FINE_LOCATION)
 
 fun Context.allowed(permission: String) = checkSelfPermission(permission) == PERMISSION_GRANTED
+fun Context.needsLocationSwitch(): Boolean = when {
+    Build.VERSION.SDK_INT >= 31 -> false
+    Build.VERSION.SDK_INT >= 28 -> !getSystemService(LocationManager::class.java).isLocationEnabled
+    else -> Settings.Secure.getInt(contentResolver, Settings.Secure.LOCATION_MODE, 0) == 0
+}
+
 data class Nearby(val address: String, val hint: Advertisement)
 
 // Permission checks precede each operation. Revocation can still race a framework call.
@@ -83,9 +91,12 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
         scanner = null
     }
 
+    override fun bonding() = attempt { gatt?.device?.bondState == BluetoothDevice.BOND_BONDING }
+    override fun bonded() = attempt { gatt?.device?.bondState == BluetoothDevice.BOND_BONDED }
+
     fun pair(address: String) = attempt {
         val device = adapter?.getRemoteDevice(address) ?: return@attempt false
-        device.bondState == BluetoothDevice.BOND_BONDED || device.createBond()
+        device.bondState != BluetoothDevice.BOND_BONDED && device.createBond()
     }
 
     override fun connect(address: String, generation: Long) = attempt {
@@ -126,7 +137,7 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
         }
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) = dispatch(g) { now ->
             when {
-                status == 5 || status == 15 -> session.pairing()
+                status == 5 || status == 15 || status == 137 -> session.pairing()
                 status != 0 || state == BluetoothProfile.STATE_DISCONNECTED -> session.dropped(now)
                 state == BluetoothProfile.STATE_CONNECTED -> session.connected(now)
             }

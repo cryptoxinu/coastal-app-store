@@ -25,23 +25,24 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h892dp-mdpi")
+@Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h892dp-xhdpi")
 class ScreenTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun phone() = record("phone", 1f)
     @Test fun accessible() = record("large", 2f)
-    @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi")
     fun narrow() = record("small", 1f)
 
     private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
-        "camo", "custom", "setup", "empty", "full", "garage", "detail", "find")
+        "camo", "custom", "setup", "empty", "full", "garage", "detail", "find",
+        "camo-kit", "setup-color", "last", "changed", "long")
 
     private fun record(size: String, scale: Float) {
         val app = RuntimeEnvironment.getApplication()
         // Exercise the private photo path with a bundled image instead of a rider's photo.
         val photo = File(app.noBackupFilesDir, "fixture.webp")
-        app.resources.openRawResource(R.drawable.look_orange_camo_under).use { input ->
+        app.resources.openRawResource(R.drawable.board_mini_x_under).use { input ->
             photo.outputStream().use { input.copyTo(it) }
         }
         try {
@@ -57,6 +58,10 @@ class ScreenTest {
                 if (name == "custom") compose.waitUntil(8000) {
                     compose.onAllNodesWithContentDescription("My board photo").fetchSemanticsNodes().isNotEmpty()
                 }
+                if (name == "setup-color") {
+                    compose.onNodeWithContentDescription("Orange").performScrollTo().performClick()
+                    compose.waitForIdle()
+                }
                 val file = File("build/outputs/roborazzi/$size-$name.png")
                 compose.onRoot().captureRoboImage(file)
                 assertTrue("No capture for $name", file.length() > 1000)
@@ -66,15 +71,21 @@ class ScreenTest {
 
     @Composable
     private fun Example(scene: String, photo: String) {
+        val kit = Kit("Sunrise", Parts(105, 68), Wheel.Orange)
         val board = when (scene) {
             "unknown" -> Profile("unknown", "My board", null)
-            "camo" -> demoBoard.copy(finish = Finish.Camo)
+            "camo" -> demoBoard.copy(finish = Finish.Camo, underside = true)
+            "camo-kit" -> demoBoard.copy(finish = Finish.Camo, underside = true, kit = kit.id)
+            "last" -> demoBoard.copy(id = "deck", last = LastReading(1700000000000L, 82, 2, null, 2, null))
+            "changed" -> demoBoard.copy(id = "deck", identity = Identity(BoardModel.MiniX, 3, listOf(1), listOf(1,2,3), listOf(4)))
             "custom" -> demoBoard.copy(finish = Finish.Photo, photo = photo)
-            "disconnected" -> demoBoard.copy(id = "deck", name = "The board for the long way home.")
+            "disconnected" -> demoBoard.copy(id = "deck")
+            "long" -> demoBoard.copy(id = "deck", name = "The board for the long way home.")
             "riding" -> demoBoard.copy(id = "deck")
             else -> demoBoard
         }
         val garage = Garage(metric = false).save(Profile("second", "Sunset", BoardModel.Stealth)).save(board)
+            .let { if (scene == "camo-kit") it.save(kit) else it }
         val riding = scene == "riding"
         val snapshot = Snapshot().ingest(Field.Model, byteArrayOf(6), 0)
             .ingest(Field.Count, byteArrayOf(3), 0).ingest(Field.Mode, byteArrayOf(2), 0)
@@ -82,7 +93,10 @@ class ScreenTest {
             .ingest(Field.Lights, byteArrayOf(1), 0).ingest(Field.Charging, byteArrayOf(0), 0)
             .ingest(Field.Battery, byteArrayOf(82), 0).ingest(Field.Odometer, byteArrayOf(0, 64, -100, 0), 0)
         val state = when (scene) {
-            "disconnected", "unknown" -> BoardState()
+            "disconnected", "unknown", "last", "long" -> BoardState()
+            "changed" -> BoardState(Phase.Changed, snapshot.ingest(Field.MotorId, byteArrayOf(5), 0)
+                .ingest(Field.Firmware, byteArrayOf(2), 0).ingest(Field.MotorFirmware, byteArrayOf(1,2,3), 0),
+                message = "The controller changed.", address = board.id)
             else -> BoardState(if (riding) Phase.Live else Phase.Demo, snapshot, address = board.id, ready = true)
         }
         val ride = Ride("deck", Setup(BoardModel.MiniX), 1700000000000L, 0, 96, null,
@@ -91,8 +105,8 @@ class ScreenTest {
             Point(ride.id, i.toLong(), y * 0.001, i * 0.002, 0)
         }
         val tab = when (scene) {
-            "stock", "camo", "custom" -> Screen.Customize
-            "setup" -> Screen.Setup
+            "stock", "camo", "custom", "camo-kit" -> Screen.Customize
+            "setup", "setup-color" -> Screen.Setup
             "empty", "full" -> Screen.Rides
             "garage" -> Screen.Garage
             "detail" -> Screen.Detail
@@ -107,7 +121,7 @@ class ScreenTest {
             when (tab) {
                 Screen.Board -> Dashboard(garage, state, emptyList(), ride.takeIf { riding }, false, {}, {}, {}, {}, {}, {})
                 Screen.Customize -> YourBoard(garage, board, {}, {}, {}, {})
-                Screen.Setup -> SetupEditor(BoardModel.MiniX, null) {}
+                Screen.Setup -> SetupEditor(board, null) {}
                 Screen.Rides -> Rides(if (scene == "empty") emptyList() else listOf(ride, ride.copy(id = "older")),
                     false, { points }, {}, {})
                 Screen.Detail -> RideDetail(ride, false, points, {}, {})

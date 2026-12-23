@@ -28,6 +28,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import kotlinx.serialization.json.Json
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -44,22 +46,31 @@ class MainActivity : ComponentActivity() {
         coastal.visible(true)
     }
     override fun onStop() {
-        coastal.visible(false)
+        if (!isChangingConfigurations) coastal.visible(false)
         super.onStop()
     }
 }
 
 enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, content: @Composable () -> Unit) {
+fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Boolean = false, content: @Composable () -> Unit) {
     val tabs = listOf(Screen.Board, Screen.Rides, Screen.Garage)
     val icons = listOf(R.drawable.deck, R.drawable.route, R.drawable.garage)
     Column(Modifier.fillMaxSize().background(road).safeDrawingPadding().imePadding()) {
         if (tab !in tabs) {
-            TextButton(onClick = back, modifier = Modifier.heightIn(min = 48.dp).padding(start = 8.dp)) {
-                Text("‹  Back", color = ink, style = heading)
+            val caption = when (tab) {
+                Screen.Detail -> "Ride details"
+                Screen.Setup -> if (editing) "Edit setup" else "New setup"
+                Screen.Customize -> "Your board"
+                else -> "Find my board"
             }
+            TopAppBar(title = { Text(caption, style = if (largeText || windowWidth < 350.dp) heading else title) },
+                navigationIcon = {
+                    IconButton(onClick = back) { Icon(painterResource(R.drawable.back), "Back") }
+                }, colors = TopAppBarDefaults.topAppBarColors(containerColor = road),
+                windowInsets = WindowInsets(0))
         }
         Box(Modifier.weight(1f)) { content() }
         if (tab in tabs) {
@@ -89,8 +100,12 @@ private fun Home(app: Coastal) {
     val history by app.storage.rides.collectAsStateWithLifecycle(emptyList())
     val rides = history.filterNot { it.id == active?.id }
     var tab by rememberSaveable { mutableStateOf(Screen.Board) }
-    var draft by remember { mutableStateOf<Profile?>(null) }
-    var original by remember { mutableStateOf<Kit?>(null) }
+    var draft by rememberSaveable(stateSaver = Saver<Profile?, String>(
+        save = { it?.let { board -> Json.encodeToString(board) } },
+        restore = { Json.decodeFromString<Profile>(it) }
+    )) { mutableStateOf<Profile?>(null) }
+    var originalId by rememberSaveable { mutableStateOf<String?>(null) }
+    val original = settings?.kits?.find { it.id == originalId }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var reconnect by rememberSaveable { mutableStateOf<String?>(null) }
     val bluetooth = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
@@ -106,7 +121,10 @@ private fun Home(app: Coastal) {
         if (uri != null) scope.launch {
             try {
                 val photo = app.copyPhoto(uri)
-                draft = draft?.copy(photo = photo, finish = Finish.Photo)
+                if (tab == Screen.Customize && draft != null) {
+                    app.discardDraftPhoto(draft?.photo)
+                    draft = draft?.copy(photo = photo, finish = Finish.Photo, underside = false)
+                } else app.discardDraftPhoto(photo)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { app.storage.report("Couldn’t open this photo. Choose another.", e) }
         }
@@ -119,6 +137,10 @@ private fun Home(app: Coastal) {
     }
     fun back() {
         if (tab == Screen.Find) app.cancelSearch()
+        if (tab == Screen.Customize) {
+            app.discardDraftPhoto(draft?.photo)
+            draft = null
+        }
         tab = when (tab) {
             Screen.Detail -> Screen.Rides
             Screen.Setup -> Screen.Customize
@@ -140,7 +162,7 @@ private fun Home(app: Coastal) {
         }
     }
     LaunchedEffect(live.phase, tab) {
-        if (tab == Screen.Find && live.phase == Phase.Live && !search.scanning) tab = Screen.Board
+        if (tab == Screen.Find && live.phase in setOf(Phase.Live, Phase.Changed) && !search.scanning) tab = Screen.Board
     }
     if (error != null) AlertDialog(onDismissRequest = { app.storage.error.value = null },
         text = { Text(error.orEmpty()) }, confirmButton = {
@@ -158,14 +180,14 @@ private fun Home(app: Coastal) {
         return points
     }
 
-    Frame(tab, { tab = it }, ::back) {
+    Frame(tab, { tab = it }, ::back, original != null) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = 1f - 0.35f * progress
             if (ValueAnimator.areAnimatorsEnabled()) translationX = 32.dp.toPx() * progress
         }) {
             when (tab) {
                 Screen.Board -> Dashboard(garage, live, rides, active, paused, ::edit, ::find,
-                    { access(profile?.id) }, app::pair, {
+                    { access(live.address ?: profile?.id) }, app::pair, {
                         when {
                             active != null -> app.stopRide()
                             Build.VERSION.SDK_INT >= 33 && !app.allowed(POST_NOTIFICATIONS) && profile?.id != DEMO ->
@@ -177,6 +199,9 @@ private fun Home(app: Coastal) {
                         val ticks = live.snapshot.ticks
                         if (profile != null && setup != null && ticks != null)
                             app.save(garage.save(profile.copy(mileage = Mileage(setup.model, ticks).restart(setup))))
+                    }, useDetails = { app.useDetails(live) }, forget = {
+                        live.address?.let(app::forget)
+                        tab = Screen.Board
                     })
                 Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair)
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },
@@ -199,15 +224,16 @@ private fun Home(app: Coastal) {
                 Screen.Customize -> (draft ?: profile)?.let { board ->
                     YourBoard(garage, board, { draft = it },
                         { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                        { original = it; tab = Screen.Setup }, {
-                            app.save(garage.save(board.copy(name = board.name.trim(), mileage = profile?.mileage)))
+                        { originalId = it?.id; tab = Screen.Setup }, {
+                            app.save(garage.save(board.copy(name = board.name.trim(),
+                                mileage = profile?.mileage, last = profile?.last, identity = profile?.identity)))
                             back()
-                        })
+                        }, library = app::save)
                 }
-                Screen.Setup -> profile?.model?.let { model ->
-                    SetupEditor(model, original) { kit ->
+                Screen.Setup -> (draft ?: profile)?.let { board ->
+                    SetupEditor(board, original) { kit ->
                         app.save(garage.save(kit))
-                        draft = (draft ?: profile).copy(kit = kit.id)
+                        draft = board.copy(kit = kit.id)
                         back()
                     }
                 }
