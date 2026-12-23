@@ -52,7 +52,7 @@ struct HealthSettings: View {
                 Button("Use heart rate") { choose(true) }.frame(minHeight: 44)
                 Button("Not now") { choose(false) }.frame(minHeight: 44)
             } else {
-                Toggle("Use heart rate and workouts", isOn: Binding(get: { health.enabled }, set: choose))
+                Toggle("Use heart rate and workouts", isOn: Binding(get: { health.enabled }, set: { choose($0) }))
                     .accessibilityIdentifier("healthChoice")
             }
         } header: {
