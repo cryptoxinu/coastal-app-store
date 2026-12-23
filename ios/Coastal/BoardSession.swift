@@ -1371,6 +1371,14 @@ final class BoardSession: NSObject {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    func simulateModelReply(_ model: BoardModel, id: UUID) {
+        linkBoard = id
+        phase = .fields(deadline: clock() + 20)
+        board.ingest(.model, [UInt8(model.rawValue)])
+        noteModel()
+        evaluateLink(at: clock())
+    }
+
     /// `saved` uses a record from an earlier link, if there is one, exactly like a real connection.
     func simulateConnection(board: Snapshot, id: UUID) {
         precondition(state == .offline && manager == nil)
