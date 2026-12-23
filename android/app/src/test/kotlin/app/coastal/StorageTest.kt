@@ -113,4 +113,46 @@ class StorageTest {
         assertEquals(kit.parts, ride.setup.parts)
         assertEquals(DEMO, updated.forget("other").selected)
     }
+
+    @Test fun forgettingOfflineBoardKeepsItsRidesAfterRelaunch() = storageTest {
+        val storage = Storage(RuntimeEnvironment.getApplication())
+        val profile = demoBoard.copy(id = "retired")
+        val garage = Garage().save(profile)
+        storage.save(garage)
+        val ride = Ride(profile.id, garage.setup!!, 0, 0, 90, null, emptyList())
+        storage.checkpoint(ride, false)
+        storage.save(garage.forget(profile.id))
+        assertNull(storage.garage.first().board)
+        assertEquals(ride, storage.rides.first().single())
+    }
+
+
+    @Test fun opensVersionOneWithARideAndRoute() = storageTest {
+        val context = RuntimeEnvironment.getApplication()
+        val schema = java.io.File("schemas/app.coastal.android.RideDatabase/1.json")
+        val database = org.json.JSONObject(schema.readText()).getJSONObject("database")
+        assertEquals(1, database.getInt("version"))
+        val ride = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, emptyList())
+        val name = "schema-test.db"
+        try {
+            context.openOrCreateDatabase(name, 0, null).use { db ->
+                val tables = database.getJSONArray("entities")
+                for (i in 0 until tables.length()) {
+                    val table = tables.getJSONObject(i)
+                    db.execSQL(table.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName")))
+                }
+                db.version = 1
+                db.execSQL("INSERT INTO rides (id, start, data, recording) VALUES (?, 0, ?, 0)",
+                    arrayOf(ride.id, Json.encodeToString(ride)))
+                db.execSQL("INSERT INTO points (rideId, time, latitude, longitude, segment) VALUES (?, 1, 0, 0, 0)",
+                    arrayOf(ride.id))
+            }
+            val current = Room.databaseBuilder(context, RideDatabase::class.java, name).build()
+            try {
+                assertEquals(ride, current.journal().history().first().single().ride())
+                assertEquals(1, current.journal().route(ride.id).first().size)
+            } finally { current.close() }
+        } finally { context.deleteDatabase(name) }
+    }
+
 }

@@ -8,6 +8,8 @@ import java.io.File
 class ReplayTest {
     private class Fake : Radio {
         val connections = mutableListOf<String>()
+        var powerState = Power.On
+        override fun power() = powerState
         var pairing = false
         var paired = false
         override fun bonding() = pairing
@@ -42,6 +44,7 @@ class ReplayTest {
                 Field.MotorFirmware -> byteArrayOf(1,2,3)
                 Field.MotorId -> byteArrayOf(4)
                 Field.Battery -> byteArrayOf(80)
+                Field.Charging -> byteArrayOf(0)
                 Field.Speed -> byteArrayOf(0,0)
                 Field.Odometer -> byteArrayOf(0,0,0,0)
                 else -> byteArrayOf(1)
@@ -157,8 +160,9 @@ class ReplayTest {
         reply()
         reply(bytes = byteArrayOf(2))
         drain()
-        assertTrue(state.ready)
-        session.saved("deck", requireNotNull(state.snapshot.identity()))
+        assertTrue(state.canRecord)
+        assertNull(state.snapshot.identity())
+        session.saved("deck", null)
         session.dropped(time)
         session.tick(1000)
         time = 1000
@@ -253,7 +257,8 @@ class ReplayTest {
         reply()
         reply(bytes = byteArrayOf(2))
         drain()
-        assertTrue(state.ready)
+        assertTrue(state.canRecord)
+        assertNull(state.snapshot.identity())
         assertTrue(notifications.isEmpty())
     }
 
@@ -272,4 +277,135 @@ class ReplayTest {
         drain()
         assertTrue(notifications.isEmpty())
     }
+
+    @Test fun startRequiresBothNewReadsAndAnUnpluggedBoard() = with(Fake()) {
+        session.select(Target("deck"), time)
+        exposeServices()
+        drain()
+        time++
+        session.refreshForRide(time)
+        assertEquals(Field.Odometer, pending?.field)
+        reply()
+        assertNull(state.rideStart)
+        assertEquals(Field.Charging, pending?.field)
+        reply(bytes = byteArrayOf(1))
+        assertNull(state.rideStart)
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test fun delayedOrFailedChargerReadCannotApproveStart() = with(Fake()) {
+        session.select(Target("deck"), time)
+        exposeServices()
+        drain()
+        session.refreshForRide(++time)
+        reply()
+        reply(257)
+        assertNull(state.rideStart)
+        session.refreshForRide(++time)
+        reply()
+        time += 12001
+        reply()
+        assertNull(state.rideStart)
+        session.refreshForRide(++time)
+        reply()
+        reply()
+        assertEquals(time, state.rideStart)
+        session.dropped(time)
+        assertNull(state.rideStart)
+    }
+
+    @Test fun deniedDescriptorStillPollsAndNeverSuggestsForgetting() = with(Fake()) {
+        paired = true
+        session.select(saved, time)
+        exposeServices()
+        while (pending?.notify == false) reply()
+        assertEquals(Field.Battery, pending?.field)
+        reply(137)
+        drain()
+        assertEquals(Phase.Live, state.phase)
+        assertFalse(state.forgetPairing)
+        session.notification(session.generation, Field.Battery, byteArrayOf(5), time)
+        assertEquals(80, state.snapshot.battery)
+        time += 30000
+        session.tick(time)
+        drain()
+        assertEquals(time, state.snapshot.time(Field.Battery))
+        assertEquals(1, notifications.count { it == Field.Battery })
+    }
+
+    @Test fun limitedProfileReconnectsWithoutSubscribing() = with(Fake()) {
+        session.select(Target("deck"), time)
+        exposeServices(Field.entries.toSet() - Field.MotorId)
+        drain()
+        session.saved("deck", null)
+        session.dropped(time)
+        session.tick(1000)
+        assertEquals(2, connections.size)
+        exposeServices()
+        drain()
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test fun radioOffAndPermissionDeniedSuspendRetries() = with(Fake()) {
+        session.select(saved, time)
+        powerState = Power.Off
+        session.tick(++time)
+        assertEquals("Turn on Bluetooth", state.message)
+        time += 45000
+        session.tick(time)
+        assertEquals(1, connections.size)
+        powerState = Power.On
+        session.tick(++time)
+        session.tick(++time)
+        assertEquals(2, connections.size)
+        exposeServices()
+        drain()
+        session.recording = true
+        session.foreground = false
+        powerState = Power.Off
+        session.tick(++time)
+        assertEquals("Turn on Bluetooth", state.message)
+        powerState = Power.Denied
+        session.tick(++time)
+        assertTrue(state.message.orEmpty().contains("access"))
+        assertEquals(2, connections.size)
+        powerState = Power.On
+        session.tick(++time)
+        assertEquals(3, connections.size)
+    }
+
+
+    @Test fun chargerPollAlreadyInFlightDoesNotCount() = with(Fake()) {
+        session.select(Target("deck"), time)
+        exposeServices()
+        drain()
+        time = 18000
+        session.tick(time)
+        while (pending != null && pending?.field != Field.Charging) reply()
+        assertEquals(Field.Charging, pending?.field)
+        session.refreshForRide(time)
+        reply()
+        assertNull(state.rideStart)
+        reply()
+        assertNull(state.rideStart)
+        assertEquals(Field.Charging, pending?.field)
+        reply(bytes = byteArrayOf(1))
+        assertNull(state.rideStart)
+    }
+
+    @Test fun losingModesNeverEnablesSubscriptions() = with(Fake()) {
+        session.select(saved, time)
+        exposeServices()
+        reply()
+        reply(bytes = byteArrayOf(1))
+        drain()
+        assertEquals(Phase.Live, state.phase)
+        assertTrue(state.canRecord)
+        assertFalse(state.ready)
+        assertTrue(notifications.isEmpty())
+        session.tick(30000)
+        drain()
+        assertTrue(notifications.isEmpty())
+    }
+
 }
