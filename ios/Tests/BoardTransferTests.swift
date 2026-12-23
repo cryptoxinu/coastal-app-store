@@ -71,6 +71,28 @@ final class BoardTransferTests: XCTestCase {
         XCTAssertTrue(again.lightsNeedConfirmation)
     }
 
+    func testDeclinePersistsForThisPairUntilForgetAndManualTransferStillWorks() throws {
+        let (defaults, url) = try storage()
+        let first = BoardSession(defaults: defaults, ridesURL: url)
+        let old = UUID(), new = UUID()
+        first.simulateConnection(board: board, id: old)
+        let profile = first.prefs.selected
+        first.disconnect()
+        first.simulateConnection(board: board, id: new)
+        XCTAssertEqual(first.matchingBoard?.id, profile)
+        first.declineTransfer(profile, on: first.linkID)
+        defaults.set(new.uuidString, forKey: "paired")
+        let again = BoardSession(defaults: defaults, ridesURL: url)
+        again.prefs.controllerRecords[new.uuidString] = nil
+        again.simulateConnection(board: board, id: new)
+        XCTAssertNil(again.matchingBoard)
+        XCTAssertTrue(again.transferCandidates.contains { $0.id == profile })
+        again.disconnect()
+        again.selectBoard(old)
+        again.disconnect(forget: true)
+        XCTAssertFalse(again.prefs.profiles.contains { $0.declinedMatches.contains(profile) })
+    }
+
     func testNoMotorIdentityNeverSuggestsAMatchAndManualTransferRejectsAnActiveRide() throws {
         let (defaults, url) = try storage()
         let session = BoardSession(defaults: defaults, ridesURL: url)

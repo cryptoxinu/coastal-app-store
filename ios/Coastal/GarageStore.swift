@@ -39,6 +39,7 @@ struct BoardProfile: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     var peripheral: UUID?
     var restored = false
+    var declinedMatches: Set<UUID> = []
     var reported: BoardModel?
     var override: BoardModel?
     var name = ""
@@ -399,6 +400,7 @@ extension BoardProfile {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         peripheral = try c.decodeIfPresent(UUID.self, forKey: .peripheral)
+        declinedMatches = try c.saved(.declinedMatches, default: [])
         restored = try c.saved(.restored, default: false) && peripheral == nil
         reported = try c.decodeIfPresent(BoardModel.self, forKey: .reported)
         override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
