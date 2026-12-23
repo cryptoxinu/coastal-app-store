@@ -91,7 +91,11 @@ final class BoardSession: NSObject {
     private(set) var failureDetail: String?
     private(set) var linkID = UUID()
     private(set) var savedID: UUID? {
-        didSet { if garageOpened, savedID != oldValue { GarageStore.scope(&prefs, to: savedID) } }
+        didSet {
+            guard savedID != oldValue else { return }
+            boardCheckLater = false
+            if garageOpened { GarageStore.scope(&prefs, to: savedID) }
+        }
     }
     /// A field that still hasn't arrived after Coastal tried again on its own.
     private(set) var missingReading: Field?
@@ -530,7 +534,7 @@ final class BoardSession: NSObject {
         return savedID != nil && hold == .none && (boardSeen && (autoConnect || asked) || rideNeedsLink)
     }
 
-    /// A ride request that ends without a ride leaves no connection behind that nothing else wants.
+    /// A ride, or a request for one, that ends leaves no connection behind that nothing else wants.
     private func dropUnwantedLink() {
         if background { releaseLink(); return }
         guard !wantsLink else { return }
@@ -1470,7 +1474,7 @@ final class BoardSession: NSObject {
         if !disconnecting { publishReadings() }
         guard !demo, !disconnecting else { return }
         updateSubscriptions()
-        if background { releaseLink() }
+        dropUnwantedLink()
     }
 
     /// Before the route files and the history, so a crash or a full disk at any point after this keeps the ride.
@@ -1990,7 +1994,6 @@ final class BoardSession: NSObject {
     func selectBoard(_ id: UUID) {
         guard garageOpened, !demo, canSwitchBoard, id != savedID, prefs.profiles.contains(where: { $0.peripheral == id }) else { return }
         disconnect()
-        boardCheckLater = false
         lastReading = nil
         finished = nil
         defaults.removeObject(forKey: "lastReading")

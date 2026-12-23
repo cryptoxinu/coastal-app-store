@@ -1635,6 +1635,47 @@ extension BoardSession {
             precondition(!r.s.needsBoardCheck && r.connects == rides + 1)
             r.assertNothingReplayed()
         }
+        run("a ride finished while its unchecked board is away stops looking for it") { r in
+            r.verified()
+            r.rest()
+            r.s.prefs.profile.checked = nil
+            r.open()
+            precondition(r.s.startRideFromWatch() == .connecting)
+            r.discover()
+            r.respond()
+            precondition(r.s.active != nil)
+            r.drop()
+            r.advance(3, answering: false)
+            precondition(r.peer.state == .connecting && r.s.active != nil)
+            r.s.requestBoundary(.finish)
+            precondition(r.s.active == nil && r.s.needsBoardCheck && r.peer.state == .disconnecting)
+            r.closed()
+            let n = r.connects
+            r.advance(10, answering: false)
+            precondition(r.s.state == .offline && r.connects == n)
+            r.assertNothingReplayed()
+        }
+        run("skipping one board's check doesn't skip another's") { r in
+            r.verified()
+            r.s.prefs.profile.checked = nil
+            let other = UUID()
+            r.s.prefs.profiles.append(BoardProfile(id: UUID(), peripheral: other))
+            r.s.selectBoard(other)
+            r.closed()
+            precondition(r.s.savedID == other && r.s.needsBoardCheck)
+            r.s.checkBoardLater()
+            precondition(!r.s.needsBoardCheck)
+            r.s.scan()
+            r.advertise(r.peer)
+            r.s.pair(r.peer.identifier)
+            r.discover()
+            r.respond()
+            precondition(r.s.savedID == r.peer.identifier && r.s.state == .live && !r.s.needsBoardCheck)
+            r.s.disconnect()
+            r.closed()
+            precondition(r.s.needsBoardCheck && r.s.state == .offline)
+            r.assertNothingReplayed()
+        }
         run("a Watch start that fails tells the Watch why") { r in
             r.verified()
             r.rest()
