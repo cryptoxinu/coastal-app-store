@@ -124,3 +124,12 @@ extension FrozenRoute {
     }
 }
 #endif
+
+#if DEBUG
+extension PlanSearch {
+    static let samples = [
+        PlanPlace(name: "Union Station", spot: Spot(lat: 39.7527, lon: -104.9992)),
+        PlanPlace(name: "Civic Center Park", spot: Spot(lat: 39.7392, lon: -104.9889))
+    ]
+}
+#endif

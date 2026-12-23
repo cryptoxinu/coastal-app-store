@@ -15,25 +15,31 @@ final class PlanLocationTests: XCTestCase {
     private let start = PlanPlace(name: "Park", spot: Spot(lat: 39.74, lon: -104.99))
     private let end = PlanPlace(name: "Library", spot: Spot(lat: 39.745, lon: -104.99))
 
-    private func model() -> PlanModel {
+    private func model(clock: @escaping @Sendable () -> Date = { .now }, history: RecentPlaces? = nil) -> PlanModel {
         let suite = UUID().uuidString
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        return PlanModel(planner: .forArguments(["-plan-sample"]), defaults: UserDefaults(suiteName: suite)!,
-                         locator: PlanLocator(makeManager: { self.manager }))
+        var planner = TripPlanner.forArguments(["-plan-sample"])
+        planner.now = clock
+        planner.maps = MapsPause()
+        planner.appleLimit = AppleTransitLimit()
+        return PlanModel(planner: planner, defaults: UserDefaults(suiteName: suite)!,
+                         locator: PlanLocator(makeManager: { [manager] in manager }), history: history)
     }
 
     func testRefreshFailureKeepsPlanAndLiveRefreshReady() async throws {
-        let model = model()
+        let clock = TestClock()
+        clock.now = .now
+        let model = model(clock: { clock.now })
         model.go(to: end)
         model.locator.locationManager(manager, didUpdateLocations: [CLLocation(latitude: start.spot.lat, longitude: start.spot.lon)])
-        model.locationChanged()
         model.replan(PlanRider())
         let deadline = Date.now.addingTimeInterval(15)
         while model.phase == .planning, Date.now < deadline { await Task.yield() }
         let id = try XCTUnwrap(model.plan?.id), origin = model.origin
-        model.refresh()
+        clock.now += PlanModel.planLife + 1
+        await model.refreshTimes()
+        XCTAssertEqual(model.phase, .locating)
         model.locator.locationManager(manager, didFailWithError: CLError(.locationUnknown))
-        model.locationChanged()
         XCTAssertEqual(model.phase, .ready)
         XCTAssertTrue(model.usingEarlierLocation)
         await model.refreshTimes()
@@ -84,11 +90,23 @@ final class PlanLocationTests: XCTestCase {
         XCTAssertTrue(model.recent.isEmpty)
     }
 
+    func testRecentPlacesAreLocalAndClearAcrossLaunches() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        let history = RecentPlaces(file: folder.appending(path: "recent.json"))
+        model(history: history).pick(start, asStart: true)
+        let reopened = model(history: history)
+        XCTAssertEqual(reopened.recent, [start])
+        XCTAssertEqual(reopened.search.region.center.latitude, start.spot.lat, accuracy: 0.001)
+        reopened.clearRecent()
+        XCTAssertTrue(model(history: history).recent.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: history.file.path))
+    }
+
     func testMyLocationCanBeTheDestination() {
         let model = model()
         model.useMyLocation(asStart: false)
         model.locator.locationManager(manager, didUpdateLocations: [CLLocation(latitude: end.spot.lat, longitude: end.spot.lon)])
-        model.locationChanged()
         XCTAssertNil(model.origin)
         XCTAssertEqual(model.destination?.isHere, true)
         model.start(from: start)
@@ -135,12 +153,10 @@ final class PlanLocationTests: XCTestCase {
         XCTAssertEqual(model.destination, end)
         manager.allowed = false
         model.locator.locationManagerDidChangeAuthorization(manager)
-        model.locationChanged()
         guard case .needsStart = model.phase else { return XCTFail("Expected a retry") }
         model.retry()
         XCTAssertEqual(model.phase, .locating)
         model.locator.locationManagerDidChangeAuthorization(manager)
-        model.locationChanged()
         manager.allowed = true
         await model.reappeared()
         XCTAssertEqual(model.phase, .locating)

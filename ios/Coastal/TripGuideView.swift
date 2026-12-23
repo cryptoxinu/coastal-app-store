@@ -594,8 +594,13 @@ struct TripDepartureLine: View {
         }
     }
 
-    /// "Leave by 1:38 AM (scheduled). 1:45 AM · scheduled", or "L from Bedford Av" with no runs.
+    /// Scheduled times share the row’s source badge. Keep estimates and live ages beside their own times.
     static func text(_ first: (ride: TransitRide, board: TripTiming.Board, leaveBy: Date?), now: Date) -> String {
+        if first.board.mark(now: now) == .scheduled, let run = first.board.departures.first {
+            let board = "Board at " + run.departs.formatted(date: .omitted, time: .shortened)
+            guard let leave = first.leaveBy else { return board + " from " + first.ride.from.name }
+            return TripTiming.leaveText(leave, for: nil, now: now) + ". " + board
+        }
         let times = TripGuideView.departures(first.board, ride: first.ride, now: now)
         guard let leave = first.leaveBy else {
             return times.map { "\($0) from \(first.ride.from.name)" } ?? "\(first.ride.line) from \(first.ride.from.name)"

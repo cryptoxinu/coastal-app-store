@@ -136,6 +136,7 @@ final class PlanLocator: NSObject, @preconcurrency CLLocationManagerDelegate {
     private(set) var state = State.idle
     @ObservationIgnored private var manager: CLLocationManager?
 
+    @ObservationIgnored var finished: (() -> Void)?
     private let makeManager: () -> CLLocationManager
     private let timeout: Duration
     @ObservationIgnored private var deadline: Task<Void, Never>?
@@ -146,6 +147,9 @@ final class PlanLocator: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     var allowed: Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-plan-typed") { return false }
+        #endif
         let manager = makeManager()
         return [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus)
             && manager.accuracyAuthorization == .fullAccuracy
@@ -153,6 +157,13 @@ final class PlanLocator: NSObject, @preconcurrency CLLocationManagerDelegate {
 
     func find() {
         guard state != .finding else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-plan-earlier") {
+            state = .finding
+            Task { if state == .finding { finish(.failed) } }
+            return
+        }
+        #endif
         let manager = makeManager()
         self.manager = manager
         state = .finding
@@ -177,6 +188,7 @@ final class PlanLocator: NSObject, @preconcurrency CLLocationManagerDelegate {
     private func finish(_ state: State) {
         stop()
         self.state = state
+        finished?()
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -240,9 +252,19 @@ final class PlanSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegate
         completer.resultTypes = [.address, .pointOfInterest]
     }
 
+    #if DEBUG
+    private(set) var sample: PlanPlace?
+    #endif
+
     func update(_ text: String) {
         failed = false
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-plan-typed") {
+            sample = Self.samples.first { !text.isEmpty && $0.name.localizedCaseInsensitiveContains(text) }
+            return
+        }
+        #endif
         if text.isEmpty { completer.cancel(); results = [] } else { completer.queryFragment = text }
     }
 
@@ -253,6 +275,9 @@ final class PlanSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegate
     }
 
     func resolve(_ request: MKLocalSearch.Request) async throws -> PlanPlace? {
+        #if DEBUG
+        if let sample { return sample }
+        #endif
         request.region = region
         guard let item = try await MKLocalSearch(request: request).start().mapItems.first else { return nil }
         let point = item.placemark.coordinate
@@ -869,6 +894,8 @@ final class PlanModel {
     private(set) var phase = Phase.empty
     private(set) var plan: TripPlan?
     private(set) var recent: [PlanPlace]
+    private(set) var recentProblem: String?
+    private let history: RecentPlaces?
     private(set) var destination: PlanPlace?
     private(set) var origin: PlanPlace?
     var selected: String?
@@ -900,20 +927,20 @@ final class PlanModel {
     @ObservationIgnored private let comparisons: TransitComparisons
 
     init(planner: TripPlanner = TripPlanner(), defaults: UserDefaults = .standard,
-         comparisons: TransitComparisons = .shared, locator: PlanLocator = PlanLocator()) {
+         comparisons: TransitComparisons = .shared, locator: PlanLocator = PlanLocator(), history: RecentPlaces? = nil) {
         self.locator = locator
         locationAllowed = locator.allowed
         self.comparisons = comparisons
         self.planner = planner
         self.defaults = defaults
-        recent = Self.read([PlanPlace].self, "plan.recent", defaults)?.filter {
-            !$0.isHere && CLLocationCoordinate2DIsValid($0.spot.coordinate)
-        } ?? []
+        let places = history ?? (defaults === UserDefaults.standard ? .local : nil)
+        self.history = places
+        recent = places?.read() ?? []
         checks = TripCheckStore.all(in: defaults)
         promise = Self.read(TripPromise.self, "plan.promise", defaults)
+        locator.finished = { [weak self] in self?.locationChanged() }
         nearby = defaults === UserDefaults.standard ? RegionPack.lastLocation : nil
         updateRegion()
-
     }
 
     var option: TripOption? { plan?.options.first { $0.id == selected } ?? plan?.options.first }
@@ -979,15 +1006,21 @@ final class PlanModel {
     func pick(_ place: PlanPlace, asStart: Bool) {
         if !place.isHere {
             recent = [place] + recent.filter { $0.spot != place.spot }.prefix(7)
-            write(recent, "plan.recent")
+            do {
+                try history?.save(recent)
+                recentProblem = nil
+            } catch { recentProblem = "Couldn’t save recent places on this iPhone." }
         }
         if asStart { start(from: place) } else { go(to: place) }
     }
 
     func clearRecent() {
-        recent = []
-        defaults.removeObject(forKey: "plan.recent")
-        updateRegion()
+        do {
+            try history?.clear()
+            recent = []
+            recentProblem = nil
+            updateRegion()
+        } catch { recentProblem = "Couldn’t clear recent places. Try again." }
     }
 
     func cancelSearch() {
@@ -1059,14 +1092,20 @@ final class PlanModel {
         locator.find()
     }
 
-    func locationChanged() {
+    private func locationChanged() {
+        // An authorized map-centering request is optional and never interrupts editing.
+        if phase == .empty, case .found(let spot) = locator.state {
+            nearby = spot
+            updateRegion()
+            return
+        }
         guard phase == .locating else { return }
         switch locator.state {
         case .found(let spot):
             nearby = spot
             let here = PlanPlace(name: "My location", spot: spot, isHere: true)
             let other = locatingStart ? destination : origin
-            let fixed = other.map { $0.isHere ? PlanPlace(name: "Map point", spot: $0.spot) : $0 }
+            let fixed = other?.isHere == true ? nil : other
             if plan != nil, (locatingStart ? origin : destination)?.isHere == true {
                 if locatingStart { origin = here } else { destination = here }
                 usingEarlierLocation = false
@@ -1176,8 +1215,9 @@ final class PlanModel {
             nearby = RegionPack.lastLocation
             updateRegion()
         }
-        let granted = !locationAllowed && locator.allowed
+        let wasAllowed = locationAllowed
         locationAllowed = locator.allowed
+        let granted = !wasAllowed && locationAllowed
         let resume = interrupted
         interrupted = nil
         if resume == .locating { locate(); return }
@@ -1186,6 +1226,9 @@ final class PlanModel {
             if case .needsStart = phase { locate(); return }
             if usingEarlierLocation { locate(); return }
             if phase == .empty, origin == nil, destination?.isHere == false { useMyLocation(); return }
+        }
+        if phase == .empty, nearby == nil, origin == nil, destination == nil, locationAllowed {
+            locator.find()
         }
         // A plan with rides asks Apple after its times refresh. One without asks now.
         if plan?.rides.isEmpty == false { await refreshTimes() } else { checkApple() }

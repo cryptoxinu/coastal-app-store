@@ -16,11 +16,13 @@ struct PlanView: View {
     @State private var showLegend = false
     @State private var searchProblem: String?
     @State private var expanded = false
+    @State private var headerHeight: CGFloat = 116
     @State private var visible = false
     @State private var recenter = 0
     @State private var handoff = PlanHandoff(opener: PlanMaps.forLaunch)
     @GestureState private var drag: CGFloat = 0
-    @FocusState private var editing: Field?
+    @FocusState private var focused: Field?
+    @State private var editing: Field?
     @Namespace private var modeSpace
     @Environment(\.scenePhase) private var scene
     @Environment(\.openURL) private var openURL
@@ -55,10 +57,10 @@ struct PlanView: View {
                     .ignoresSafeArea()
                 // Pinned to the screen, so nothing in the panel can widen the overlay and push the search field's
                 // and the map's buttons off the trailing edge.
-                panel(space.size.height).frame(width: space.size.width)
+                panel(space.size.height, inset: space.safeAreaInsets.bottom).frame(width: space.size.width)
                 // Suggestions sit below the search field, however tall larger text makes it.
                 VStack(spacing: 0) {
-                    searchBar
+                    searchBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                     if isSearching {
                         suggestions.transition(.opacity)
                     } else {
@@ -81,8 +83,13 @@ struct PlanView: View {
                 model.save(ChargeReading(percent: percent, date: .now, manual: true), board: boardKey ?? "none")
                 model.update(current)
             }
-            if arguments.contains("-plan-sample"), model.destination == nil {
-                model.start(from: PlanPlace(name: "Domino Park", spot: Spot(lat: 40.7146, lon: -73.9681)))
+            if arguments.contains("-plan-berlin") {
+                model.start(from: PlanPlace(name: "Museum Island", spot: Spot(lat: 52.5169, lon: 13.4019)))
+                model.go(to: PlanPlace(name: "Brandenburg Gate", spot: Spot(lat: 52.5163, lon: 13.3777)))
+            } else if arguments.contains("-plan-sample"), !arguments.contains("-plan-typed"), model.destination == nil {
+                let earlier = arguments.contains("-plan-earlier")
+                model.start(from: PlanPlace(name: earlier ? "My location" : "Domino Park",
+                                           spot: Spot(lat: 40.7146, lon: -73.9681), isHere: earlier))
                 if arguments.contains("-plan-short") {
                     model.go(to: PlanPlace(name: "McCarren Park", spot: Spot(lat: 40.7190, lon: -73.9560)))
                 } else {
@@ -100,10 +107,16 @@ struct PlanView: View {
                 await model.refreshTimes()
             }
         }
-        .onChange(of: model.locator.state) { model.locationChanged() }
         // A timetable activated by the foreground check reaches a plan already open.
         .onChange(of: ScheduleStatus.shared.updates) { Task { await model.load() } }
-        .onChange(of: model.phase) { _, phase in if phase == .planning { model.replan(current) } }
+        .onChange(of: model.phase) { _, phase in
+            if phase == .planning { model.replan(current) }
+            #if DEBUG
+            if phase == .ready, !model.usingEarlierLocation, ProcessInfo.processInfo.arguments.contains("-plan-earlier") {
+                model.refresh()
+            }
+            #endif
+        }
         .onChange(of: current, initial: true) { _, rider in withAnimation(motion) { model.update(rider) } }
         .onChange(of: session.board.byte(.battery), initial: true) { rememberCharge() }
         .onChange(of: scene) { _, phase in
@@ -156,15 +169,15 @@ struct PlanView: View {
             }
             if model.resolving { ProgressView() }
             if isSearching {
-                Button { endSearch() } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
+                Button { endSearch() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
                     .accessibilityLabel("Cancel search")
             } else {
                 VStack(spacing: 0) {
-                    Button { model.swap() } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44) }
+                    Button { model.swap() } label: { Image(systemName: "arrow.up.arrow.down").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
                         .accessibilityLabel("Swap places")
                         .disabled(model.origin == nil && model.destination == nil)
                     if model.destination != nil || model.origin != nil {
-                        Button { model.clear() } label: { Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44) }
+                        Button { model.clear() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
                             .accessibilityLabel("Clear destination")
                     }
                 }
@@ -174,6 +187,9 @@ struct PlanView: View {
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 4)
         .background(Color.surface, in: .rect(cornerRadius: 22))
         .padding(.horizontal, 20).padding(.vertical, 8)
+        .onChange(of: focused) { _, field in
+            if let field { editing = field }
+        }
         .onChange(of: editing) { old, new in
             model.cancelSearch()
             searchProblem = nil
@@ -195,15 +211,17 @@ struct PlanView: View {
             let hint = field == .from && model.locationAllowed && model.destination?.isHere != true ? "My location" : "Choose place"
             TextField(field.rawValue, text: text, prompt: Text(editing == field ? "Search" : place?.name ?? hint)
                 .foregroundStyle(place == nil || editing == field ? Color.quiet : .primary))
-                .focused($editing, equals: field).submitLabel(.search).autocorrectionDisabled()
+                .focused($focused, equals: field).submitLabel(.search).autocorrectionDisabled()
                 .accessibilityIdentifier("plan" + field.rawValue)
                 .accessibilityValue(editing == field ? text.wrappedValue : place?.name ?? hint)
+                .frame(minHeight: 44)
                 .onSubmit { submit() }
         }.frame(minHeight: 44)
     }
 
     private func endSearch() {
         model.cancelSearch()
+        focused = nil
         editing = nil
         fromQuery = ""
         toQuery = ""
@@ -221,6 +239,7 @@ struct PlanView: View {
                 Button { endSearch(); choosingPoint = field } label: {
                     Label("Choose on map", systemImage: "mappin.and.ellipse")
                 }.listRowBackground(Color.surface)
+                if let problem = model.recentProblem { Text(problem).foregroundStyle(Color.quiet) }
                 if !model.recent.isEmpty {
                     Section("Recent places") {
                         ForEach(model.recent, id: \.spot) { place in
@@ -230,6 +249,11 @@ struct PlanView: View {
                     }.listRowBackground(Color.surface)
                 }
             }
+            #if DEBUG
+            if let sample = model.search.sample {
+                Button(sample.name) { submit() }.accessibilityIdentifier("samplePlace")
+            }
+            #endif
             if let searchProblem { Text(searchProblem).foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
             else if model.search.failed { Text("Search isn’t available. Check your connection.").foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
             ForEach(model.search.results, id: \.self) { result in
@@ -241,7 +265,7 @@ struct PlanView: View {
                 }.listRowBackground(Color.surface)
             }
         }
-        .buttonStyle(.plain).scrollContentBackground(.hidden).scrollDismissesKeyboard(.never)
+        .buttonStyle(.plain).scrollContentBackground(.hidden).scrollDismissesKeyboard(.immediately)
         .accessibilityIdentifier("planSuggestions")
     }
 
@@ -314,8 +338,9 @@ struct PlanView: View {
 
     private func restingHeight(_ height: CGFloat) -> CGFloat { model.plan == nil ? 190 : min(height * 0.6, 470) }
 
-    private func panel(_ height: CGFloat) -> some View {
-        let low = restingHeight(height), high = max(0, height - (typeSize.isAccessibilitySize ? 172 : 116))
+    private func panel(_ height: CGFloat, inset: CGFloat) -> some View {
+        let high = max(0, height - headerHeight)
+        let low = min(restingHeight(height), high)
         let base = expanded && model.plan != nil ? high : low
         return VStack(spacing: 0) {
             let grip = Capsule().fill(.white.opacity(0.25)).frame(width: 38, height: 5).frame(maxWidth: .infinity, minHeight: 26)
@@ -336,8 +361,9 @@ struct PlanView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) { content }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 24).id("top")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).id("top")
                 }
+                .contentMargins(.bottom, max(24, 112 - inset), for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .onChange(of: expanded) { _, open in if !open { withAnimation(motion) { scroll.scrollTo("top", anchor: .top) } } }
             }
