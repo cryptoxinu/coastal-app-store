@@ -66,9 +66,10 @@ struct RegionPack: Sendable, Identifiable {
             id: "sf", name: "San Francisco", latitude: 37.33...38.04, longitude: -122.56 ... -121.74,
             timeZone: TimeZone(identifier: "America/Los_Angeles")!,
             transitParts: surface ? [.subway: "sf-subway", .bus: "sf-bus"] : [.subway: "sf-subway"],
-            streets: nil, elevation: nil, bridges: [], live: nil,
+            streets: nil, elevation: nil, bridges: [],
+            live: RelayTransit.configured.map { BARTTransit(relay: RelayTransit(base: $0)) },
             legend: surface ? "Schedules from BART and Muni." : "Transit covers BART only. Schedules from Bay Area Rapid Transit.",
-            agency: surface ? "BART and Muni" : "BART", lineColors: [:], darkLabels: [], liveCredit: nil,
+            agency: surface ? "BART and Muni" : "BART", lineColors: [:], darkLabels: [], liveCredit: "Live times from BART, via Coastal. May lag.",
             updates: TimetableStore.configured?.appending(path: "sf"), cache: "Timetable-sf")
     }()
 

@@ -235,6 +235,7 @@ class Part:
 
     def __init__(self, kind, first, last):
         self.kind, self.first, self.last = kind, first, last
+        self.platforms = {}
         self.routes = {}  # name -> colour
         self.modes = {}
         self.stops = {}  # id -> {feed: [trips, name, lat, lon]}
@@ -293,6 +294,8 @@ def read_feed(part, feed, cal, lo, hi, routes_wanted, region):
         stops[sid] = (r[c['stop_name']].strip(), lat, lon, parent)
     for sid, (_, _, _, parent) in stops.items():
         need(not parent or parent in stops, f'{name}: stop {sid} has unknown parent_station {parent}')
+        if not mta and kind == 'subway' and parent:
+            part.platforms[sid] = parent
     point = (lambda sid: stops[sid][3] or sid) if kind == 'subway' else (lambda sid: sid)
 
     c, rows = feed.rows('routes.txt', ('route_id',), ('route_short_name', 'route_color', 'route_type'))
@@ -637,8 +640,10 @@ def pack(part, valid, planned, entrances, stations, compiled):
               'transfers': len(links), 'entrances': len(doors), 'shapes': len(shape_list),
               'shapePoints': sum(len(s) for s in shape_list), 'fifoSplits': splits, 'ambiguousTrips': ambiguous,
               'stopConflicts': len(part.conflicts), **dict(sorted(part.counts.items()))}
-    meta = json.dumps({'sources': part.sources, 'compiled': compiled, 'counts': counts, 'conflicts': part.conflicts},
-                      separators=(',', ':'), sort_keys=True).encode()
+    metadata = {'sources': part.sources, 'compiled': compiled, 'counts': counts, 'conflicts': part.conflicts}
+    if part.platforms:
+        metadata['platforms'] = part.platforms
+    meta = json.dumps(metadata, separators=(',', ':'), sort_keys=True).encode()
 
     sections = [
         ('STRS', bytes(strings.data), len(strings.data)),

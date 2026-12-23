@@ -535,6 +535,7 @@ class RegionTests(unittest.TestCase):
         feed = ctt_compile.Feed('bart', b.files(), options=region['feeds']['bart'])
         raw, info = ctt_compile.compile_part('subway', [[feed]], day(20261222), region=region)
         self.assertEqual(info['validThrough'], 20270108)
+        self.assertEqual(ctt.read(raw)['meta']['platforms']['EMBRS'], 'EMBR')
         self.assertEqual(ctt.departures(ctt.read(raw), 'EMBR', 'Yellow-S', 1, 20261222), ['24:20:00'])
 
     def test_bart_bundle_matches_source_trips_1965120_and_1965218(self):

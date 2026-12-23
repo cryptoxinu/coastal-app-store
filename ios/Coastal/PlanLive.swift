@@ -6,6 +6,29 @@ struct ProtoReader {
     private var rest: ArraySlice<UInt8>
     init(_ bytes: ArraySlice<UInt8>) { rest = bytes }
 
+    private func first(_ number: Int) -> Value? {
+        var reader = self
+        while let (field, value) = reader.next() {
+            if field == number { return value }
+        }
+        return nil
+    }
+
+    func message(_ field: Int) -> ProtoReader? {
+        guard case .bytes(let bytes) = first(field) else { return nil }
+        return ProtoReader(bytes)
+    }
+
+    func text(_ field: Int) -> String? {
+        guard case .bytes(let bytes) = first(field), bytes.count <= 256 else { return nil }
+        return String(bytes: bytes, encoding: .utf8)
+    }
+
+    func number(_ field: Int) -> UInt64? {
+        guard case .number(let value) = first(field) else { return nil }
+        return value
+    }
+
     private mutating func varint() -> UInt64? {
         var value: UInt64 = 0
         for shift in stride(from: UInt64(0), to: 64, by: 7) {
@@ -56,6 +79,8 @@ struct LiveTrain: Equatable, Sendable {
     var start: String?
     /// Stations the feed explicitly says this train now skips (SKIPPED stop updates), N or S removed.
     var skipped: Set<String> = []
+
+    var matchKey: String? { LiveTransit.feed(route) == "bart" ? trip : trip.flatMap(Self.key) }
 
     /// The part of an NYCT trip id that live and timetable ids share: `<origin hundredths>_<route>..<N|S>`.
     static func key(_ trip: String) -> String? {
@@ -304,6 +329,8 @@ struct LiveTransit: Equatable, Sendable {
         case "N", "Q", "R", "W": "gtfs-nqrw"
         case "L": "gtfs-l"
         case "SI", "SS": "gtfs-si"
+        case "Yellow-S", "Yellow-N", "Red-S", "Red-N", "Green-S", "Green-N",
+             "Orange-S", "Orange-N", "Blue-S", "Blue-N": "bart"
         default: nil
         }
     }
@@ -455,7 +482,7 @@ struct LiveTransit: Equatable, Sendable {
         let departs = train.calls[first].departs
         // A train the timetable can't match has no known sign: the step names the stop to get off.
         var run: RunKey?, toward = ""
-        if let key = train.trip.flatMap(LiveTrain.key) {
+        if let key = train.matchKey {
             let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? daysAround(departs)
             if let found = match(key, part: .subway, days: days, near: departs), let network {
                 let part = network.parts[found.part]
@@ -543,7 +570,7 @@ struct LiveTransit: Equatable, Sendable {
     /// The timetable trip a live key names on one of `days`, starting at most `tripSpan` before `near` and
     /// `early` after it, so a trip that runs every day is matched once. Nil when none or more than one match, or
     /// the key is marked ambiguous: those trains become added runs.
-    private func match(_ live: String, part: TransitPart, days: [ServiceDay], near: Date) -> (part: Int, trip: Int, day: ServiceDay)? {
+    func match(_ live: String, part: TransitPart, days: [ServiceDay], near: Date) -> (part: Int, trip: Int, day: ServiceDay)? {
         guard let network, let index = network.parts.firstIndex(where: { $0.part == part }) else { return nil }
         let timetable = network.parts[index]
         let found = network.trips(part: index, key: Timetable.fnv1a(live)).flatMap { trip in
@@ -562,8 +589,14 @@ struct LiveTransit: Equatable, Sendable {
     private func superseded(_ ride: TransitRide, now: Date) -> Set<String> {
         var marks = Set<String>()
         for (name, feed) in feeds where isCurrent(name, at: now) {
-            for train in feed.trains + feed.cancelled {
-                guard let key = train.trip.flatMap(LiveTrain.key) else { continue }
+            for (index, train) in (feed.trains + feed.cancelled).enumerated() {
+                // Sparse BART predictions replace a schedule only when they cover this ride.
+                if name == "bart", index < feed.trains.count,
+                   !train.skipped.contains(ride.from.id), !train.skipped.contains(ride.to.id) {
+                    guard let from = train.calls.firstIndex(where: { $0.stop == ride.from.id }),
+                          train.calls.dropFirst(from + 1).contains(where: { $0.stop == ride.to.id }) else { continue }
+                }
+                guard let key = train.matchKey else { continue }
                 let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] }
                     ?? daysAround(train.calls.first?.departs ?? now)
                 for day in days { marks.insert(Self.mark(day, Timetable.fnv1a(key))) }
@@ -619,9 +652,9 @@ struct LiveTransit: Equatable, Sendable {
         guard superseded(ride, now: now).contains(Self.mark(key.day, key.match)) else { return false }
         // Bus Time's trip is the GTFS trip itself; a subway feed's is keyed as the timetable keys it (`superseded`).
         if ride.bus { return !(visits(ride.from.id, at: now) ?? []).contains { $0.trip.map { Timetable.fnv1a($0) == key.match } ?? false } }
-        func ours(_ trip: String?) -> Bool { trip.flatMap(LiveTrain.key).map { Timetable.fnv1a($0) == key.match } ?? false }
+        func ours(_ train: LiveTrain) -> Bool { train.matchKey.map { Timetable.fnv1a($0) == key.match } ?? false }
         let serves = (calls[ride.from.id] ?? []).contains { place in
-            guard isCurrent(place.feed, at: now), let train = feeds[place.feed]?.trains[place.train], ours(train.trip) else { return false }
+            guard isCurrent(place.feed, at: now), let train = feeds[place.feed]?.trains[place.train], ours(train) else { return false }
             return train.calls.dropFirst(place.call + 1).contains { $0.stop == ride.to.id }
         }
         return !serves
@@ -636,7 +669,7 @@ struct LiveTransit: Equatable, Sendable {
             isCurrent(name, at: now) && feed.trains.contains { train in
                 guard train.skipped.contains(ride.from.id) else { return false }
                 if let key {
-                    guard let live = train.trip.flatMap(LiveTrain.key), Timetable.fnv1a(live) == key.match else { return false }
+                    guard let live = train.matchKey, Timetable.fnv1a(live) == key.match else { return false }
                     let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? daysAround(now)
                     return days.contains(key.day)
                 }
@@ -649,7 +682,7 @@ struct LiveTransit: Equatable, Sendable {
     func cancels(_ key: RunKey, now: Date) -> Bool {
         feeds.contains { name, feed in
             isCurrent(name, at: now) && feed.cancelled.contains { train in
-                guard let live = train.trip.flatMap(LiveTrain.key), Timetable.fnv1a(live) == key.match else { return false }
+                guard let live = train.matchKey, Timetable.fnv1a(live) == key.match else { return false }
                 let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? daysAround(now)
                 return days.contains(key.day)
             }
@@ -802,7 +835,7 @@ struct RelayTransit: LiveSource {
         return url
     }
 
-    private func get(_ path: String) async -> (data: Data, age: TimeInterval)? {
+    func get(_ path: String) async -> (data: Data, age: TimeInterval)? {
         guard let (data, response) = try? await session.data(from: base.appending(path: "v1/" + path)),
               let http = response as? HTTPURLResponse, http.statusCode == 200, data.count < 20_000_000,
               http.value(forHTTPHeaderField: "X-Transit-Stale") != "1",

@@ -93,6 +93,7 @@ struct Timetable: Sendable {
     let validThrough: ServiceDay
     let plannedThrough: ServiceDay?
     let compiled: Date
+    let platforms: [String: String]
     let stopCount: Int
     let routeCount: Int
     let patternCount: Int
@@ -250,6 +251,7 @@ struct Timetable: Sendable {
         transferCount = sections["XFER"]!.count
 
         let meta = try JSONSerialization.jsonObject(with: bytes.slice(sections["META"]!.offset, sections["META"]!.count))
+        platforms = (meta as? [String: Any])?["platforms"] as? [String: String] ?? [:]
         compiled = ((meta as? [String: Any])?["compiled"] as? String).flatMap { try? Date($0, strategy: .iso8601) } ?? .distantPast
         try validate()
     }

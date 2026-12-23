@@ -730,7 +730,10 @@ struct PlanView: View {
 
     @ViewBuilder private func footnotes(_ plan: TripPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let region = model.region, region.streets == nil { Text(region.legend) }
+            if let region = model.region, region.streets == nil {
+                Text(region.legend)
+                if !plan.subwayExpired, !plan.options.contains(where: \.isLive) { Text("Train times are scheduled.") }
+            }
             if model.region != nil, let warning = ScheduleStatus.shared.warning {
                 Text(warning.text).foregroundStyle(Color.ember).accessibilityIdentifier("scheduleWarning")
             } else {
