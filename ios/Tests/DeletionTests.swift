@@ -82,6 +82,22 @@ final class DeletionTests: XCTestCase {
         XCTAssertEqual(reopen().prefs.rides, [second])
     }
 
+    /// A finished ride keeps its own copy until the history is saved. Deleting the ride takes that copy too.
+    func testARideThatCouldNotBeSavedStaysDeleted() throws {
+        let (board, reopen) = try session(with: [])
+        board.simulateConnection(board: .demo, id: UUID())
+        board.beginRide()
+        try lock("Garage", true)
+        board.endRide()
+        XCTAssertTrue(board.archivePending)
+        let pending = try XCTUnwrap(board.prefs.rides.first)
+        XCTAssertEqual(board.deleteRide(pending.id, files: store()), .notSaved)
+        try lock("Garage", false)
+        XCTAssertEqual(board.deleteRide(pending.id, files: store()), .done)
+        XCTAssertFalse(board.archivePending)
+        XCTAssertTrue(reopen().prefs.rides.isEmpty)
+    }
+
     func testARouteLeftBehindByADeletedRideCanBeDeletedAgain() throws {
         let only = try ride(), routes = store()
         let (board, reopen) = try session(with: [only])

@@ -1053,12 +1053,7 @@ final class BoardSession: NSObject {
     private func save() -> Bool {
         do {
             try garage.save(prefs)
-            if archivePending {
-                defaults.removeObject(forKey: "inProgress")
-                defaults.removeObject(forKey: Self.endedKey)
-                archivePending = false
-                rideNotice = nil
-            }
+            rideArchived()
             return true
         } catch {
             logger.error("Ride storage failed: \(error.localizedDescription)")
@@ -1071,6 +1066,16 @@ final class BoardSession: NSObject {
             }
             return false
         }
+    }
+
+    /// The history on disk is up to date, so the finished ride's own copy can go. Left behind, it would bring back a
+    /// ride the rider then deleted.
+    private func rideArchived() {
+        guard archivePending else { return }
+        defaults.removeObject(forKey: "inProgress")
+        defaults.removeObject(forKey: Self.endedKey)
+        archivePending = false
+        rideNotice = nil
     }
 
     var lastMileage: Mileage? { recordKey.flatMap { prefs.mileage?[$0] } }
@@ -1869,6 +1874,7 @@ final class BoardSession: NSObject {
         garageOpened = false
         prefs = candidate
         garageOpened = true
+        rideArchived()
     }
 
     /// Shows a deletion only once it's on disk. Unlike a restore it may run beside a recording ride.
