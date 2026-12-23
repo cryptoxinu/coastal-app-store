@@ -58,30 +58,45 @@ struct FirstGarage {
         self.original = original
     }
 
-    private static func parts(_ value: Any?) -> Parts? {
-        guard let value = value as? [String: Any], let mm = value["mm"] as? Int, let teeth = value["teeth"] as? Int else { return nil }
-        return Parts(mm: mm, teeth: teeth)
+    /// `NamedWheels` also names them, because its version kept wheels of one size apart.
+    private struct Fitted: Hashable {
+        let parts: Parts
+        let name: String?
+
+        init?(_ value: Any?) {
+            guard let value = value as? [String: Any], let mm = value["mm"] as? Int, let teeth = value["teeth"] as? Int else { return nil }
+            parts = Parts(mm: mm, teeth: teeth)
+            name = value["name"] as? String
+        }
+
+        /// "90mm-66T", then the name if there is one.
+        init?(key: String) {
+            let fields = key.split(separator: " ", maxSplits: 1)
+            let sizes = (fields.first ?? "").split { !$0.isNumber }.compactMap { Int($0) }
+            guard sizes.count == 2, fields[0] == "\(sizes[0])mm-\(sizes[1])T" else { return nil }
+            parts = Parts(mm: sizes[0], teeth: sizes[1])
+            name = fields.count == 2 ? String(fields[1]) : nil
+        }
     }
 
     /// `paired` is the board the settings were for. `damaged` means an entry couldn't be read.
     func converted(paired: UUID?) throws -> (prefs: Preferences, damaged: Bool) {
-        let fitted = Self.parts(original["parts"])
+        let fitted = Fitted(original["parts"])
         let fittedName = (original["partsName"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        var setups: [Parts: WheelSetup] = [:]
-        func setup(_ parts: Parts) -> WheelSetup? {
-            if let known = setups[parts] { return known }
-            let name = parts == fitted && !fittedName.isEmpty ? String(fittedName.prefix(32)) : "\(parts.mm) mm · \(parts.teeth)T"
-            let made = WheelSetup(name: name, mm: parts.mm, teeth: parts.teeth, color: .charcoal)
+        var setups: [Fitted: WheelSetup] = [:]
+        func setup(_ wheels: Fitted) -> WheelSetup? {
+            if let known = setups[wheels] { return known }
+            let parts = wheels.parts
+            let size = wheels == fitted && !fittedName.isEmpty ? String(fittedName.prefix(32)) : "\(parts.mm) mm · \(parts.teeth)T"
+            let made = WheelSetup(name: wheels.name ?? size, mm: parts.mm, teeth: parts.teeth, color: .charcoal)
             guard made.valid else { return nil }
-            setups[parts] = made
+            setups[wheels] = made
             return made
         }
         // Parts used to be known by size, "90mm-66T". Stock keys haven't changed.
         func key(_ old: String) -> String? {
             if BoardModel.allCases.contains(where: { Setup(model: $0).key == old }) { return old }
-            let sizes = old.split { !$0.isNumber }.compactMap { Int($0) }
-            guard sizes.count == 2, old == "\(sizes[0])mm-\(sizes[1])T" else { return nil }
-            return setup(Parts(mm: sizes[0], teeth: sizes[1]))?.id.uuidString
+            return Fitted(key: old).flatMap { setup($0) }?.id.uuidString
         }
         func keyed<T>(_ values: [String: T]) -> [String: T] {
             Dictionary(values.compactMap { old, value in key(old).map { ($0, value) } }) { first, _ in first }
@@ -91,7 +106,7 @@ struct FirstGarage {
             if let list = value as? [Any] { return list.map { named($0) } }
             guard var item = value as? [String: Any] else { return value }
             for (field, inner) in item { item[field] = named(inner) }
-            if item["model"] != nil, item["calibration"] is NSNumber, let parts = Self.parts(item["parts"]), let id = setup(parts)?.id {
+            if item["model"] != nil, item["calibration"] is NSNumber, let wheels = Fitted(item["parts"]), let id = setup(wheels)?.id {
                 item["id"] = id.uuidString
             }
             return item
@@ -151,8 +166,9 @@ struct FirstGarage {
         let remembered = others.sorted { $0.uuidString < $1.uuidString }.map { profile($0) }
         prefs.profiles = [profile(paired)] + remembered
         prefs.selected = prefs.profiles[0].id
-        let bySize = setups.values.sorted { ($0.mm, $0.teeth) < ($1.mm, $1.teeth) }
-        prefs.setups = bySize.filter { $0.parts == fitted } + bySize.filter { $0.parts != fitted }
+        let bySize = setups.values.sorted { ($0.mm, $0.teeth, $0.name) < ($1.mm, $1.teeth, $1.name) }
+        let current = fitted.flatMap { setup($0) }?.id
+        prefs.setups = bySize.filter { $0.id == current } + bySize.filter { $0.id != current }
         if let date = old.calibrationDismissed {
             for address in prefs.profiles.compactMap(\.peripheral?.uuidString) where prefs.calibrationDismissals?[address] == nil {
                 prefs.calibrationDismissals = (prefs.calibrationDismissals ?? [:]).merging([address: date]) { mine, _ in mine }

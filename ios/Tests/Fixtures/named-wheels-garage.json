@@ -19,13 +19,43 @@
    "discontinuity": false
   },
   "11111111-2222-4333-8444-555555555502": {
-   "model": 3,
+   "model": 1,
    "ticks": 1040000,
    "date": 818000000,
    "discontinuity": false
   }
  },
- "controllerRecords": {},
+ "controllerRecords": {
+  "11111111-2222-4333-8444-555555555501": {
+   "model": 5,
+   "modeCount": 3,
+   "firmware": "2.7.2",
+   "motorFirmware": "1.2.3",
+   "escVersionBytes": [
+    2,
+    7,
+    2
+   ],
+   "motorID": "—",
+   "motorVersionBytes": [
+    1,
+    2,
+    3
+   ]
+  },
+  "11111111-2222-4333-8444-555555555502": {
+   "model": 1,
+   "modeCount": 3,
+   "firmware": "2.7.2",
+   "motorFirmware": "—",
+   "escVersionBytes": [
+    2,
+    7,
+    2
+   ],
+   "motorID": "—"
+  }
+ },
  "wheel": "Orangatang Bee’s Knees",
  "pulleys": [
   "Orangatang Bee’s Knees",
@@ -53,7 +83,8 @@
   "11111111-2222-4333-8444-555555555501": {
    "Orangatang Bee’s Knees-60": 1.02,
    "Lunar • Stock-56": 0.98,
-   "Orangatang Caguama-68-97mm": 1.05
+   "Orangatang Caguama-68-97mm": 1.05,
+   "Orangatang Kegel-56": 0.95
   },
   "11111111-2222-4333-8444-555555555502": {
    "Orangatang Caguama-56": 1.01

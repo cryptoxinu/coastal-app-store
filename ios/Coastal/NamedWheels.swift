@@ -5,36 +5,59 @@ import Foundation
 struct NamedWheels {
     private static let sizes = [
         "Boosted 105s": 105, "Orangatang Dad Bod": 105, "Orangatang Bee’s Knees": 90, "Orangatang Caguama": 85,
-        "Lunar • Stock": 80, "Orangatang Kegel": 80
+        stockWheels: 80, "Orangatang Kegel": 80
     ]
+    private static let stockWheels = "Lunar • Stock"
     /// Wheels that version paired with a larger pulley until the rider said otherwise.
     private static let largePulley: Set = ["Boosted 105s", "Orangatang Dad Bod", "Orangatang Caguama"]
 
-    private let saved: [String: Any]
-    private let paired: String?
-    /// The checkpoint of a ride that version never got to save.
-    private let unfinished: [String: Any]?
-    var unfinishedID: UUID? { (unfinished?["id"] as? String).flatMap(UUID.init(uuidString:)) }
+    private enum Fit {
+        case stock, parts(mm: Int, teeth: Int, name: String)
 
-    /// Nil for every later format: only this one names a wheel beside its rides.
-    init?(_ garage: Data, unfinished: Data? = nil, paired: UUID?) {
-        guard let saved = (try? JSONSerialization.jsonObject(with: garage)) as? [String: Any],
-              saved["wheel"] is String, saved["rides"] != nil, saved["version"] == nil else { return nil }
-        self.saved = saved
-        self.paired = paired?.uuidString
-        self.unfinished = unfinished.flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+        var value: [String: Any]? {
+            guard case let .parts(mm, teeth, name) = self else { return nil }
+            return ["mm": mm, "teeth": teeth, "name": name]
+        }
+        func key(on model: BoardModel) -> String {
+            guard case let .parts(mm, teeth, name) = self else { return "stock-\(model.rawValue)" }
+            return "\(mm)mm-\(teeth)T \(name)"
+        }
     }
 
-    /// An unfinished ride joins the others as interrupted.
+    private let saved: [String: Any]
+    private let paired: String?
+    private let setAside, unfinished: [String: Any]?
+    /// That version fitted the same wheels to every board. They are stock only if every board it knew came on them.
+    private let stock: Bool
+
+    private static func object(_ data: Data) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    /// Nil for every later format: only this one names a wheel beside its rides. `setAside` is settings it couldn't open
+    /// and kept, and `unfinished` the checkpoint of a ride it never got to save. Their rides join the others.
+    init?(_ garage: Data, setAside: Data? = nil, unfinished: Data? = nil, paired: UUID?) {
+        guard let saved = Self.object(garage), saved["wheel"] is String, saved["rides"] != nil, saved["version"] == nil else { return nil }
+        self.saved = saved
+        self.paired = paired?.uuidString
+        self.setAside = setAside.flatMap(Self.object)
+        self.unfinished = unfinished.flatMap { Self.checkpoint($0) == nil ? nil : Self.object($0) }
+        let boards = ["controllerRecords", "mileage"].flatMap { (saved[$0] as? [String: Any] ?? [:]).values }
+        stock = boards.compactMap { Self.reported($0) }.allSatisfy { $0.wheelMM == 80 }
+    }
+
+    /// The ride in a checkpoint from that version, nil for a later one.
+    static func checkpoint(_ data: Data) -> UUID? {
+        guard let ride = object(data), (ride["setup"] as? [String: Any])?["wheel"] is String else { return nil }
+        return (ride["id"] as? String).flatMap(UUID.init(uuidString:))
+    }
+
     func firstGarage() throws -> Data {
         let shown = model(of: paired)
         var garage = saved.mapValues { renamed($0, on: shown) }
         let wheel = saved["wheel"] as? String ?? ""
-        if let mm = saved["customMM"] as? Int ?? Self.sizes[wheel],
-           let fitted = parts(mm: mm, teeth: pulley(for: wheel), on: shown) {
-            garage["parts"] = fitted
-            if saved["customMM"] == nil { garage["partsName"] = wheel }
-        }
+        garage["parts"] = nil
+        if let fitted = self.fit(wheel, teeth: pulley(for: wheel), custom: saved["customMM"] as? Int)?.value { garage["parts"] = fitted }
         if let tuning = saved["tuning"] as? [String: Any] { garage["tuning"] = rekeyed(tuning, on: shown) }
         if let modes = saved["baselineModes"] as? [String: Any] { garage["baselineModes"] = rekeyed(modes, on: shown) }
         if let ranges = saved["baselines"] as? [String: Any] { garage["baselines"] = rekeyed(chosen(ranges), on: shown) }
@@ -47,14 +70,35 @@ struct NamedWheels {
         if let changes = saved["calibrationHistory"] as? [[String: Any]] {
             garage["calibrationHistory"] = changes.map { rekeyed(change: $0) }
         }
-        if let unfinished, unfinishedID != nil, var ride = renamed(unfinished, on: shown) as? [String: Any],
-           var rides = garage["rides"] as? [Any],
-           !rides.contains(where: { ($0 as? [String: Any])?["id"] as? String == ride["id"] as? String }) {
-            ride["interrupted"] = true
-            rides.insert(ride, at: 0)
-            garage["rides"] = rides
+        if let records = saved["controllerRecords"] as? [String: Any] {
+            // It left out what a controller didn't answer. Such a record vouches for nothing, so that board is read again.
+            garage["controllerRecords"] = records.filter { _, value in
+                let record = value as? [String: Any]
+                return record?["motorVersionBytes"] is [Any] && record?["escVersionBytes"] is [Any]
+            }
+            if let paired, let model = Self.reported(records[paired]) { garage["board"] = model.rawValue }
         }
+        garage["rides"] = rides(shown)
         return try JSONSerialization.data(withJSONObject: garage)
+    }
+
+    private func rides(_ shown: BoardModel) -> Any {
+        guard var rides = saved["rides"] as? [Any] else { return saved["rides"] ?? [Any]() }
+        func rideID(_ ride: Any) -> String? { (ride as? [String: Any])?["id"] as? String }
+        var known = Set(rides.compactMap { rideID($0) })
+        var others = setAside?["rides"] as? [Any] ?? []
+        if var unfinished {
+            unfinished["interrupted"] = true
+            others.insert(unfinished, at: 0)
+        }
+        for ride in others {
+            if let id = rideID(ride), known.insert(id).inserted { rides.append(ride) }
+        }
+        return rides.map { renamed($0, on: shown) }
+    }
+
+    private static func reported(_ record: Any?) -> BoardModel? {
+        ((record as? [String: Any])?["model"] as? Int).flatMap(BoardModel.init(rawValue:))
     }
 
     /// What that board reported, or the shown board when it kept nothing about it. The same wheels cover the same
@@ -63,11 +107,17 @@ struct NamedWheels {
         let board = source.map { String($0.prefix { $0 != "/" }) }
         for address in [board, paired].compactMap({ $0 }) {
             for records in ["controllerRecords", "mileage"] {
-                let record = (saved[records] as? [String: Any])?[address] as? [String: Any]
-                if let model = (record?["model"] as? Int).flatMap(BoardModel.init(rawValue:)) { return model }
+                if let model = Self.reported((saved[records] as? [String: Any])?[address]) { return model }
             }
         }
         return .miniX
+    }
+
+    /// Nil for a wheel that version didn't know.
+    private func fit(_ wheel: String, teeth: Int, custom: Int?) -> Fit? {
+        if let custom { return .parts(mm: custom, teeth: teeth, name: "Custom \(custom) mm") }
+        guard let mm = Self.sizes[wheel] else { return nil }
+        return stock && wheel == Self.stockWheels && teeth == 56 ? .stock : .parts(mm: mm, teeth: teeth, name: wheel)
     }
 
     /// Rides, trip meters and learned trips each hold the wheels they were on, at different depths.
@@ -75,23 +125,20 @@ struct NamedWheels {
         if let list = value as? [Any] { return list.map { renamed($0, on: model) } }
         guard let item = value as? [String: Any] else { return value }
         if let wheel = item["wheel"] as? String, let teeth = item["teeth"] as? Int, let calibration = item["calibration"] {
-            guard let mm = item["customMM"] as? Int ?? Self.sizes[wheel] else { return value }
+            guard let fit = self.fit(wheel, teeth: teeth, custom: item["customMM"] as? Int) else { return value }
             var setup: [String: Any] = ["model": model.rawValue, "calibration": calibration]
-            if let fitted = parts(mm: mm, teeth: teeth, on: model) { setup["parts"] = fitted }
+            if let parts = fit.value { setup["parts"] = parts }
             return setup
         }
         var own = model
         if let source = item["source"] as? String { own = self.model(of: source) }
-        else if let reported = (item["model"] as? Int).flatMap(BoardModel.init(rawValue:)) { own = reported }
-        return item.mapValues { renamed($0, on: own) }
-    }
-
-    private func parts(mm: Int, teeth: Int, on model: BoardModel) -> [String: Int]? {
-        mm == model.wheelMM && teeth == model.pulleyTeeth ? nil : ["mm": mm, "teeth": teeth]
-    }
-
-    private func key(mm: Int, teeth: Int, on model: BoardModel) -> String {
-        parts(mm: mm, teeth: teeth, on: model) == nil ? "stock-\(model.rawValue)" : "\(mm)mm-\(teeth)T"
+        else if let reported = Self.reported(item) { own = reported }
+        var moved = item.mapValues { renamed($0, on: own) }
+        // A ride also shows the name its wheels had that day.
+        if item["startTicks"] != nil, let name = ((moved["setup"] as? [String: Any])?["parts"] as? [String: Any])?["name"] {
+            moved["setupName"] = name
+        }
+        return moved
     }
 
     /// Swift saves a dictionary with these keys as one list: wheel, teeth, wheel, teeth.
@@ -108,15 +155,15 @@ struct NamedWheels {
         var result: [String: Any] = [:]
         for (old, value) in values.sorted(by: { $0.key < $1.key }) {
             var fields = old.split(separator: "-").map(String.init)
-            var size: Int?
+            var custom: Int?
             if let last = fields.last, last.hasSuffix("mm") {
-                size = Int(last.dropLast(2))
+                custom = Int(last.dropLast(2))
                 fields.removeLast()
             }
             guard let teeth = fields.popLast().flatMap({ Int($0) }),
-                  let mm = size ?? Self.sizes[fields.joined(separator: "-")] else { continue }
-            // Two names can be one size. The wheels on the board now win.
-            let current = key(mm: mm, teeth: teeth, on: model)
+                  let fit = self.fit(fields.joined(separator: "-"), teeth: teeth, custom: custom) else { continue }
+            // A custom size was kept once per wheel it was entered on. The one on the board now wins.
+            let current = fit.key(on: model)
             if result[current] == nil || fields.first == saved["wheel"] as? String { result[current] = value }
         }
         return result
@@ -124,9 +171,9 @@ struct NamedWheels {
 
     private func rekeyed(change: [String: Any]) -> [String: Any] {
         guard let wheel = change["wheel"] as? String, let teeth = change["teeth"] as? Int,
-              let mm = change["customMM"] as? Int ?? Self.sizes[wheel] else { return change }
+              let fit = self.fit(wheel, teeth: teeth, custom: change["customMM"] as? Int) else { return change }
         var moved = change
-        moved["key"] = key(mm: mm, teeth: teeth, on: model(of: change["board"] as? String))
+        moved["key"] = fit.key(on: model(of: change["board"] as? String))
         return moved
     }
 

@@ -46,6 +46,18 @@ struct RecoveryCopies {
         defaults.set(original, forKey: Self.keyPrefix + suffix)
     }
 
+    /// Copies an early test version kept without a date, so they'd never expire or go with deleted rides.
+    static let undated = "garageBackup"
+
+    func adoptUndated(in defaults: UserDefaults) {
+        for key in [Self.undated, "garageBackupRecovered"] {
+            guard let data = defaults.data(forKey: key) else { continue }
+            keep(data, in: defaults)
+            defaults.removeObject(forKey: key)
+        }
+        defaults.removeObject(forKey: "garageBackupRecoveredAt")
+    }
+
     private func expired(_ name: String) -> Bool {
         let fields = name.split(separator: "-", maxSplits: 1)
         guard fields.count == 2, let seconds = Int(fields[0]), UUID(uuidString: String(fields[1])) != nil else { return false }

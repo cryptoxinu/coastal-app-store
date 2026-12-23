@@ -303,7 +303,12 @@ final class GarageStore {
                 copies.keep(data, in: defaults)
             }
         }
-        if let rides = readHistory(at: now) { prefs.rides = rides }
+        if let rides = readHistory(at: now) {
+            prefs.rides = rides
+            // An old checkpoint names its wheels, so nothing else can read it. Its ride moved with the others.
+            if let checkpoint = defaults.data(forKey: "inProgress").flatMap(NamedWheels.checkpoint),
+               rides.contains(where: { $0.id == checkpoint }) { defaults.removeObject(forKey: "inProgress") }
+        }
         // Before first unlock both protected history and defaults may be inaccessible.
         settingsUnavailable = blocked && data == nil
         if !blocked, !recoveryNeeded { markOpened() }
@@ -316,8 +321,9 @@ final class GarageStore {
     private func migrate(_ copies: RecoveryCopies) throws {
         guard let data = defaults.data(forKey: "garage") else { return }
         let paired = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
-        let named = NamedWheels(data, unfinished: defaults.data(forKey: "inProgress"), paired: paired)
-        guard let first = FirstGarage(try named?.firstGarage() ?? data) else { return }
+        let named = NamedWheels(data, setAside: defaults.data(forKey: RecoveryCopies.undated),
+                                unfinished: defaults.data(forKey: "inProgress"), paired: paired)
+        guard let first = FirstGarage(try named?.firstGarage() ?? data) else { return copies.adoptUndated(in: defaults) }
         copies.keep(data, in: defaults)
         let moved: (prefs: Preferences, damaged: Bool)
         do { moved = try first.converted(paired: paired) }
@@ -333,8 +339,7 @@ final class GarageStore {
         try commit(JSONEncoder().encode(prefs), rides: prefs.rides)
         // Opening now would read the old format again. The next opening finishes the move first.
         guard !unfinished else { throw CocoaError(.fileWriteUnknown) }
-        // Its checkpoint names wheels too, so nothing later could read it. The ride itself has just been saved.
-        if let ride = named?.unfinishedID, ids.contains(ride) { defaults.removeObject(forKey: "inProgress") }
+        copies.adoptUndated(in: defaults)
         if moved.damaged { recoveryNeeded = true }
     }
 
