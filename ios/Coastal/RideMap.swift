@@ -151,7 +151,7 @@ struct RouteMap: View {
                 .annotationTitles(.hidden)
             }
         }
-        .onAppear { position = framing }
+        .onAppear { if !position.positionedByUser { position = framing } }
         .onChange(of: metric) { if !position.positionedByUser { position = framing } }
         .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }

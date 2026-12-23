@@ -56,7 +56,7 @@ final class RideWorkout: NSObject {
         previous?.end()
         collection?.discardWorkout()
     }
-    /// Called once each time a running workout ends.
+    /// Called once each time a workout ends, also one asked to end before it could begin.
     @ObservationIgnored var onEnd: ((Ending) -> Void)?
     /// Called once when a saved workout ends with enough heart rate readings to keep. A discarded one shares nothing.
     @ObservationIgnored var onHeartRate: ((HeartRateTrace) -> Void)?
@@ -97,23 +97,32 @@ final class RideWorkout: NSObject {
         return store.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized
     }
 
-    func start(_ configuration: HKWorkoutConfiguration = .coastalRide) async {
-        guard healthAllowed, phase == .idle else { return }
+    /// True once this start's workout runs.
+    @discardableResult
+    func start(_ configuration: HKWorkoutConfiguration = .coastalRide) async -> Bool {
+        guard healthAllowed, phase == .idle else { return false }
         let attempt = generation
         phase = .starting
         endWhenStarted = nil
         problem = nil
         summary = nil
         let authorized = await authorize()
-        guard attempt == generation, healthAllowed else { return }
+        guard attempt == generation, healthAllowed else { return false }
         guard authorized else {
             healthDenied = true
             problem = "Allow workouts in Health to record fitness data"
             phase = .idle
             onStartFailed?()
-            return
+            return false
         }
         healthDenied = false
+        // The ride ended while Health asked: no workout begins for it.
+        guard endWhenStarted == nil else {
+            endWhenStarted = nil
+            phase = .idle
+            onEnd?(.rider)
+            return false
+        }
         do {
             let session = try HKWorkoutSession(healthStore: store, configuration: configuration)
             let builder = session.associatedWorkoutBuilder()
@@ -123,20 +132,22 @@ final class RideWorkout: NSObject {
             session.startActivity(with: date)
             try await builder.beginCollection(at: date)
             // The session may have ended or failed while collection began.
-            guard self.session === session, phase == .starting else { return }
+            guard self.session === session, phase == .starting else { return false }
             startDate = date
             recorder = HeartRateRecorder(start: date)
             phase = .running
             onRunning?()
             if let discard = endWhenStarted { end(discard: discard) }
+            return true
         } catch {
-            guard attempt == generation else { return }
+            guard attempt == generation else { return false }
             logger.error("Workout start failed, code \((error as NSError).code).")
             session?.end()
             detach()
             problem = "Couldn’t start the workout"
             phase = .idle
             onStartFailed?()
+            return false
         }
     }
 

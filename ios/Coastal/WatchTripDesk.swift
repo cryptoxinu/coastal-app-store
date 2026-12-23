@@ -24,7 +24,7 @@ struct WatchWorkoutOwner: Codable, Equatable, Sendable {
     /// A phone ride's link stands: the ride decides its end, and the trip's end leaves it running. Taken from the link at
     /// every word, never trusted from disk, as the link doesn't outlive Coastal on the Watch.
     var ride = false
-    /// Its trip ended while it was still starting: it ends as soon as it runs.
+    /// Its trip or ride ended while it was still starting: it ends as soon as it runs.
     var endPending = false
     /// The phone's workout activity (`HKWorkoutActivityType` raw value), so a start saved across a kill starts as asked.
     var activity: UInt?
@@ -190,6 +190,12 @@ struct WatchTripDesk: Sendable {
             }
         }
         return ended(now: now)
+    }
+
+    /// The workout is told to end. One still starting is over for its trip or ride: a phone start from here on waits
+    /// for its own.
+    mutating func ending(phase: WatchWorkoutPhase) {
+        if phase == .starting { owner?.endPending = true }
     }
 
     /// The launch's recovery found no workout. Only the owner saved before this launch goes: a start that came in

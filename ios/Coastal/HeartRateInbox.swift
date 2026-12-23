@@ -21,10 +21,20 @@ struct HeartRateInbox {
 
     private let store: RouteStore
     private(set) var pending: [WatchHeartRate]
+    /// The file is there but can't be read now, so it's neither replaced nor called empty.
+    private let locked: Bool
 
     init(store: RouteStore = .shared) {
         self.store = store
-        pending = store.loadHeartRateInbox()
+        do {
+            pending = try store.loadHeartRateInbox()
+            locked = false
+        } catch {
+            pending = []
+            // Damaged readings never come back, so that file goes. Any other failure passes.
+            locked = error as? RouteStoreError != .corrupt || (try? store.saveHeartRateInbox([])) == nil
+            Logger(subsystem: "Coastal", category: "Watch").error("Heart rate inbox not read, code \((error as NSError).code).")
+        }
     }
 
     /// Attaches what it can to `rides`, writing each ride's file, and keeps what may still match.
@@ -58,6 +68,7 @@ struct HeartRateInbox {
 
     @discardableResult
     private mutating func update(_ kept: [WatchHeartRate]) -> Bool {
+        guard !locked else { return false }
         guard kept != pending else { return true }
         do {
             try store.saveHeartRateInbox(kept)
@@ -124,76 +135,11 @@ struct HeartRateInbox {
 }
 
 extension BoardSession {
-    /// Watch heart rate arrived, or the ride list changed. Demo rides are never matched, and a
-    /// payload that arrives during the demo waits until the rider's own rides are back. With
-    /// "Show heart rate" off, nothing is added, whatever the Watch sent before it heard.
-    func receiveHeartRate(_ payload: WatchHeartRate?, store: RouteStore = .shared) {
-        // Never deletes here: unreadable settings fall back to "off", which isn't the rider's choice.
-        guard demo || prefs.watchLayout.showsHeartRate else { return }
-        var inbox = HeartRateInbox(store: store)
-        guard payload != nil || !inbox.pending.isEmpty else { return }
-        var rides = demo ? [] : prefs.rides
-        if inbox.receive(payload, rides: &rides, deleted: deletions.entries, at: .now), !demo { prefs.rides = rides }
-    }
-
-    /// Drops heart rate still waiting for a deleted ride: with the deletion, and at launch in case a kill came between.
-    /// Returns false when some is left.
-    @discardableResult
+    /// Drops heart rate still waiting for a deleted ride: with the deletion, and once the history opens at launch, in
+    /// case a kill came between. Returns false when some is left.
     func forgetWaitingHeartRate(store: RouteStore = .shared) -> Bool {
         guard !demo else { return true }
         var inbox = HeartRateInbox(store: store)
         return inbox.purge(rides: prefs.rides, deleted: deletions.entries)
-    }
-
-    /// Moves heart rate that early lane builds kept in defaults into files: readings saved inside
-    /// rides, and payloads still waiting for their ride. Runs at launch; does nothing once done.
-    func migrateHeartRate(store: RouteStore = .shared, defaults: UserDefaults = .standard) {
-        guard !demo else { return }
-        if let data = defaults.data(forKey: HeartRateInbox.legacyKey) {
-            let waiting = (try? JSONDecoder().decode([WatchHeartRate].self, from: data)) ?? []
-            do {
-                if prefs.watchLayout.showsHeartRate, !waiting.isEmpty {
-                    var merged = store.loadHeartRateInbox()
-                    for payload in waiting where !merged.contains(payload) { merged.append(payload) }
-                    try store.saveHeartRateInbox(Array(merged.suffix(HeartRateInbox.capacity)))
-                }
-                defaults.removeObject(forKey: HeartRateInbox.legacyKey)
-            } catch {
-                Logger(subsystem: "Coastal", category: "Watch").error("Heart rate inbox not moved, code \((error as NSError).code).")
-            }
-        }
-        guard prefs.rides.contains(where: { $0.heartRate != nil }) else { return }
-        var rides = prefs.rides
-        for index in rides.indices {
-            guard let trace = rides[index].heartRate else { continue }
-            if prefs.watchLayout.showsHeartRate, let summary = HeartRateSummary(trace) {
-                do { try store.save(trace, for: rides[index].id) }
-                catch {
-                    // Keep it in the ride and try again next launch rather than lose it.
-                    Logger(subsystem: "Coastal", category: "Watch").error("Heart rate not moved, code \((error as NSError).code).")
-                    continue
-                }
-                rides[index].heartSummary = summary
-            }
-            rides[index].heartRate = nil
-        }
-        prefs.rides = rides
-    }
-
-    /// "Show heart rate" was turned off: delete every heart rate file, anything waiting, and the
-    /// summaries in the rides. Routes and ride stats stay.
-    func forgetHeartRate(store: RouteStore = .shared) {
-        guard !demo else { return }
-        if !store.deleteAllHeartRates() {
-            message = SessionAlert(title: "Some heart rate readings couldn’t be deleted. Unlock your iPhone and reopen Coastal to retry.")
-        }
-        guard prefs.rides.contains(where: { $0.heartSummary != nil || $0.heartRate != nil }) else { return }
-        var rides = prefs.rides
-        for index in rides.indices {
-            rides[index].heartSummary = nil
-            rides[index].heartRate = nil
-        }
-        prefs.rides = rides
-        RideAnalysisCache.removeAll()
     }
 }

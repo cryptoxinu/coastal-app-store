@@ -180,9 +180,10 @@ final class PlanIntelligenceTests: XCTestCase {
         let loaded = try await bundled()
         let now = try date(16, 12)
         var planner = TripPlanner(routes: routes, forecast: NoForecast(), live: NoLiveTimes())
-        planner.skatingRule = { _, _ in .init(allowed: false, notice: city.skating.notice) }
+        planner.skatingRule = { _, _ in .init(allowed: false, notice: city.skating.notice, headline: city.skating.headline) }
         let result = try await planner.plan(from: bedford, to: unionSquare, rider: rider(90), data: loaded, at: now)
         XCTAssertEqual(result.placeNotice, city.skating.notice)
+        XCTAssertEqual(result.placeHeadline, "Not legal to ride in New York City. You decide.")
         XCTAssertNil(result.riskNotice)
         XCTAssertTrue(result.options.contains { $0.kind == .walk })
         XCTAssertTrue(result.options.contains { $0.kind == .transit })

@@ -378,6 +378,11 @@ final class BoardSession: NSObject {
 
     var deletions: DeletedRides { DeletedRides(defaults: defaults) }
 
+    /// Heart rate of a deleted ride couldn't be removed at launch. Tried again when the rider comes back.
+    @ObservationIgnored private var deletionUnfinished = false
+    private static let heartRateLeftAlert = SessionAlert(
+        title: "Heart rate from a deleted ride is still on this iPhone. Unlock it and reopen Coastal to try again.")
+
     /// Finishes what a kill interrupted, before the checkpoint could bring a deleted ride back.
     private func finishDeletions() {
         let entries = deletions.entries
@@ -389,6 +394,9 @@ final class BoardSession: NSObject {
             defaults.removeObject(forKey: Self.endedKey)
         }
         guard !garage.blocked else { return }
+        deletionUnfinished = !forgetWaitingHeartRate(store: routes.store)
+        if deletionUnfinished { message = Self.heartRateLeftAlert }
+        else if message == Self.heartRateLeftAlert { message = nil }
         let saved = Set(prefs.rides.map(\.id))
         for ride in entries {
             // The deletion itself was never saved, or a backup brought the ride back.
@@ -776,8 +784,9 @@ final class BoardSession: NSObject {
             finishDeletions()
             if message == Self.historyAlert { message = nil }
             if garage.recoveryNeeded { message = Self.recoveryAlert }
-        } else if archivePending || garage.historyPending {
-            save()
+        } else {
+            if archivePending || garage.historyPending { save() }
+            if deletionUnfinished { finishDeletions() }
         }
     }
 

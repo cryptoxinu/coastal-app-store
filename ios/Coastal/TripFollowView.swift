@@ -77,8 +77,8 @@ struct FollowPanel: View {
         .accessibilityLabel("Map of your route")
     }
 
-    /// Map kept clear above the rider. They sit low, just over the buttons, so the banner never covers them and the
-    /// way ahead shows between the two.
+    /// Map kept clear above the rider. They sit low, just over the buttons, so the banner doesn't cover them and the
+    /// way ahead shows between the two. Only the largest text on a small phone fills the map: there the words come first.
     private var covered: CGFloat { Self.covered(height: height, banner: banner) }
 
     static func covered(height: CGFloat, banner: CGFloat) -> CGFloat {

@@ -25,6 +25,7 @@ final class WatchTripDeskTests: XCTestCase {
                 starts += 1
                 phase = .starting
             case .end(let discard):
+                desk.ending(phase: phase)
                 // RideWorkout.end ends only a running workout.
                 guard phase == .running else { return }
                 ends.append(discard)
@@ -661,6 +662,28 @@ final class WatchTripDeskTests: XCTestCase {
         XCTAssertEqual(app.desk.takeAcks(), [ack(.running, b, 1, at + 7)])
         try app.receive(live(b, 2, at: at + 8), at + 8)
         XCTAssertEqual(app.ends, [false], "B's session runs on")
+    }
+
+    /// The same for a ride: it ends while its workout is starting, then a trip starts.
+    func testARideEndedWhileStartingNeverEndsTheNextTrip() throws {
+        let b = UUID()
+        for ownStart in [false, true] {
+            var app = WatchApp()
+            if ownStart { app.riderStart(at) } else { app.phoneStart(at) }
+            app.rideLinked = true
+            app.check(at + 1)
+            app.rideEnded()
+            XCTAssertEqual(app.desk.owner?.endPending, true)
+            app.phoneStart(at + 3)
+            try app.receive(live(b, 1, at: at + 4), at + 4)
+            app.run(at + 5)
+            XCTAssertEqual(app.ends, [false], "The ride's session ends as it runs")
+            XCTAssertEqual(app.desk.takeAcks(), [], "The trip isn't told it runs on a session that is ending")
+            app.finish(at + 6)
+            app.run(at + 7)
+            XCTAssertEqual(app.desk.takeAcks(), [ack(.running, b, 1, at + 7)])
+            XCTAssertEqual(app.ends, [false], "The trip's own session runs on")
+        }
     }
 
     /// A's end comes while A's workout is starting, B starts, then A's start fails. That failure is A's,

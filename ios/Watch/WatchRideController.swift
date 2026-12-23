@@ -111,13 +111,20 @@ final class WatchRideController {
     /// The phone ride may end while Health authorizes and collection begins. The workout then ends with it.
     private func start(joining packet: WatchPacket?) {
         Task {
-            await workout.start()
+            // Only this start's workout: another trip's may be starting by now.
+            guard await workout.start() else { return }
             if let packet, let ride = packet.rideStart,
                !WatchRideLink.stillWanted(ride: ride, latest: receiver.packet, joined: packet.sentAt) {
                 link.workoutEnded(phoneRide: nil)
-                workout.end()
+                endWorkout()
             }
         }
+    }
+
+    /// The desk hears of an end while the workout still starts, so the next trip gets its own.
+    private func endWorkout(discard: Bool = false) {
+        desk.ending(phase: phase)
+        workout.end(discard: discard)
     }
 
     func endRide() {
@@ -128,7 +135,8 @@ final class WatchRideController {
         }
         link.workoutEnded(phoneRide: phoneRide)
         if phoneRide != nil { receiver.send(.endRide, ride: phoneRide) } else { receiver.cancelPendingStart() }
-        workout.end()
+        endWorkout()
+        save()
     }
 
     /// Called when iPhone launches the watch app for a ride or trip through HealthKit. A running workout is reused, one
@@ -228,7 +236,7 @@ final class WatchRideController {
             let configuration = Self.configuration(desk.owner?.activity)
             Task { await workout.start(configuration) }
         case .end(let discard):
-            workout.end(discard: discard)
+            endWorkout(discard: discard)
         }
         sendAcks()
         save()

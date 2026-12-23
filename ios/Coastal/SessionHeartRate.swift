@@ -1,0 +1,69 @@
+import Foundation
+import OSLog
+
+extension BoardSession {
+    /// Watch heart rate arrived, or the ride list changed. Demo rides are never matched, and a
+    /// payload that arrives during the demo waits until the rider's own rides are back. With
+    /// "Show heart rate" off, nothing is added, whatever the Watch sent before it heard.
+    func receiveHeartRate(_ payload: WatchHeartRate?, store: RouteStore = .shared) {
+        // Never deletes here: unreadable settings fall back to "off", which isn't the rider's choice.
+        guard demo || prefs.watchLayout.showsHeartRate else { return }
+        var inbox = HeartRateInbox(store: store)
+        guard payload != nil || !inbox.pending.isEmpty else { return }
+        var rides = demo ? [] : prefs.rides
+        // With the history locked, a deletion that was never saved looks like one that was: everything waits.
+        if inbox.receive(payload, rides: &rides, deleted: historyUnavailable ? [] : deletions.entries, at: .now), !demo { prefs.rides = rides }
+    }
+
+    /// Moves heart rate that early lane builds kept in defaults into files: readings saved inside
+    /// rides, and payloads still waiting for their ride. Runs at launch; does nothing once done.
+    func migrateHeartRate(store: RouteStore = .shared, defaults: UserDefaults = .standard) {
+        guard !demo else { return }
+        if let data = defaults.data(forKey: HeartRateInbox.legacyKey) {
+            let waiting = (try? JSONDecoder().decode([WatchHeartRate].self, from: data)) ?? []
+            do {
+                if prefs.watchLayout.showsHeartRate, !waiting.isEmpty {
+                    var merged = try store.loadHeartRateInbox()
+                    for payload in waiting where !merged.contains(payload) { merged.append(payload) }
+                    try store.saveHeartRateInbox(Array(merged.suffix(HeartRateInbox.capacity)))
+                }
+                defaults.removeObject(forKey: HeartRateInbox.legacyKey)
+            } catch {
+                Logger(subsystem: "Coastal", category: "Watch").error("Heart rate inbox not moved, code \((error as NSError).code).")
+            }
+        }
+        guard prefs.rides.contains(where: { $0.heartRate != nil }) else { return }
+        var rides = prefs.rides
+        for index in rides.indices {
+            guard let trace = rides[index].heartRate else { continue }
+            if prefs.watchLayout.showsHeartRate, let summary = HeartRateSummary(trace) {
+                do { try store.save(trace, for: rides[index].id) }
+                catch {
+                    // Keep it in the ride and try again next launch rather than lose it.
+                    Logger(subsystem: "Coastal", category: "Watch").error("Heart rate not moved, code \((error as NSError).code).")
+                    continue
+                }
+                rides[index].heartSummary = summary
+            }
+            rides[index].heartRate = nil
+        }
+        prefs.rides = rides
+    }
+
+    /// "Show heart rate" was turned off: delete every heart rate file, anything waiting, and the
+    /// summaries in the rides. Routes and ride stats stay.
+    func forgetHeartRate(store: RouteStore = .shared) {
+        guard !demo else { return }
+        if !store.deleteAllHeartRates() {
+            message = SessionAlert(title: "Some heart rate readings couldn’t be deleted. Unlock your iPhone and reopen Coastal to retry.")
+        }
+        guard prefs.rides.contains(where: { $0.heartSummary != nil || $0.heartRate != nil }) else { return }
+        var rides = prefs.rides
+        for index in rides.indices {
+            rides[index].heartSummary = nil
+            rides[index].heartRate = nil
+        }
+        prefs.rides = rides
+        RideAnalysisCache.removeAll()
+    }
+}

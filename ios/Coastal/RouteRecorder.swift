@@ -26,7 +26,7 @@ final class RouteRecorder {
     @ObservationIgnored private var journaled = (points: 0, board: 0, gps: 0)
     /// The next checkpoint writes the whole ride: at the start, after thinning and after a failed write.
     @ObservationIgnored private var journalReset = true
-    @ObservationIgnored private let store: RouteStore
+    @ObservationIgnored let store: RouteStore
     @ObservationIgnored private let logger = Logger(subsystem: "Coastal", category: "Route")
     /// Set when a write fails, so the ride screen can say the route may be incomplete.
     private(set) var writeFailed = false

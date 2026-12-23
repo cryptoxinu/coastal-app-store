@@ -193,8 +193,9 @@ final class RouteStore: Sendable {
         }
     }
 
-    func loadHeartRateInbox() -> [WatchHeartRate] {
-        (try? read([WatchHeartRate].self, from: heartRateInboxURL)) ?? []
+    /// Empty without a file. Throws when the file is there and can't be read: that isn't the same as nothing waiting.
+    func loadHeartRateInbox() throws -> [WatchHeartRate] {
+        try read([WatchHeartRate].self, from: heartRateInboxURL) ?? []
     }
 
     /// Removes every heart rate file and anything waiting to attach, when the rider turns
