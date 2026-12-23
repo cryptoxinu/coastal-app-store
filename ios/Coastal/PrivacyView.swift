@@ -113,7 +113,7 @@ struct PrivacyView: View {
                 LabeledContent("Publisher", value: publisher)
             }
             if let address = Self.contact, let url = URL(string: "mailto:" + address) {
-                Link("Contact", destination: url)
+                SwiftUI.Link("Contact", destination: url)
             } else {
                 Text("Contact address pending").foregroundStyle(Color.quiet)
             }
