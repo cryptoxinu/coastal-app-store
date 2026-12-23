@@ -278,7 +278,9 @@ final class BoardSession: NSObject {
             .flatMap { $0.board == savedID && (0...100).contains($0.battery) ? $0 : nil }
         prefs = garage.load()
         if prefs.profile.peripheral != savedID { GarageStore.scope(&prefs, to: savedID) }
-        if garage.recoveryNeeded {
+        if garage.blocked {
+            message = SessionAlert(title: "Ride history unavailable", text: "Coastal will try again when you unlock this iPhone or reopen the app.")
+        } else if garage.recoveryNeeded {
             message = SessionAlert(title: "Couldn’t open all saved data", text: "The original data was kept for recovery.")
         }
         garageOpened = true
@@ -603,7 +605,17 @@ final class BoardSession: NSObject {
 
     // MARK: App lifecycle
 
+    func retryRideStorage() {
+        guard !demo else { return }
+        if garage.blocked {
+            garage.retryHistory(in: &prefs)
+        } else if archivePending {
+            save()
+        }
+    }
+
     func becameActive() {
+        retryRideStorage()
         let now = clock()
         let returning = background
         let away = inactiveSince.map { now.timeIntervalSince($0) } ?? 0
@@ -875,7 +887,11 @@ final class BoardSession: NSObject {
             return true
         } catch {
             logger.error("Ride storage failed: \(error.localizedDescription)")
-            message = SessionAlert(title: "Changes not saved", text: "Couldn’t save your changes on this iPhone.")
+            if archivePending {
+                message = SessionAlert(title: "Ride not saved", text: "Reopen Coastal to retry before starting another ride.")
+            } else {
+                message = SessionAlert(title: "Changes not saved", text: "Couldn’t save your changes on this iPhone.")
+            }
             return false
         }
     }
@@ -1569,6 +1585,7 @@ final class BoardSession: NSObject {
             if let savedPrefs { prefs = savedPrefs; self.savedPrefs = nil }
             active = nil
             clearLink()
+            retryRideStorage()
             ensureConnection()
             return
         }

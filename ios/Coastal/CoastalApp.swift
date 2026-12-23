@@ -96,6 +96,9 @@ struct CoastalApp: App {
             updatingWatch(reviewSize)
                 .task { launched() }
                 .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                    session.retryRideStorage()
+                }
                 .onOpenURL(perform: open)
                 .sessionAlerts(session)
         }

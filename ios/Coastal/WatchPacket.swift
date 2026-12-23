@@ -327,7 +327,7 @@ extension BoardSession {
                            gpsSpeed: location.map(prefs.locationReading), gpsAccuracy: location.map(prefs.uncertainty),
                            gpsHint: online ? gpsHint : nil, rideStart: active?.start,
                            rideNotice: watchRideNotice(at: now), reserve: prefs.reserve,
-                           noBoard: savedID == nil && !demo ? true : nil)
+                           noBoard: !demo && (savedID == nil || (!online && lastReading == nil)) ? true : nil)
     }
 }
 #endif
