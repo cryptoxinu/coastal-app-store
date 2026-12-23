@@ -139,8 +139,11 @@ struct ReminderCenter: Sendable {
 /// new timetable arrives.
 @MainActor @Observable
 final class ScheduleStatus {
-    static let shared = ScheduleStatus(regional: true)
-    private let regional: Bool
+    static let shared = ScheduleStatus(region: {
+        let last = UserDefaults.standard.string(forKey: lastKey)
+        return RegionPack.all.first { $0.id == last } ?? RegionPack.lastLocation.flatMap { RegionPack.covering($0) }
+    })
+    private let region: () -> RegionPack?
     private var pack: RegionPack?
     private var revision = 0
     private static let lastKey = "plan.region"
@@ -164,56 +167,57 @@ final class ScheduleStatus {
     /// Goes up each time a check here activates a newer timetable, so Plan knows to reload its copy.
     private(set) var updates = 0
     /// Reads every timetable part's last day. The answer is kept until a newer part is activated.
-    @ObservationIgnored private let read: @Sendable () async -> [TransitPart: ServiceDay]
+    @ObservationIgnored private let read: @Sendable (RegionPack) async -> [TransitPart: ServiceDay]
     @ObservationIgnored private var cached: (generation: Int, ends: [TransitPart: ServiceDay])?
     /// Checks for a newer timetable when one is due. True when one was activated.
-    @ObservationIgnored private let refresh: @Sendable () async -> Bool
+    @ObservationIgnored private let refresh: @Sendable (RegionPack) async -> Bool
     @ObservationIgnored private let center: ReminderCenter
 
-    init(ends read: @escaping @Sendable () async -> [TransitPart: ServiceDay] = { await TimetableStore.shared.ends() },
-         refresh: @escaping @Sendable () async -> Bool = { await TransitMap.refreshIfDue() }, center: ReminderCenter = .live,
-         regional: Bool = false) {
-        self.regional = regional
-        self.read = read
+    init(region: @escaping () -> RegionPack?, center: ReminderCenter = .live,
+         ends: @escaping @Sendable (RegionPack) async -> [TransitPart: ServiceDay] = { await $0.store.ends() },
+         refresh: @escaping @Sendable (RegionPack) async -> Bool = { pack in
+             guard let url = pack.updates else { return false }
+             return await pack.store.refreshIfDue(base: url, at: .now)
+         }) {
+        self.region = region
+        self.read = ends
         self.refresh = refresh
         self.center = center
+    }
+
+    convenience init(ends read: @escaping @Sendable () async -> [TransitPart: ServiceDay],
+                     refresh: @escaping @Sendable () async -> Bool = { false }, center: ReminderCenter = .live) {
+        self.init(region: { .bundled }, center: center, ends: { _ in await read() }, refresh: { _ in await refresh() })
     }
 
     /// While a warning shows, also checks for a newer timetable when one is due, so the warning clears once the
     /// update is out without waiting for Plan to be opened. An unreachable timetable server changes nothing here.
     func check(now: Date = .now) async {
-        if regional {
-            let last = UserDefaults.standard.string(forKey: Self.lastKey)
-            let location = RegionPack.lastLocation
-            select(RegionPack.all.first { $0.id == last } ?? location.flatMap { RegionPack.covering($0) })
-            guard pack != nil else {
-                await ScheduleWarning.scheduleReminders([:], now: now, center: center)
-                return
-            }
+        select(region())
+        let version = revision
+        guard let pack else {
+            await ScheduleWarning.scheduleReminders([:], now: now, center: center)
+            if revision != version { await check(now: now) }
+            return
         }
-        let version = revision, calendar = pack?.calendar ?? ServiceDay.calendar
-        let current = await ends()
+        let current = await ends(for: pack)
         guard revision == version else { return }
-        warning = ScheduleWarning.check(current, now: now, calendar: calendar)
-        if warning != nil {
-            if let pack {
-                if let url = pack.updates, await pack.store.refreshIfDue(base: url, at: now) { updates += 1 }
-            } else if await refresh() { updates += 1 }
-        }
-        let latest = await ends()
+        warning = ScheduleWarning.check(current, now: now, calendar: pack.calendar)
+        if warning != nil, await refresh(pack) { updates += 1 }
         guard revision == version else { return }
-        warning = ScheduleWarning.check(latest, now: now, calendar: calendar)
-        await ScheduleWarning.scheduleReminders(latest, now: now, center: center, calendar: calendar)
+        let latest = await ends(for: pack)
+        guard revision == version else { return }
+        warning = ScheduleWarning.check(latest, now: now, calendar: pack.calendar)
+        await ScheduleWarning.scheduleReminders(latest, now: now, center: center, calendar: pack.calendar)
         if revision != version { await check(now: now) }
     }
 
     /// The parts' last days, read again only after a newer part was activated.
-    private func ends() async -> [TransitPart: ServiceDay] {
+    private func ends(for pack: RegionPack) async -> [TransitPart: ServiceDay] {
         let generation = TimetableStore.activations
         if let cached, cached.generation == generation { return cached.ends }
         let version = revision
-        let result: [TransitPart: ServiceDay]
-        if let pack { result = await pack.store.ends() } else { result = await read() }
+        let result = await read(pack)
         if version == revision { cached = (generation, result) }
         return result
     }

@@ -497,6 +497,23 @@ final class ScheduleWarningTests: XCTestCase {
 
     private let busFirst: [TransitPart: ServiceDay] = [.bus: ServiceDay(value: 20270102), .subway: ServiceDay(value: 20270110)]
 
+    @MainActor
+    func testLeavingCoverageClearsTheWarningAndPendingReminders() async {
+        let center = Center(), server = Server(busFirst)
+        var place = Spot(lat: 40.72, lon: -73.95)
+        let status = ScheduleStatus(region: { RegionPack.covering(place) }, center: center.center, ends: { _ in server.ends() },
+                                    refresh: { _ in server.refresh() })
+        await status.check(now: at("20261230"))
+        XCTAssertNotNil(status.warning)
+        XCTAssertFalse(center.pending.isEmpty)
+        XCTAssertEqual(server.refreshes, 1)
+        place = Spot(lat: 52.52, lon: 13.405)
+        await status.check(now: at("20261230"))
+        XCTAssertNil(status.warning)
+        XCTAssertTrue(center.pending.isEmpty)
+        XCTAssertEqual(server.refreshes, 1)
+    }
+
     func testAnEndedScheduleDoesNotHideTheNextOne() {
         // The audit's example: on January 4 the bus part has ended and the subway part ends in six days.
         let warning = ScheduleWarning.check(busFirst, now: at("20270104"))
