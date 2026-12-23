@@ -93,6 +93,15 @@ final class RiderAccess {
         !erasing && SetupGate(approved: allowed).permits(entry, continuing: continuing)
     }
 
+    /// Only approved starts reach the phone's connection and charger checks. An existing ride can still end.
+    func handleWatch(_ command: WatchCommand, recording: Bool, perform: () -> WatchCommandReply) -> WatchCommandReply {
+        let finishing = command.kind == .endRide && recording
+        guard permits(.watch, continuing: finishing), finishing || WatchReset.accepts(command.issuedAt, in: defaults) else {
+            return .refused(SetupGate.instruction)
+        }
+        return perform()
+    }
+
     func decide(_ agreed: Bool, at now: Date = .now) {
         guard !documents.isEmpty else { return }
         let info = Bundle.main.infoDictionary

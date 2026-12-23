@@ -48,15 +48,13 @@ final class CoastalState {
         }
         watch.onCommand = { [weak session] command in
             guard let session else { return .refused("Open Coastal on iPhone") }
-            let finishing = command.kind == .endRide && session.active != nil
-            guard access.permits(.watch, continuing: finishing), WatchReset.accepts(command.issuedAt) || finishing else {
-                return .refused(SetupGate.instruction)
+            return access.handleWatch(command, recording: session.active != nil) {
+                // Launched by the watch, Coastal has no scene to report that it's in the background.
+                if UIApplication.shared.applicationState == .background { session.enteredBackground() }
+                let reply = session.handleWatch(command)
+                if command.kind == .startRide, reply.outcome == .starting { autoStart.watchRequestedStart(at: .now) }
+                return reply
             }
-            // Launched by the watch, Coastal has no scene to report that it's in the background.
-            if UIApplication.shared.applicationState == .background { session.enteredBackground() }
-            let reply = session.handleWatch(command)
-            if command.kind == .startRide, reply.outcome == .starting { autoStart.watchRequestedStart(at: .now) }
-            return reply
         }
         watch.onHeartRate = { [weak session] payload in
             guard !access.erasing, WatchReset.accepts(payload.rideStart ?? payload.trace.start) else { return }

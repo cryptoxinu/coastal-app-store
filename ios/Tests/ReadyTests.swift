@@ -56,6 +56,27 @@ final class ReadyTests: XCTestCase {
         XCTAssertFalse(locked.permits(.controls, continuing: true))
     }
 
+    @MainActor func testSetupPrecedesWatchConnectionAndChargerChecks() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = RiderAccess(defaults: defaults, arguments: [])
+        let command = WatchCommand(kind: .startRide, issuedAt: .now)
+        var checked = false
+        let denied = access.handleWatch(command, recording: false) {
+            checked = true
+            return .refused("Charging")
+        }
+        XCTAssertEqual(denied, .refused(SetupGate.instruction))
+        XCTAssertFalse(checked)
+        let end = WatchCommand(kind: .endRide, issuedAt: .now)
+        XCTAssertEqual(access.handleWatch(end, recording: true) { .finishing }, .finishing)
+        access.decide(true)
+        XCTAssertEqual(access.handleWatch(command, recording: false) { .refused("Charging") }, .refused("Charging"))
+        WatchReset.record(command.issuedAt, in: defaults)
+        XCTAssertEqual(access.handleWatch(command, recording: false) { .starting }, .refused(SetupGate.instruction))
+    }
+
     func testWatchRequiresTheBundledRevision() throws {
         var packet = WatchPacket(sentAt: .now, connected: false, recording: false, dashboard: WatchDashboard(),
                                  setup: "", readings: [:])

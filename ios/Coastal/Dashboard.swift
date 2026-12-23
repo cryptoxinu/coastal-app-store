@@ -180,11 +180,12 @@ struct Dashboard: View {
     @ViewBuilder private var rideButton: some View {
         if session.active != nil || parked {
             let recording = session.active != nil
-            let charging = !recording && session.chargingNow
+            let permitted = recording || session.demo || access.permits(.recording)
+            let charging = permitted && !recording && session.chargingNow
             let unavailable = !recording && (!session.connected || session.limited || charging)
             let title = recording ? "Finish ride" : (charging ? "Unplug to start a ride" : "Start ride")
             Button {
-                guard recording || session.demo || access.permits(.recording) else { access.reviewing = true; return }
+                guard permitted else { access.reviewing = true; return }
                 session.requestBoundary(recording ? .finish : .start)
                 if !recording { weatherGate.requested(); startLanded() }
             } label: {
