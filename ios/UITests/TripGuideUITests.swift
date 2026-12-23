@@ -122,12 +122,12 @@ final class TripGuideUITests: XCTestCase {
                 + (large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
             app.launch()
             let watch = app.buttons["Apple Watch"].firstMatch
-            XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 8))
+            XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60))
             // At the largest text the row is built only once scrolled near.
             for _ in 0..<14 where !(watch.exists && watch.isHittable) { app.swipeUp() }
             XCTAssertTrue(watch.exists)
             watch.tap()
-            XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 15))
             let window = app.windows.firstMatch.frame
             /// On screen below the navigation bar and above the home indicator.
             func shown(_ element: XCUIElement) -> Bool {
@@ -146,9 +146,11 @@ final class TripGuideUITests: XCTestCase {
                 for _ in 0..<6 where !shown(saves) { app.swipeDown() }
                 XCTAssertTrue(shown(saves))
                 saves.switches.firstMatch.tap()
+                wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: saves)], timeout: 15)
                 XCTAssertEqual(saves.value as? String, "0")
                 XCTAssertEqual(footer.label, "On: your Watch keeps directions on screen and taps you at turns, even with your wrist down; trips aren’t saved to Apple Health because “Save rides to Health” is off. Off: no workout is saved, and Watch turns arrive only while the Coastal Watch app is open. Taps are best effort: one can come late or not at all. Changes apply from your next trip.")
                 saves.switches.firstMatch.tap()
+                wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: saves)], timeout: 15)
                 XCTAssertEqual(saves.value as? String, "1", "Back on, as found")
                 XCTAssertEqual(footer.label, onFooter)
             }

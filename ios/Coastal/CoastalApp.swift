@@ -202,6 +202,7 @@ struct CoastalApp: App {
            let model = Int(args[flag + 1]).flatMap(BoardModel.init(rawValue:)) {
             session.preview(model: model)
         } else if args.contains("-demo") { session.preview() }
+        if session.demo, args.contains("-fresh-demo") { session.prefs.rides = [] }
         if session.demo, args.contains("-long-board-name") {
             session.prefs.profile.name = "The early morning waterfront run"
         }
