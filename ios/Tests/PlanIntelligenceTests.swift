@@ -911,6 +911,17 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(TripPlanner.legRoutes, 8)
         XCTAssertLessThanOrEqual(counted.requests.count, 1 + 8, "The skate and eight legs")
         XCTAssertGreaterThan(counted.requests.count, 1)
+        let before = counted.requests.count
+        planner.legBudget = 0
+        let exhausted = try await planner.plan(from: unionSquare, to: bushwick, rider: rider(95), data: try await bundled(), at: try date(16, 12))
+        let guesses = exhausted.options.filter { $0.kind == .transit }.flatMap { option in
+            option.paths.filter { path in
+                option.draft.moves.contains { $0.straightGuess && path.spots == [$0.from, $0.to] }
+            }
+        }
+        XCTAssertFalse(guesses.isEmpty, "The remaining station links exhausted the street request budget")
+        XCTAssertTrue(guesses.allSatisfy(\.approximate))
+        XCTAssertEqual(counted.requests.count, before + 1, "Only the full skate route")
         XCTAssertFalse(plan.mapsBusy)
     }
 

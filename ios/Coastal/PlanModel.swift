@@ -635,6 +635,7 @@ struct TripPlanner: Sendable {
     /// Street routes for transit legs in one plan, leading options first. Apple throttles apps that ask too often;
     /// a leg past the budget keeps its straight-line guess.
     static let legRoutes = 8
+    var legBudget = Self.legRoutes
     static let farthestSkate = 25.0
     /// Straight-line miles. Farther than this, walking the whole way isn't worth offering.
     static let farthestWalk = 1.5
@@ -683,7 +684,7 @@ struct TripPlanner: Sendable {
         var chosen = TripScore.shortlist(leading, count: 4)
         if let walk = leading.first(where: { $0.walkMiles > 0 }), !chosen.contains(where: { $0.id == walk.id }) { chosen.append(walk) }
         // The leg budget goes to the leading options first.
-        var left = Self.legRoutes
+        var left = min(Self.legRoutes, max(0, legBudget))
         let quotas = chosen.map { option in
             let wanted = option.draft.moves.filter { !$0.inStation && $0.from.miles(to: $0.to) > TripLeg.streetRouteMiles }.count
             defer { left -= min(left, wanted) }
@@ -891,7 +892,7 @@ struct TripPlanner: Sendable {
                     wind += leg.headwindMPH * move.miles
                 }
                 draft.steps[index] = .move(move)
-                paths.append(TripPath(spots: path, style: move.walking ? .walk : .skate))
+                paths.append(TripPath(spots: path, style: move.walking ? .walk : .skate, approximate: !routed))
             }
         }
         var result = TripOption(id: option.id, kind: .transit, draft: draft)

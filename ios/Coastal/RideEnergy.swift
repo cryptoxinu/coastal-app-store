@@ -46,6 +46,7 @@ struct RouteSegment: Identifiable, Equatable, Sendable {
     let boardGap: Bool
     /// Mean Watch heart rate over this stretch, when there was any.
     var heartRate: Double?
+    var startsAfterGap = false
 
     var mph: Double? { seconds > 0 && meters > 0 ? meters / seconds * RideAnalysis.mphPerMetersPerSecond : nil }
     var whPerMile: Double? {
@@ -55,7 +56,7 @@ struct RouteSegment: Identifiable, Equatable, Sendable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.startMeters == rhs.startMeters && lhs.meters == rhs.meters &&
-            lhs.wattHours == rhs.wattHours && lhs.intensity == rhs.intensity && lhs.boardGap == rhs.boardGap
+            lhs.wattHours == rhs.wattHours && lhs.intensity == rhs.intensity && lhs.boardGap == rhs.boardGap && lhs.startsAfterGap == rhs.startsAfterGap
     }
 }
 
@@ -157,15 +158,18 @@ struct RideAnalysis: Sendable {
             return
         }
 
-        let altitudes = Self.smoothedAltitudes(points)
         let n = points.count
+        // A tunnel or suspended GPS leaves independent tracks. Never smooth elevation across the gap.
+        let breaks = (1..<n).filter { points[$0].time.timeIntervalSince(points[$0 - 1].time) > Self.maximumIntervalSeconds }
+        let spans = zip([0] + breaks, breaks + [n]).map { $0..<$1 }
+        let altitudes = spans.flatMap { Self.smoothedAltitudes(Array(points[$0])) }
         var meters = [Double](repeating: 0, count: n)
         var seconds = [Double](repeating: 0, count: n)
         var along = [Double](repeating: 0, count: n)
         var moving = 0.0, movingMeters = 0.0
         for i in 1..<n {
-            meters[i] = points[i].meters(to: points[i - 1])
             seconds[i] = max(0, points[i].time.timeIntervalSince(points[i - 1].time))
+            if seconds[i] <= Self.maximumIntervalSeconds { meters[i] = points[i].meters(to: points[i - 1]) }
             along[i] = along[i - 1] + meters[i]
             if seconds[i] > 0, seconds[i] <= Self.maximumIntervalSeconds,
                meters[i] / seconds[i] >= Self.movingMetersPerSecond {
@@ -180,12 +184,15 @@ struct RideAnalysis: Sendable {
         movingMPH = moving > 0 ? movingMeters / moving * Self.mphPerMetersPerSecond : nil
         let gpsPeak = points.compactMap(\.gpsSpeed).max().map { $0 * Self.mphPerMetersPerSecond }
         maxMPH = ride.peak > 0 ? ride.peak : gpsPeak
-        let climb = Self.climb(altitudes)
-        elevationGain = climb.0
-        elevationLoss = climb.1
+        let climbs = spans.map { Self.climb(Array(altitudes[$0])) }
+        let gains = climbs.compactMap { $0.0 }, losses = climbs.compactMap { $0.1 }
+        elevationGain = gains.isEmpty ? nil : gains.reduce(0, +)
+        elevationLoss = losses.isEmpty ? nil : losses.reduce(0, +)
         whPerMile = Self.efficiency(energy, boardMiles: ride.miles, gpsMiles: gps)
 
-        let (weights, chosen) = Self.weights(points, meters: meters, seconds: seconds, altitudes: altitudes)
+        let (rawWeights, chosen) = Self.weights(points, meters: meters, seconds: seconds, altitudes: altitudes)
+        var weights = rawWeights
+        for index in breaks { weights[index] = 0 }
         method = chosen
         let total = weights.reduce(0, +)
         segments = Self.segments(points, meters: meters, seconds: seconds, along: along, altitudes: altitudes,
@@ -315,8 +322,13 @@ struct RideAnalysis: Sendable {
         var start = 0
         var i = 1
         while i < points.count {
+            if seconds[i] > maximumIntervalSeconds {
+                start = i
+                i += 1
+                continue
+            }
             let length = along[i] - along[start]
-            if length >= target || i == points.count - 1 {
+            if length >= target || i == points.count - 1 || seconds[i + 1] > maximumIntervalSeconds {
                 let range = (start + 1)...i
                 let gap = range.contains { boardGap(points, at: $0) }
                 let distance = meters[range].reduce(0, +)
@@ -333,7 +345,8 @@ struct RideAnalysis: Sendable {
                     elevationChange: change,
                     altitude: heights.isEmpty ? nil : heights.reduce(0, +) / Double(heights.count),
                     boardGap: gap,
-                    heartRate: heartRate?.average(from: points[start].time, to: points[i].time)))
+                    heartRate: heartRate?.average(from: points[start].time, to: points[i].time),
+                    startsAfterGap: seconds[start] > maximumIntervalSeconds))
                 start = i
             }
             i += 1
@@ -452,6 +465,7 @@ struct RideAnalysis: Sendable {
             var meters = 0.0, weight = 0.0, wh: Double? = 0
             for end in start..<segments.count {
                 if segments[end].boardGap { break }
+                if end > start, segments[end].startsAfterGap { break }
                 meters += segments[end].meters
                 weight += segments[end].intensity * segments[end].meters
                 wh = wh.flatMap { sum in segments[end].wattHours.map { sum + $0 } }
