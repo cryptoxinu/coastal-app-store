@@ -493,7 +493,10 @@ struct OptionCard: View {
         guard let first = option.rides.first else { return "" }
         // Selected, the departure line above the cards says when to leave.
         if selected { return "\(first.line) from \(first.from.name)" }
-        if let leave = option.leaveBy(from: updated) { return "Leave by \(time(leave)) for the \(first.line) at \(first.from.name)" }
+        if let leave = option.leaveBy(from: updated) {
+            let source = first.source == .scheduled ? ", scheduled" : ""
+            return "Leave by \(time(leave)) for the \(first.line) at \(first.from.name)\(source)"
+        }
         if let departs = first.departs { return "\(first.line) leaves \(first.from.name) at \(time(departs))" }
         if let departs = first.timetableDeparts { return "\(first.line) leaves \(first.from.name) at \(time(departs)), scheduled" }
         // No frequency is made up from one wait (delta audit R1).
