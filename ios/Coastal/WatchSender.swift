@@ -8,7 +8,7 @@ extension WatchPacket {
     func stateChanged(since previous: WatchPacket?) -> Bool {
         previous?.setupRevision != setupRevision || previous?.connected != connected || previous?.recording != recording ||
             previous?.dashboard != dashboard || previous?.setup != setup || previous?.rideStart != rideStart ||
-            previous?.rideNotice != rideNotice
+            previous?.rideNotice != rideNotice || (previous?.chargingUntil != nil) != (chargingUntil != nil)
     }
 }
 

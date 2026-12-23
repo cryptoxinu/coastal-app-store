@@ -180,16 +180,19 @@ struct Dashboard: View {
     @ViewBuilder private var rideButton: some View {
         if session.active != nil || parked {
             let recording = session.active != nil
+            let charging = !recording && session.chargingNow
+            let unavailable = !recording && (!session.connected || session.limited || charging)
+            let title = recording ? "Finish ride" : (charging ? "Unplug to start a ride" : "Start ride")
             Button {
                 guard recording || session.demo || access.permits(.recording) else { access.reviewing = true; return }
                 session.requestBoundary(recording ? .finish : .start)
                 if !recording { weatherGate.requested(); startLanded() }
             } label: {
-                Label(session.awaitingMileage ? (recording ? "Finishing…" : "Starting…") : (recording ? "Finish ride" : "Start ride"),
+                Label(session.awaitingMileage ? (recording ? "Finishing…" : "Starting…") : title,
                       systemImage: recording ? "stop.fill" : "play.fill").primaryAction()
             }
-            .disabled(session.awaitingMileage || (!recording && (!session.connected || session.limited)))
-            .opacity(!recording && (!session.connected || session.limited) ? 0.45 : 1)
+            .disabled(session.awaitingMileage || unavailable)
+            .opacity(unavailable ? 0.55 : 1)
             .padding(.horizontal, 20).padding(.vertical, 10).background(.ultraThinMaterial)
             .buttonStyle(.plain)
             .sensoryFeedback(.start, trigger: recording) { old, new in !old && new }

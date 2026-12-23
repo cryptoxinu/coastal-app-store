@@ -230,6 +230,7 @@ struct WatchPacketStore {
         return saved.setupRevision != packet.setupRevision || saved.noBoard != packet.noBoard ||
             saved.connected != packet.connected || saved.recording != packet.recording ||
             saved.rideStart != packet.rideStart || saved.dashboard != packet.dashboard ||
+            (saved.chargingUntil != nil) != (packet.chargingUntil != nil) ||
             saved.setup != packet.setup || now.timeIntervalSince(savedAt) >= Self.interval
     }
 

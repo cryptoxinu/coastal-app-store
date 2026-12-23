@@ -226,6 +226,11 @@ struct WatchPacket: Codable, Equatable, Sendable {
     /// off, in every packet for that ride. Nil for a ride the rider started.
     var rideWorkout: Bool?
     var setupRevision: String?
+    var chargingUntil: Date?
+
+    func isCharging(at time: Date) -> Bool {
+        connected && isRecent(at: time) && time < (chargingUntil ?? .distantPast)
+    }
 
     /// Complication transfers and application context can arrive after a board switch.
     func acceptsReadings(at date: Date) -> Bool {
@@ -333,7 +338,8 @@ extension BoardSession {
                            gpsSpeed: location.map(prefs.locationReading), gpsAccuracy: location.map(prefs.uncertainty),
                            gpsHint: online ? gpsHint : nil, rideStart: active?.start,
                            rideNotice: watchRideNotice(at: now), reserve: prefs.reserve,
-                           noBoard: !demo && (savedID == nil || (!online && lastReading == nil)) ? true : nil)
+                           noBoard: !demo && (savedID == nil || (!online && lastReading == nil)) ? true : nil,
+                           chargingUntil: online && board.isCharging == true ? board.dates[.charging]?.addingTimeInterval(25) : nil)
     }
 }
 #endif
