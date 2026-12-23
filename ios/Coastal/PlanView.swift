@@ -7,18 +7,22 @@ struct PlanView: View {
     let model: PlanModel
     @Environment(TripSession.self) private var trips
     @State private var starting: TripStart?
-    @State private var query = ""
-    @State private var choosingStart = false
+    private enum Field: String, Identifiable { case from = "From", to = "To"; var id: String { rawValue } }
+    @State private var fromQuery = ""
+    @State private var toQuery = ""
+    @State private var choosingPoint: Field?
     @State private var editingBattery = false
     @State private var showStreets = true
     @State private var showLegend = false
     @State private var searchProblem: String?
     @State private var expanded = false
+    @State private var headerHeight: CGFloat = 116
     @State private var visible = false
     @State private var recenter = 0
     @State private var handoff = PlanHandoff(opener: PlanMaps.forLaunch)
     @GestureState private var drag: CGFloat = 0
-    @FocusState private var searching: Bool
+    @FocusState private var focused: Field?
+    @State private var editing: Field?
     @Namespace private var modeSpace
     @Environment(\.scenePhase) private var scene
     @Environment(\.openURL) private var openURL
@@ -33,18 +37,13 @@ struct PlanView: View {
     private var current: PlanRider {
         let rider = PlanRider(session, saved: model.savedCharge(boardKey ?? "none"), timing: model.timing(for: checkBoard))
         #if DEBUG
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-plan-sample"), args.contains("-plan-xr") {
-            // A disconnected Mini X with stock wheels. Keep the test's manual charge and no live board.
-            let setup = Setup(model: .miniX)
-            let energy = RangeModel(history: [], source: "sample", setup: setup, modes: setup.model.modeCount, model: setup.model)
-            return PlanRider(charge: rider.charge, energy: energy, setup: setup)
-        }
+        if !session.demo { return rider.forSample(ProcessInfo.processInfo.arguments) }
         #endif
         return rider
     }
     private var motion: Animation? { reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84) }
-    private var isSearching: Bool { searching || !query.isEmpty }
+    private var isSearching: Bool { editing != nil }
+    private var query: String { editing == .from ? fromQuery : toQuery }
     private var refreshing: Bool { Self.refreshes(visible: visible, active: scene == .active, plan: model.plan != nil, guiding: trips.guide != nil) }
 
     /// Plan fetches live times only while it is on screen with a plan, the app is in front, and no trip runs: a trip
@@ -56,16 +55,17 @@ struct PlanView: View {
     var body: some View {
         GeometryReader { space in
             ZStack(alignment: .bottom) {
-                PlanMap(streets: model.data?.streets, showStreets: showStreets, option: model.option,
-                        origin: model.origin, destination: model.destination, bottom: restingHeight(space.size.height),
+                PlanMap(region: model.search.region, streets: model.data?.streets, showStreets: showStreets, option: model.option,
+                        origin: model.origin, destination: model.destination,
+                        top: headerHeight, bottom: restingHeight(space.size.height),
                         recenter: recenter)
                     .ignoresSafeArea()
                 // Pinned to the screen, so nothing in the panel can widen the overlay and push the search field's
                 // and the map's buttons off the trailing edge.
-                panel(space.size.height).frame(width: space.size.width)
+                panel(space.size.height, inset: space.safeAreaInsets.bottom).frame(width: space.size.width)
                 // Suggestions sit below the search field, however tall larger text makes it.
                 VStack(spacing: 0) {
-                    searchBar
+                    searchBar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                     if isSearching {
                         suggestions.transition(.opacity)
                     } else {
@@ -79,8 +79,8 @@ struct PlanView: View {
         }
         .background(Color.road.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: model.region?.id) { await model.load() }
         .task {
-            await model.load()
             #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
             // A fixed battery for UI tests, so one test's typed level never carries into the next.
@@ -88,16 +88,22 @@ struct PlanView: View {
                 model.save(ChargeReading(percent: percent, date: .now, manual: true), board: boardKey ?? "none")
                 model.update(current)
             }
-            if arguments.contains("-plan-sample"), model.destination == nil {
-                model.start(from: PlanPlace(name: "Domino Park", spot: Spot(lat: 40.7146, lon: -73.9681)))
+            if arguments.contains("-plan-berlin") {
+                model.start(from: PlanPlace(name: "Museum Island", spot: Spot(lat: 52.5169, lon: 13.4019)))
+                model.go(to: PlanPlace(name: "Brandenburg Gate", spot: Spot(lat: 52.5163, lon: 13.3777)))
+            } else if arguments.contains("-plan-sample"), !arguments.contains("-plan-typed"), model.destination == nil {
+                let earlier = arguments.contains("-plan-earlier")
+                model.start(from: PlanPlace(name: earlier ? "My location" : "Domino Park",
+                                           spot: TripPlanner.sampleStart, isHere: earlier))
                 if arguments.contains("-plan-short") {
-                    // At the sample's 3 mph, 0.29 miles is under six minutes even before comparing it to skating.
-                    model.go(to: PlanPlace(name: "Waterfront", spot: Spot(lat: 40.7178, lon: -73.9646)))
+                    model.go(to: TripPlanner.shortEnd)
                 } else {
                     model.go(to: PlanPlace(name: "Bryant Park", spot: Spot(lat: 40.7536, lon: -73.9832)))
                 }
             }
+            if arguments.contains("-plan") { return }
             #endif
+            await model.search.usePhoneRegion()
         }
         .task(id: refreshing) {
             while refreshing, !Task.isCancelled {
@@ -106,22 +112,28 @@ struct PlanView: View {
                 await model.refreshTimes()
             }
         }
-        .onChange(of: model.locator.state) { model.locationChanged() }
         // A timetable activated by the foreground check reaches a plan already open.
         .onChange(of: ScheduleStatus.shared.updates) { Task { await model.load() } }
-        .onChange(of: model.phase) { _, phase in if phase == .planning { model.replan(current) } }
+        .onChange(of: model.phase) { _, phase in
+            if phase == .planning { model.replan(current) }
+            #if DEBUG
+            if phase == .ready, !model.usingEarlierLocation, ProcessInfo.processInfo.arguments.contains("-plan-earlier") {
+                model.refresh()
+            }
+            #endif
+        }
         .onChange(of: current, initial: true) { _, rider in withAnimation(motion) { model.update(rider) } }
         .onChange(of: session.board.byte(.battery), initial: true) { rememberCharge() }
         .onChange(of: scene) { _, phase in
             if phase == .background { model.close() }
             // Back in front: live times and Apple's time now, not at the next tick (S23).
-            if Self.refreshes(visible: visible, active: phase == .active, plan: model.plan != nil, guiding: trips.guide != nil) {
+            if visible, phase == .active, trips.guide == nil {
                 Task { await model.reappeared() }
             }
         }
         .onAppear {
             // The first appearance has no plan yet, so this only refreshes a plan coming back into view.
-            if !visible, Self.refreshes(visible: true, active: scene == .active, plan: model.plan != nil, guiding: trips.guide != nil) {
+            if !visible, scene == .active, trips.guide == nil {
                 Task { await model.reappeared() }
             }
             visible = true
@@ -137,6 +149,11 @@ struct PlanView: View {
                 withAnimation(motion) { model.update(current) }
             }
         }
+        .sheet(item: $choosingPoint) { field in
+            PlanPointPicker(from: field == .from, region: model.search.region) { place in
+                model.pick(place, asStart: field == .from)
+            }
+        }
         .sheet(isPresented: $showLegend) { legend }
         .tripChooser($starting)
     }
@@ -149,52 +166,99 @@ struct PlanView: View {
     // MARK: Search
 
     private var searchBar: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass").foregroundStyle(Color.quiet).accessibilityHidden(true)
-                .dynamicTypeSize(...Self.chromeGlyphs)
-            TextField("Destination", text: $query, prompt: prompt)
-                .focused($searching).submitLabel(.search).autocorrectionDisabled()
-                .onSubmit { submit() }
-                .onChange(of: query) { _, text in searchProblem = nil; model.search.update(text) }
+        HStack(spacing: 4) {
+            VStack(spacing: 0) {
+                field(.from, $fromQuery, model.origin)
+                Divider()
+                field(.to, $toQuery, model.destination)
+            }
             if model.resolving { ProgressView() }
-            if searching || !query.isEmpty || model.destination != nil {
-                Button {
-                    model.cancelSearch()
-                    if !searching && query.isEmpty { model.clear() }
-                    endSearch()
-                } label: {
-                    Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44)
+            if isSearching {
+                Button { endSearch() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
+                    .accessibilityLabel("Cancel search")
+            } else {
+                VStack(spacing: 0) {
+                    Button { model.swap() } label: { Image(systemName: "arrow.up.arrow.down").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
+                        .accessibilityLabel("Swap places")
+                        .disabled(model.origin == nil && model.destination == nil)
+                    if model.destination != nil || model.origin != nil {
+                        Button { model.clear() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
+                            .accessibilityLabel("Clear destination")
+                    }
                 }
-                    .foregroundStyle(Color.quiet).layoutPriority(1).accessibilityShowsLargeContentViewer()
-                    .accessibilityLabel(searching || !query.isEmpty ? "Cancel search" : "Clear destination")
             }
         }
-        .padding(.leading, 14).frame(minHeight: 50)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(.white.opacity(0.08)))
-        .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .font(.body).buttonStyle(.plain)
+        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 4)
+        .background(Color.surface, in: .rect(cornerRadius: 22))
+        .padding(.horizontal, 20).padding(.vertical, 8)
+        .onChange(of: focused) { _, field in
+            if let field { editing = field }
+        }
+        .onChange(of: editing) { old, new in
+            model.cancelSearch()
+            searchProblem = nil
+            if old == .from { fromQuery = "" }
+            if old == .to { toQuery = "" }
+            model.search.update(new == nil ? "" : query)
+        }
+        .onChange(of: query) { _, text in
+            model.cancelSearch()
+            searchProblem = nil
+            model.search.update(text)
+        }
     }
 
-    private var prompt: Text {
-        if choosingStart { return Text("Start from") }
-        guard let name = model.destination?.name, !searching else { return Text("Where to?") }
-        return Text(name).foregroundStyle(.white)
+    private func field(_ field: Field, _ text: Binding<String>, _ place: PlanPlace?) -> some View {
+        HStack(spacing: 8) {
+            Text(field.rawValue).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
+                .fixedSize().accessibilityHidden(true)
+            let hint = field == .from && model.locationAllowed && model.destination?.isHere != true ? "My location" : "Choose place"
+            TextField(field.rawValue, text: text, prompt: Text(editing == field ? "Search" : place?.name ?? hint)
+                .foregroundStyle(place == nil || editing == field ? Color.quiet : .primary))
+                .focused($focused, equals: field).submitLabel(.search).autocorrectionDisabled()
+                .accessibilityIdentifier("plan" + field.rawValue)
+                .accessibilityValue(editing == field ? text.wrappedValue : place?.name ?? hint)
+                .frame(minHeight: 44)
+                .onSubmit { submit() }
+        }.frame(minHeight: 44)
     }
 
     private func endSearch() {
-        query = ""
-        searching = false
-        choosingStart = false
+        model.cancelSearch()
+        focused = nil
+        editing = nil
+        fromQuery = ""
+        toQuery = ""
         searchProblem = nil
     }
 
     private var suggestions: some View {
         List {
-            if choosingStart {
-                Button { endSearch(); model.useMyLocation() } label: { Label("My location", systemImage: "location") }
-                    .listRowBackground(Color.surface)
+            if let field = editing, query.isEmpty {
+                if model.canChooseLocation {
+                    Button { endSearch(); model.useMyLocation(asStart: field == .from) } label: {
+                        Label("My location", systemImage: "location")
+                    }.listRowBackground(Color.surface)
+                }
+                Button { endSearch(); choosingPoint = field } label: {
+                    Label("Choose on map", systemImage: "mappin.and.ellipse")
+                }.listRowBackground(Color.surface)
+                if let problem = model.recentProblem { Text(problem).foregroundStyle(Color.quiet) }
+                if !model.recent.isEmpty {
+                    Section("Recent places") {
+                        ForEach(model.recent, id: \.spot) { place in
+                            Button(place.name) { endSearch(); model.pick(place, asStart: field == .from) }
+                        }
+                        Button("Clear recent places") { model.clearRecent() }
+                    }.listRowBackground(Color.surface)
+                }
             }
+            #if DEBUG
+            if let sample = model.search.sample {
+                Button(sample.name) { submit() }.accessibilityIdentifier("samplePlace")
+            }
+            #endif
             if let searchProblem { Text(searchProblem).foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
             else if model.search.failed { Text("Search isn’t available. Check your connection.").foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
             ForEach(model.search.results, id: \.self) { result in
@@ -219,7 +283,8 @@ struct PlanView: View {
 
     private func pick(_ request: MKLocalSearch.Request) {
         guard !model.resolving else { return }
-        model.choose(asStart: choosingStart, find: { try await PlanSearch.resolve(request) }) { problem in
+        guard let editing else { return }
+        model.choose(asStart: editing == .from, find: { try await model.search.resolve(request) }) { problem in
             if let problem { searchProblem = problem } else { endSearch() }
         }
     }
@@ -228,7 +293,7 @@ struct PlanView: View {
         HStack {
             Spacer()
             VStack(spacing: 10) {
-                mapButton("bicycle", "Street colors") { showLegend = true }
+                if model.data?.streets != nil { mapButton("bicycle", "Street colors") { showLegend = true } }
                 if model.plan != nil { mapButton("scope", "Show whole route") { recenter += 1 } }
             }
         }.padding(.horizontal, 16)
@@ -264,7 +329,7 @@ struct PlanView: View {
                         }
                     }
                 } footer: {
-                    Text(Self.legendFooter)
+                    Text(model.region?.legend ?? "")
                 }
             }
             .navigationTitle("Streets").navigationBarTitleDisplayMode(.inline)
@@ -272,14 +337,19 @@ struct PlanView: View {
         }.presentationDetents([.medium, .large]).preferredColorScheme(.dark)
     }
 
-    static let legendFooter = "Street data from NYC DOT and USGS. Subway and bus times from the MTA."
+    static let legendFooter = RegionPack.bundled.legend
 
     // MARK: Panel
 
-    private func restingHeight(_ height: CGFloat) -> CGFloat { model.plan == nil ? 190 : min(height * 0.6, 470) }
+    private func restingHeight(_ height: CGFloat) -> CGFloat {
+        // Leave room for both map controls when the two place rows grow with Dynamic Type.
+        let available = max(0, height - headerHeight - 108)
+        return min(available, model.plan == nil ? 190 : min(height * 0.6, 470))
+    }
 
-    private func panel(_ height: CGFloat) -> some View {
-        let low = restingHeight(height), high = height - 70
+    private func panel(_ height: CGFloat, inset: CGFloat) -> some View {
+        let high = max(0, height - headerHeight)
+        let low = min(restingHeight(height), high)
         let base = expanded && model.plan != nil ? high : low
         return VStack(spacing: 0) {
             let grip = Capsule().fill(.white.opacity(0.25)).frame(width: 38, height: 5).frame(maxWidth: .infinity, minHeight: 26)
@@ -300,11 +370,15 @@ struct PlanView: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) { content }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 24).id("top")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).id("top")
                 }
+                .contentMargins(.bottom, 16, for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .onChange(of: expanded) { _, open in if !open { withAnimation(motion) { scroll.scrollTo("top", anchor: .top) } } }
             }
+            // Scroll content otherwise extends through the safe area behind the floating tabs.
+            .clipped()
+            .padding(.bottom, max(0, 96 - inset))
         }
         .frame(height: model.plan == nil ? base : min(high, max(low * 0.8, base - drag)))
         .background {
@@ -322,19 +396,27 @@ struct PlanView: View {
         if let ride = session.active, let promise = model.promise, promise.ride == ride.id {
             riding(ride, promise)
             if let plan = model.plan, let option = model.option {
-                OptionCard(option: option, selected: true, updated: plan.updated, shortcut: nil, distance: distance,
-                           riding: true, progress: model.arrival(option, riding: ride), clock: model.clock)
+                OptionCard(option: option, selected: true, updated: plan.updated, distance: distance,
+                           riding: true, progress: model.arrival(option, riding: ride), clock: model.clock,
+                           destination: model.destination?.name ?? "your destination")
             }
         } else if case .needsStart(let text) = model.phase {
             Text(text).font(.headline)
             HStack {
-                Button("Choose start") { choosingStart = true; searching = true }.buttonStyle(.borderedProminent)
+                Button("Try again") { model.retry() }.buttonStyle(.borderedProminent)
                 Button(Self.settingsTitle) { URL(string: UIApplication.openSettingsURLString).map { openURL($0) } }.buttonStyle(.bordered)
             }
         } else if case .failed(let text) = model.phase {
             Text(text).font(.headline)
             Button("Try again") { model.retry() }.buttonStyle(.bordered)
         } else if let plan = model.plan, let option = model.option {
+            if model.usingEarlierLocation {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Using your earlier location").font(.headline)
+                    if model.locator.state == .approximate { Text("Precise Location is off.").foregroundStyle(Color.quiet) }
+                    Button("Retry") { model.retry() }.frame(minHeight: 44).disabled(model.phase != .ready)
+                }
+            }
             results(plan, option).transition(.opacity.combined(with: .move(edge: .bottom)))
         } else if model.phase == .empty {
             emptyState
@@ -394,9 +476,12 @@ struct PlanView: View {
         if !option.modes.isEmpty { modePicker(option) }
         if let text = conditions(plan, option) {
             Label(text.0, systemImage: text.1).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
-                .accessibilityIdentifier("planConditions")
+                .accessibilityLabel(text.0).accessibilityIdentifier("planConditions")
         }
-        if option.skateMiles > 0 {
+        if model.data?.terrain == nil {
+            Label("Range is an estimate on flat ground.", systemImage: "mountain.2")
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("flatRange")
+        } else if option.skateMiles > 0 {
             let hills = Self.hills(option.conditions, prefs: prefs)
             Label(hills.text, systemImage: "mountain.2.fill").font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
                 .accessibilityElement(children: .ignore).accessibilityLabel(hills.spoken).accessibilityIdentifier("planHills")
@@ -410,19 +495,22 @@ struct PlanView: View {
         VStack(spacing: 10) {
             ForEach(plan.options) { item in
                 let paired = plan.pair != nil && (item.kind == .apple || item.id == plan.pair?.coast)
-                HStack(spacing: 8) {
+                ZStack(alignment: .bottomTrailing) {
                     Button { withAnimation(motion) { model.selected = item.id } } label: {
                         // The hero already says why for the selected option.
                         OptionCard(option: item, selected: item.id == option.id, updated: plan.updated,
-                                   shortcut: item.id == plan.best ? nil : plan.shortcut(item), distance: distance,
+                                   distance: distance,
                                    smoothest: item.id == smoothest, transit: transit,
                                    tag: item.id == plan.best ? .recommended : item.id == plan.fastest ? .fastest : nil,
-                                   note: item.id == option.id ? nil : item.id == plan.best ? plan.headline : plan.notes[item.id],
-                                   clock: model.clock, pair: paired ? plan.pair : nil, checking: item.kind == .apple && plan.apple == .checking)
+                                   note: item.id == option.id || item.id == plan.best ? nil : plan.cardReason(item),
+                                   clock: model.clock, pair: paired ? plan.pair : nil, checking: item.kind == .apple && plan.apple == .checking,
+                                   destination: model.destination?.name ?? "your destination", skateName: plan.skateName(item),
+                                   comparison: plan.comparison(item), hasAction: true)
                     }
                     .buttonStyle(PressStyle()).accessibilityAddTraits(item.id == option.id ? .isSelected : [])
                     .accessibilityIdentifier("option-" + item.id)
                     quickStart(item, blocker: plan.verdicts[item.id]?.blocker, now: plan.updated)
+                        .padding(.trailing, 12).padding(.bottom, 10)
                 }
                 // Under the lower row of the pair, after enough of Apple's wins here.
                 if model.appleUsuallyFaster, paired, item.id == (plan.pair?.appleFirst == true ? plan.pair?.coast : "apple") {
@@ -452,7 +540,7 @@ struct PlanView: View {
                 if option.timeKnown {
                     VStack(alignment: .leading, spacing: 2) {
                         bigNumber(Int(option.minutes.rounded()), unit: "min")
-                        if let arrival = Self.arrival(option, at: plan.updated) {
+                        if !stacked, let arrival = Self.arrival(option, at: plan.updated) {
                             Text(arrival).font(.subheadline).foregroundStyle(Color.quiet)
                         }
                     }.accessibilityElement(children: .combine)
@@ -463,9 +551,20 @@ struct PlanView: View {
                 if let battery = option.battery {
                     VStack(alignment: .trailing, spacing: 2) {
                         bigNumber(battery.oneWay.middle, unit: "%", color: battery.oneWay.reach.color)
-                        Text(battery.oneWay.caption)
-                            .font(.subheadline).foregroundStyle(Color.quiet)
+                        if !stacked {
+                            Text("\(battery.oneWay.caption), \(battery.name)")
+                                .font(.subheadline).foregroundStyle(Color.quiet)
+                        }
                     }.accessibilityElement(children: .combine)
+                }
+            }
+            if stacked {
+                actions(option, blocked: plan.isBlocked(option))
+                if let arrival = Self.arrival(option, at: plan.updated) {
+                    Text(arrival).font(.subheadline).foregroundStyle(Color.quiet)
+                }
+                if let battery = option.battery {
+                    Text(battery.arrivalLabel).font(.subheadline).foregroundStyle(battery.oneWay.reach.color)
                 }
             }
             if let charge = model.rider.charge, let battery = option.battery {
@@ -486,8 +585,10 @@ struct PlanView: View {
                 if !reason.isEmpty {
                     Text(reason).font(.headline).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
                 }
-                if !stacked { Spacer(minLength: 0) }
-                actions(option, blocked: plan.isBlocked(option))
+                if !stacked {
+                    Spacer(minLength: 0)
+                    actions(option, blocked: plan.isBlocked(option))
+                }
             }
             if let problem = handoff.problem, problem == option.id {
                 Label(PlanMaps.failure, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))
@@ -513,7 +614,7 @@ struct PlanView: View {
         }
     }
     /// MTA terms, clause 2: say the times come through Coastal's server and may lag.
-    static let liveCredit = "Subway and bus times from the MTA, via Coastal. May lag."
+    static let liveCredit = RegionPack.bundled.liveCredit
 
     private func bigNumber(_ value: Int, unit: String, color: Color = .white) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: unit == "%" ? 1 : 5) {
@@ -608,7 +709,7 @@ struct PlanView: View {
                 parts.append("Rain " + RideWeather.when(later, now: plan.updated))
                 icon = "cloud.sun.rain.fill"
             }
-        case nil: parts.append("No forecast")
+        case nil: break
         }
         if let celsius = weather?.celsius, celsius <= 0, option.skateMinutes > 0.5 { parts.append("Freezing") }
         if let wind = weather?.windMPH, wind >= 15 { parts.append("Wind \(prefs.number(wind, digits: 0)) \(prefs.speedUnit)") }
@@ -625,11 +726,12 @@ struct PlanView: View {
                 "Climbs \(height(conditions.climb)) \(word), descends \(height(conditions.descent)) \(word)")
     }
 
-    private func distance(_ miles: Double) -> String { "\(prefs.number(miles)) \(prefs.unit)" }
+    private func distance(_ miles: Double) -> String { TurnWords.distance(miles * 1609.344, metric: prefs.metric) }
 
     @ViewBuilder private func footnotes(_ plan: TripPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let warning = ScheduleStatus.shared.warning {
+            if let region = model.region, region.streets == nil { Text(region.legend) }
+            if model.region != nil, let warning = ScheduleStatus.shared.warning {
                 Text(warning.text).foregroundStyle(Color.ember).accessibilityIdentifier("scheduleWarning")
             } else {
                 if plan.subwayExpired { Text("Subway schedule is out of date.") }
@@ -639,7 +741,7 @@ struct PlanView: View {
             ForEach(plan.dataNotes, id: \.self) { Text($0) }
             if plan.mapsBusy { Text("Apple Maps is busy, so some street routes are missing. Try again in a few minutes.") }
             // MTA terms, clause 2: say the times come through Coastal's server and may lag.
-            if plan.options.contains(where: \.isLive) { Text(Self.liveCredit) }
+            if let credit = model.region?.liveCredit, plan.options.contains(where: \.isLive) { Text(credit) }
             let checks = model.checks(for: checkBoard)
             if let accuracy = Self.tripAccuracy(checks) { Text(accuracy) }
             if let accuracy = TimingCheck.accuracy(model.timing(for: checkBoard)) {
@@ -697,31 +799,31 @@ struct PlanView: View {
                     handoff.openTransit(option, from: origin, to: destination)
                 } label: {
                     Image(systemName: Self.actionIcon(maps: true)).font(.title3.weight(.semibold))
-                        .frame(width: 48, height: 48).background(Color.surface, in: Circle())
+                        .dynamicTypeSize(...Self.chromeGlyphs).frame(width: 48, height: 48).background(Color.surface, in: Circle())
                 }.buttonStyle(PressStyle()).accessibilityLabel("Open Apple Maps")
                 .accessibilityHint(Self.transitHint)
             } else if option.kind != .apple, session.connected, session.active == nil, option.skateMiles > 0, !blocked {
                 Button { model.expectRide(); session.requestBoundary(.start) } label: {
                     Image(systemName: session.awaitingMileage ? "hourglass" : "record.circle").font(.title3.weight(.semibold))
-                        .frame(width: 48, height: 48).background(Color.surface, in: Circle())
+                        .dynamicTypeSize(...Self.chromeGlyphs).frame(width: 48, height: 48).background(Color.surface, in: Circle())
                 }
                 .buttonStyle(PressStyle()).accessibilityLabel(session.awaitingMileage ? "Starting…" : "Start ride")
                 .disabled(session.awaitingMileage || session.limited)
             }
             if PlanMaps.opens(option, blocked: blocked) {
                 Button { openMaps(option) } label: {
-                    Label(PlanMaps.button, systemImage: Self.actionIcon(maps: true)).font(.headline).foregroundStyle(blocked ? .white : .black)
-                        .padding(.horizontal, 20).frame(minHeight: 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
+                    Label(PlanMaps.button, systemImage: Self.actionIcon(maps: true)).font(.headline).foregroundStyle(blocked ? Color.ink : Color.onEmber)
+                        .padding(.horizontal, 20).frame(maxWidth: stacked ? .infinity : nil, minHeight: stacked ? 56 : 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
                 }.buttonStyle(PressStyle()).accessibilityLabel(PlanMaps.label(option)).accessibilityIdentifier("openMaps")
             } else {
                 Button { startTrip(option) } label: {
-                    Label("Start", systemImage: Self.actionIcon(maps: false)).font(.headline).foregroundStyle(blocked ? .white : .black)
-                        .padding(.horizontal, 20).frame(minHeight: 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
+                    Label("Start", systemImage: Self.actionIcon(maps: false)).font(.headline).foregroundStyle(blocked ? Color.ink : Color.onEmber)
+                        .padding(.horizontal, 20).frame(maxWidth: stacked ? .infinity : nil, minHeight: stacked ? 56 : 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
                 }
                 .buttonStyle(PressStyle()).accessibilityLabel("Start trip").accessibilityIdentifier("startTrip")
                 .accessibilityHint(Self.startHint(option, recording: session.connected || session.active != nil))
             }
-        }.fixedSize()
+        }.fixedSize(horizontal: !stacked, vertical: true)
     }
 
     /// One symbol per meaning: every Coastal trip starts with the arrow, every handoff to Apple Maps shows the map.
@@ -752,8 +854,9 @@ struct PlanView: View {
     /// The hero's line for the selected option. When the weather banner already names the recommended way, it says why.
     private func why(_ plan: TripPlan, _ option: TripOption) -> String {
         guard plan.best != nil else { return plan.reason }
-        guard option.id == plan.best else { return plan.shortcut(option) ?? plan.notes[option.id] ?? "" }
-        return plan.headline == plan.banner(for: option) ? plan.reason : plan.headline
+        guard option.id == plan.best else { return plan.cardReason(option) ?? plan.comparison(option) ?? "" }
+        if let banner = plan.banner(for: option), banner == plan.headline || plan.headline.hasPrefix("Rain ") { return plan.reason }
+        return plan.headline
     }
 
     /// One tap from any card: the trip, which starts a skate leg's ride the usual way, or Apple Maps for Apple's
@@ -766,8 +869,8 @@ struct PlanView: View {
             if maps { openMaps(option) } else { startTrip(option) }
         } label: {
             Image(systemName: Self.actionIcon(maps: maps))
-                .font(.body.weight(.semibold)).foregroundStyle(blocked ? .white : .black).dynamicTypeSize(...Self.chromeGlyphs)
-                .frame(width: 44, height: 44).background(blocked ? Color.surface : Color.ember, in: Circle())
+                .font(.body.weight(.semibold)).foregroundStyle(Color.ink).dynamicTypeSize(...Self.chromeGlyphs)
+                .frame(width: 44, height: 44).background(Color.raised, in: Circle())
         }
         .buttonStyle(PressStyle()).accessibilityShowsLargeContentViewer()
         .accessibilityLabel(maps ? PlanMaps.label(option) : Self.startLabel(option))

@@ -44,7 +44,7 @@ struct TimetableActive: Codable, Equatable, Sendable {
 /// previous generation is kept, so a bad download never leaves Plan without a timetable. A failed check logs and backs off.
 /// The expiry warning shows when schedules need updating. Runs off the main actor.
 actor TimetableStore {
-    static let shared = TimetableStore()
+    static var shared: TimetableStore { RegionPack.bundled.store }
 
     /// What the store touches outside itself, so tests can swap each piece.
     struct Environment: Sendable {
@@ -92,7 +92,13 @@ actor TimetableStore {
     private var inFlight: Task<Bool, Never>?
     private let log = Logger(subsystem: "Coastal", category: "Timetable")
 
-    init(environment: Environment = .live) { self.environment = environment }
+    private let calendar: Calendar
+    private let requiredParts: [TransitPart]
+    init(environment: Environment = .live, calendar: Calendar = ServiceDay.calendar, parts: [TransitPart] = TransitPart.allCases) {
+        requiredParts = TransitPart.allCases.filter(parts.contains)
+        self.environment = environment
+        self.calendar = calendar
+    }
 
     /// Goes up each time any store activates a newer part, so cached end dates know to be read again.
     nonisolated static var activations: Int { activationLock.withLock { activationCount } }
@@ -113,15 +119,15 @@ actor TimetableStore {
             cleaned = true
             removeOldFiles(keeping: state)
         }
-        let day = ServiceDay(containing: date)
-        return TransitPart.allCases.compactMap { part in candidates(part, state).first { $0.covers(day) } }
+        let day = ServiceDay(containing: date, calendar: calendar)
+        return requiredParts.compactMap { part in candidates(part, state).first { $0.covers(day) } }
     }
 
     /// The last day each part covers, from whichever valid copy lasts longest. For the S7 warning.
     func ends() -> [TransitPart: ServiceDay] {
         let state = readActive()
         var result: [TransitPart: ServiceDay] = [:]
-        for part in TransitPart.allCases {
+        for part in requiredParts {
             result[part] = candidates(part, state).map(\.validThrough).max()
         }
         return result
@@ -171,7 +177,7 @@ actor TimetableStore {
     /// Deletes part files from older generations. Runs once, before anything from them is mapped.
     private func removeOldFiles(keeping state: TimetableActive) {
         var keep = Set([state.subway, state.bus].compactMap { $0 } + (state.previous?.values.map { $0 } ?? []))
-        for part in TransitPart.allCases {
+        for part in requiredParts {
             if let url = environment.bundled()[part], let data = try? Data(contentsOf: url) {
                 let sha = Self.hex(SHA256.hash(data: data))
                 bundledSHA[part] = sha
@@ -212,8 +218,8 @@ actor TimetableStore {
     }
 
     private func endsSoon(at now: Date, plannedDays: Int, validDays: Int) -> Bool {
-        let today = ServiceDay(containing: now), parts = timetables(at: now)
-        guard parts.count == TransitPart.allCases.count else { return true }
+        let today = ServiceDay(containing: now, calendar: calendar), parts = timetables(at: now)
+        guard parts.count == requiredParts.count else { return true }
         return parts.contains { part in
             part.validThrough < today.adding(validDays) || (part.plannedThrough.map { $0 < today.adding(plannedDays) } ?? false)
         }
@@ -242,7 +248,7 @@ actor TimetableStore {
         let base = server.appending(path: "v1/timetable")
         var request = URLRequest(url: base.appending(path: "manifest.json"))
         // A 304 would hide a part whose file has gone, so ask for the whole manifest then.
-        let intact = TransitPart.allCases.allSatisfy { part in state[part].map { mapped($0, part: part) != nil } ?? true }
+        let intact = requiredParts.allSatisfy { part in state[part].map { mapped($0, part: part) != nil } ?? true }
         if let etag = state.etag, intact { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         guard let (body, response) = await fetch(session, request, limit: Self.manifestLimit) else { return failed() }
         if response.statusCode == 304 {
@@ -257,10 +263,10 @@ actor TimetableStore {
             return failed()
         }
 
-        let today = ServiceDay(containing: now)
+        let today = ServiceDay(containing: now, calendar: calendar)
         var complete = true, activated: [TransitPart: String] = [:]
         for entry in manifest.parts {
-            guard let part = TransitPart(rawValue: entry.part) else { continue }
+            guard let part = TransitPart(rawValue: entry.part), requiredParts.contains(part) else { continue }
             let sha = entry.sha256.lowercased()
             guard state[part] != sha || mapped(sha, part: part) == nil else { continue }
             guard await install(entry, part: part, sha: sha, base: base, session: session, today: today) else {

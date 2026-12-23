@@ -55,7 +55,6 @@ struct TripGuideView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     // Wait for a ride start in flight, so it can't record after the trip view is gone.
                     if guide.state == .active { Button("End") { confirmEnd = true }.disabled(guide.starting).accessibilityIdentifier("endTrip") }
-                    else { Button("Done") { trips.close(); close() }.disabled(guide.starting) }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if guide.state == .active { navigatorButton }
@@ -110,6 +109,7 @@ struct TripGuideView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Step \(guide.index + 1) of \(guide.legs.count)").font(.caption.weight(.semibold)).foregroundStyle(Color.quiet)
                     Text(leg.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                    if let exit = leg.exit { Text(exit).font(.subheadline).foregroundStyle(Color.quiet) }
                 }
             }.accessibilityElement(children: .combine)
             if trips.restInMaps {
@@ -142,7 +142,7 @@ struct TripGuideView: View {
         let minutes = TripTiming.minutesLeft(on: leg, fix: guide.fix, started: guide.legStarted, now: now)
         // Stairs come last, so the street part is what's left before them.
         let miles = leg.minutes > 0 ? leg.miles * min(3, max(0, minutes - leg.stairs) / leg.minutes) : leg.miles
-        return "\(prefs.number(miles)) \(prefs.unit), about \(max(1, Int(minutes.rounded()))) min"
+        return "\(TurnWords.distance(miles * 1609.344, metric: prefs.metric)), about \(max(1, Int(minutes.rounded()))) min"
     }
 
     /// The train or bus the rider is on or waiting for: where to get off, and when it leaves or arrives, with the
@@ -200,7 +200,7 @@ struct TripGuideView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !large { Spacer(minLength: 0) }
-                SourceMark(source: board.mark(now: now))
+                if board.mark(now: now) != .scheduled { SourceMark(source: board.mark(now: now)) }
             }
             if board.departures.count > 1 {
                 Text("Then " + board.departures.dropFirst().map { $0.departs.formatted(date: .omitted, time: .shortened) }.formatted(.list(type: .and)))
@@ -318,7 +318,7 @@ struct TripGuideView: View {
         } else if session.awaitingMileage {
             Label("Starting ride…", systemImage: "hourglass").font(.subheadline.weight(.semibold)).foregroundStyle(Color.quiet)
         }
-        if let notice = guide.notice {
+        if let notice = guide.notice, notice != TripGuide.notConnected || guide.leg.skates {
             Label(notice, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.yellow)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tripNotice")
         }
@@ -381,7 +381,9 @@ struct TripGuideView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Trip ended", systemImage: "flag.slash.fill").font(.title2.bold())
             if let ending = trips.ending {
-                Text(ending.reason.text + ".").foregroundStyle(Color.quiet).accessibilityIdentifier("tripEndReason")
+                let explanation = ending.reason == .tooLong || ending.reason == .overdue
+                    ? "Coastal stopped this trip because it ran far past its planned time." : ending.reason.text + "."
+                Text(explanation).foregroundStyle(Color.quiet).accessibilityIdentifier("tripEndReason")
             }
             endRideButton
             if trips.canResume, let ending = trips.ending {
@@ -421,6 +423,7 @@ struct TripGuideView: View {
                                 .font(.caption).foregroundStyle(Color.quiet)
                         }
                         Text(leg.title).font(.subheadline.weight(isCurrent ? .bold : .semibold))
+                        if let exit = leg.exit { Text(exit).font(.footnote).foregroundStyle(Color.quiet) }
                         Text(detail(leg, now)).font(.footnote).foregroundStyle(Color.quiet).monospacedDigit()
                     }
                     .padding(.top, 4).padding(.bottom, 14).fixedSize(horizontal: false, vertical: true)
@@ -444,7 +447,7 @@ struct TripGuideView: View {
             }
             return text
         case .skate, .walk:
-            return "\(prefs.number(leg.miles)) \(prefs.unit), \(max(1, Int((leg.minutes + leg.stairs).rounded()))) min"
+            return "\(TurnWords.distance(leg.miles * 1609.344, metric: prefs.metric)), \(max(1, Int((leg.minutes + leg.stairs).rounded()))) min"
         }
     }
 
@@ -508,12 +511,11 @@ struct TripGuideView: View {
         .font(.footnote).foregroundStyle(Color.quiet)
     }
 
-    /// The MTA credit, only on a trip with a train or bus. MTA terms: don't claim the data is timely, and say it may
-    /// lag when it comes through a server.
+    /// Credit the timetable's agency and flag the delay when times come through a server.
     nonisolated static func timesFooter(_ rides: [TransitRide], live: Bool) -> String? {
-        guard !rides.isEmpty else { return nil }
-        let noun = !rides.isEmpty && rides.allSatisfy(\.bus) ? "Bus times" : rides.contains(where: \.bus) ? "Times" : "Train times"
-        return live ? "\(noun) are MTA data passed on by Coastal’s server and can lag behind." : "Times are from the MTA timetable, not live."
+        guard let agency = RegionPack.transit(for: rides)?.agency else { return nil }
+        let noun = rides.allSatisfy(\.bus) ? "Bus times" : rides.contains(where: \.bus) ? "Times" : "Train times"
+        return live ? "\(noun) are \(agency) data passed on by Coastal’s server and can lag behind." : "Times are from the \(agency) timetable, not live."
     }
 
     private var locationText: String? {
@@ -594,8 +596,13 @@ struct TripDepartureLine: View {
         }
     }
 
-    /// "Leave by 1:38 AM (scheduled). 1:45 AM · scheduled", or "L from Bedford Av" with no runs.
+    /// Scheduled times share the row’s source badge. Keep estimates and live ages beside their own times.
     static func text(_ first: (ride: TransitRide, board: TripTiming.Board, leaveBy: Date?), now: Date) -> String {
+        if first.board.mark(now: now) == .scheduled, let run = first.board.departures.first {
+            let board = "Board at " + run.departs.formatted(date: .omitted, time: .shortened)
+            guard let leave = first.leaveBy else { return board + " from " + first.ride.from.name }
+            return TripTiming.leaveText(leave, for: nil, now: now) + ". " + board
+        }
         let times = TripGuideView.departures(first.board, ride: first.ride, now: now)
         guard let leave = first.leaveBy else {
             return times.map { "\($0) from \(first.ride.from.name)" } ?? "\(first.ride.line) from \(first.ride.from.name)"

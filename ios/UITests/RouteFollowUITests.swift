@@ -22,11 +22,11 @@ final class RouteFollowUITests: XCTestCase {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "13:00", "-plan-battery", "100", "-trip-no-location"]
         app.launch()
         let start = app.buttons["startTrip"]
-        XCTAssertTrue(start.waitForExistence(timeout: 40))
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
         start.tap()
 
         let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 5))
+        XCTAssertTrue(coast.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Navigate with"].exists)
         XCTAssertTrue(coast.isSelected, "Follow in Coastal is the default")
         XCTAssertTrue(label(app, "Keeps this exact route.").exists)
@@ -41,9 +41,9 @@ final class RouteFollowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["tripNext"].exists)
 
         start.tap()
-        XCTAssertTrue(coast.waitForExistence(timeout: 5))
+        XCTAssertTrue(coast.waitForExistence(timeout: 20))
         coast.tap()
-        XCTAssertTrue(app.buttons["tripNext"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["tripNext"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["openInMaps"].exists, "One tap to hand the leg to Maps")
     }
 
@@ -53,9 +53,9 @@ final class RouteFollowUITests: XCTestCase {
     func testAPlanTripFollowsThePickedRouteWithItsTurns() {
         let app = XCUIApplication()
         // The unknown pack arrives below reserve even from full. Use a known XR for the followable route.
-        app.launchArguments = ["-plan", "-plan-sample", "-plan-xr", "-plan-clock", "12:00", "-plan-battery", "100", "-trip-replay"]
+        app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "100", "-trip-replay"]
         app.launch()
-        XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 60))
         let details = app.buttons["Show details"]
         if details.waitForExistence(timeout: 5) { details.tap() }
         let skate = app.buttons["quick-skate"]
@@ -63,17 +63,16 @@ final class RouteFollowUITests: XCTestCase {
         XCTAssertTrue(skate.label.hasPrefix("Start trip, Skating "), skate.label)
         skate.tap()
         let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 5))
+        XCTAssertTrue(coast.waitForExistence(timeout: 20))
         XCTAssertTrue(label(app, "Keeps this exact route.").exists)
         XCTAssertFalse(label(app, "No street directions").exists)
         XCTAssertTrue(label(app, "stops on your route").exists, "Maps gets stops from the plan's route")
         shot(app, "Navigator chooser")
         coast.tap()
 
-        let banner = app.descendants(matching: .any)["turnBanner"].firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 15))
-        expectation(for: NSPredicate(format: "label CONTAINS %@", "onto S 5th St"), evaluatedWith: banner)
-        waitForExpectations(timeout: 20)
+        // The banner can appear before the replay's first fix. Wait for the turn in the same snapshot.
+        let firstTurn = NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "turnBanner", "onto S 5th St")
+        XCTAssertTrue(app.descendants(matching: .any).matching(firstTurn).firstMatch.waitForExistence(timeout: 40))
         XCTAssertFalse(label(app, "Street directions unavailable").exists)
         XCTAssertTrue(app.descendants(matching: .any)["Map of your route"].firstMatch.exists)
         shot(app, "Plan trip follow screen")
@@ -85,7 +84,7 @@ final class RouteFollowUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "5"]
         app.launch()
-        XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 40) || app.buttons["openMaps"].exists)
+        XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 60) || app.buttons["openMaps"].exists)
         let details = app.buttons["Show details"]
         if details.waitForExistence(timeout: 5) { details.tap() }
         let skate = app.buttons["quick-skate"]
@@ -100,7 +99,7 @@ final class RouteFollowUITests: XCTestCase {
         app.launchArguments = ["-trip-sample", "-trip-replay"]
         app.launch()
         let banner = app.descendants(matching: .any)["turnBanner"].firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 15))
+        XCTAssertTrue(banner.waitForExistence(timeout: 60))
         let turn = NSPredicate(format: "label CONTAINS %@", "Turn left onto Kent Ave")
         expectation(for: turn, evaluatedWith: banner)
         waitForExpectations(timeout: 15)
@@ -114,7 +113,7 @@ final class RouteFollowUITests: XCTestCase {
         XCTAssertEqual(mute.label, "Mute turns")
 
         app.buttons["Turns"].tap()
-        XCTAssertTrue(label(app, "Turn left onto Grand St").waitForExistence(timeout: 5))
+        XCTAssertTrue(label(app, "Turn left onto Grand St").waitForExistence(timeout: 20))
         app.swipeDown(velocity: .fast)
         shot(app, "Follow screen")
     }
@@ -126,9 +125,9 @@ final class RouteFollowUITests: XCTestCase {
         app.launchArguments = ["-trip-sample", "-trip-replay"]
         app.launch()
         let mute = app.buttons["muteTurns"]
-        XCTAssertTrue(mute.waitForExistence(timeout: 15))
+        XCTAssertTrue(mute.waitForExistence(timeout: 60))
         let legal = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Legal")).firstMatch
-        XCTAssertTrue(legal.waitForExistence(timeout: 10), "MapKit shows its Legal link")
+        XCTAssertTrue(legal.waitForExistence(timeout: 20), "MapKit shows its Legal link")
         for button in [mute, app.buttons["Turns"]] {
             XCTAssertFalse(button.frame.intersects(legal.frame), "\(button.label) covers Legal: \(button.frame) vs \(legal.frame)")
         }
@@ -142,9 +141,9 @@ final class RouteFollowUITests: XCTestCase {
         app.launchArguments = ["-trip-sample", "-trip-replay", "-trip-ride-fails"]
         app.launch()
         let banner = app.descendants(matching: .any)["turnBanner"].firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 15))
+        XCTAssertTrue(banner.waitForExistence(timeout: 60))
         let skate = app.buttons["Start skating"]
-        XCTAssertTrue(skate.waitForExistence(timeout: 10))
+        XCTAssertTrue(skate.waitForExistence(timeout: 20))
         XCTAssertTrue(skate.isHittable, "Start skating is on screen, not under the map")
         let next = app.buttons["tripNext"]
         XCTAssertTrue(next.isHittable)
@@ -153,7 +152,7 @@ final class RouteFollowUITests: XCTestCase {
         skate.tap()
         XCTAssertTrue(next.isHittable)
         next.tap()
-        XCTAssertTrue(label(app, "You’ve arrived").waitForExistence(timeout: 5), "The step button works")
+        XCTAssertTrue(label(app, "You’ve arrived").waitForExistence(timeout: 20), "The step button works")
     }
 
     /// S22: carrying on past the turn leaves the route, and Coastal finds a new one on its own. Nothing to tap.

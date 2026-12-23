@@ -73,16 +73,16 @@ extension IntegrationPolicyTests {
         var p = Preferences(parts: Parts(mm: 105, teeth: 68))
         p.setup.calibration = 1.01
         p = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p))
-        p.parts = Parts(mm: 97, teeth: 68)
+        p.fit(Parts(mm: 97, teeth: 68))
         XCTAssertEqual(p.setup.factor, 97.0 / 80 * 56 / 68, accuracy: 1e-8)
         p.setup.calibration = 0.96
-        p.parts = Parts(mm: 105, teeth: 68)
+        p.fit(Parts(mm: 105, teeth: 68))
         XCTAssertEqual(p.setup.calibration, 1.01)
-        p.parts = nil
+        p.fit(nil)
         XCTAssertEqual(p.setup.calibration, 1)
-        p.parts = Parts(mm: 97, teeth: 68)
+        p.fit(Parts(mm: 97, teeth: 68))
         XCTAssertEqual(p.setup.calibration, 0.96)
-        p.parts = Parts(mm: 0, teeth: 68)
+        p.setups[0].mm = 0
         XCTAssertFalse(p.valid)
     }
 }
@@ -175,61 +175,37 @@ extension IntegrationPolicyTests {
 }
 
 extension IntegrationPolicyTests {
-    func testOlderGarageUsesDashboardDefaultsWithoutLosingSetup() throws {
-        let prefs = Preferences(parts: Parts(mm: 85, teeth: 60))
-        let data = try JSONEncoder().encode(prefs)
-        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        XCTAssertNil(fields["dashboard"])
-        let restored = try JSONDecoder().decode(Preferences.self, from: data)
-        XCTAssertEqual(restored.appearance, DashboardOptions())
-        XCTAssertEqual(restored.setup, prefs.setup)
-    }
-
     @MainActor
     func testDashboardPersistsLocallyAndDemoNeverChangesIt() throws {
         let name = "CoastalTests.\(UUID())"
         let store = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { store.removePersistentDomain(forName: name) }
         let session = BoardSession(defaults: store)
-        var options = DashboardOptions()
-        options.title = "  Weekend  "
+        var options = session.prefs.profile
+        options.name = "  Weekend  "
         options.underneath = true
-        options.distance = .trip
-        session.prefs.appearance = options
+        session.prefs.profile = options
         XCTAssertEqual(session.prefs.boardName, "Weekend")
         session.preview()
-        XCTAssertEqual(session.prefs.appearance, options)
-        session.prefs.appearance = DashboardOptions()
+        XCTAssertNotEqual(session.prefs.profile, options)
+        session.prefs.profile.name = "Demo"
         session.disconnect()
-        XCTAssertEqual(session.prefs.appearance, options)
+        XCTAssertEqual(session.prefs.profile, options)
         let restored = BoardSession(defaults: store)
-        XCTAssertEqual(restored.prefs.appearance, options)
+        XCTAssertEqual(restored.prefs.profile, options)
         XCTAssertNil(restored.savedID)
         XCTAssertFalse(restored.autoConnect)
         XCTAssertTrue(restored.prefs.rides.isEmpty)
     }
 
-    /// `rangeFirst`, `showModes` and `showLights` lost their screen and their reader. Dashboards saved with
-    /// them still decode, and new saves leave them out.
-    func testRetiredDashboardSwitchesStillDecodeAndAreNoLongerSaved() throws {
-        let saved = Data(#"{"title":"Weekend","underneath":true,"distance":"trip","rangeFirst":true,"showModes":false,"showLights":false}"#.utf8)
-        let options = try JSONDecoder().decode(DashboardOptions.self, from: saved)
-        var expected = DashboardOptions()
-        expected.title = "Weekend"
-        expected.underneath = true
-        expected.distance = .trip
-        XCTAssertEqual(options, expected)
-        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as? [String: Any])
-        XCTAssertEqual(Set(fields.keys), ["title", "underneath", "distance"])
-    }
-
     func testDashboardTitleHasAFallbackAndLengthLimit() {
-        var options = DashboardOptions()
-        options.title = "   "
-        XCTAssertEqual(options.displayTitle(model: nil), "Boosted board")
-        XCTAssertEqual(options.displayTitle(model: .stealth), "Boosted Stealth")
-        options.title = String(repeating: "A", count: 60)
-        XCTAssertEqual(options.displayTitle(model: .miniS).count, 32)
+        var options = BoardProfile(id: UUID())
+        options.name = "   "
+        XCTAssertEqual(options.title, "Boosted board")
+        options.reported = .stealth
+        XCTAssertEqual(options.title, "Boosted Stealth")
+        options.name = String(repeating: "A", count: 60)
+        XCTAssertEqual(options.title.count, 32)
     }
 }
 

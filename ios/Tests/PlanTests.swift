@@ -927,10 +927,10 @@ final class PlanModelTests: XCTestCase {
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         var planner = TripPlanner(routes: GatedRoutes(gate: gate), forecast: NoForecast(), live: NoLiveTimes())
-        planner.timetables = { await timetables.refresh() }
+        planner.timetables = { _ in await timetables.refresh() }
         let model = PlanModel(planner: planner, defaults: store)
-        act(model) { model.start(from: PlanPlace(name: "Home", spot: home)) }
-        act(model) { model.go(to: PlanPlace(name: "First", spot: first)) }
+        act(model) { model.start(from: PlanPlace(name: "Home", spot: Spot(lat: 40.72, lon: -73.95))) }
+        act(model) { model.go(to: PlanPlace(name: "First", spot: Spot(lat: 40.725, lon: -73.95))) }
         try await settle { model.phase == .ready }
         let made = try XCTUnwrap(model.plan?.created)
 
@@ -942,11 +942,15 @@ final class PlanModelTests: XCTestCase {
         let again = try XCTUnwrap(model.plan?.created)
         await model.load()
         XCTAssertEqual(model.plan?.created, again, "Nothing new, no new plan")
+        model.close()
+        TimetableStore.noteActivation()
+        await model.load()
+        try await settle { model.phase == .ready && (model.plan?.created ?? again) > again }
     }
 
     /// Without a refresh hook the planner fetches nothing: tests and samples stay off the network.
     func testAPlannerFetchesNoTimetableUnlessAsked() async {
-        let fetched = await TripPlanner(routes: GatedRoutes(gate: Gate()), forecast: NoForecast(), live: NoLiveTimes()).timetables()
+        let fetched = await TripPlanner(routes: GatedRoutes(gate: Gate()), forecast: NoForecast(), live: NoLiveTimes()).timetables(.bundled)
         XCTAssertFalse(fetched)
     }
 
@@ -1073,7 +1077,7 @@ final class PlanExposureTests: XCTestCase {
         let caught = option("transit", [skate(1), timetabled(departs: leaves)], at: now)
         XCTAssertEqual(caught.minutes, skated + 6 + 10, accuracy: 0.01, "The run's own wait, not the router's guess")
         XCTAssertEqual(PlanView.arrival(caught, at: now), "Arrive \(time(leaves + 10 * 60))")
-        XCTAssertEqual(OptionCard.firstRide(caught, selected: false, updated: now), "L leaves Stop A at \(time(leaves)), timetable")
+        XCTAssertEqual(OptionCard.firstRide(caught, selected: false, updated: now), "L leaves Stop A at \(time(leaves)), scheduled")
 
         let missed = option("transit", [skate(1), timetabled(departs: now + (skated - 1) * 60)], at: now)
         XCTAssertNil(PlanView.arrival(missed, at: now), "The planned run is gone: no exact arrival")

@@ -425,6 +425,17 @@ final class RoadQualityTests: XCTestCase {
 
     // MARK: Debug launch arguments (S6)
 
+    func testShortSampleQualifiesForTheWalkingRecommendation() async throws {
+        var planner = TripPlanner.forArguments(["-plan-sample", "-plan-short"])
+        planner.maps = MapsPause()
+        let data = PlanData(streets: nil, terrain: nil, transit: nil, subwayExpired: false, busExpired: false)
+        let plan = try await planner.plan(from: TripPlanner.sampleStart, to: TripPlanner.shortEnd.spot,
+                                          rider: PlanRider(), data: data, at: now)
+        let walk = try XCTUnwrap(plan.options.first { $0.kind == .walk })
+        XCTAssertTrue(TripScore.isShortWalk(walk, among: plan.options))
+        XCTAssertEqual(plan.best, walk.id)
+    }
+
     func testSampleAndOfflineTogetherHaveNoRoutesAndThePinnedClock() throws {
         let both = TripPlanner.forArguments(["-plan-sample", "-plan-offline"], now: now)
         XCTAssertTrue(both.routes is OfflineRoutes, "Offline takes the sample's routes away")

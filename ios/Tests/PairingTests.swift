@@ -334,6 +334,44 @@ extension PairingTests {
     }
 
     @MainActor
+    func testFirstInterruptionDoesNotClearLiveWatchReadings() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: defaults)
+        session.simulateConnection(board: .demo, id: UUID())
+        XCTAssertNotNil(session.watchPacket(at: .now).readings[.battery])
+        session.resignedActive()
+        let next = session.watchPacket(at: .now)
+        XCTAssertFalse(next.connected)
+        XCTAssertNil(next.noBoard)
+        XCTAssertEqual(session.lastReading?.battery, 82)
+    }
+
+    @MainActor
+    func testSwitchClearsWatchReadingsUntilTheSelectedBoardIsLive() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: defaults)
+        let a = UUID(), b = UUID()
+        session.simulateConnection(board: .demo, id: b)
+        session.disconnect()
+        session.simulateConnection(board: .demo, id: a)
+        var packets: [WatchPacket] = []
+        session.onWatchPacket = { packets.append($0) }
+        XCTAssertNotNil(session.watchPacket(at: .now).readings[.battery])
+        session.selectBoard(b)
+        XCTAssertEqual(packets.last?.noBoard, true)
+        XCTAssertTrue(packets.last?.readings.isEmpty == true)
+        XCTAssertEqual(session.watchPacket(at: .now.addingTimeInterval(60)).noBoard, true)
+        session.simulateConnection(board: .demo, id: b)
+        let live = session.watchPacket(at: .now)
+        XCTAssertNil(live.noBoard)
+        XCTAssertNotNil(live.readings[.battery])
+    }
+
+    @MainActor
     func testControlsNeedARecordFromAnEarlierLink() throws {
         let suite = UUID().uuidString
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -475,6 +513,7 @@ extension PairingTests {
                                   (Setup(parts: Parts(mm: 85, teeth: 68)), 8.75),
                                   (Setup(), 10),
                                   (Setup(parts: Parts(mm: 90, teeth: 60), calibration: 1.1), 11.55)] {
+            session.prefs.fit(setup.parts)
             session.prefs.setup = setup
             XCTAssertEqual(try XCTUnwrap(session.correctedSpeed(at: now)), expected, accuracy: 0.000001)
             for metric in [false, true] {

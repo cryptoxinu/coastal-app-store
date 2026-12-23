@@ -1,0 +1,11 @@
+{
+  "name": "New York",
+  "zone": "America/New_York",
+  "bounds": [-74.26, 40.49, -73.69, 40.92],
+  "path": "v1/timetable",
+  "archive": "sources.tar",
+  "parts": {"subway": ["gtfs_supplemented"], "bus": ["gtfs_m", "gtfs_b", "gtfs_bx", "gtfs_q", "gtfs_si", "gtfs_busco"]},
+  "url": "https://rrgtfsfeeds.s3.amazonaws.com/{name}.zip",
+  "mta": true,
+  "excludeBusPrefixes": ["BM", "BXM", "QM", "SIM", "X"]
+}

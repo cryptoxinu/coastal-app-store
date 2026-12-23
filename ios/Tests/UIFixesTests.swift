@@ -72,6 +72,10 @@ final class UIFixesTests: XCTestCase {
         let bus = TransitRide(route: "B62", toward: "Downtown", from: TransitStop(index: 0, id: "1", name: "A", spot: Grid.spot(0, 0), accessible: true, bus: true),
                           to: train.to, path: [], scheduledWait: 3, scheduled: 6, wait: 3, minutes: 6)
         XCTAssertNil(TripGuideView.timesFooter([], live: true), "A skate-only trip has no MTA times")
+        let away = TransitStop(index: 0, id: "1", name: "Park", spot: Spot(lat: 39.74, lon: -104.99), accessible: true, bus: false)
+        let unknown = TransitRide(route: "L", toward: "", from: away, to: away, path: [], scheduledWait: 3, scheduled: 6, wait: 3, minutes: 6)
+        XCTAssertNil(TripGuideView.timesFooter([unknown], live: true))
+        XCTAssertNotEqual(LineColor.ui(unknown), LineColor.ui(train))
         XCTAssertEqual(TripGuideView.timesFooter([train], live: false), "Times are from the MTA timetable, not live.")
         XCTAssertEqual(TripGuideView.timesFooter([bus], live: true), "Bus times are MTA data passed on by Coastal’s server and can lag behind.")
         XCTAssertEqual(TripGuideView.timesFooter([train, bus], live: true), "Times are MTA data passed on by Coastal’s server and can lag behind.")
@@ -219,19 +223,20 @@ final class UIFixesTests: XCTestCase {
 
 /// Fixes on Board and in the Beams sheet.
 final class RangeAndBeamsUITests: XCTestCase {
-    /// Review S4: range stays under the ring and next to Speed, but VoiceOver hears it only from the Range metric.
-    func testTheBatteryRingNeverSpeaksTheRange() {
-        XCTAssertEqual(BatteryRing.spoken(percent: 82, charging: false, full: nil), "82 percent")
-        XCTAssertEqual(BatteryRing.spoken(percent: 82, charging: true, full: "40 min"), "82 percent, charging, full in 40 min")
-        XCTAssertEqual(BatteryRing.spoken(percent: nil, charging: false, full: nil), "Unavailable")
+    /// Charge and range share a single accessibility value.
+    func testTheChargePanelNeverSpeaksTheRange() {
+        XCTAssertEqual(ChargePanel.spoken(percent: 82, charging: false, full: nil), "82 percent")
+        XCTAssertEqual(ChargePanel.spoken(percent: 82, charging: true, full: "40 min"), "82 percent, charging, full in 40 min")
+        XCTAssertEqual(ChargePanel.spoken(percent: nil, charging: false, full: nil), "Unavailable")
     }
 
     /// Review nit: "Rated" carries the unit like the estimate above it.
     func testRatedRangeHasItsUnit() {
         var prefs = Preferences()
-        XCTAssertEqual(RangeMetric.rated(7.9, prefs: prefs), "Rated 7.9 mi")
+        prefs.metric = false
+        XCTAssertEqual(BatteryView.rated(7.9, prefs: prefs), "Boosted’s figure for this charge 7.9 mi")
         prefs.metric = true
-        XCTAssertTrue(RangeMetric.rated(7.9, prefs: prefs).hasSuffix(" km"))
+        XCTAssertTrue(BatteryView.rated(7.9, prefs: prefs).hasSuffix(" km"))
     }
 
     /// N2: "Automatic" only for lights and startup. Any byte a toggle can't show is shown as reported.
@@ -351,7 +356,7 @@ final class Release20ScreenTests: XCTestCase {
 
     func testBatteryAndRangeCopy() {
         XCTAssertEqual(BatteryView.footer(reserve: 15),
-                       "Learns from your rides. Rated is Boosted’s original figure for stock wheels. Both stop at your 15% reserve.")
+                       "Coastal learns from your rides. Both estimates for this charge stop at your 15% reserve. Full charge shows the distance from 100% to empty.")
         let estimate = RangeEstimate(miles: 8, low: 7, high: 9, full: 12, rated: 12, ratedLeft: 8, rides: 4, trips: 11,
                                      confidence: .precise, learned: nil)
         XCTAssertEqual(BatteryView.learnedTitle, "Learned from")

@@ -73,7 +73,7 @@ final class PlanEnergyTests: XCTestCase {
     func testOneArrivalNumberDuringARecordedRide() async throws {
         let store = try store()
         let session = BoardSession(defaults: store)
-        session.preview()
+        session.preview(model: .stealth)
         let model = model(store)
         try await plan(model, PlanRider(session, saved: nil))
         let planned = try XCTUnwrap(model.option?.battery)
@@ -130,7 +130,8 @@ final class PlanEnergyTests: XCTestCase {
         let trip = CalibrationTrip(source: "board/pack", setup: setup, mode: 2, miles: 2, initial: 80, remaining: 58,
                                    start: .now.addingTimeInterval(-7200), end: .now.addingTimeInterval(-3600), hidden: 0)
         var prefs = Preferences()
-        prefs.tuningBoard = "board"
+        prefs.profile.peripheral = UUID()
+        prefs.fit(setup.parts)
         prefs.setup = setup
         func model(_ setup: Setup) -> RangeModel {
             RangeModel(history: rides, trips: [trip], source: "board/pack", setup: setup, modes: 5, current: 2, model: .miniX)
@@ -485,7 +486,7 @@ final class PlanEnergyTests: XCTestCase {
         let session = BoardSession(defaults: store)
         let id = UUID()
         session.simulateConnection(board: .demo, id: id)
-        session.prefs.parts = setup.parts
+        session.prefs.fit(setup.parts)
         let model = model(store, miles: 2)
         try await plan(model, PlanRider(session, saved: nil))
         let before = try XCTUnwrap(model.option?.battery)
@@ -520,6 +521,24 @@ final class PlanEnergyTests: XCTestCase {
                 try XCTUnwrap(rider.energy))
     }
 
+    func testPlanScreensUseTheSameBatteryAfterAnEarlierBoardTest() throws {
+        let charge = ChargeReading(percent: 80, date: .now, manual: true)
+        let clean = PlanRider(charge: charge, energy: RangeModel(history: [], source: "none", setup: Setup(), modes: 3))
+        let board = Setup(model: .miniX)
+        let remembered = PlanRider(charge: charge, energy: RangeModel(history: [], source: "known", setup: board, modes: 3, model: .miniX))
+        let args = ["-plan-sample", "-plan-battery", "80"]
+        func arrival(_ rider: PlanRider) throws -> ModePlan {
+            let energy = try XCTUnwrap(rider.forSample(args).energy)
+            return try XCTUnwrap(ModePlan.all(energy, miles: 2.1, conditions: TripConditions(celsius: 4),
+                                               charge: 80, reserve: 15).first { $0.mode == 2 })
+        }
+        XCTAssertNotEqual(clean.energy?.rated, remembered.energy?.rated)
+        let card = try arrival(clean)
+        XCTAssertEqual(card, try arrival(remembered))
+        XCTAssertEqual(card.arrivalLabel, "\(card.oneWay.middle)% on arrival, Expert")
+        XCTAssertEqual(clean.forSample([]), clean)
+    }
+
     /// With no board, Coastal can't know the pack, so it plans the small one (a Mini S, half a Mini X) and only Beginner to
     /// Expert. On stock wheels the sample uses about 17.3 points per mile.
     func testTheSampleWithNoBoardPlansTheSmallPack() async throws {
@@ -546,7 +565,7 @@ final class PlanEnergyTests: XCTestCase {
         board.ingest(.battery, [100])
         let session = BoardSession(defaults: try store())
         session.simulateConnection(board: board, id: UUID())
-        session.prefs.parts = setup.parts
+        session.prefs.fit(setup.parts)
         XCTAssertEqual(session.prefs.setup.factor, 1.0809, accuracy: 0.0001, "105 mm wheels, 68T: custom setup")
         let (skate, _, energy) = try await sampleTrip(session)
         let miles = skate.skateMiles, c = skate.conditions
@@ -725,33 +744,13 @@ final class PlanEnergyTests: XCTestCase {
         XCTAssertEqual(model.option?.battery?.mode, 4)
     }
 
-    func testSavedSettingsFromBeforeModesKeepTheirMeaning() throws {
-        func restored(_ miles: Double, wheel: String) throws -> ChosenRange? {
-            var prefs = Preferences()
-            prefs.wheel = wheel
-            prefs.baselines = ["\(wheel)-68": miles]
-            // Saved by an earlier build: the miles without their mode.
-            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(prefs)) as? [String: Any])
-            json.removeValue(forKey: "baselineModes")
-            let store = try store()
-            store.set(try JSONSerialization.data(withJSONObject: json), forKey: "garage")
-            return BoardSession(defaults: store).prefs.chosenRange
-        }
-        XCTAssertNil(try restored(7, wheel: "Boosted 105s"), "The old stepper's untouched 7 meant automatic")
-        XCTAssertNil(try restored(8, wheel: "Orangatang Caguama"))
-        XCTAssertEqual(try restored(9, wheel: "Boosted 105s"), ChosenRange(miles: 9, mode: 2), "Set by hand, in Expert")
-        var prefs = Preferences()
-        prefs.choose(ChosenRange(miles: 7, mode: 4))
-        XCTAssertEqual(prefs.chosenRange, ChosenRange(miles: 7, mode: 4), "Chosen now, 7 is just a number")
-    }
-
     /// Wheel settings seeds its stepper with `automaticRange`. After riding in the cold, saving that value as a
     /// hand-set range must not bake the winter into it.
     func testSavingTheAutomaticRangeInWinterChangesNothing() throws {
         let session = BoardSession(defaults: try store())
         session.simulateConnection(board: .demo, id: UUID())
         // Keep the same gearing the fixture used to convert three miles to ticks.
-        session.prefs.parts = setup.parts
+        session.prefs.fit(setup.parts)
         session.prefs.rides = try (1...2).map { day in
             var ride = try ride(miles: 3, spent: 33, start: .now.addingTimeInterval(-Double(day) * 86400), source: session.source)
             ride.celsius = -5
@@ -777,85 +776,6 @@ final class PlanEnergyTests: XCTestCase {
         XCTAssertEqual(BoardSession(defaults: store).prefs.chosenRange, ChosenRange(miles: 25, mode: 4), "Saved, and opens again")
         session.prefs.choose(ChosenRange(miles: 0.2, mode: -1))
         XCTAssertEqual(BoardSession(defaults: store).prefs.chosenRange, ChosenRange(miles: 1, mode: 0))
-    }
-
-    /// A garage saved before `choose` clamped, with a hand-set range outside the stepper.
-    private func oldGarage(rides: [Ride]) throws -> Data {
-        var prefs = Preferences()
-        prefs.rides = rides
-        prefs.choose(ChosenRange(miles: 9, mode: 2))
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(prefs)) as? [String: Any])
-        var miles = try XCTUnwrap(json["baselines"] as? [String: Double])
-        var modes = try XCTUnwrap(json["baselineModes"] as? [String: Int])
-        for key in miles.keys { miles[key] = 31.4; modes[key] = 7 }
-        json["baselines"] = miles
-        json["baselineModes"] = modes
-        let data = try JSONSerialization.data(withJSONObject: json)
-        XCTAssertFalse(try JSONDecoder().decode(Preferences.self, from: data).valid, "As an earlier build saved it")
-        return data
-    }
-
-    func testAGarageWithAnOutOfRangeEstimateOpensClamped() throws {
-        let store = try store()
-        let ride = try ride(miles: 3, spent: 33)
-        store.set(try oldGarage(rides: [ride]), forKey: "garage")
-        let session = BoardSession(defaults: store)
-        XCTAssertNil(session.message, "No “Couldn’t open saved rides”")
-        XCTAssertEqual(session.prefs.rides.map(\.id), [ride.id])
-        XCTAssertEqual(session.prefs.chosenRange, ChosenRange(miles: 25, mode: 4))
-        XCTAssertNil(store.data(forKey: "garageBackup"))
-    }
-
-    func testAGarageSetAsideForAnOutOfRangeEstimateComesBackOnce() throws {
-        let store = try store()
-        let old = try ride(miles: 3, spent: 33, start: .now.addingTimeInterval(-5 * 86400))
-        let since = try ride(miles: 2, spent: 22, start: .now.addingTimeInterval(-86400))
-        // An earlier build set the garage aside, and the rider has saved a new one since.
-        store.set(try oldGarage(rides: [old]), forKey: "garageBackup")
-        var fresh = Preferences()
-        fresh.rides = [since]
-        fresh.reserve = 20
-        store.set(try JSONEncoder().encode(fresh), forKey: "garage")
-        let session = BoardSession(defaults: store)
-        XCTAssertEqual(session.prefs.rides.map(\.id), [since.id, old.id], "The set-aside rides come back beside the new one")
-        XCTAssertEqual(session.prefs.reserve, 20, "Settings chosen since stay")
-        XCTAssertNil(store.data(forKey: "garageBackup"))
-        XCTAssertNotNil(store.data(forKey: "garageBackupRecovered"), "The original is still kept")
-        XCTAssertEqual(BoardSession(defaults: store).prefs.rides.map(\.id), [since.id, old.id], "Saved, and only once")
-
-        // With no garage of its own, the set-aside one is taken whole.
-        let empty = try self.store()
-        empty.set(try oldGarage(rides: [old]), forKey: "garageBackup")
-        let restored = BoardSession(defaults: empty)
-        XCTAssertEqual(restored.prefs.rides.map(\.id), [old.id])
-        XCTAssertEqual(restored.prefs.chosenRange, ChosenRange(miles: 25, mode: 4))
-    }
-
-    /// Release 20 lifecycle L2: the set-aside garage holds trip destinations in backed-up defaults. Once its merge is saved
-    /// it stays 30 days in case it needs undoing, then goes. The restored rides stay in the garage.
-    func testARestoredGaragesOriginalExpiresAfterItsGracePeriod() throws {
-        let store = try store()
-        let old = try ride(miles: 3, spent: 33, start: .now.addingTimeInterval(-5 * 86400))
-        let original = try oldGarage(rides: [old])
-        store.set(original, forKey: "garageBackup")
-        _ = BoardSession(defaults: store)
-        XCTAssertNotNil(store.data(forKey: "garageBackupRecovered"))
-        let stamped = try XCTUnwrap(store.object(forKey: "garageBackupRecoveredAt") as? Date, "Dated when the merge was saved")
-        XCTAssertEqual(stamped.timeIntervalSinceNow, 0, accuracy: 60)
-        store.set(Date.now.addingTimeInterval(-29 * 86400), forKey: "garageBackupRecoveredAt")
-        _ = BoardSession(defaults: store)
-        XCTAssertNotNil(store.data(forKey: "garageBackupRecovered"), "Kept within the grace period")
-        store.set(Date.now.addingTimeInterval(-31 * 86400), forKey: "garageBackupRecoveredAt")
-        let later = BoardSession(defaults: store)
-        XCTAssertNil(store.data(forKey: "garageBackupRecovered"))
-        XCTAssertNil(store.object(forKey: "garageBackupRecoveredAt"))
-        XCTAssertEqual(later.prefs.rides.map(\.id), [old.id], "The restored rides stay")
-
-        // A copy build 19 restored and kept with no date gets its grace from now.
-        store.set(original, forKey: "garageBackupRecovered")
-        _ = BoardSession(defaults: store)
-        XCTAssertNotNil(store.data(forKey: "garageBackupRecovered"))
-        XCTAssertNotNil(store.object(forKey: "garageBackupRecoveredAt"))
     }
 
     // MARK: S2 · Trip meter (confirmation rank 4)

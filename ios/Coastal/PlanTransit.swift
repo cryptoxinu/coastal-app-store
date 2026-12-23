@@ -129,32 +129,27 @@ struct TransitMap: Sendable, ScheduleSource {
     /// Planned changes older than this may be missing.
     static let staleData: TimeInterval = 72 * 3600
 
-    /// New York time, the timetable's and the forecast's day.
-    static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
-        return calendar
-    }()
+    static let calendar = RegionPack.bundled.calendar
     // Project assumptions, in minutes.
     private static let boardingCost = 3.0
     private static let fareCost = 3.0
 
     /// The timetable parts that cover `date`. Nil when none does.
-    init?(parts: [Timetable], at date: Date) {
-        let day = ServiceDay(containing: date)
+    init?(parts: [Timetable], at date: Date, calendar: Calendar = ServiceDay.calendar) {
+        let day = ServiceDay(containing: date, calendar: calendar)
         let parts = TransitPart.allCases.compactMap { part in parts.first { $0.part == part && $0.covers(day) } }
         guard !parts.isEmpty else { return nil }
-        network = TransitNetwork(parts: parts)
+        network = TransitNetwork(parts: parts, calendar: calendar)
         stops = network.stops
         infos = parts.map(\.info)
-        notes = infos.filter { $0.part == .subway && date.timeIntervalSince($0.compiled) > Self.staleData }.map { info in
+        notes = infos.filter { $0.plannedThrough != nil && date.timeIntervalSince($0.compiled) > Self.staleData }.map { info in
             "Subway planned changes may be missing (data from \(info.compiled.formatted(.dateTime.month(.abbreviated).day())))."
         }
     }
 
     /// The parts the store holds for `date`: downloaded, or else the bundled baseline.
-    static func load(at date: Date) async -> TransitMap? {
-        TransitMap(parts: await TimetableStore.shared.timetables(at: date), at: date)
+    static func load(at date: Date, in pack: RegionPack = .bundled) async -> TransitMap? {
+        TransitMap(parts: await pack.store.timetables(at: date), at: date, calendar: pack.calendar)
     }
 
     /// Fetches newer parts from the timetable server when a check is due. True when a new part was activated.
@@ -168,7 +163,7 @@ struct TransitMap: Sendable, ScheduleSource {
 
     /// Whether `part` was loaded and still covers `date`.
     func covers(_ part: TransitPart, at date: Date) -> Bool {
-        let day = ServiceDay(containing: date)
+        let day = ServiceDay(containing: date, calendar: network.calendar)
         return infos.contains { $0.part == part && $0.validFrom <= day && day <= $0.validThrough }
     }
 

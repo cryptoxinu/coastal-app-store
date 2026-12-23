@@ -131,7 +131,7 @@ final class TripSession {
     /// Set by the app for guided trips. Nil: no re-check.
     @ObservationIgnored weak var apple: (any AppleTransitChecking)?
     /// The timetable for a resumed trip's re-timing. Tests give a fixed one.
-    @ObservationIgnored var loadSchedule: @MainActor () async -> (any ScheduleSource)? = { await TransitMap.load(at: .now) }
+    @ObservationIgnored var loadSchedule: (@MainActor () async -> (any ScheduleSource)?)?
     /// The live fetch in flight, and the resumed trip's timetable load. Tests await them.
     @ObservationIgnored private(set) var fetching: Task<Void, Never>?
     @ObservationIgnored private(set) var loading: Task<Void, Never>?
@@ -429,10 +429,14 @@ final class TripSession {
 
     /// The live times were lost with Coastal: the timetable comes back for the rides still ahead, then a fetch at once.
     private func reloadTimes(_ guide: TripGuide) {
-        guard guide.legs[guide.index...].contains(where: { $0.kind == .ride }) else { return }
+        let rides = guide.legs[guide.index...].compactMap(\.ride)
+        guard !rides.isEmpty else { return }
         let load = loadSchedule
         loading = Task { [weak self] in
-            let schedule = await load()
+            let schedule: (any ScheduleSource)?
+            if let load { schedule = await load() }
+            else if let pack = RegionPack.transit(for: rides) { schedule = await TransitMap.load(at: .now, in: pack) }
+            else { schedule = nil }
             guard let self, self.guide === guide, guide.state == .active else { return }
             if let schedule { guide.adopt(schedule) }
             self.loading = nil
@@ -951,7 +955,7 @@ final class TripSession {
     /// When the last live fetch finished, so a change of cadence counts from it.
     @ObservationIgnored private var fetchedAt: Date?
 
-    /// Seconds to the next live fetch: the guide's 30 s, doubling after failures. On a ride with Coastal off screen in Low
+    /// Seconds to the next live fetch: the guide's interval, doubling after failures. On a ride with Coastal off screen in Low
     /// Power Mode, at least 2 min: Apple asks apps to reduce activity then, and with the phone in a pocket nothing on
     /// screen needs the times sooner. The Lock Screen and Watch still get each one.
     private func refreshDelay(_ guide: TripGuide) -> TimeInterval {

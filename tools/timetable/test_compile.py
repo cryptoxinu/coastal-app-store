@@ -4,6 +4,8 @@ committed fixtures in shared/fixtures/timetable only."""
 import datetime, hashlib, json, pathlib, struct, sys, tempfile, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from unittest import mock
+import daily
 import compile as ctt_compile  # noqa: E402
 import ctt  # noqa: E402
 import fixtures  # noqa: E402
@@ -178,6 +180,26 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(view['validFrom'], 20270103)
         with self.assertRaisesRegex(CompileError, 'starts 20270103, after today'):
             build('bus', [fixtures.transition()[1:]], '20261230')
+
+    def test_overlap_keeps_holidays_and_exactly_one_run_per_day(self):
+        feeds = []
+        for start, end, hour in [('20261220', '20270103', 7), ('20270103', '20270110', 8)]:
+            b = fixtures.Builder(start, end)
+            fixtures.small_line(b, 'B96', ['a', 'b'], bus=True)
+            b.route('B96', 'B96')
+            b.service('regular', '1111111')
+            if hour == 7:
+                for holiday in ('20261225', '20270101'):
+                    b.date('regular', holiday, 2)
+                    b.date('holiday', holiday, 1)
+                b.run('special', 'B96', 'holiday', 0, 'SOUTH', ['a', 'b'], 9 * 3600, [0, 400])
+            b.run('daily', 'B96', 'regular', 0, 'SOUTH', ['a', 'b'], hour * 3600, [0, 400])
+            feeds.append(b.files())
+        view, _ = build('bus', [feeds], '20261230')
+        for offset in range(12):
+            date = ctt_compile.number(day(20261224) + datetime.timedelta(days=offset))
+            hour = 9 if date in (20261225, 20270101) else 8 if date >= 20270103 else 7
+            self.assertEqual(ctt.departures(view, 'a', 'B96', 0, date), [f'0{hour}:00:00'], date)
 
     def test_subway_transition_keeps_each_archive_shapes(self):
         feeds = []
@@ -440,6 +462,53 @@ class PublishTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+class RegionTests(unittest.TestCase):
+    def test_bart_service_uses_the_calendar_when_feed_info_lags(self):
+        b = fixtures.Builder('20260112', '20260830')
+        b.service('weekday', '1111100', '20260810', '20270108')
+        b.station('EMBR', 'Embarcadero', 37.792762, -122.397037)
+        b.station('MONT', 'Montgomery', 37.789213, -122.401642)
+        b.route('1', 'Yellow-S')
+        b.run('1965218', '1', 'weekday', 1, 'Airport', ['EMBR', 'MONT'], 87600, [0, 60], suffix='S')
+        region = ctt_compile.REGIONS['sf']
+        feed = ctt_compile.Feed('bart', b.files(), options=region['feeds']['bart'])
+        raw, info = ctt_compile.compile_part('subway', [[feed]], day(20261222), region=region)
+        self.assertEqual(info['validThrough'], 20270108)
+        self.assertEqual(ctt.departures(ctt.read(raw), 'EMBR', 'Yellow-S', 1, 20261222), ['24:20:00'])
+
+    def test_bart_bundle_matches_source_trips_1965120_and_1965218(self):
+        bundle = pathlib.Path(__file__).resolve().parents[2] / 'shared/plan-data/timetable/sf-subway.ctt.z'
+        view = ctt.read(ctt.inflate(bundle.read_bytes()))
+        self.assertEqual(view['plannedThrough'], 0)
+        self.assertIn({'name': 'Yellow-S', 'color': 'FFFF33', 'mode': 1}, view['routes'])
+        for time in ('05:32:00', '24:20:00'):
+            self.assertEqual(ctt.departures(view, 'EMBR', 'Yellow-S', 1, 20261222, time, time), [time])
+
+    @mock.patch.dict('os.environ', {'SITE': 'https://example.org'})
+    def test_one_failed_region_keeps_its_parts_while_the_other_updates(self):
+        def write(folder, generation):
+            (folder / 'parts').mkdir(parents=True)
+            (folder / 'manifest.json').write_text(generation)
+            (folder / 'parts' / generation).write_text('data')
+            return folder
+
+        def rebuild(key, region, scratch, previous, assets):
+            out = write(scratch / 'new', 'new')
+            if key == failed:
+                raise ValueError('invalid archive')
+            return out
+
+        for failed in ('nyc', 'sf'):
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.object(daily, 'rebuild', rebuild), \
+                    mock.patch.object(daily, 'restore', lambda url, folder: write(folder, 'old')):
+                site = pathlib.Path(tmp)
+                for key, path in [('nyc', 'v1/timetable'), ('sf', 'sf/v1/timetable')]:
+                    daily.stage(key, ctt_compile.REGIONS[key], site, [])
+                    self.assertEqual((site / path / 'manifest.json').read_text(), 'old' if key == failed else 'new')
+                    self.assertTrue((site / path / 'parts/old').exists())
+                    self.assertEqual((site / path / 'parts/new').exists(), key != failed)
+
+
 class RealSliceTests(unittest.TestCase):
     """Worked examples on the committed
     slices of the 17 December 2026 feeds."""
@@ -499,6 +568,12 @@ class RealSliceTests(unittest.TestCase):
         self.assertEqual(self.bus['plannedThrough'], 0)
         self.assertEqual((self.bus['validFrom'], self.bus['validThrough']), (20261217, 20270102))
         self.assertEqual((self.subway['validFrom'], self.subway['validThrough']), (20261217, 20270515))
+
+    def test_b46_sunday_runs_on_both_holidays(self):
+        # Brooklyn stop_times.txt, FB_D6-Sunday at Utica. Both Fridays are exceptions.
+        for date in (20261225, 20270101):
+            self.assertEqual(ctt.departures(self.bus, '307026', 'B46', 1, date, '06:00:00', '06:30:00'),
+                             ['06:07:00', '06:25:00'])
 
     def test_e4_b46_variants_share_utica_and_the_next_three_stops(self):
         run = ['307026', '307027', '308799', '306479']

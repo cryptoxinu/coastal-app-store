@@ -678,6 +678,18 @@ final class TripGuideTests: XCTestCase {
 
     // MARK: Live refresh
 
+    func testSwitchFromSkatingUsesTheTrainRegionsLiveTimes() {
+        let skate = TripOption(id: "skate", kind: .skate, draft: Itinerary(steps: [
+            .move(TransitMove(from: origin, to: park, toward: "", miles: 2, minutes: 0))
+        ], extraFares: 0))
+        let train = mixed()
+        let source = RegionalTransit { rides in rides.isEmpty ? nil : SampleLiveTimes() }
+        let trip = guide(skate, rides: FakeRides(), alternatives: [train], source: source)
+        XCTAssertFalse(trip.refreshes)
+        trip.choose(train)
+        XCTAssertTrue(trip.refreshes)
+    }
+
     func testRefreshBacksOffWhenTimesDontArrive() async {
         let rides = FakeRides()
         let offline = guide(rides: rides)
@@ -746,7 +758,8 @@ final class TripGuideTests: XCTestCase {
             .move(TransitMove(from: origin, to: bedford, toward: "Bedford Av", miles: 0.4, minutes: 0, station: 2)), .ride(ride), .move(out)
         ], extraFares: 0))
         let legs = TripLeg.build(option, destination: "Bryant Park")
-        XCTAssertEqual(legs.map(\.title), ["Skate to Bedford Av", "Board the L toward 8 Av at Bedford Av", "Exit by the stairs, northeast side"])
+        XCTAssertEqual(legs.map(\.title), ["Skate to Bedford Av", "Board the L toward 8 Av at Bedford Av", "Skate to Bryant Park"])
+        XCTAssertEqual(legs[2].exit, "Exit by the stairs, northeast side")
         XCTAssertEqual(legs[1].getOff, "Get off at 14 St–Union Sq · 3 stops", "Three stops from four calls, not the 200-point line")
         XCTAssertNil(legs[0].getOff)
 
@@ -1867,7 +1880,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(TripTiming.leaveText(leave, for: plan.board.departures.first, now: now),
                        "Leave by \(leave.formatted(date: .omitted, time: .shortened)) (scheduled)")
         XCTAssertEqual(TripDepartureLine.text(plan, now: now),
-                       "Leave by \(leave.formatted(date: .omitted, time: .shortened)) (scheduled). \(clockTime(12)) · scheduled")
+                       "Leave by \(leave.formatted(date: .omitted, time: .shortened)). Board at \(clockTime(12))")
 
         // The scheduled time passes with the rider still short of the station.
         time = now + 900
@@ -1941,7 +1954,11 @@ final class TripGuideTests: XCTestCase {
         saved.removeValue(forKey: "trips")
         let decoded = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: saved))
         XCTAssertNil(decoded.trips)
-        XCTAssertEqual(decoded.rides.first?.tripID, ride.tripID)
+        XCTAssertNil(saved["rides"])
+        XCTAssertTrue(decoded.rides.isEmpty)
+        let history = try JSONEncoder().encode(prefs.rides)
+        let restored = try JSONDecoder().decode([Ride].self, from: history)
+        XCTAssertEqual(restored.first?.tripID, ride.tripID)
     }
 
     func testRidesGroupIntoTrips() throws {

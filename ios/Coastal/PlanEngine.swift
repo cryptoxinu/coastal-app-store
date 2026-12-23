@@ -247,6 +247,9 @@ struct TripContext: Equatable, Sendable {
 
 /// Compares options in minutes. Every penalty is a project choice.
 enum TripScore {
+    /// In rain, favor short connections over boarding a train with a long skate at either end.
+    static let shortSkate = 3.0
+
     /// What an option's cost is made of, so the card can say why it lost.
     enum Cause: Hashable, Sendable {
         case ice, rain(Date), wet, batteryShort, batteryTight, busyRoads, dark, rough, changes, service(String)
@@ -299,7 +302,7 @@ enum TripScore {
             if option.battery?.oneWay.reach == .ok, option.battery?.roundTrip.reach == .short { verdict.add(.batteryTight, 3) }
             switch context.weather?.road {
             case .ice: return Verdict(blocker: .ice)
-            case .rain(let date): verdict.add(.rain(date), 10 + skating * 2)
+            case .rain(let date): verdict.add(.rain(date), (skating > shortSkate ? 20 : 10) + skating * 2)
             case .wet: verdict.add(.wet, 4 + skating * 0.5)
             default: break
             }
@@ -482,7 +485,14 @@ enum TripScore {
         case .rain(let date): return "Rain \(RideWeather.when(date, now: now)). " + recommended
         case .ice: return "Icy streets. " + recommended
         case .wet: return "Wet streets. " + recommended
-        case .batteryShort, .batteryTight: return "Battery is tight. " + recommended
+        case .batteryShort, .batteryTight:
+            let advice = best.rides.first.map { "Take the \($0.line)." } ?? recommended
+            if fastest.kind == .skate {
+                if cause == .batteryShort { return "Not enough battery to skate all the way. " + advice }
+                if fastest.battery?.oneWay.reach == .ok { return "Skating both ways would run below reserve. " + advice }
+                return "Skating all the way would be tight on battery. " + advice
+            }
+            return "The faster way is tight on battery. " + advice
         case .busyRoads, .dark: return "Calmer streets for \(extra) more min."
         case .rough: return "Smoother streets for \(extra) more min."
         case .changes: return "Fewer changes for \(extra) more min."
@@ -526,7 +536,8 @@ enum TripScore {
             // Coastal's own ways only: Apple's time is shown beside Coastal's transit, never argued with.
             if let other = options.filter({ $0.kind != .skate && $0.kind != .apple && $0.running }).min(by: { $0.minutes < $1.minutes }),
                other.minutes - best.minutes >= 2 {
-                return "\(Int(other.minutes - best.minutes)) min faster than transit."
+                let mode = other.kind == .walk ? "walking" : "transit"
+                return "\(Int(other.minutes - best.minutes)) min faster than \(mode)."
             }
             guard (best.quality?.lanes ?? 0) >= 0.5 else { return "Best balance of time and effort." }
             return "\(Int((best.quality?.lanes ?? 0) * 100))% bike lanes."

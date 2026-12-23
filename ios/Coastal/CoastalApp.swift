@@ -1,12 +1,5 @@
 import SwiftUI
 
-extension Color {
-    static let ember = Color(red: 1, green: 0.404, blue: 0.114)
-    static let road = Color(red: 0.048, green: 0.05, blue: 0.06)
-    static let surface = Color(white: 0.108)
-    static let quiet = Color(white: 0.7)
-}
-
 @main
 struct CoastalApp: App {
     @State private var session: BoardSession
@@ -100,12 +93,26 @@ struct CoastalApp: App {
 
     var body: some Scene {
         WindowGroup {
-            updatingWatch(tabs)
+            updatingWatch(reviewSize)
                 .task { launched() }
                 .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                    session.retryRideStorage()
+                }
                 .onOpenURL(perform: open)
                 .sessionAlerts(session)
         }
+    }
+
+    // Exercise the smallest supported screen size on the shared CI simulator.
+    @ViewBuilder private var reviewSize: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-compact-board") {
+            tabs.frame(width: 375, height: 667).clipped()
+        } else { tabs }
+        #else
+        tabs
+        #endif
     }
 
     // The screen is built in pieces because older Xcode versions give up on one long chain.
@@ -117,7 +124,7 @@ struct CoastalApp: App {
                 .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
             NavigationStack { PlanView(session: session, model: plan) }
                 .tabItem { Label("Plan", systemImage: "map") }.tag(3)
-            NavigationStack { Garage(session: session) }
+            NavigationStack { Garage(session: session) { tab = 0 } }
                 .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
         }
         .preferredColorScheme(.dark)
@@ -143,6 +150,9 @@ struct CoastalApp: App {
             .onChange(of: session.needsClock) { publishWatch() }
             .onChange(of: session.prefs.watchLayout) { publishWatch() }
             .onChange(of: session.prefs.setup) { publishWatch() }
+            .onChange(of: session.prefs.activeSetup) { publishWatch() }
+            .onChange(of: session.prefs.profile.look) { publishWatch() }
+            .onChange(of: session.prefs.profile.underneath) { publishWatch() }
             .onChange(of: session.prefs.metric) { publishWatch() }
             // Offline edits reach the widget too: a deleted ride, the reserve or the board's title.
             .onChange(of: session.prefs.rides.map(\.id)) {
@@ -192,6 +202,10 @@ struct CoastalApp: App {
            let model = Int(args[flag + 1]).flatMap(BoardModel.init(rawValue:)) {
             session.preview(model: model)
         } else if args.contains("-demo") { session.preview() }
+        if session.demo, args.contains("-fresh-demo") { session.prefs.rides = [] }
+        if session.demo, args.contains("-long-board-name") {
+            session.prefs.profile.name = "The early morning waterfront run"
+        }
         if args.contains("-garage") { tab = 2 }
         if args.contains("-rides") { tab = 1 }
         if args.contains("-plan") { tab = 3 }
@@ -252,11 +266,11 @@ extension View {
 
     func panel() -> some View {
         self.padding(16).background(Color.surface, in: RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.055)))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.line))
     }
 
     func primaryAction() -> some View {
-        self.font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 56)
+        self.font(.headline).foregroundStyle(Color.onEmber).frame(maxWidth: .infinity, minHeight: 56)
             .background(Color.ember, in: RoundedRectangle(cornerRadius: 18))
     }
 
@@ -265,33 +279,14 @@ extension View {
     }
 }
 
-struct Brand: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            Canvas { context, size in
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                var path = Path()
-                for r in [0.42, 0.225] {
-                    path.move(to: CGPoint(x: center.x + size.width * r * 0.7071, y: center.y + size.width * r * 0.7071))
-                    path.addArc(center: center, radius: size.width * r, startAngle: .degrees(45),
-                                endAngle: .degrees(315), clockwise: false)
-                }
-                path.move(to: center)
-                path.addLine(to: CGPoint(x: size.width * 0.97, y: center.y))
-                context.stroke(path, with: .color(.ember), style: StrokeStyle(lineWidth: 3.1, lineCap: .round))
-            }.frame(width: 25, height: 25)
-            Text("COASTAL").font(.system(size: 18, weight: .black, design: .rounded)).italic().tracking(2)
-        }.accessibilityElement(children: .combine)
-    }
-}
-
 struct Deck: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let setup: Setup
+    let prefs: Preferences
     @State private var underside: Bool
 
-    init(setup: Setup, startUnderneath: Bool = false) {
-        self.setup = setup
+    init(prefs: Preferences) {
+        self.prefs = prefs
+        let startUnderneath = prefs.profile.underneath
         #if DEBUG
         _underside = State(initialValue: startUnderneath || ProcessInfo.processInfo.arguments.contains("-underside"))
         #else
@@ -301,20 +296,22 @@ struct Deck: View {
 
     var body: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { underside.toggle() }
+            withAnimation(.easeInOut(duration: 0.3)) { underside.toggle() }
         } label: {
-            BoardArtwork(setup: setup, underside: underside)
+            BoardArtwork(setup: prefs.setup, underside: underside, look: prefs.profile.look, color: prefs.activeSetup?.color ?? .charcoal)
+                .rotation3DEffect(.degrees(underside && !reduceMotion ? 180 : 0), axis: (0, 1, 0))
                 .id(underside).transition(.opacity)
-                .shadow(color: .black.opacity(0.65), radius: 12, y: 13)
+                .rotation3DEffect(.degrees(underside && !reduceMotion ? 180 : 0), axis: (0, 1, 0))
+                .shadow(color: Color.shadowInk.opacity(0.65), radius: 12, y: 13)
                 .background(Ellipse().fill(Color.ember.opacity(0.18)).padding(20).blur(radius: 42))
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.caption.bold()).frame(width: 34, height: 34)
-                        .background(.white.opacity(0.09), in: Capsule())
+                        .font(.caption.bold()).frame(width: 44, height: 44)
+                        .background(Color.raised, in: Capsule())
                 }.contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue("\(underside ? "Underside" : "Top"), \(setup.title)")
+        .accessibilityValue("\(underside ? "Underside" : "Top"), \(prefs.setupTitle)")
         .accessibilityLabel("Flip board")
     }
 }

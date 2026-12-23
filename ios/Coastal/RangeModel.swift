@@ -176,7 +176,7 @@ struct RangeModel: TripEnergy, Equatable {
     init(history: [Ride], trips passive: [CalibrationTrip] = [], source: String, setup: Setup, modes: Int,
          current: Int? = nil, capacity: UInt32? = nil, model: BoardModel? = nil, pack: Int? = nil,
          chosen: ChosenRange? = nil, now: Date? = nil) {
-        let speeds = setup.model.topMPH
+        let speeds = setup.model?.topMPH ?? BoardModel.sharedTopMPH
         topMPH = speeds
         let count = min(max(0, modes), speeds.count)
         let known = Boosted.ratio(capacity: capacity, model: model, pack: pack)
@@ -248,7 +248,7 @@ struct RangeModel: TripEnergy, Equatable {
         var kind = Kind.ride
         var date = Date.distantPast
         var mode = 0
-        var setup = Setup()
+        var setup = Setup(model: nil)
         /// Points spent between 30 and 60%, and below 30%.
         var midPoints = 0.0
         var lowPoints = 0.0
@@ -615,7 +615,7 @@ struct SkatePace: Equatable, Sendable {
 
     init(history: [Ride], source: String, setup: Setup) {
         factor = setup.factor
-        topMPH = setup.model.topMPH
+        topMPH = setup.model?.topMPH ?? BoardModel.sharedTopMPH
         let measured: [Ride] = history.map { $0.measured(for: setup) }
         let logs = measured.filter {
             $0.source == source && $0.setup == setup && $0.clean && !$0.interrupted && $0.segments == nil && $0.miles >= 0.5
@@ -664,6 +664,7 @@ extension BoardSession {
     /// The home screen's range: live, or from the last reading while the board is away, so the number
     /// doesn't vanish between connections. Nil while connected until battery and mode are read.
     var shownRange: (estimate: RangeEstimate, live: Bool)? {
+        guard prefs.shownModel != nil, !boardChanged else { return nil }
         if let live = rangeEstimate { return (live, true) }
         guard !connected, let charge = lastReading?.battery, let mode = lastMode, modeSlots?.contains(mode) ?? true,
               let away = rangeModel.range(mode: mode, charge: charge, reserve: prefs.reserve) else { return nil }

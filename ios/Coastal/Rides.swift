@@ -8,32 +8,34 @@ struct Parts: Codable, Hashable, Sendable {
 
 /// What turns odometer ticks and board speed into distance: the model's stock parts or the rider's own,
 /// and a fine adjustment from GPS or a measured course.
-struct Setup: Equatable {
-    var model = BoardModel.miniX
+struct Setup: Codable, Equatable, Sendable {
+    let model: BoardModel?
     /// Nil for the model's stock wheels and pulley.
     var parts: Parts?
     var calibration = 1.0
+    var id: UUID?
 
     var stock: Bool { parts == nil }
-    var diameter: Int { parts?.mm ?? model.wheelMM }
-    var teeth: Int { parts?.teeth ?? model.pulleyTeeth }
-    var detail: String { "\(diameter) mm · \(teeth)T" }
+    var diameter: Int { parts?.mm ?? model?.wheelMM ?? 0 }
+    var teeth: Int { parts?.teeth ?? model?.pulleyTeeth ?? 0 }
+    var detail: String { stock && model == nil ? "Model unknown" : "\(diameter) mm · \(teeth)T" }
     /// For rides and labels without the rider's name for the parts.
     var title: String { stock ? "Stock · " + detail : detail }
     var valid: Bool {
-        (40...100).contains(teeth) && (60...130).contains(diameter) && (0.6...1.5).contains(calibration)
+        model != nil && (40...100).contains(teeth) && (60...130).contains(diameter) && (0.6...1.5).contains(calibration)
     }
     /// Distance and speed against the model's stock parts: exactly 1 on stock.
     var factor: Double {
-        Double(diameter) / Double(model.wheelMM) * Double(model.pulleyTeeth) / Double(teeth) * calibration
+        guard let model else { return 1 }
+        return Double(diameter) / Double(model.wheelMM) * Double(model.pulleyTeeth) / Double(teeth) * calibration
     }
-    func miles(ticks: Double) -> Double { ticks * model.milesPerTick * factor }
-    func ticks(miles: Double) -> Double { miles / model.milesPerTick / factor }
+    func miles(ticks: Double) -> Double { ticks * (model?.milesPerTick ?? .nan) * factor }
+    func ticks(miles: Double) -> Double { miles / (model?.milesPerTick ?? .nan) / factor }
 
-    /// Saved adjustments and first estimates belong to this key. Stock depends on the model.
-    /// Custom parts cover the same ground whatever model is shown, so they share one key.
-    var key: String { parts.map { "\($0.mm)mm-\($0.teeth)T" } ?? "stock-\(model.rawValue)" }
-    func sameParts(as other: Setup) -> Bool { key == other.key }
+    var key: String { id?.uuidString ?? model.map { "stock-\($0.rawValue)" } ?? "stock" }
+    func sameParts(as other: Setup) -> Bool {
+        id == other.id && parts == other.parts && diameter == other.diameter && teeth == other.teeth
+    }
 
     func calibrated(referenceMiles: Double, measuredMiles: Double) -> Setup? {
         guard measuredMiles >= 1, referenceMiles > 0 else { return nil }
@@ -57,6 +59,8 @@ struct Ride: Codable, Identifiable, Equatable {
     var start: Date
     var end: Date
     var setup: Setup
+    var setupName: String?
+    var setupTitle: String { setupName.map { $0 + " · " + setup.detail } ?? setup.title }
     var source: String
     var mode: Int?
     var startTicks: UInt32
@@ -101,7 +105,7 @@ struct Ride: Codable, Identifiable, Equatable {
 
     init?(board: Snapshot, source: String, setup: Setup, at time: Date) {
         guard let battery = board.byte(.battery), let counter = board.ticks,
-              board.model != nil, board.byte(.charging) == 0 else { return nil }
+              setup.valid, board.model != nil, board.byte(.charging) == 0 else { return nil }
         start = time
         end = time
         self.source = source
@@ -174,172 +178,41 @@ extension Ride {
     }
 }
 
-struct DashboardOptions: Codable, Equatable {
-    enum Distance: String, Codable, CaseIterable {
-        case odometer, trip, recorded
-
-        var label: String {
-            switch self {
-            case .odometer: "Odometer"
-            case .trip: "Trip meter"
-            case .recorded: "Saved rides"
-            }
-        }
-    }
-
-    var title = ""
-    var underneath = false
-    var distance = Distance.odometer
-
-    /// The rider's name for the board, else the model's.
-    func displayTitle(model: BoardModel?) -> String {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? model?.name ?? "Boosted board" : String(name.prefix(32))
-    }
-}
-
 struct Preferences: Codable {
     var watchDashboard: WatchDashboard?
-    var dashboard: DashboardOptions?
-    var appearance: DashboardOptions {
-        get { dashboard ?? DashboardOptions() }
-        set { dashboard = newValue }
-    }
+    var profiles: [BoardProfile] = []
+    var selected = UUID()
+    var setups: [WheelSetup] = []
     var mileage: [String: Mileage]?
     var controllerRecords: [String: ControllerRecord] = [:]
     var remoteCheck: RemoteCheck?
-    /// The model the controller last reported. Nil before any board connects.
-    var board: BoardModel?
-    /// The rider's pick when the controller reports another model. Nil is Automatic. It changes the stock
-    /// parts and range Coastal assumes, never what Coastal sends to the board.
-    var boardOverride: BoardModel?
-    /// The rider's own wheels and pulley. Nil is stock for the shown model.
-    var parts: Parts?
-    /// The rider's name for their parts, such as "My 90s".
-    var partsName: String?
-    /// The distance calibration per parts while no board is saved. Before F6 it was the one calibration every board
-    /// shared: `scopeTuning(to:)` copies it to each saved board once and leaves it, so an older build still reads it.
-    var tuning: [String: Double] = [:]
-    /// Each board's distance calibration per parts, under its record key. Nil until a board has one or
-    /// `scopeTuning(to:)` has run, so settings saved before F6 are moved once.
-    var boardTuning: [String: [String: Double]]?
-    /// The board whose calibration `setup` reads and changes: BoardSession's record key, nil when no board is saved.
-    /// BoardSession sets it again at every launch, so a stale saved value is never read. Display math only: nothing
-    /// here is ever sent to a board.
-    var tuningBoard: String?
-    var baselines: [String: Double] = [:]
-    /// Saved by earlier versions, when setups named a wheel preset. Read once by `migrateSetup()`, then nil.
-    var wheel: String?
-    var customMM: Int?
-    var pulleys: LegacyPulleys?
-    /// The ride mode each hand-set starting range describes. Nil in settings saved before it was kept.
-    var baselineModes: [String: Int]?
-
-    var shownModel: BoardModel? { boardOverride ?? board }
-    var boardName: String { appearance.displayTitle(model: shownModel) }
-    /// Before any board is detected, stock means a Mini X. Setting it keeps the shown model.
-    var setup: Setup {
-        get {
-            var result = Setup(model: shownModel ?? .miniX, parts: parts)
-            let calibration = if let tuningBoard { boardTuning?[tuningBoard]?[result.key] } else { tuning[result.key] }
-            result.calibration = calibration ?? 1
-            return result
-        }
-        set {
-            parts = newValue.parts
-            let key = Setup(model: shownModel ?? .miniX, parts: parts).key
-            guard let tuningBoard else {
-                tuning[key] = newValue.calibration
-                // New adjustments made without a board must never be migrated to another board.
-                if boardTuning == nil { boardTuning = [:] }
-                return
-            }
-            var boards = boardTuning ?? [:]
-            boards[tuningBoard, default: [:]][key] = newValue.calibration
-            boardTuning = boards
-        }
-    }
-    /// The parts with the rider's name, if any.
-    var setupTitle: String {
-        guard parts != nil, let name = partsName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
-            return setup.title
-        }
-        return name + " · " + setup.detail
-    }
     var reserveAlerts: Bool?
-    var reserve = 15
-    var metric = false
+    var metric = Locale.current.measurementSystem == .metric
     var useGPS = false
-    /// Nil means on: routes are saved on this iPhone unless the rider turns it off.
     var saveRoutes: Bool?
     var calibrationHistory: [CalibrationChange]?
-    /// GPS suggestions only used rides after this date, for every board. Kept for settings saved before
-    /// `calibrationDismissals`: it still holds for a board without its own date.
-    var calibrationDismissed: Date?
-    /// Per board, GPS suggestions only use rides after the rider's last Dismiss or Apply.
     var calibrationDismissals: [String: Date]?
     var keepRoutes: Bool {
         get { saveRoutes ?? true }
         set { saveRoutes = newValue }
     }
-    var rides: [Ride] = []
-    /// Trips started from Plan, newest first. Optional so older saved settings still decode.
+
+    // Ride history lives in its own protected file. Only a mutation of the array dirties it.
+    var rides: [Ride] = [] { didSet { rideRevision = UUID() } }
+    private(set) var rideRevision = UUID()
     var trips: [TripRecord]?
-    /// Passive range calibration. Nil in Preferences saved before it existed.
     var calibration: PassiveCalibration?
     var balanceNotes: [BalanceNote] = []
-    /// True while settings saved before F6 hold a shared calibration or Undo that no board has its own copy of yet.
-    var needsTuningScope: Bool {
-        boardTuning == nil && (!tuning.isEmpty || (calibrationHistory ?? []).contains { $0.board == nil })
+
+    private enum CodingKeys: String, CodingKey {
+        case watchDashboard, profiles, selected, setups, mileage, controllerRecords, remoteCheck
+        case reserveAlerts, metric, useGPS, saveRoutes, calibrationHistory, calibrationDismissals
+        case trips, calibration, balanceNotes
     }
 
-    /// Boards this phone still keeps something for: a controller record, an odometer reading, passive trips or a GPS
-    /// suggestion date. A two-mode board never gets a controller record, so the record alone would miss it.
-    var rememberedBoards: Set<String> {
-        Set(controllerRecords.keys).union((mileage ?? [:]).keys).union((calibration?.chains ?? [:]).keys)
-            .union((calibrationDismissals ?? [:]).keys).subtracting(["demo"])
-    }
-
-    /// Settings saved before F6 kept one calibration per parts for every board. Each board in `boards` gets its own
-    /// copy, with its own Undo, so no shown number changes; a board saved later starts at 1.0. Runs once.
-    mutating func scopeTuning(to boards: Set<String>) {
-        guard boardTuning == nil else { return }
-        boardTuning = tuning.isEmpty ? [:] : Dictionary(uniqueKeysWithValues: boards.map { ($0, tuning) })
-        calibrationHistory = calibrationHistory?.flatMap { change in
-            change.board == nil ? [change] + boards.sorted().map { change.on($0) } : [change]
-        }
-    }
-
-    /// Forget board: its calibration and Undo go with it.
-    mutating func forgetTuning(_ board: String) {
-        boardTuning?[board] = nil
-        calibrationHistory?.removeAll { $0.board == board }
-    }
-
-    /// Public setups saved before mode tracking keep their hand-set range in Expert.
-    /// Legacy preset defaults were already removed by migrateSetup.
-    var chosenRange: ChosenRange? {
-        let key = setup.key
-        guard let miles = baselines[key] else { return nil }
-        return ChosenRange(miles: miles, mode: baselineModes?[key] ?? 2)
-    }
-    /// Kept inside what `valid` accepts, so no stepper value can make the garage fail its check.
-    mutating func choose(_ range: ChosenRange?) {
-        let key = setup.key
-        baselines[key] = range.map { min(Self.chosenMiles.upperBound, max(Self.chosenMiles.lowerBound, $0.miles)) }
-        var modes = baselineModes ?? [:]
-        modes[key] = range.map { min(Self.chosenModes.upperBound, max(Self.chosenModes.lowerBound, $0.mode)) }
-        baselineModes = modes
-    }
     static let chosenMiles = 1.0...25.0
     static let chosenModes = 0...4
 
-    /// Brings saved hand-set ranges inside what `valid` accepts, as `choose` does. Garages saved before `choose`
-    /// clamped could hold a value outside the stepper and failed the check. A value that isn't a number is dropped.
-    mutating func clampChosenRanges() {
-        baselines = baselines.compactMapValues { $0.isFinite ? min(Self.chosenMiles.upperBound, max(Self.chosenMiles.lowerBound, $0)) : nil }
-        baselineModes = baselineModes?.mapValues { min(Self.chosenModes.upperBound, max(Self.chosenModes.lowerBound, $0)) }
-    }
     var unit: String { metric ? "km" : "mi" }
     var speedUnit: String { metric ? "km/h" : "mph" }
     var conversion: Double { metric ? 1.609344 : 1 }
@@ -364,18 +237,4 @@ struct BalanceNote: Identifiable, Codable {
     let date: Date
     let millivolts: Int
     let source: String
-}
-
-extension Preferences {
-    var valid: Bool {
-        setup.valid && (0...50).contains(reserve)
-            && tuning.values.allSatisfy { (0.6...1.5).contains($0) }
-            && (boardTuning ?? [:]).values.allSatisfy { $0.values.allSatisfy { (0.6...1.5).contains($0) } }
-            && baselines.values.allSatisfy { Self.chosenMiles.contains($0) }
-            && (baselineModes ?? [:]).values.allSatisfy { Self.chosenModes.contains($0) }
-            && rides.allSatisfy {
-                $0.startTicks <= $0.ticks && $0.setup.valid && (0...100).contains($0.initial)
-                    && (0...100).contains($0.remaining) && $0.setup.factor.isFinite
-            }
-    }
 }

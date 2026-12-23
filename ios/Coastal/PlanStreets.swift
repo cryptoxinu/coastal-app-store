@@ -1,6 +1,8 @@
 import Compression
 import Foundation
 
+typealias StreetBridge = (middle: Spot, deck: Double, reach: Double, level: (Spot, Spot)?)
+
 /// A coordinate that can cross actors.
 struct Spot: Hashable, Codable, Sendable {
     var lat: Double
@@ -379,21 +381,8 @@ struct Terrain: Sendable {
     private let columns, rows: Int
     private let cells: [UInt8]
 
-    /// Deck height is the published clearance. Ground data shows the water under the East River and Newtown Creek
-    /// spans, and reach is half the total length: Brooklyn, Manhattan, Williamsburg, Queensboro, Pulaski, Kosciuszko.
-    /// The George Washington's deck runs level from bluff to bluff along `level`, its ends 1 km either side of
-    /// midspan. Only the stretch of route that stays on that line is on the deck: the Hudson River Greenway
-    /// passes under it at the water's edge. The line is the centre of the bridge's roadways in the bundled NYC data
-    /// (PlanStreets.json `busy`, NYC DOT truck routes): a least-squares fit through the twelve span pieces between
-    /// the Manhattan approach and the state line, which sit 7–10 m either side of it, bearing 284.7°. The NYC data
-    /// stops at the state line, so the New Jersey half is the same line continued. The bike path in the same data
-    /// runs 16 m north of it.
-    private static let bridges: [(middle: Spot, deck: Double, reach: Double, level: (Spot, Spot)?)] = [
-        (Spot(lat: 40.7064, lon: -73.9971), 39, 917, nil), (Spot(lat: 40.7037, lon: -73.9881), 41, 1045, nil),
-        (Spot(lat: 40.7148, lon: -73.9759), 41, 1114, nil), (Spot(lat: 40.7557, lon: -73.9515), 40, 1135, nil),
-        (Spot(lat: 40.7392, lon: -73.9525), 12, 430, nil), (Spot(lat: 40.7277, lon: -73.9291), 27, 918, nil),
-        (Spot(lat: 40.8517, lon: -73.9527), 65, 1000, (Spot(lat: 40.84940, lon: -73.94121), Spot(lat: 40.85395, lon: -73.96419)))
-    ]
+    private let bridges: [StreetBridge]
+
     /// How far a route point may sit from a level deck's centre line and still be on it: half the deck, the walkway
     /// and a sampling step's slack.
     private static let deckWidth = 50.0
@@ -401,7 +390,8 @@ struct Terrain: Sendable {
     /// (a jog in the route's geometry) doesn't drop the rest of the crossing to the river.
     private static let offDeckPoints = 2
 
-    init?(data: Data) {
+    init?(data: Data, bridges: [StreetBridge]) {
+        self.bridges = bridges
         guard let file = try? JSONDecoder().decode(File.self, from: data),
               let packed = Data(base64Encoded: file.deflate) else { return nil }
         let size = file.columns * file.rows
@@ -445,7 +435,7 @@ struct Terrain: Sendable {
         let points = Spot.sample(path, every: 60)
         var heights = points.map(elevation)
         var known = heights.map { $0 != nil }
-        for bridge in Self.bridges {
+        for bridge in bridges {
             // Each pass within 200 m of midspan is one crossing, so a leg over the bridge and back has two.
             var crossings: [Int] = []
             var nearest: Int?

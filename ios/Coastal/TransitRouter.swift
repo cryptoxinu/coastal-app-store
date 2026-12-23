@@ -62,7 +62,9 @@ final class TransitNetwork: @unchecked Sendable {
     static let linkMPH = 3.0
     static let daysCached = 3
 
-    init(parts: [Timetable]) {
+    let calendar: Calendar
+    init(parts: [Timetable], calendar: Calendar = ServiceDay.calendar) {
+        self.calendar = calendar
         self.parts = parts
         var stops: [TransitStop] = [], stopPart: [Int32] = [], stopBase: [Int] = []
         var routeIndex: [String: Int] = [:], routes: [String] = []
@@ -309,11 +311,11 @@ struct TransitSearch {
     init(network: TransitNetwork, query: TransitQuery) {
         self.network = network
         self.query = query
-        let today = ServiceDay(containing: query.date)
-        let hour = ServiceDay.calendar.component(.hour, from: query.date)
+        let today = ServiceDay(containing: query.date, calendar: network.calendar)
+        let hour = network.calendar.component(.hour, from: query.date)
         days = [today.adding(-1), today] + (hour >= 20 ? [today.adding(1)] : [])
-        let origin = days[0].origin
-        shifts = days.map { Int32($0.origin.timeIntervalSince(origin).rounded()) }
+        let origin = days[0].origin(in: network.calendar)
+        shifts = days.map { Int32($0.origin(in: network.calendar).timeIntervalSince(origin).rounded()) }
         start = Int32(query.date.timeIntervalSince(origin).rounded())
         slices = days.map(network.slice)
         banned = Set(network.routes.indices.filter { query.banned.contains(TransitMap.name(network.routes[$0])) })
@@ -490,7 +492,7 @@ struct TransitSearch {
 
     /// The trip ending with `winner`, rebuilt from the labels.
     func itinerary(_ winner: Winner) -> Itinerary {
-        let origin = days[0].origin
+        let origin = days[0].origin(in: network.calendar)
         func date(_ time: Int32) -> Date { origin.addingTimeInterval(TimeInterval(time)) }
         func minutes(_ seconds: Int32) -> Double { Double(seconds) / 60 }
         let walking = !query.skating
@@ -546,7 +548,7 @@ struct TransitSearch {
 
     /// A ride on one run, from a board position to an alight position.
     func ride(pattern index: Int, trip: Int, day: Int, first: Int, last: Int, ready: Date?) -> TransitRide {
-        let origin = days[day].origin
+        let origin = days[day].origin(in: network.calendar)
         return Self.ride(network, pattern: index, trip: trip, day: days[day], origin: origin, first: first, last: last, ready: ready)
     }
 
@@ -613,7 +615,7 @@ extension TransitNetwork {
     /// pass can't be boarded or no exit follows it: the other pass's exit isn't this ride's.
     func positions(_ pattern: Int, trip: Int, day: ServiceDay, from: Int, to: Int, near: Date) -> (first: Int, last: Int)? {
         let info = patterns[pattern], part = parts[info.part]
-        let latest = near.timeIntervalSince(day.origin) + Self.busAhead
+        let latest = near.timeIntervalSince(day.origin(in: calendar)) + Self.busAhead
         let passes = (0..<info.stopCount).filter { Int(patternStops[info.firstStop + $0]) == from }
         guard let first = passes.last(where: { Double(part.departure(trip: trip, $0)) <= latest }) ?? passes.first,
               patternFlags[info.firstStop + first] & Timetable.pickupForbidden == 0 else { return nil }
@@ -625,14 +627,14 @@ extension TransitNetwork {
 
     /// The next scheduled runs of a route between two stops, leaving at or after `ready`, soonest first.
     func scheduled(route: String, from: Int, to: Int, after ready: Date, limit: Int) -> [Run] {
-        let today = ServiceDay(containing: ready)
+        let today = ServiceDay(containing: ready, calendar: calendar)
         var found: [Run] = []
         for index in patterns(ofRoute: route) {
             let pattern = Int(index)
             guard let (first, last) = positions(pattern, from: from, to: to) else { continue }
             let part = parts[patterns[pattern].part]
             for day in [today.adding(-1), today, today.adding(1)] {
-                let slice = slice(day), origin = day.origin
+                let slice = slice(day), origin = day.origin(in: calendar)
                 let target = Int(ready.timeIntervalSince(origin).rounded(.up))
                 var low = Int(slice.start[pattern]), high = Int(slice.start[pattern + 1])
                 let end = high
@@ -652,7 +654,7 @@ extension TransitNetwork {
 
     /// A run as a departure the rider can take, with its timetable calls.
     func departure(_ run: Run, source: TimeSource = .scheduled, fetched: Date? = nil) -> RideDeparture {
-        let ride = TransitSearch.ride(self, pattern: run.pattern, trip: run.trip, day: run.day, origin: run.day.origin,
+        let ride = TransitSearch.ride(self, pattern: run.pattern, trip: run.trip, day: run.day, origin: run.day.origin(in: calendar),
                                       first: run.first, last: run.last, ready: nil)
         return RideDeparture(departs: ride.calls[0].departs, arrives: ride.calls[ride.calls.count - 1].arrives, source: source,
                              route: ride.route, toward: ride.toward, run: ride.run, calls: ride.calls, fetched: fetched)

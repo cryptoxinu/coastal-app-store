@@ -220,11 +220,21 @@ struct WatchPacket: Codable, Equatable, Sendable {
 
     static let defaultReserve = 15
 
-    /// True after Forget board, so the Watch drops the old board's last readings. Older Watches ignore it.
+    /// True after forgetting or switching boards until the selection has readings. Older Watches ignore it.
     var noBoard: Bool?
     /// The recording ride's own Watch workout choice: false for a ride the guide started on a trip whose workouts are
     /// off, in every packet for that ride. Nil for a ride the rider started.
     var rideWorkout: Bool?
+    var chargingUntil: Date?
+
+    func isCharging(at time: Date) -> Bool {
+        connected && isRecent(at: time) && time < (chargingUntil ?? .distantPast)
+    }
+
+    /// Complication transfers and application context can arrive after a board switch.
+    func acceptsReadings(at date: Date) -> Bool {
+        noBoard != true || date > sentAt
+    }
 
     /// Sent recently enough to act on, whether or not the board is connected.
     func isRecent(at time: Date) -> Bool {
@@ -261,7 +271,7 @@ struct WatchPacket: Codable, Equatable, Sendable {
 
 #if os(iOS)
 extension Setup {
-    var watchLabel: String { "\(diameter) mm · \(teeth)T" }
+    var watchLabel: String { detail }
 }
 
 extension Preferences {
@@ -290,7 +300,7 @@ extension BoardSession {
     }
 
     func correctedSpeed(at time: Date) -> Double? {
-        guard ridingSetup.valid else { return nil }
+        guard !boardChanged, ridingSetup.valid else { return nil }
         if !demo {
             guard let date = board.dates[.speed], (0..<3).contains(time.timeIntervalSince(date)) else { return nil }
         }
@@ -323,11 +333,12 @@ extension BoardSession {
         }
         let location = online && active != nil && prefs.useGPS ? gps.liveSpeed(at: now) : nil
         return WatchPacket(sentAt: now, connected: online, recording: online && active != nil,
-                           dashboard: layout, setup: ridingSetup.watchLabel, readings: readings,
+                           dashboard: layout, setup: active?.setupName ?? prefs.activeSetup?.name ?? ridingSetup.watchLabel, readings: readings,
                            gpsSpeed: location.map(prefs.locationReading), gpsAccuracy: location.map(prefs.uncertainty),
                            gpsHint: online ? gpsHint : nil, rideStart: active?.start,
                            rideNotice: watchRideNotice(at: now), reserve: prefs.reserve,
-                           noBoard: savedID == nil && !demo ? true : nil)
+                           noBoard: !demo && (savedID == nil || (!online && lastReading == nil)) ? true : nil,
+                           chargingUntil: online && board.isCharging == true ? board.dates[.charging]?.addingTimeInterval(25) : nil)
     }
 }
 #endif

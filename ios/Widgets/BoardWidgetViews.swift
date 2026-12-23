@@ -1,18 +1,10 @@
 import SwiftUI
 import WidgetKit
 
-// Same values as the app's palette in CoastalApp.swift.
-extension Color {
-    static let ember = Color(red: 1, green: 0.404, blue: 0.114)
-    static let flare = Color(red: 1, green: 0.62, blue: 0.25)
-    static let road = Color(red: 0.048, green: 0.05, blue: 0.06)
-    static let quiet = Color(white: 0.7)
-}
-
 struct WidgetBackdrop: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.12, green: 0.115, blue: 0.125), .road], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Color.surface, .road], startPoint: .top, endPoint: .bottom)
             GeometryReader { space in
                 RadialGradient(colors: [.ember.opacity(0.34), .clear], center: UnitPoint(x: 0.1, y: 1.1),
                                startRadius: 0, endRadius: max(space.size.width, space.size.height) * 0.85)
@@ -57,7 +49,7 @@ struct BoardWidgetView: View {
                 StatusLine(entry: entry)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
     }
@@ -82,7 +74,7 @@ struct BoardWidgetView: View {
         VStack(alignment: .trailing, spacing: -2) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 if snapshot.isCharging(at: entry.date) {
-                    Image(systemName: "bolt.fill").font(.title3).foregroundStyle(Color.mint)
+                    Image(systemName: "bolt.fill").font(.title3).foregroundStyle(Color.charge)
                 }
                 Text(snapshot.battery.map { String($0.value) } ?? "—")
                     .font(.system(size: 42, weight: .heavy, design: .rounded)).monospacedDigit()
@@ -110,7 +102,7 @@ struct BoardWidgetView: View {
         HStack(spacing: 0) {
             ForEach(Array(entry.tiles.enumerated()), id: \.offset) { index, metric in
                 if index > 0 {
-                    Rectangle().fill(.white.opacity(0.13)).frame(width: 1, height: 24)
+                    Rectangle().fill(Color.ink.opacity(0.13)).frame(width: 1, height: 24)
                 }
                 Tile(metric: metric, snapshot: snapshot, dim: old)
             }
@@ -121,13 +113,13 @@ struct BoardWidgetView: View {
         VStack(spacing: 9) {
             HStack(alignment: .top, spacing: 6) {
                 header.frame(maxWidth: 132, alignment: .leading).layoutPriority(1)
-                BoardArt(model: snapshot.art).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, -7)
+                BoardArt(snapshot: snapshot).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, -7)
                 charge
             }
             BatteryBar(entry: entry)
             tiles
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 
     private var large: some View {
@@ -137,16 +129,16 @@ struct BoardWidgetView: View {
                 Spacer(minLength: 8)
                 charge
             }
-            BoardArt(model: snapshot.art).frame(maxWidth: .infinity, maxHeight: 138).frame(maxHeight: .infinity)
+            BoardArt(snapshot: snapshot).frame(maxWidth: .infinity, maxHeight: 138).frame(maxHeight: .infinity)
                 .padding(.top, -20).padding(.trailing, 56)
             BatteryBar(entry: entry)
             tiles
             if entry.history {
-                Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
+                Rectangle().fill(Color.ink.opacity(0.1)).frame(height: 1)
                 Link(destination: CoastalRoute.rides.url) { RideHistory(snapshot: snapshot) }
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 
     // MARK: Lock Screen
@@ -214,15 +206,19 @@ struct BoardWidgetView: View {
 // MARK: - Pieces
 
 struct BoardArt: View {
-    /// The model's picture stem. Files from older versions don't name one.
-    let model: String?
-    private var name: String { "Board-\(model ?? "mini-x")-top" }
+    let snapshot: WidgetSnapshot
+
+    private var picture: Image? {
+        if let data = snapshot.picture, let image = UIImage(data: data) { return Image(uiImage: image) }
+        if let model = snapshot.art { return Image("Board-\(model)-top") }
+        return nil
+    }
 
     var body: some View {
         art.scaledToFit()
             // The deck is black, so light it from behind.
             .background {
-                Ellipse().fill(EllipticalGradient(colors: [.white.opacity(0.3), .clear], center: .center,
+                Ellipse().fill(EllipticalGradient(colors: [Color.ink.opacity(0.3), .clear], center: .center,
                                                   startRadiusFraction: 0, endRadiusFraction: 0.5))
                     .scaleEffect(x: 1.35, y: 1.3)
             }
@@ -231,11 +227,11 @@ struct BoardArt: View {
 
     @ViewBuilder private var art: some View {
         // Keep the deck's detail when the Home Screen is tinted or clear.
-        if #available(iOS 18, *) {
-            Image(name).resizable().widgetAccentedRenderingMode(.desaturated)
-        } else {
-            Image(name).resizable()
-        }
+        if let picture {
+            if #available(iOS 18, *) {
+                picture.resizable().widgetAccentedRenderingMode(.desaturated)
+            } else { picture.resizable() }
+        } else { BoardSilhouette() }
     }
 }
 
@@ -249,7 +245,7 @@ struct BatteryRing: View {
             let side = min(space.size.width, space.size.height)
             let line = side * 0.1
             ZStack {
-                Circle().stroke(.white.opacity(0.13), lineWidth: line)
+                Circle().stroke(Color.ink.opacity(0.13), lineWidth: line)
                 if let battery = snapshot.battery {
                     Circle().trim(from: 0, to: max(0.01, Double(battery.value) / 100))
                         .stroke(snapshot.chargeColors(at: entry.date).ring, style: StrokeStyle(lineWidth: line, lineCap: .round))
@@ -267,7 +263,7 @@ struct BatteryRing: View {
                             Text("%").font(.system(size: side * 0.16, weight: .bold, design: .rounded)).foregroundStyle(Color.quiet)
                         }
                         if snapshot.isCharging(at: entry.date) {
-                            Image(systemName: "bolt.fill").font(.system(size: side * 0.15)).foregroundStyle(Color.mint)
+                            Image(systemName: "bolt.fill").font(.system(size: side * 0.15)).foregroundStyle(Color.charge)
                         }
                     }
                 }
@@ -289,9 +285,9 @@ struct BatteryBar: View {
         let snapshot = entry.snapshot
         GeometryReader { space in
             ZStack(alignment: .leading) {
-                Capsule().fill(plain ? Color(white: 0.4) : .white.opacity(0.14))
+                Capsule().fill(plain ? Color.bearing : Color.ink.opacity(0.14))
                 if let battery = snapshot.battery {
-                    Capsule().fill(plain ? AnyShapeStyle(.white) : AnyShapeStyle(snapshot.chargeColors(at: entry.date).bar))
+                    Capsule().fill(plain ? AnyShapeStyle(Color.ink) : AnyShapeStyle(snapshot.chargeColors(at: entry.date).bar))
                         .frame(width: max(space.size.height, space.size.width * Double(battery.value) / 100))
                         .widgetAccentable()
                 }
@@ -306,7 +302,7 @@ struct BatteryBar: View {
 extension WidgetSnapshot {
     /// Low and charging also have an icon or a number, so color is never the only cue.
     func chargeColors(at time: Date) -> (ring: AngularGradient, bar: LinearGradient) {
-        let colors: [Color] = isCharging(at: time) ? [.mint, .green] : belowReserve ? [.red, .red] : [.flare, .ember]
+        let colors: [Color] = belowReserve ? [.caution, .caution] : [.charge, .charge]
         return (AngularGradient(colors: colors, center: .center, startAngle: .degrees(0),
                                 endAngle: .degrees(3.6 * Double(max(1, battery?.value ?? 1)))),
                 LinearGradient(colors: colors.reversed(), startPoint: .leading, endPoint: .trailing))
@@ -418,7 +414,7 @@ struct RideHistory: View {
                 VStack(spacing: 3) {
                     RoundedRectangle(cornerRadius: 3)
                         .fill(latest ? AnyShapeStyle(LinearGradient(colors: [.flare, .ember], startPoint: .top, endPoint: .bottom))
-                                     : AnyShapeStyle(Color.white.opacity(0.24)))
+                                     : AnyShapeStyle(Color.ink.opacity(0.24)))
                         .frame(height: max(4, 48 * ride.miles / longest))
                         .widgetAccentable(latest)
                     Text(ride.start, format: .dateTime.weekday(.narrow))

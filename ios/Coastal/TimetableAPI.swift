@@ -12,8 +12,8 @@ struct ServiceDay: Hashable, Comparable, Codable, Sendable {
     init(value: Int32) { self.value = value }
 
     /// The New York calendar day holding `date`.
-    init(containing date: Date) {
-        let parts = Self.calendar.dateComponents([.year, .month, .day], from: date)
+    init(containing date: Date, calendar: Calendar = ServiceDay.calendar) {
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
         value = Int32(parts.year! * 10_000 + parts.month! * 100 + parts.day!)
     }
 
@@ -26,7 +26,10 @@ struct ServiceDay: Hashable, Comparable, Codable, Sendable {
     }
 
     /// Time zero of this service day: noon in New York minus 12 hours.
-    var origin: Date { noon.addingTimeInterval(-12 * 3600) }
+    var origin: Date { origin(in: Self.calendar) }
+    func origin(in calendar: Calendar) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!.addingTimeInterval(-12 * 3600)
+    }
 
     func adding(_ days: Int) -> ServiceDay {
         ServiceDay(containing: Self.calendar.date(byAdding: .day, value: days, to: noon)!)
@@ -39,12 +42,7 @@ struct ServiceDay: Hashable, Comparable, Codable, Sendable {
 
     static func < (a: ServiceDay, b: ServiceDay) -> Bool { a.value < b.value }
 
-    /// New York time, the timetable's day.
-    static let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
-        return calendar
-    }()
+    static let calendar = RegionPack.bundled.calendar
 
     init(from decoder: Decoder) throws { value = try decoder.singleValueContainer().decode(Int32.self) }
     func encode(to encoder: Encoder) throws {

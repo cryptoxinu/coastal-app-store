@@ -5,11 +5,10 @@ const FEEDS = new Set(['gtfs', 'gtfs-ace', 'gtfs-bdfm', 'gtfs-g', 'gtfs-jz', 'gt
 const MTA = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/'
 const BUS = 'https://bustime-classic.mta.info/api/siri/stop-monitoring.json'
 
-const json = (value, seconds) => new Response(JSON.stringify(value), {
-  headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${seconds}` }
-})
-const fail = (status) => new Response(null, { status })
-const load = (url, seconds) => fetch(url, { cf: { cacheTtl: seconds, cacheEverything: true } })
+const MINUTE = 60000
+const MAX_AGE = 300
+const MAX_FEED_BYTES = 7 << 20 // Leave room for metadata in one SQLite-backed value.
+const fail = status => new Response(null, { status })
 const text = (value) => (value?.translation ?? []).find((t) => t.language === 'en')?.text ?? value?.translation?.[0]?.text ?? ''
 
 // The design caps an alert's station list. Past it the alert counts line-wide, never as a cut list that hides stations.
@@ -81,36 +80,117 @@ export function timedAlerts(feed, now) {
   }))
 }
 
-export default {
-  async fetch(request, env) {
-    if (request.method !== 'GET') return fail(405)
-    if (env.LIMIT) {
-      const { success } = await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })
-      if (!success) return fail(429)
-    }
-    const [version, kind, name] = new URL(request.url).pathname.split('/').filter(Boolean)
-    if (version !== 'v1') return fail(404)
+function allowed(path) {
+  const subway = /^\/v1\/subway\/([\w-]+)$/.exec(path)
+  return path === '/v1/alerts' || /^\/v1\/bus\/\d{4,7}$/.test(path) || (subway && FEEDS.has(subway[1]))
+}
 
-    if (kind === 'subway' && FEEDS.has(name)) {
-      const feed = await load(MTA + 'nyct%2F' + name, 15)
-      if (!feed.ok) return fail(502)
-      return new Response(feed.body, { headers: { 'content-type': 'application/x-protobuf', 'cache-control': 'public, max-age=15' } })
-    }
-    if (kind === 'alerts') {
-      const feed = await load(MTA + 'camsys%2Fsubway-alerts.json', 60)
-      return feed.ok ? json(timedAlerts(await feed.json(), Date.now() / 1000), 60) : fail(502)
-    }
-    if (kind === 'bus' && /^\d{4,7}$/.test(name ?? '')) {
-      if (!env.BUS_KEY) return fail(503)
-      const query = new URLSearchParams({ key: env.BUS_KEY, version: '2', OperatorRef: 'MTA', MonitoringRef: name, MaximumStopVisits: '20',
-        StopMonitoringDetailLevel: 'calls', MaximumNumberOfCallsOnwards: String(ONWARD_LIMIT) })
-      const feed = await load(`${BUS}?${query}`, 20)
-      return feed.ok ? json(slimBusTrips(await feed.json()), 20) : fail(502)
-    }
-    // Legacy: build 19's schedule files (legacy_schedule.py). Remove after build 20 ships.
-    if (env.ASSETS && kind === 'schedule' && ['PlanSubway.json', 'PlanBus.json'].includes(name)) {
-      return env.ASSETS.fetch(new Request(new URL(`/schedule/${name}`, request.url), request))
-    }
-    return fail(404)
+async function upstream(path, env) {
+  const [, , kind, name] = path.split('/')
+  let url = MTA + 'camsys%2Fsubway-alerts.json'
+  if (kind === 'subway') url = MTA + 'nyct%2F' + name
+  if (kind === 'bus') {
+    const query = new URLSearchParams({ key: env.BUS_KEY, version: '2', OperatorRef: 'MTA', MonitoringRef: name,
+      MaximumStopVisits: '20', StopMonitoringDetailLevel: 'calls', MaximumNumberOfCallsOnwards: String(ONWARD_LIMIT) })
+    url = BUS + '?' + query
   }
+  const response = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: 'error', cache: 'no-store' })
+  if (!response.ok) return null
+  if (kind === 'subway') {
+    const body = await response.arrayBuffer()
+    return body.byteLength > 0 && body.byteLength < MAX_FEED_BYTES ? { body, type: 'application/x-protobuf' } : null
+  }
+  const data = await response.json()
+  if (kind === 'bus' ? !data?.Siri?.ServiceDelivery?.StopMonitoringDelivery?.length : !Array.isArray(data?.entity)) return null
+  const rows = kind === 'bus' ? slimBusTrips(data) : timedAlerts(data, Date.now() / 1000)
+  const body = JSON.stringify(rows)
+  return new TextEncoder().encode(body).length < MAX_FEED_BYTES ? { body, type: 'application/json' } : null
+}
+
+// All edge locations use one SQLite Durable Object. Persist the attempt before network I/O so a
+// restart or failed fetch cannot open a second window. Never pass a rider's headers or query.
+export class TransitFeeds {
+  constructor(state, env) {
+    this.storage = state.storage
+    this.env = env
+    this.pending = new Map()
+  }
+
+  async fetch(request) {
+    const path = new URL(request.url).pathname
+    if (!allowed(path)) return fail(404)
+    if (path.startsWith('/v1/bus/') && !this.env.BUS_KEY) return fail(503)
+    if (!this.pending.has(path)) {
+      this.pending.set(path, this.refresh(path).finally(() => this.pending.delete(path)))
+    }
+    const value = await this.pending.get(path)
+    if (!value || Date.now() - value.at >= MAX_AGE * 1000) return fail(502)
+    return new Response(value.body, { headers: { 'content-type': value.type, 'x-transit-at': String(value.at),
+      'cache-control': 'public, max-age=' + MAX_AGE } })
+  }
+
+  async refresh(path) {
+    const last = await this.storage.get(path)
+    const now = Date.now()
+    if (last && now - last.attempt < MINUTE) return last.good
+    await this.storage.put(path, { attempt: now, good: last?.good })
+    let response
+    try {
+      response = await upstream(path, this.env)
+    } catch {
+      // Network errors can contain the upstream URL and bus credential. Never log them.
+      return last?.good
+    }
+    if (!response) return last?.good
+    const good = { ...response, at: now }
+    await this.storage.put(path, { attempt: now, good })
+    return good
+  }
+}
+
+function age(response) {
+  const stamp = response?.headers.get('x-transit-at')
+  if (!stamp || !Number.isFinite(Number(stamp))) return Infinity
+  return Math.max(0, Math.floor((Date.now() - Number(stamp)) / 1000))
+}
+
+function riderResponse(response) {
+  const seconds = age(response)
+  if (seconds >= MAX_AGE) return fail(502)
+  return new Response(response.body, { headers: { 'content-type': response.headers.get('content-type'),
+    'x-transit-age': String(seconds), 'x-transit-stale': seconds >= 60 ? '1' : '0', 'cache-control': 'no-store' } })
+}
+
+export async function serve(request, env, cache) {
+  if (request.method !== 'GET') return fail(405)
+  if (env.LIMIT) {
+    const { success } = await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })
+    if (!success) return fail(429)
+  }
+  const { origin, pathname } = new URL(request.url)
+  // Legacy build 19 assets.
+  if (env.ASSETS && /^\/v1\/schedule\/Plan(Subway|Bus)\.json$/.test(pathname)) {
+    return env.ASSETS.fetch(new Request(origin + pathname.slice(3)))
+  }
+  if (!allowed(pathname)) return fail(404)
+  if (!env.FEEDS || (pathname.startsWith('/v1/bus/') && !env.BUS_KEY)) return fail(503)
+  const key = new Request(origin + pathname)
+  const cached = await cache?.match(key).catch(() => undefined)
+  if (age(cached) < 60) return riderResponse(cached)
+  try {
+    const object = env.FEEDS.get(env.FEEDS.idFromName('nyc'))
+    const response = await object.fetch(key)
+    if (response.ok) {
+      if (cache && age(response) < 60) await cache.put(key, response.clone()).catch(() => undefined)
+      return riderResponse(response)
+    }
+  } catch {
+    // Fail closed if the coordinator is unavailable. Only it may contact the MTA.
+    return riderResponse(cached)
+  }
+  return riderResponse(cached)
+}
+
+export default {
+  fetch(request, env) { return serve(request, env, globalThis.caches?.default) }
 }

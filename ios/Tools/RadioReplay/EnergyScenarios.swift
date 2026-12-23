@@ -112,7 +112,7 @@ extension Replay {
             precondition(abs(r.s.rangeModel.rates[2].miles - automatic) < 0.01)
         }
         run("energy: the trip meter reads true miles on 85 mm wheels and the odometer stays stock") { r in
-            r.s.prefs.parts = Parts(mm: 85, teeth: 68)
+            r.s.prefs.saveSetup(WheelSetup(name: "Blue", mm: 85, teeth: 68, color: .blue))
             precondition(abs(r.s.prefs.setup.factor - 0.875) < 1e-9)
             r.verified()
             r.advance(5)
@@ -135,7 +135,7 @@ extension Replay {
             r.s.prefs.setup = tuned
             let sharper = r.s.currentMileage?.shownTrip(on: r.s.prefs.setup)
             precondition(abs((sharper?.miles ?? 0) - 2.02) < 0.01, "A calibration tweak keeps the trip: \(String(describing: sharper))")
-            r.s.prefs.parts = Parts(mm: 105, teeth: 68)
+            r.s.prefs.saveSetup(WheelSetup(name: "Orange", mm: 105, teeth: 68, color: .orange))
             precondition(r.s.currentMileage?.shownTrip(on: r.s.prefs.setup) == nil, "New wheels: reset the trip")
         }
         run("energy: a trip meter saved before wheels were kept survives a calibration tweak after its next save") { r in
@@ -162,7 +162,7 @@ extension Replay {
             r.s.prefs.setup = tuned
             let trip = r.s.prefs.mileage![key]!.shownTrip(on: r.s.prefs.setup)
             precondition(abs((trip?.miles ?? 0) - 2.02) < 0.01 && trip?.stock == false, "\(String(describing: trip))")
-            r.s.prefs.parts = Parts(mm: 85, teeth: 68)
+            r.s.prefs.saveSetup(WheelSetup(name: "Blue", mm: 85, teeth: 68, color: .blue))
             precondition(r.s.prefs.mileage![key]!.shownTrip(on: r.s.prefs.setup) == nil, "New wheels still reset it")
         }
         run("energy: away from the board, Board shows the range from the last reading") { r in

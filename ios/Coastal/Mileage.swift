@@ -15,7 +15,7 @@ struct Mileage: Codable, Equatable {
 
     /// The factory odometer always uses the reported model's stock scale.
     static func miles(ticks: UInt32, model: Int) -> Double {
-        Double(ticks) * (BoardModel(rawValue: model) ?? .miniX).milesPerTick
+        Double(ticks) * (BoardModel(rawValue: model)?.milesPerTick ?? .nan)
     }
 
     init?(_ board: Snapshot, previous: Mileage?) {
@@ -93,6 +93,8 @@ struct BoundaryRequest {
     var waitingForEarlierRead: Bool
     /// The final reading must be a reply, so any odometer notification stops first.
     var waitingForSilence = false
+    enum ChargerCheck { case draining, requested }
+    var chargerCheck: ChargerCheck?
 }
 
 /// Check consecutive readings even when the last disk checkpoint is older.

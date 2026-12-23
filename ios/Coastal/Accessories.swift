@@ -46,6 +46,7 @@ private struct ClearsWithLink<Value>: ViewModifier {
 struct BeamsView: View {
     let session: BoardSession
     @State private var level: Double?
+    @ScaledMetric(relativeTo: .body) private var presetWidth: CGFloat = 60
     @State private var change: LightChange?
     @State private var unlock: UUID?
     private var board: Snapshot { session.board }
@@ -66,6 +67,8 @@ struct BeamsView: View {
                     controls(lock, at: max(clock.date, Date.now))
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.road)
         }
         .clearsWithLink($level, session: session)
         .confirmsLights($change, session: session)
@@ -119,11 +122,19 @@ struct BeamsView: View {
             }
             .disabled(fixed(.brightness, at: now))
         }
-        HStack {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: presetWidth), spacing: 8)], spacing: 8) {
             ForEach([25, 50, 75, 100], id: \.self) { percent in
-                Button("\(percent)%") { level = nil; send(.brightness, percent) }
-                    .buttonStyle(.bordered).frame(maxWidth: .infinity)
-                    .accessibilityLabel("Set brightness to \(percent) percent")
+                Button {
+                    level = nil
+                    send(.brightness, percent)
+                } label: {
+                    Text("\(percent)%").font(.body.weight(.medium)).monospacedDigit()
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Set brightness to \(percent) percent")
             }
         }
         .disabled(reading == nil || fixed(.brightness, at: now))
@@ -171,8 +182,12 @@ struct BatteryView: View {
 
     /// The board doesn't report range. Rated is the original Boosted app's formula; Coastal's figure learns from rides.
     static func footer(reserve: Int) -> String {
-        "Learns from your rides. Rated is Boosted’s original figure for stock wheels. Both stop at your \(reserve)% reserve."
+        "Coastal learns from your rides. Both estimates for this charge stop at your \(reserve)% reserve. Full charge shows the distance from 100% to empty."
     }
+
+    static let ratedTitle = "Boosted’s figure for this charge"
+
+    static func rated(_ miles: Double, prefs: Preferences) -> String { "\(ratedTitle) \(prefs.number(miles)) \(prefs.unit)" }
 
     static let learnedTitle = "Learned from"
 
@@ -227,11 +242,11 @@ struct BatteryView: View {
                 LabeledContent("Battery", value: session.board.display(.battery))
                 LabeledContent("Charging", value: session.board.display(.charging))
                 if let estimate {
-                    LabeledContent("Coastal estimate", value: "\(p.number(estimate.miles)) \(p.unit)")
+                    LabeledContent("Left now", value: "\(p.number(estimate.miles)) \(p.unit)")
                     if let rated = estimate.ratedLeft {
-                        LabeledContent("Rated", value: "\(p.number(rated)) \(p.unit)")
+                        LabeledContent(Self.ratedTitle, value: "\(p.number(rated)) \(p.unit)").accessibilityLabel(Self.rated(rated, prefs: p))
                     }
-                    LabeledContent("Full charge", value: "\(p.number(estimate.full)) \(p.unit)")
+                    LabeledContent("On a full charge", value: "\(p.number(estimate.full)) \(p.unit)")
                     LabeledContent(Self.learnedTitle, value: Self.calibration(estimate))
                     if let learned = estimate.learned {
                         LabeledContent("Last learned", value: learned.formatted(.relative(presentation: .named)))
@@ -243,9 +258,11 @@ struct BatteryView: View {
                     Text(Self.footer(reserve: p.reserve))
                 }
             }
-            Section {
-                startingRange
-            } footer: { Text("Used until Coastal learns from your rides.") }
+            if p.shownModel == nil {
+                Section { Text("Connect or choose a model to see range.") }
+            } else if session.rangeModel.learned == nil {
+                Section { startingRange } footer: { Text("Used until Coastal learns from your rides.") }
+            }
             if let first = session.chargeHistory.points.first, let last = session.chargeHistory.points.last {
                 Section {
                     LabeledContent("Observed charge", value: "\(first.percent)% → \(last.percent)%")
