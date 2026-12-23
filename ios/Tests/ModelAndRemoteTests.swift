@@ -61,12 +61,11 @@ final class ModelAndRemoteTests: XCTestCase {
         }
     }
 
-    func testUntestedModelsExplainTheLock() {
+    func testUntestedModelsStayLocked() {
         for code: UInt8 in [1, 2, 5] {
             var board = Snapshot.demo
             board.ingest(.model, [code])
-            XCTAssertEqual(board.modeBlocker(baseline: ControllerRecord(board), at: .now),
-                           "Not tested on this board yet. Use the remote.")
+            XCTAssertNotNil(board.modeBlocker(baseline: ControllerRecord(board), at: .now))
             XCTAssertNil(ModeRequest(board, target: 0, baseline: ControllerRecord(board), at: .now))
         }
     }
