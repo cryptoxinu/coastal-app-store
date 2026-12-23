@@ -55,6 +55,7 @@ final class RiderAccess {
         }
     }
 
+    static let adultKey = "adultConfirmed"
     private static let key = "termsDecision"
     private let defaults: UserDefaults
     private let documents: [LegalDocument]
@@ -109,6 +110,7 @@ final class RiderAccess {
                               build: info?["CFBundleVersion"] as? String ?? "Unknown", date: now, agreed: agreed)
         guard let data = try? JSONEncoder().encode(answer) else { return }
         defaults.set(data, forKey: Self.key)
+        if #available(iOS 26.2, *), agreed { defaults.set(true, forKey: Self.adultKey) }
         decision = answer
         reviewing = false
     }

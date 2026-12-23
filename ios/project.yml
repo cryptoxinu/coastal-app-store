@@ -24,6 +24,7 @@ targets:
     entitlements:
       path: Coastal/Coastal.entitlements
       properties:
+        com.apple.developer.declared-age-range: true
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
         com.apple.security.application-groups: [group.org.example.coastal]

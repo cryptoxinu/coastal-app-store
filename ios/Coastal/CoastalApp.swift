@@ -2,12 +2,29 @@ import SwiftUI
 
 @main
 struct CoastalApp: App {
-    @State private var state = CoastalState()
+    // Do not open the garage, start a Watch session or write caches before the first age check.
+    // A confirmed rider still gets background Watch launches, which have no active scene.
+    @State private var state: CoastalState? = initialState()
+
+    private static func initialState() -> CoastalState? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if !Set(args).isDisjoint(with: ["-first-run", "-skip-first-run", "-demo", "-demo-model", "-plan"]) {
+            return CoastalState()
+        }
+        #endif
+        if #available(iOS 26.2, *), !UserDefaults.standard.bool(forKey: RiderAccess.adultKey) { return nil }
+        return CoastalState()
+    }
 
     var body: some Scene {
         WindowGroup {
-            CoastalRoot(state: state) { state = CoastalState() }
-                .id(ObjectIdentifier(state))
+            if let current = state {
+                CoastalRoot(state: current) { state = Self.initialState() }
+                    .id(ObjectIdentifier(current))
+            } else if #available(iOS 26.2, *) {
+                AgeCheckView { state = CoastalState() }
+            }
         }
     }
 }
