@@ -3,9 +3,9 @@ name: iOS
 on:
   push:
     branches: [main]
-    paths: ['ios/**', 'shared/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'shared/**', 'tools/ci/export_screenshots.sh', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['ios/**', 'shared/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'shared/**', 'tools/ci/export_screenshots.sh', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:
       screens:
@@ -60,7 +60,7 @@ jobs:
             -IDEBuildingContinueBuildingAfterErrors=YES | tee "$RUNNER_TEMP/build.log" | xcbeautify --renderer github-actions
       - name: Pack the test build
         run: |
-          cp ios/UITests/CoastalUITests.swift "$RUNNER_TEMP/dd/Build/Products/"
+          cp ios/UITests/CoastalUITests.swift tools/ci/export_screenshots.sh "$RUNNER_TEMP/dd/Build/Products/"
           tar -C "$RUNNER_TEMP/dd/Build" -czf "$RUNNER_TEMP/products.tgz" Products
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: ios-products, path: '${{ runner.temp }}/products.tgz', retention-days: 1, compression-level: 0 }
@@ -100,6 +100,7 @@ jobs:
       - name: Wait for the simulator
         run: *wait
       - name: Test
+        id: test
         env: { ONLY: '${{ inputs.only }}' }
         run: |
           set -o pipefail
@@ -123,7 +124,9 @@ jobs:
             -resultBundlePath result.xcresult | tee test.log | xcbeautify --renderer github-actions
       - name: Export screenshots
         if: always()
-        run: xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/shots" || true
+        run: |
+          bash "$RUNNER_TEMP/Products/export_screenshots.sh" "$RUNNER_TEMP/result.xcresult" "$RUNNER_TEMP/shots" \
+            '${{ steps.test.outcome }}' '${{ matrix.id }}'
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
