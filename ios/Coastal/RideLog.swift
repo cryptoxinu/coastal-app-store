@@ -94,3 +94,16 @@ struct RideLog: Codable, Equatable, Sendable {
         items.enumerated().filter { $0.offset.isMultiple(of: 2) || $0.offset == items.count - 1 }.map(\.element)
     }
 }
+
+extension RideLog {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.saved(.version, default: Self.currentVersion)
+        rideID = try c.decode(UUID.self, forKey: .rideID)
+        start = try c.decode(Date.self, forKey: .start)
+        finished = try c.saved(.finished, default: false)
+        interrupted = try c.saved(.interrupted, default: false)
+        board = try c.samples(.board, damaged: &interrupted)
+        gps = try c.samples(.gps, damaged: &interrupted)
+    }
+}

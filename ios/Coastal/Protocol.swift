@@ -222,6 +222,34 @@ struct ControllerRecord: Codable, Equatable {
         motorID = board.display(.motorID)
     }
 
+    // A controller can omit the motor characteristic. Encode that observation explicitly
+    // so a missing key in a damaged or older record can never authorize a connection.
+    private enum CodingKeys: String, CodingKey {
+        case model, modeCount, firmware, motorFirmware, motorVersionBytes, escVersionBytes, motorID
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = try c.decode(Int.self, forKey: .model)
+        modeCount = try c.decode(Int.self, forKey: .modeCount)
+        firmware = try c.decode(String.self, forKey: .firmware)
+        motorFirmware = try c.decode(String.self, forKey: .motorFirmware)
+        motorVersionBytes = try c.decode([UInt8]?.self, forKey: .motorVersionBytes)
+        escVersionBytes = try c.decode([UInt8].self, forKey: .escVersionBytes)
+        motorID = try c.decode(String.self, forKey: .motorID)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(model, forKey: .model)
+        try c.encode(modeCount, forKey: .modeCount)
+        try c.encode(firmware, forKey: .firmware)
+        try c.encode(motorFirmware, forKey: .motorFirmware)
+        try c.encode(motorVersionBytes, forKey: .motorVersionBytes)
+        try c.encode(escVersionBytes, forKey: .escVersionBytes)
+        try c.encode(motorID, forKey: .motorID)
+    }
+
     func conflicts(with board: Snapshot) -> Bool {
         if let value = board.byte(.model), value != model { return true }
         if let value = board.byte(.modeCount), value != modeCount { return true }

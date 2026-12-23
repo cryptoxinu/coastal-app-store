@@ -429,3 +429,15 @@ extension Snapshot {
         return model ?? firmware
     }
 }
+
+extension RideRoute {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.saved(.version, default: Self.currentVersion)
+        rideID = try c.decode(UUID.self, forKey: .rideID)
+        start = try c.decode(Date.self, forKey: .start)
+        finished = try c.saved(.finished, default: false)
+        interrupted = try c.saved(.interrupted, default: false)
+        points = try c.samples(.points, damaged: &interrupted)
+    }
+}

@@ -253,8 +253,8 @@ final class BoardSession: NSObject {
     private static let settingsFields: [Field] = [.model, .modeCount, .firmware, .battery, .motorID, .motorFirmware]
 
     init(defaults: UserDefaults = .standard, gps: RideGPS = RideGPS(), routes: RouteRecorder = RouteRecorder(),
-         ridesURL: URL? = nil) {
-        garage = GarageStore(defaults: defaults, ridesURL: ridesURL)
+         ridesURL: URL? = nil, protectedDataAvailable: @escaping () -> Bool = { UIApplication.shared.isProtectedDataAvailable }) {
+        garage = GarageStore(defaults: defaults, ridesURL: ridesURL, protectedDataAvailable: protectedDataAvailable)
         self.defaults = defaults
         self.gps = gps
         self.routes = routes
@@ -278,18 +278,20 @@ final class BoardSession: NSObject {
         text: "The original data was kept for recovery.")
 
     private func openGarage() {
+        let fallback = garage.settingsUnavailable ? prefs : nil
         garageOpened = false
-        prefs = garage.load(fallback: garage.settingsUnavailable ? prefs : nil)
+        let loaded = garage.load(fallback: fallback)
         guard !garage.settingsUnavailable else {
             message = Self.historyAlert
             return
         }
+        prefs = loaded
         savedID = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
         if let saved = savedID?.uuidString {
             autoConnectOff = defaults.string(forKey: "autoConnectOff") == saved
             if defaults.string(forKey: "pairingLost") == saved { hold = .pairing }
         }
-        confirmedLights = Set(defaults.stringArray(forKey: "confirmedLights") ?? [])
+        confirmedLights = Set(defaults.stringArray(forKey: "confirmedLights") ?? []).intersection(prefs.controllerRecords.keys)
         lastReading = defaults.data(forKey: "lastReading")
             .flatMap { try? JSONDecoder().decode(LastReading.self, from: $0) }
             .flatMap { $0.board == savedID && (0...100).contains($0.battery) ? $0 : nil }
@@ -372,7 +374,7 @@ final class BoardSession: NSObject {
     // MARK: The saved board
 
     private var wantsLink: Bool {
-        guard !demo, mayHoldLink else { return false }
+        guard garageOpened, !demo, mayHoldLink else { return false }
         if chosen != nil { return true }
         return savedID != nil && hold == .none && (autoConnect || asked || rideNeedsLink)
     }
@@ -1241,7 +1243,7 @@ final class BoardSession: NSObject {
 
     /// A simulated board with stock parts. The demo has its own temporary profile.
     func preview(model: BoardModel = .miniX) {
-        guard !demo, !connected else { return }
+        guard garageOpened, !demo, !connected else { return }
         closeLink()
         scanIssue = nil
         failure = nil
@@ -1276,7 +1278,7 @@ final class BoardSession: NSObject {
     // MARK: Finding a board
 
     func scan() {
-        guard !demo, !background, !connected, active == nil, state != .scanning else { return }
+        guard garageOpened, !demo, !background, !connected, active == nil, state != .scanning else { return }
         cancelRideRequest(nil, watch: "No ride. iPhone is looking for boards")
         closeLink()
         chosen = nil
@@ -1611,7 +1613,7 @@ final class BoardSession: NSObject {
 
     /// Close the old link before displaying a different saved board. Connection still goes through ensureConnection.
     func selectBoard(_ id: UUID) {
-        guard !demo, canSwitchBoard, id != savedID, prefs.profiles.contains(where: { $0.peripheral == id }) else { return }
+        guard garageOpened, !demo, canSwitchBoard, id != savedID, prefs.profiles.contains(where: { $0.peripheral == id }) else { return }
         disconnect()
         lastReading = nil
         finished = nil
@@ -1625,7 +1627,7 @@ final class BoardSession: NSObject {
 
     /// The rider's Disconnect, the end of the demo, or Forget board.
     func disconnect(forget: Bool = false) {
-        guard !disconnecting else { return }
+        guard garageOpened, !disconnecting else { return }
         if demo {
             if let photo = prefs.profile.look.photoID { BoardPhoto.remove(photo) }
             if let savedPrefs { prefs = savedPrefs; self.savedPrefs = nil }
