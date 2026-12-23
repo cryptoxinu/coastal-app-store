@@ -67,7 +67,7 @@ struct PrivacyView: View {
     private var deleteSection: some View {
         Section {
             ForEach(Deletion.allCases, id: \.self) { item in
-                ConfirmButton(title: item.rawValue, question: item.question, confirm: item.rawValue, detail: item.detail) {
+                ConfirmButton(title: item.rawValue, question: item.question, confirm: "Delete", detail: item.detail) {
                     Task { await erase(item) }
                 }.disabled(!canDelete)
             }
@@ -189,12 +189,13 @@ private enum Deletion: String, CaseIterable {
     case rides = "Delete all rides"
     case everything = "Delete all Coastal data"
 
-    var question: String { rawValue + "?" }
+    /// Short, so the largest text still leaves room for Cancel.
+    var question: String { self == .everything ? "Delete everything?" : rawValue + "?" }
     var detail: String {
         switch self {
         case .places: "Remove the recent list from Plan. Saved trips and rides stay."
         case .rides: "Remove rides, routes, heart rate, trips, charges, recovery copies and learned estimates. Boards, setups and recent places stay."
-        case .everything: "Remove all Coastal data, including boards, photos, settings, trips, rides, backups, places and agreement. Watch copies clear on next connection. Health workouts and copies you shared stay."
+        case .everything: "Boards, photos, settings, trips, rides, backups, places and your agreement go. Health workouts and copies you shared stay."
         }
     }
 }

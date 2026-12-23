@@ -36,7 +36,7 @@ final class BoardReadingTests: XCTestCase {
         board.ingest(.firmware, [])
         let findings = BoardFindings(board: board, discovered: Set(board.values.keys))
         XCTAssertEqual(findings.rows.map(\.value), ["Boosted Plus", nil, "3", nil, nil])
-        XCTAssertEqual(board.fewerModes, "This board usually has 4 modes and reports 3.")
+        XCTAssertEqual(board.fewerModes, "This board usually has 4 modes but reports 3. Coastal uses the 3 it reports.")
         board.ingest(.modeCount, [5])
         XCTAssertNil(board.fewerModes)
         board.ingest(.modeCount, [])

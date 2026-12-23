@@ -407,6 +407,7 @@ struct TripPlan: Sendable {
     var placeNotice: String? {
         skating?.allowed == false || options.contains { $0.skateMiles > 0 } ? skating?.notice : nil
     }
+    var placeHeadline: String? { placeNotice == nil ? nil : skating?.headline }
     var riskNotice: String? { skating?.allowed != false && options.contains { $0.skateMiles > 0 } ? Self.ridingRisk : nil }
 
     var skateFailure: PlanFailure?

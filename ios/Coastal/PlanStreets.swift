@@ -185,6 +185,9 @@ struct RoadScore: Equatable, Sendable {
         value = Int(min(100, max(0, base - penalty)).rounded())
     }
 
+    /// "Good", or "Good where known" once a quarter of the way has no street data.
+    var title: String { coverage <= 0.75 ? "\(grade.rawValue) where known" : grade.rawValue }
+
     var grade: Grade {
         switch value {
         case 85...: .great
@@ -208,7 +211,7 @@ struct RoadScore: Equatable, Sendable {
     func spoken(_ quality: RouteQuality) -> String {
         let mix = quality.percents(coverage: coverage)
         let parts = mix.known.map { "\($0.percent)% \($0.kind.title.lowercased())" } + (mix.unknown > 0 ? ["\(mix.unknown)% no street data"] : [])
-        return "Pavement: \(grade.rawValue)." + (parts.isEmpty ? "" : " " + parts.joined(separator: ", ") + ".")
+        return "Pavement: \(title)." + (parts.isEmpty ? "" : " " + parts.joined(separator: ", ") + ".")
     }
 }
 

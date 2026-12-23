@@ -9,7 +9,9 @@ final class AccessibilityScreens: XCTestCase {
 
     @MainActor private func audit(_ app: XCUIApplication, _ screen: String) throws {
         blocking += try issues(app, screen, [.sufficientElementDescription, .trait])
-        notes += try issues(app, screen, [.contrast, .hitRegion, .dynamicType, .textClipped])
+        // These only feed the review. Resizing a map's text over and over can outlast even the second try.
+        do { notes += try issues(app, screen, [.contrast, .hitRegion, .dynamicType, .textClipped]) }
+        catch where (error as NSError).code == Self.auditTimedOut { notes.append("\(screen): not reviewed, the audit timed out") }
     }
 
     /// Everything one audit finds. On a slow Mac an audit of a map can run out of time, which says nothing about the

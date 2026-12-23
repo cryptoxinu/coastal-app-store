@@ -77,12 +77,12 @@ struct PlanMap: UIViewRepresentable {
             case .ride: LineColor.transit
             }
             renderer.strokeColor = line.casing ? UIColor(white: 0.04, alpha: 0.9) : color
-            renderer.lineWidth = line.casing ? 10 : 6
+            // Thinner for a walk, and for a leg whose real track isn't known, which also has its own label. No dashes:
+            // MapKit keeps drawing those at the size of an earlier zoom, so they turn into wide blocks.
+            let thin = line.style == .walk || line.approximate
+            renderer.lineWidth = (thin ? 4 : 6) + (line.casing ? 4 : 0)
             renderer.lineCap = .round
             renderer.lineJoin = .round
-            if line.style == .walk, !line.casing { renderer.lineWidth = 4; renderer.lineDashPattern = [1, 9] }
-            // Long dashes, unlike a walk's dots, for a ride whose real track isn't known.
-            if line.approximate { renderer.lineDashPattern = [10, 8]; renderer.lineCap = .butt }
             renderer.strokeEnd = UIAccessibility.isReduceMotionEnabled ? 1 : 0
             return renderer
         }

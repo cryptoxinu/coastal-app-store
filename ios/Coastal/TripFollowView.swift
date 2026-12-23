@@ -8,6 +8,8 @@ struct FollowPanel: View {
     let metric: Bool
     @State private var camera = MapCameraPosition.automatic
     @State private var showsTurns = false
+    @State private var height: CGFloat = 0
+    @State private var banner: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var follower: RouteFollower? { trips.follower }
@@ -21,8 +23,11 @@ struct FollowPanel: View {
                 if follower?.phase == .offRoute || trips.recovery.state != .idle { OffRouteCard(trips: trips, metric: metric) }
             }
             .padding(.horizontal, 12).padding(.top, 8)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { banner = $0 }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .overlay(alignment: .bottom) { controls.padding(10) }
+        .onChange(of: covered) { follow() }
         .onChange(of: trips.guide?.fix?.time) { follow() }
         .onAppear { follow() }
         .sheet(isPresented: $showsTurns) { TurnList(trips: trips, metric: metric) }
@@ -39,7 +44,7 @@ struct FollowPanel: View {
                 MapPolyline(coordinates: ahead.map(\.coordinate)).stroke(Color(white: 0.04).opacity(0.9), lineWidth: 11)
                 MapPolyline(coordinates: ahead.map(\.coordinate))
                     .stroke(route.walking ? .white : Color.ember,
-                            style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round, dash: route.walking ? [1, 9] : []))
+                            style: StrokeStyle(lineWidth: route.walking ? 4 : 6, lineCap: .round, lineJoin: .round))
                 if along > 0 {
                     MapPolyline(coordinates: index.slice(from: 0, to: along).map(\.coordinate)).stroke(.gray.opacity(0.7), lineWidth: 5)
                 }
@@ -68,7 +73,17 @@ struct FollowPanel: View {
         .mapControls {}
         // The round buttons sit along the bottom. MapKit moves its logo and Legal link above them (Screens M6).
         .safeAreaPadding(.bottom, Self.controlsHeight)
+        .safeAreaPadding(.top, covered)
         .accessibilityLabel("Map of your route")
+    }
+
+    /// Map kept clear above the rider. They sit low, just over the buttons, so the banner never covers them and the
+    /// way ahead shows between the two.
+    private var covered: CGFloat { Self.covered(height: height, banner: banner) }
+
+    static func covered(height: CGFloat, banner: CGFloat) -> CGFloat {
+        let open = height - controlsHeight
+        return max(0, min(max(banner, open - 120), open - 40))
     }
 
     /// Heading up, on the rider, until they pan. Recenter returns to it.

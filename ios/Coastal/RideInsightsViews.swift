@@ -137,7 +137,10 @@ struct BehaviorPanel: View {
             }
             Text(behavior.summary).font(.subheadline.weight(.semibold)).accessibilityIdentifier("behaviorSummary")
             HStack(spacing: 16) {
-                Label("\(behavior.count(.topSpeed)) top-speed", systemImage: RideEventKind.topSpeed.symbol)
+                let bursts = behavior.count(.topSpeed)
+                if bursts > 0 {
+                    Label(bursts == 1 ? "1 top-speed run" : "\(bursts) top-speed runs", systemImage: RideEventKind.topSpeed.symbol)
+                }
                 Label(Duration.seconds(behavior.idleSeconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)) + " idle",
                       systemImage: "pause.circle")
             }
@@ -237,7 +240,7 @@ struct GPSCheckPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("GPS speed check").eyebrow()
                 Text(headline(check)).font(.subheadline.weight(.semibold))
-                Text("\(check.samples) samples · \(session.prefs.number(check.miles)) \(session.prefs.unit) steady" +
+                Text("Compared over \(session.prefs.number(check.miles)) \(session.prefs.unit) at a steady speed" +
                      (check.distanceRatio.map { " · GPS distance \(percent($0 - 1))" } ?? ""))
                     .font(.caption).foregroundStyle(Color.quiet)
                 if abs(check.ratio - 1) >= CalibrationAdvisor.minimumChange,

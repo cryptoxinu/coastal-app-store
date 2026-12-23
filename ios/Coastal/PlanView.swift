@@ -438,6 +438,10 @@ struct PlanView: View {
         Button { focused = .to } label: { Text("Where are you going?").tapArea() }
             .font(.title2.bold()).foregroundStyle(Color.ink).buttonStyle(.plain)
             .accessibilityIdentifier("planWhere")
+        if model.origin == nil, !model.canChooseLocation {
+            Text("Coastal can’t use your location. Choose where you start.").font(.subheadline).foregroundStyle(Color.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+        }
         let rider = model.rider
         let mode = min(rider.mode ?? 2, max(0, (rider.energy?.modeCount ?? 1) - 1))
         let charge = rider.charge?.percent
@@ -493,9 +497,9 @@ struct PlanView: View {
         }
         if stacked {
             // At the largest text the whole notice fills the panel, so its headline comes first and the rest follows the plan.
-            if plan.placeNotice != nil {
-                Label("Check the riding rules here", systemImage: "exclamationmark.triangle.fill")
-                    .font(.headline).foregroundStyle(Color.caution)
+            if let headline = plan.placeHeadline {
+                Label(headline, systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
             }
         } else { ridingNotice(plan) }
         if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {

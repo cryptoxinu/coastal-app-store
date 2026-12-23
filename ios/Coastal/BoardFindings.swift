@@ -22,7 +22,7 @@ struct BoardFindings {
 extension Snapshot {
     var fewerModes: String? {
         guard let model, let count = byte(.modeCount), count < model.modeCount else { return nil }
-        return "This board usually has \(model.modeCount) modes and reports \(count)."
+        return "This board usually has \(model.modeCount) modes but reports \(count). Coastal uses the \(count) it reports."
     }
 
     /// A capacity estimate cannot rule out the recall. Only omit the notice for an identified XR.

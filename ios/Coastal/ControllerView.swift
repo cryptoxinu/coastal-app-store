@@ -6,7 +6,8 @@ struct ControllerView: View {
     @Environment(\.scenePhase) private var scene
 
     var body: some View {
-        ScrollView { guideContent }
+        // The charging lines come and go. Sliding them would lay large text over the button for a moment.
+        ScrollView { guideContent.transaction { $0.animation = nil } }
         .background(Color.road.ignoresSafeArea())
         .tint(.ember)
         .navigationTitle("Remote").navigationBarTitleDisplayMode(.inline)

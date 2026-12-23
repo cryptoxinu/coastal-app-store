@@ -151,6 +151,8 @@ struct RouteMap: View {
                 .annotationTitles(.hidden)
             }
         }
+        .onAppear { position = framing }
+        .onChange(of: metric) { if !position.positionedByUser { position = framing } }
         .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }
         .accessibilityLabel("Route map")
@@ -160,6 +162,16 @@ struct RouteMap: View {
 }
 
 extension RouteMap {
+    /// The energy labels are wide, so the map leaves room beside a route whose edge has one.
+    private var framing: MapCameraPosition {
+        guard metric == .energy, !analysis.stretches.isEmpty else { return .automatic }
+        let area = analysis.segments.flatMap(\.coordinates).reduce(MKMapRect.null) {
+            $0.union(MKMapRect(origin: MKMapPoint($1), size: MKMapSize(width: 1, height: 1)))
+        }
+        guard !area.isNull else { return .automatic }
+        return .rect(area.insetBy(dx: -area.width * 0.35 - 200, dy: -area.height * 0.2 - 200))
+    }
+
     private var accessibilityValue: String {
         var parts: [String] = []
         if metric == .heartRate, let heart = analysis.heart {

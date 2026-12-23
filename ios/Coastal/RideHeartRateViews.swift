@@ -102,7 +102,7 @@ struct HeartRatePanel: View {
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { value in
                     AxisGridLine()
-                    AxisValueLabel { if let minutes = value.as(Double.self) { Text("\(Int(minutes)) min") } }
+                    AxisValueLabel { if let minutes = value.as(Double.self) { Text("\(Int(minutes)) min").fixedSize() } }
                 }
             }
             .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }

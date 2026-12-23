@@ -173,7 +173,8 @@ final class DeletionTests: XCTestCase {
     /// The Watch sends heart rate once, and it can arrive long after its ride was deleted.
     func testHeartRateOfADeletedRideIsNeverKept() throws {
         let routes = store()
-        let start = Date.now.addingTimeInterval(-600)
+        // A whole second, so the date reads back from the file exactly as it was.
+        let start = Date(timeIntervalSince1970: (Date.now.timeIntervalSince1970 - 600).rounded())
         var recorder = HeartRateRecorder(start: start)
         for second in 0..<600 { recorder.add(120, at: start.addingTimeInterval(Double(second))) }
         let trace = try XCTUnwrap(recorder.trace)

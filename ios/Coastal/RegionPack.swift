@@ -5,6 +5,8 @@ struct RegionPack: Sendable, Identifiable {
     struct Skating: Sendable {
         let allowed: Bool
         let notice: String
+        /// The notice in a few words, for text so large that the whole of it would fill the screen.
+        let headline: String
     }
     let skating: Skating
     let id: String
@@ -68,7 +70,8 @@ struct RegionPack: Sendable, Identifiable {
     private static let sanFrancisco: RegionPack = {
         let surface = Bundle.main.url(forResource: "sf-bus", withExtension: "ctt.z") != nil
         return RegionPack(
-            skating: Skating(allowed: true, notice: "California restricts electric skateboards. We can't check your board or this route."),
+            skating: Skating(allowed: true, notice: "California restricts electric skateboards. We can't check your board or this route.",
+                             headline: "California restricts electric skateboards. You decide."),
             id: "sf", name: "San Francisco", latitude: 37.33...38.04, longitude: -122.56 ... -121.74,
             timeZone: TimeZone(identifier: "America/Los_Angeles")!,
             transitParts: surface ? [.subway: "sf-subway", .bus: "sf-bus"] : [.subway: "sf-subway"],
@@ -80,7 +83,8 @@ struct RegionPack: Sendable, Identifiable {
     }()
 
     static let bundled = RegionPack(
-        skating: Skating(allowed: true, notice: "Skating directions are for information only. New York City says electric skateboards aren't legal to ride here. Whether you ride is your decision."),
+        skating: Skating(allowed: true, notice: "Skating directions are for information only. New York City says electric skateboards aren't legal to ride here. Whether you ride is your decision.",
+                         headline: "Not legal to ride here, says New York City. You decide."),
         id: "nyc", name: "New York", latitude: 40.49...40.92, longitude: -74.26 ... -73.69,
         timeZone: TimeZone(identifier: "America/New_York")!, transitParts: [.bus: "bus", .subway: "subway"],
         streets: "PlanStreets", elevation: "PlanElevation", bridges: riverCrossings,

@@ -184,7 +184,7 @@ struct TripBatteryNotice: View {
 /// Surface quality, with the share of each surface in the legend.
 struct RoadBadge: View {
     let road: RoadScore
-    static func text(_ road: RoadScore) -> String { "Pavement: \(road.grade.rawValue)" }
+    static func text(_ road: RoadScore) -> String { "Pavement: \(road.title)" }
     var body: some View {
         Text(Self.text(road))
         .font(.caption.weight(.bold)).foregroundStyle(road.grade.color)

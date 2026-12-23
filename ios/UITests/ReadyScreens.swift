@@ -43,9 +43,9 @@ extension ReviewScreens {
             XCTAssertTrue(target.isHittable, button)
             return target
         }
-        XCTAssertTrue(app.buttons["Before you ride"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60))
         shot("first-run")
-        reveal("Before you ride").tap()
+        reveal("Continue").tap()
         XCTAssertTrue(app.buttons["Read agreements"].waitForExistence(timeout: 15))
         shot("risks")
         reveal("Read agreements").tap()
@@ -81,7 +81,7 @@ extension ReviewScreens {
         XCTAssertTrue(app.navigationBars["Legal & privacy"].waitForExistence(timeout: 15))
         shot("privacy")
         reveal("Delete all Coastal data").tap()
-        shotOfQuestion(app, "Remove all Coastal data", name: "Ready-delete" + (small ? "-small" : "") + (large ? "-largest" : ""))
+        shotOfQuestion(app, "Boards, photos, settings", name: "Ready-delete" + (small ? "-small" : "") + (large ? "-largest" : ""))
         let export = app.buttons["exportData"]
         // A row under the navigation bar still counts as hittable, but the bar takes the tap.
         let bar = app.navigationBars["Legal & privacy"].frame.maxY

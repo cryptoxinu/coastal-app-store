@@ -22,7 +22,7 @@ struct Introduction: View {
                         Text("You can pair on the Board tab or explore with a sample board.").foregroundStyle(Color.quiet)
                     }
                     Button { if safety { terms = true } else { safety = true } } label: {
-                        Text(safety ? "Read agreements" : "Before you ride").primaryAction()
+                        Text(safety ? "Read agreements" : "Continue").primaryAction()
                     }.buttonStyle(.plain)
                     if !safety {
                         Button(action: demo) { Text("Try the demo").frame(maxWidth: .infinity).tapArea() }

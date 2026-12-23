@@ -245,6 +245,12 @@ final class PlanFollowTests: XCTestCase {
         }
     }
 
+    @MainActor func testTheTurnBannerNeverCoversTheRider() {
+        XCTAssertEqual(FollowPanel.covered(height: 419, banner: 105), 231, "Low on the map, with the way ahead above")
+        XCTAssertEqual(FollowPanel.covered(height: 419, banner: 290), 290, "Large text makes a tall banner")
+        XCTAssertEqual(FollowPanel.covered(height: 60, banner: 105), 0)
+    }
+
     private func settle(_ done: () -> Bool) async throws {
         let deadline = Date.now.addingTimeInterval(20)
         while !done(), Date.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
