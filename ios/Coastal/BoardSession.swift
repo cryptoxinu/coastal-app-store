@@ -2570,6 +2570,10 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
             requestInitialReadings(device)
         }
         evaluateLink(at: now)
+        if state == .live, !boardChanged, prefs.profile.peripheral == linkBoard,
+           (field == .battery || field == .charging), prefs.profile.shouldResetWarning(board, at: now) {
+            prefs.profile.fullChargeDismissed = nil
+        }
         if state == .live && (field == .odometer || mileageCursor.latest == nil) { saveMileage() }
         if state == .live { notePassive(at: now) }
         if field == .charging {

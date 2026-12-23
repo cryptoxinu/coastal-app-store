@@ -69,6 +69,14 @@ struct Dashboard: View {
                         .background(Color.caution)
                         .accessibilityIdentifier("weatherNote")
                 }
+                if session.active == nil, session.state == .live, !session.boardChanged {
+                    TimelineView(.periodic(from: .now, by: 1)) { clock in
+                        if p.profile.showFullBatteryWarning(board, at: max(clock.date, Date.now)) {
+                            FullBatteryNotice { session.prefs.profile.fullChargeDismissed = true }
+                                .id(session.linkID)
+                        }
+                    }
+                }
                 rideButton
             }
         }

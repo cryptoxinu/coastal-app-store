@@ -168,7 +168,7 @@ final class ReviewScreens: XCTestCase {
     @MainActor
     private func reviewRemote(_ app: XCUIApplication, size: String) {
         app.terminate()
-        app.launchArguments = ["-garage"]
+        app.launchArguments = ["-garage", "-skip-first-run"]
         if size == "largest" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }

@@ -40,6 +40,7 @@ struct BoardProfile: Codable, Identifiable, Equatable, Sendable {
     var peripheral: UUID?
     var restored = false
     var reported: BoardModel?
+    var fullChargeDismissed: Bool?
     var override: BoardModel?
     var name = ""
     var look = BoardLook.stock
@@ -401,6 +402,7 @@ extension BoardProfile {
         peripheral = try c.decodeIfPresent(UUID.self, forKey: .peripheral)
         restored = try c.saved(.restored, default: false) && peripheral == nil
         reported = try c.decodeIfPresent(BoardModel.self, forKey: .reported)
+        fullChargeDismissed = try c.decodeIfPresent(Bool.self, forKey: .fullChargeDismissed)
         override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
         name = try c.saved(.name, default: "")
         look = try c.saved(.look, default: .stock)
