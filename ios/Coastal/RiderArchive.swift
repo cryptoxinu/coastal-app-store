@@ -75,7 +75,32 @@ struct RiderArchive: Encodable {
         let millivolts: Int
     }
 
+    struct PassiveHistory: Codable {
+        let trips: [PassiveTrip]
+        let charges: [PassiveCharge]
+    }
+
+    struct PassiveTrip: Codable {
+        let board: UUID?
+        let setup: Setup
+        let mode: Int
+        let miles: Double
+        let initial, remaining: Int
+        let start, end: Date
+        let hidden: Double
+        let celsius: Double?
+    }
+
+    struct PassiveCharge: Codable {
+        let board: UUID?
+        let date: Date
+        let from, to: Int
+        let minutes: Double?
+        let kind: ChargeEvent.Kind
+    }
+
     let version = 1
+    let passiveHistory: PassiveHistory?
     let selectedBoard: UUID?
     let termsDecision: RiderAccess.Decision?
     let boards: [Board]
@@ -120,7 +145,19 @@ struct RiderArchive: Encodable {
                              heartRate: heart?.samples.map { Pulse(time: $0.time, bpm: $0.bpm) })
         }
         let notes = prefs.balanceNotes.map { Balance(board: boardID($0.source), date: $0.date, millivolts: $0.millivolts) }
-        let archive = RiderArchive(selectedBoard: boards.first { $0.id == prefs.selected }?.id, termsDecision: decision,
+        let history = prefs.calibration.map { calibration in
+            let trips = calibration.trips.map {
+                PassiveTrip(board: boardID($0.source), setup: $0.setup, mode: $0.mode, miles: $0.miles,
+                            initial: $0.initial, remaining: $0.remaining, start: $0.start, end: $0.end,
+                            hidden: $0.hidden, celsius: $0.celsius)
+            }
+            let charges = calibration.charges.map {
+                PassiveCharge(board: boardID($0.source), date: $0.date, from: $0.from, to: $0.to, minutes: $0.minutes, kind: $0.kind)
+            }
+            return PassiveHistory(trips: trips, charges: charges)
+        }
+        let archive = RiderArchive(passiveHistory: history, selectedBoard: boards.first { $0.id == prefs.selected }?.id,
+                                   termsDecision: decision,
                                    boards: boards, setups: prefs.setups, rides: rides, trips: prefs.trips ?? [],
                                    recentPlaces: recent, batteryNotes: notes, metric: prefs.metric,
                                    dashboard: .read(UserDefaults.standard.data(forKey: DashboardLayout.key) ?? Data()),

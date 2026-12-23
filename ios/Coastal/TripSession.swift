@@ -490,8 +490,9 @@ final class TripSession {
         watchNote = nil
         launched = false
         watchRuns = false
-        if consent?.trip != guide.id { consent = tracksTrips().map { (guide.id, $0) } }
-        // Demo: no workout, no line, and nothing decided for a Resume after it.
+        // A saved trip choice cannot override withdrawn Health consent or start a workout in Demo.
+        guard let setting = tracksTrips() else { consent = nil; return }
+        if consent?.trip != guide.id { consent = (guide.id, setting) }
         guard let tracks = consent?.tracks else { return }
         guard let workouts, workouts.paired else { return }
         guard workouts.installed else { watchNote = Self.watchInstallNote; return }
@@ -503,6 +504,7 @@ final class TripSession {
         let skating = guide.legs.contains(where: \.skates)
         let trip = guide.id
         Task { [weak self] in
+            guard self?.tracksTrips() != nil else { return }
             let started = await workouts.start(skating: skating)
             // Only this trip's attempt: another trip's first attempt has the same number. The Watch's own word that the
             // workout runs outranks a launch that answered late or wrongly.

@@ -692,7 +692,7 @@ extension CoastalUITests {
     @MainActor
     func testWatchEditorFromGarage() {
         let app = XCUIApplication()
-        app.launchArguments = ["-garage"]
+        app.launchArguments = ["-garage", "-health-fixture"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let watch = app.buttons["Apple Watch"].firstMatch

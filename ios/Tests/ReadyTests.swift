@@ -9,12 +9,12 @@ final class ReadyTests: XCTestCase {
         let access = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertTrue(access.firstRun)
         XCTAssertFalse(access.allowed)
-        access.decide(false)
+        access.decide(false, terms: false, risks: false)
         let declined = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertFalse(declined.allowed)
         XCTAssertFalse(declined.firstRun)
         let now = Date(timeIntervalSince1970: 1234567)
-        declined.decide(true, at: now)
+        declined.decide(true, terms: true, risks: true, at: now)
         let saved = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertEqual(saved.decision?.date, now)
         XCTAssertTrue(saved.allowed)
@@ -27,6 +27,40 @@ final class ReadyTests: XCTestCase {
         let changed = RiderAccess(defaults: defaults, arguments: [], documents: updated)
         XCTAssertFalse(changed.allowed)
         XCTAssertTrue(changed.firstRun)
+        XCTAssertEqual(Set(changed.updates.map(\.id)), Set(documents.map(\.id)))
+        let policyOnly = zip(documents, updated).map { $0.id == "privacy" ? $1 : $0 }
+        let notified = RiderAccess(defaults: defaults, arguments: [], documents: policyOnly)
+        XCTAssertTrue(notified.allowed)
+        XCTAssertEqual(notified.updates.map(\.id), ["privacy"])
+        notified.markUpdatesRead()
+        let reopened = RiderAccess(defaults: defaults, arguments: [], documents: policyOnly)
+        XCTAssertTrue(reopened.updates.isEmpty)
+        XCTAssertTrue(reopened.allowed)
+        XCTAssertEqual(reopened.decision?.date, now)
+        XCTAssertTrue(RiderAccess(defaults: defaults, arguments: [], documents: updated).firstRun)
+    }
+
+    @MainActor func testNeitherOneBoxNorDecliningWithBothCheckedUnlocksTheApp() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = RiderAccess(defaults: defaults, arguments: [])
+        for (terms, risks) in [(false, false), (false, true), (true, false)] {
+            access.decide(true, terms: terms, risks: risks)
+            XCTAssertNil(access.decision)
+            XCTAssertFalse(access.allowed)
+        }
+        access.decide(false, terms: true, risks: true)
+        XCTAssertTrue(access.decision?.termsChecked == true && access.decision?.risksChecked == true)
+        for entry in SetupGate.Entry.allCases { XCTAssertFalse(access.permits(entry)) }
+        access.decide(true, terms: true, risks: true)
+        XCTAssertTrue(access.allowed)
+        XCTAssertEqual(access.decision?.timeZone, TimeZone.current.identifier)
+        access.newRider()
+        let reopened = RiderAccess(defaults: defaults, arguments: [])
+        XCTAssertFalse(reopened.allowed)
+        XCTAssertTrue(reopened.firstRun)
+        XCTAssertFalse(defaults.bool(forKey: RiderAccess.adultKey))
     }
 
     func testBundledFilesMatchManifestAndVersionHistory() throws {
@@ -78,7 +112,7 @@ final class ReadyTests: XCTestCase {
         XCTAssertFalse(checked)
         let end = WatchCommand(kind: .endRide, issuedAt: .now)
         XCTAssertEqual(access.handleWatch(end, recording: true) { .finishing }, .finishing)
-        access.decide(true)
+        access.decide(true, terms: true, risks: true)
         XCTAssertEqual(access.handleWatch(command, recording: false) { .refused("Charging") }, .refused("Charging"))
         WatchReset.record(command.issuedAt, in: defaults)
         XCTAssertEqual(access.handleWatch(command, recording: false) { .starting }, .refused(SetupGate.instruction))
@@ -118,6 +152,11 @@ final class ReadyTests: XCTestCase {
         prefs.saveSetup(WheelSetup(name: "Cruise", mm: 90, teeth: 56, color: .orange))
         let ride = try XCTUnwrap(Ride(board: .demo, source: peripheral.uuidString + "/private-pack", setup: prefs.setup, at: .now))
         prefs.rides = [ride]
+        var history = PassiveCalibration()
+        history.trips = [CalibrationTrip(source: ride.source, setup: prefs.setup, mode: 2, miles: 3.75, initial: 80,
+                                         remaining: 55, start: ride.start, end: ride.end, hidden: 0, celsius: 14)]
+        history.charges = [ChargeEvent(source: ride.source, date: ride.end, from: 55, to: 90, minutes: 42, kind: .seen)]
+        prefs.calibration = history
         var route = RideRoute(rideID: ride.id, start: ride.start)
         route.points = [RoutePoint(time: ride.start, latitude: 1.25, longitude: 2.5, horizontalAccuracy: 5)]
         try routes.save(route)
@@ -125,6 +164,16 @@ final class ReadyTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(json["version"] as? Int, 1)
         XCTAssertEqual((json["dashboard"] as? [String: Any])?["version"] as? Int, 1)
+        let historyJSON = try XCTUnwrap(json["passiveHistory"] as? [String: Any])
+        let trip = try XCTUnwrap((historyJSON["trips"] as? [[String: Any]])?.first)
+        let charge = try XCTUnwrap((historyJSON["charges"] as? [[String: Any]])?.first)
+        XCTAssertEqual(trip["board"] as? String, prefs.profile.id.uuidString)
+        XCTAssertEqual(trip["miles"] as? Double, 3.75)
+        XCTAssertEqual(charge["board"] as? String, prefs.profile.id.uuidString)
+        XCTAssertEqual(charge["minutes"] as? Int, 42)
+        XCTAssertNil(trip["source"])
+        XCTAssertNil(charge["source"])
+        XCTAssertNil(historyJSON["chains"])
         let recording = try XCTUnwrap((json["rides"] as? [[String: Any]])?.first)
         XCTAssertEqual(recording["id"] as? String, ride.id.uuidString)
         XCTAssertEqual(recording["board"] as? String, prefs.profile.id.uuidString)

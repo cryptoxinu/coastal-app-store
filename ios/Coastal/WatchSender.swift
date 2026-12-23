@@ -6,7 +6,8 @@ import WatchConnectivity
 extension WatchPacket {
     /// A change the Watch must get through the application context, not just live messages.
     func stateChanged(since previous: WatchPacket?) -> Bool {
-        previous?.setupRevision != setupRevision || previous?.connected != connected || previous?.recording != recording ||
+        previous?.setupRevision != setupRevision || previous?.healthAllowed != healthAllowed ||
+            previous?.connected != connected || previous?.recording != recording ||
             previous?.dashboard != dashboard || previous?.setup != setup || previous?.rideStart != rideStart ||
             previous?.rideNotice != rideNotice || (previous?.chargingUntil != nil) != (chargingUntil != nil)
     }

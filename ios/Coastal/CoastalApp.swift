@@ -2,12 +2,40 @@ import SwiftUI
 
 @main
 struct CoastalApp: App {
-    @State private var state = CoastalState()
+    // Do not open the garage, start a Watch session or write caches before the first age check.
+    // A confirmed rider still gets background Watch launches, which have no active scene.
+    @State private var state: CoastalState? = initialState()
+    @State private var resetSender: WatchSender?
+
+    private static func initialState() -> CoastalState? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if !Set(args).isDisjoint(with: ["-first-run", "-skip-first-run", "-demo", "-demo-model", "-plan"]) {
+            return CoastalState()
+        }
+        #endif
+        if #available(iOS 26.2, *), !UserDefaults.standard.bool(forKey: RiderAccess.adultKey) { return nil }
+        return CoastalState()
+    }
 
     var body: some Scene {
         WindowGroup {
-            CoastalRoot(state: state) { state = CoastalState() }
-                .id(ObjectIdentifier(state))
+            if let current = state {
+                CoastalRoot(state: current) {
+                    state = Self.initialState()
+                    if state == nil, current.access.erasing {
+                        // Erasure may return to the age check. Queue the reset even if setup never resumes.
+                        let sender = WatchSender()
+                        resetSender = sender
+                        sender.start()
+                    }
+                }.id(ObjectIdentifier(current))
+            } else if #available(iOS 26.2, *) {
+                AgeCheckView {
+                    resetSender = nil
+                    state = CoastalState()
+                }
+            }
         }
     }
 }
@@ -21,10 +49,13 @@ final class CoastalState {
     let plan: PlanModel
     let promises: PromiseKeeper
     let access: RiderAccess
+    let health: HealthChoice
 
     /// WatchConnectivity is activated at launch, before any scene, because a watch request can
     /// launch Coastal in the background. A request never writes a board setting.
     init() {
+        let health = HealthChoice()
+        self.health = health
         let access = RiderAccess()
         self.access = access
         let session = BoardSession(restoresRides: access.permits(.background))
@@ -39,12 +70,13 @@ final class CoastalState {
             var packet = packet
             guard access.permits(.background, continuing: session.active != nil || guided?.guide != nil) else { return }
             if access.allowed { packet.setupRevision = SetupGate.revision }
+            packet.healthAllowed = health.enabled && packet.dashboard.showsHeartRate
             guided?.stampRide(&packet)
             watch?.publish(packet)
             WidgetBridge.shared.update(session, packet)
             // Connecting can take longer than the watch's own request window.
             if session.rideRequest != nil { autoStart.watchRequestedStart(at: .now) }
-            if autoStart.launches(for: packet, at: .now) { WatchWorkoutLauncher.launch() }
+            if packet.healthAllowed == true, autoStart.launches(for: packet, at: .now) { WatchWorkoutLauncher.launch() }
         }
         watch.onCommand = { [weak session] command in
             guard let session else { return .refused("Open Coastal on iPhone") }
@@ -57,10 +89,20 @@ final class CoastalState {
             }
         }
         watch.onHeartRate = { [weak session] payload in
-            guard !access.erasing, WatchReset.accepts(payload.rideStart ?? payload.trace.start) else { return }
+            let start = payload.rideStart ?? payload.trace.start
+            guard !access.erasing, health.accepts(start), WatchReset.accepts(start) else { return }
             session?.receiveHeartRate(payload)
         }
-        session.migrateHeartRate()
+        health.onDisable = { [weak session] in session?.forgetHeartRate() }
+        if health.choice == false {
+            session.forgetHeartRate()
+        } else if health.enabled {
+            session.migrateHeartRate()
+        } else {
+            // A rider may still be reviewing a new policy. Expire old transfers without attaching any.
+            var inbox = HeartRateInbox()
+            inbox.expire(at: .now)
+        }
         if !access.permits(.background) {
             watch.publish(WatchPacket(sentAt: .now, connected: false, recording: false, dashboard: WatchDashboard(),
                                       setup: "", readings: [:], noBoard: true))
@@ -83,7 +125,10 @@ final class CoastalState {
         trips.workouts = WatchTripWorkout()
         // Before boarding, Apple Maps' transit time is checked again (S21); only a tap opens it.
         trips.apple = TripAppleCheck.forLaunch
-        trips.tracksTrips = session.tripWorkoutSetting
+        trips.tracksTrips = { [weak session] in
+            guard health.enabled else { return nil }
+            return session?.tripWorkoutChoice
+        }
         // The Watch says whether the trip's workout runs or couldn't start.
         watch.onWorkoutAck = { [weak trips] ack in trips?.watchWorkout(ack) }
         guided = trips
@@ -145,6 +190,7 @@ private struct CoastalRoot: View {
         @Bindable var access = access
         updatingWatch(reviewSize)
             .environment(access)
+            .environment(state.health)
             .disabled(access.erasing)
             .preferredColorScheme(.dark).tint(DashboardLayout.read(dashboardData).accent.color)
             .background(Color.road.ignoresSafeArea())
@@ -158,6 +204,9 @@ private struct CoastalRoot: View {
                     sceneChanged(scene)
                 }
             }
+            .onChange(of: access.decision?.date) {
+                if !access.allowed { trial = nil; tab = 0 }
+            }
             .onChange(of: trial?.demo) { _, active in if active == false { trial = nil } }
             .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
@@ -170,7 +219,10 @@ private struct CoastalRoot: View {
 
     @ViewBuilder private var content: some View {
         if access.firstRun && trial == nil && session.active == nil && trips.guide == nil {
-            Introduction(demo: tryDemo)
+            if access.decision != nil || access.switchingRider { NavigationStack { TermsView() } }
+            else { Introduction(demo: tryDemo) }
+        } else if !access.firstRun && !access.updates.isEmpty && session.active == nil && trips.guide == nil {
+            PolicyNotice()
         } else { tabs }
     }
 
@@ -192,13 +244,15 @@ private struct CoastalRoot: View {
             NavigationStack {
                 if access.permits(.pairing) || shown.demo || shown.active != nil {
                     Dashboard(session: shown, plan: plan, layoutData: $dashboardData, link: $link)
-                } else { LimitedBoard(demo: tryDemo) }
+                } else { LimitedBoard() }
             }
                 .tabItem { Label("Board", systemImage: "gauge.with.dots.needle.50percent") }.tag(0)
-            NavigationStack { RideList(session: shown) }
-                .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
-            NavigationStack { PlanView(session: shown, model: plan) }
-                .tabItem { Label("Plan", systemImage: "map") }.tag(3)
+            if access.allowed || shown.demo || shown.active != nil || trips.guide != nil {
+                NavigationStack { RideList(session: shown) }
+                    .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
+                NavigationStack { PlanView(session: shown, model: plan) }
+                    .tabItem { Label("Plan", systemImage: "map") }.tag(3)
+            }
             NavigationStack { Garage(session: shown, state: state, reset: reset) { tab = 0 } }
                 .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
         }
@@ -233,11 +287,15 @@ private struct CoastalRoot: View {
             .onChange(of: session.prefs.rides.map(\.id)) {
                 publishWatch()
                 // Heart rate that arrived before its ride was saved.
-                session.receiveHeartRate(nil)
+                if state.health.enabled { session.receiveHeartRate(nil) }
             }
             .onChange(of: session.prefs.reserve) { publishWatch() }
-            .onChange(of: session.prefs.watchLayout.showsHeartRate) { _, shown in
-                if !shown { session.forgetHeartRate() }
+            .onChange(of: state.health.choice) { _, choice in
+                if choice == true {
+                    session.migrateHeartRate()
+                    session.receiveHeartRate(nil)
+                }
+                publishWatch()
             }
             .onChange(of: session.prefs.boardName) { publishWatch() }
     }
@@ -319,7 +377,7 @@ private struct CoastalRoot: View {
                 await ScheduleStatus.shared.check()
             }
             watch.start()
-            session.receiveHeartRate(nil)
+            if state.health.enabled { session.receiveHeartRate(nil) }
         case .background:
             session.enteredBackground()
             trips.resignedActive()

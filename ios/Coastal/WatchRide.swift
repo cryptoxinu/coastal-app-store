@@ -227,7 +227,8 @@ struct WatchPacketStore {
 
     func needsSave(_ packet: WatchPacket, at now: Date) -> Bool {
         guard let saved, let savedAt else { return true }
-        return saved.setupRevision != packet.setupRevision || saved.noBoard != packet.noBoard ||
+        return saved.healthAllowed != packet.healthAllowed || saved.setupRevision != packet.setupRevision ||
+            saved.noBoard != packet.noBoard ||
             saved.connected != packet.connected || saved.recording != packet.recording ||
             saved.rideStart != packet.rideStart || saved.dashboard != packet.dashboard ||
             (saved.chargingUntil != nil) != (packet.chargingUntil != nil) ||

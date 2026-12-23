@@ -895,6 +895,17 @@ final class WatchTripDeskTests: XCTestCase {
         XCTAssertEqual(footer(false, true, .denied), "\(off) \(onSaved) \(tail)", "Off: nothing was asked of Health")
     }
 
+    func testHealthOffForgetsRunningAndQueuedWorkoutOwners() {
+        var desk = WatchTripDesk()
+        desk.riderStart(now: at)
+        _ = desk.phoneStart(now: at, phase: .ending)
+        XCTAssertNotNil(desk.next)
+        desk.stopWorkouts()
+        XCTAssertNil(desk.owner)
+        XCTAssertNil(desk.next)
+        XCTAssertEqual(desk.ended(now: at), .none)
+    }
+
     // MARK: Demo (R4)
 
     /// Demo swaps in its own settings but keeps the rider's Watch layout, and never opens a real Watch workout.
