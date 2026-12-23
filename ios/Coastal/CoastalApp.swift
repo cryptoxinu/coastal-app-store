@@ -27,7 +27,7 @@ final class CoastalState {
     init() {
         let access = RiderAccess()
         self.access = access
-        let session = BoardSession()
+        let session = BoardSession(restoresRides: access.permits(.background))
         session.weather = StartWeather.Source()
         let watch = WatchSender()
         var autoStart = WatchAutoStart()

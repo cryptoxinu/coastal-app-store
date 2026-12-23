@@ -48,6 +48,25 @@ final class RouteRecorder {
     /// At launch, before any ride starts: rebuilds the files of a ride that was killed mid-recording.
     func recoverInterrupted() { store.recoverJournals() }
 
+    /// Continue the existing journal only after the restored board and pack match.
+    /// A finished or unreadable file must never be overwritten by a partial ride.
+    func resume(_ ride: Ride, mapping: Bool) -> Bool {
+        do {
+            let saved = try store.loadLog(ride.id)
+            let route = try store.load(ride.id)
+            guard saved?.finished != true, route?.finished != true,
+                  saved.map({ abs($0.start.timeIntervalSince(ride.start)) < 1 }) ?? true,
+                  route.map({ abs($0.start.timeIntervalSince(ride.start)) < 1 }) ?? true else { return false }
+            begin(ride.id, at: ride.start, mapping: mapping)
+            if let saved { log = saved }
+            if mapping, let route { sampler = RouteSampler(kept: route.points) }
+            return true
+        } catch {
+            logger.error("Could not resume the ride log: \(error.localizedDescription)")
+            return false
+        }
+    }
+
     /// Called with each live board reading during the ride.
     func observe(_ board: Snapshot, model: BoardModel? = nil, at now: Date) {
         guard log?.record(board, model: model, at: now) == true else { return }
