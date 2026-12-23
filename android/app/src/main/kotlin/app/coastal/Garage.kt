@@ -24,7 +24,8 @@ data class Profile(
     val finish: Finish = Finish.Stock, val photo: String? = null, val kit: String? = null,
     val calibration: Map<String, Double> = emptyMap(), val reserve: Int = 15,
     val mileage: Mileage? = null, val underside: Boolean = false,
-    val last: LastReading? = null, val seenNotices: Set<String> = emptySet()
+    val last: LastReading? = null, val seenNotices: Set<String> = emptySet(),
+    val modelOverride: BoardModel? = null
 ) {
     fun setup(parts: Parts?): Setup? = model?.let {
         val base = Setup(it, parts)

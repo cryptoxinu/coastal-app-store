@@ -50,6 +50,7 @@ class ScreenTest {
         "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall")
 
     private fun record(size: String, scale: Float) {
+        RuntimeEnvironment.setFontScale(scale)
         val app = RuntimeEnvironment.getApplication()
         // Exercise the private photo path with a bundled image instead of a rider's photo.
         val photo = File(app.noBackupFilesDir, "fixture.webp")
@@ -90,7 +91,7 @@ class ScreenTest {
                 else compose.onRoot().captureRoboImage(file)
                 assertTrue("No capture for $name", file.length() > 1000)
             }
-        } finally { photo.delete() }
+        } finally { photo.delete(); RuntimeEnvironment.setFontScale(1f) }
     }
 
     private val policies by lazy { Policies.load(RuntimeEnvironment.getApplication()) }
