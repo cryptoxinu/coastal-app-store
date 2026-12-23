@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import UIKit
 
 struct WheelSetup: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
@@ -174,7 +175,7 @@ final class GarageStore {
     private let log = Logger(subsystem: "Coastal", category: "Garage")
     private(set) var recoveryNeeded = false
 
-    init(defaults: UserDefaults, ridesURL: URL? = nil, protectedDataAvailable: @escaping () -> Bool = { true },
+    init(defaults: UserDefaults, ridesURL: URL? = nil, protectedDataAvailable: @escaping () -> Bool = { UIApplication.shared.isProtectedDataAvailable },
          writeFile: @escaping (Data, URL) throws -> Void = { data, url in
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }) {
@@ -204,10 +205,51 @@ final class GarageStore {
         }
     }
 
+    private var marker: URL? {
+        if let customURL { return customURL.deletingLastPathComponent().appending(path: "Garage.open") }
+        guard defaults === UserDefaults.standard else { return nil }
+        return URL.applicationSupportDirectory.appending(path: "Garage.open")
+    }
+
+    // UIApplication reports a locked screen even after first unlock. A successful read
+    // with this file protection class also lets the Watch launch us from a pocket.
+    private func canOpen() -> Bool {
+        guard let marker else { return protectedDataAvailable() }
+        do {
+            return try Data(contentsOf: marker) == Data([1])
+        } catch CocoaError.fileReadNoSuchFile {
+            // Upgrades have no marker yet. A previous history file is protected the same way.
+            do {
+                let history = try FileHandle(forReadingFrom: ridesURL)
+                defer { try? history.close() }
+                _ = try history.read(upToCount: 1)
+                return true
+            } catch CocoaError.fileReadNoSuchFile {
+                return protectedDataAvailable() || defaults.data(forKey: "garage") != nil
+            } catch {
+                // An unlocked phone can still have a damaged file. Let readHistory report it.
+                return protectedDataAvailable()
+            }
+        } catch {
+            log.error("First unlock marker unavailable, code \((error as NSError).code)")
+            return false
+        }
+    }
+
+    private func markOpened() {
+        guard let marker, !FileManager.default.fileExists(atPath: marker.path) else { return }
+        do {
+            try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: marker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            log.error("First unlock marker not saved, code \((error as NSError).code)")
+        }
+    }
+
     func load(fallback: Preferences? = nil) -> Preferences {
         // Only check when opening. After first authentication a recorded ride must still
         // checkpoint when the rider turns off the screen.
-        guard protectedDataAvailable() else {
+        guard canOpen() else {
             settingsUnavailable = true
             blocked = true
             return Preferences()
@@ -239,6 +281,7 @@ final class GarageStore {
         if let rides = readHistory() { prefs.rides = rides }
         // Before first unlock both protected history and defaults may be inaccessible.
         settingsUnavailable = blocked && data == nil
+        if !blocked, !recoveryNeeded { markOpened() }
         savedRevision = historyPending ? nil : prefs.rideRevision
         return prefs
     }
