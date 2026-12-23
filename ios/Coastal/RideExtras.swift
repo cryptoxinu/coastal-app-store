@@ -41,7 +41,7 @@ struct RideReserveAlert {
 }
 
 /// Explicit export schema prevents local board identifiers or future private fields leaking into shared data.
-struct RideExport: Encodable {
+struct RideExport: Codable {
     let startUTC: String
     let durationSeconds: Double
     let miles: Double
@@ -60,7 +60,7 @@ struct RideExport: Encodable {
     let celsius: Double?
     let interrupted: Bool
 
-    struct Segment: Encodable, Equatable {
+    struct Segment: Codable, Equatable {
         let modeSlot: Int
         let miles: Double
         let batteryStart: Int

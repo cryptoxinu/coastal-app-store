@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Coastal v1 portable rider data",
+  "description": "See backup.json for a complete example. IDs are app-generated UUIDs. Never include a radio address, motor ID, pack ID or serial. Import adds unseen IDs only. Ignore extra fields, including termsDecision, permissions and device settings.",
+  "type": "object",
+  "required": ["version", "boards", "setups", "rides"],
+  "properties": {
+    "version": {"const": 1},
+    "selectedBoard": {"$ref": "#/$defs/id"},
+    "boards": {"type": "array", "maxItems": 256, "items": {"$ref": "#/$defs/board"}},
+    "setups": {"type": "array", "maxItems": 1024, "items": {"$ref": "#/$defs/wheels"}},
+    "rides": {"type": "array", "maxItems": 50000, "items": {"$ref": "#/$defs/ride"}},
+    "trips": {"type": "array", "items": {
+      "type": "object", "required": ["id", "start", "destination"],
+      "properties": {"id": {"$ref": "#/$defs/id"}, "destination": {"type": "string"}, "start": {"$ref": "#/$defs/date"}, "end": {"$ref": "#/$defs/date"}}
+    }}
+  },
+  "$defs": {
+    "id": {"type": "string", "format": "uuid"},
+    "date": {"type": "string", "format": "date-time"},
+    "battery": {"type": "integer", "minimum": 0, "maximum": 100},
+    "model": {"type": "integer", "enum": [1, 2, 3, 4, 5, 6], "description": "Dual, Dual+, Plus, Stealth, Mini S, Mini X"},
+    "factor": {"type": "number", "minimum": 0.6, "maximum": 1.5},
+    "ticks": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "board": {
+      "type": "object",
+      "required": ["id", "name", "reservePercent", "calibration", "startingRange", "look", "undersideFirst"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "name": {"type": "string", "maxLength": 32},
+        "reportedModel": {"$ref": "#/$defs/model"}, "modelOverride": {"$ref": "#/$defs/model"},
+        "activeSetup": {"$ref": "#/$defs/id"},
+        "reservePercent": {"type": "integer", "minimum": 0, "maximum": 50},
+        "calibration": {"type": "object", "description": "Keys are setup UUIDs, stock or stock-<model number>.", "additionalProperties": {"$ref": "#/$defs/factor"}},
+        "startingRange": {"type": "object", "additionalProperties": {
+          "type": "object", "required": ["miles", "mode"],
+          "properties": {"miles": {"type": "number", "minimum": 1, "maximum": 25}, "mode": {"type": "integer", "minimum": 0, "maximum": 4}}
+        }},
+        "look": {"oneOf": [
+          {"const": {"stock": {}}},
+          {"const": {"finish": {"_0": "orangeCamo"}}},
+          {"type": "object", "required": ["photo"], "properties": {"photo": {"type": "object", "required": ["_0"], "properties": {"_0": {"$ref": "#/$defs/id"}}}}}
+        ]},
+        "photoPNG": {"type": "string", "contentEncoding": "base64", "contentMediaType": "image/png"},
+        "undersideFirst": {"type": "boolean"}, "mileage": {"type": "object"}
+      }
+    },
+    "parts": {
+      "type": "object", "required": ["mm", "teeth"],
+      "properties": {"mm": {"type": "integer", "minimum": 60, "maximum": 130}, "teeth": {"type": "integer", "minimum": 40, "maximum": 100}}
+    },
+    "wheels": {
+      "allOf": [{"$ref": "#/$defs/parts"}],
+      "type": "object", "required": ["id", "name", "color"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "name": {"type": "string", "minLength": 1, "maxLength": 32},
+        "color": {"enum": ["charcoal", "orange", "ivory", "crimson", "blue", "teal", "violet", "yellow"]}
+      }
+    },
+    "ride": {
+      "type": "object", "required": ["id", "start", "end", "startTicks", "ticks", "clean", "setup", "summary"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "board": {"$ref": "#/$defs/id"}, "trip": {"$ref": "#/$defs/id"},
+        "start": {"$ref": "#/$defs/date"}, "end": {"$ref": "#/$defs/date"}, "clean": {"type": "boolean"},
+        "startTicks": {"$ref": "#/$defs/ticks"}, "ticks": {"$ref": "#/$defs/ticks"},
+        "setup": {
+          "type": "object", "required": ["model", "calibration"],
+          "description": "Snapshot at recording time, even when the setup has since been removed. Absent parts means stock.",
+          "properties": {"model": {"$ref": "#/$defs/model"}, "id": {"$ref": "#/$defs/id"}, "parts": {"$ref": "#/$defs/parts"}, "calibration": {"$ref": "#/$defs/factor"}}
+        },
+        "summary": {
+          "type": "object", "required": ["startUTC", "durationSeconds", "miles", "gpsReliable", "peakMPH", "batteryStart", "batteryEnd", "wheelMM", "pulleyTeeth", "calibration", "interrupted"],
+          "properties": {
+            "startUTC": {"$ref": "#/$defs/date"}, "durationSeconds": {"type": "number", "minimum": 0},
+            "miles": {"type": "number", "minimum": 0}, "peakMPH": {"type": "number", "minimum": 0, "maximum": 50},
+            "gpsReliable": {"type": "boolean"}, "interrupted": {"type": "boolean"},
+            "batteryStart": {"$ref": "#/$defs/battery"}, "batteryEnd": {"$ref": "#/$defs/battery"},
+            "modeSlot": {"type": "integer", "minimum": 1, "maximum": 5, "description": "One-based. Raw segments and log modes are zero-based."},
+            "wheelMM": {"type": "integer"}, "pulleyTeeth": {"type": "integer"}, "calibration": {"$ref": "#/$defs/factor"}
+          }
+        },
+        "route": {"type": "array", "maxItems": 20000, "items": {
+          "type": "object", "required": ["time", "latitude", "longitude", "horizontalAccuracy"],
+          "properties": {"time": {"$ref": "#/$defs/date"}, "latitude": {"type": "number", "minimum": -90, "maximum": 90}, "longitude": {"type": "number", "minimum": -180, "maximum": 180}, "horizontalAccuracy": {"type": "number", "minimum": 0}}
+        }},
+        "partialRoute": {"type": "boolean"}, "log": {"type": "object"}, "heartRate": {"type": "array", "maxItems": 4320}
+      }
+    }
+  }
+}

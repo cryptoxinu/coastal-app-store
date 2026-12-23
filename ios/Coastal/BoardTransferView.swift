@@ -12,7 +12,10 @@ struct BoardMatchPrompt: ViewModifier {
             set: { if !$0 { dismissed = link } }
         ), presenting: match) { previous in
             Button("Yes") { session.transferBoard(previous.id, on: link) }
-            Button("No, it’s another board", role: .cancel) { dismissed = link }
+            Button("No, it’s another board", role: .cancel) {
+                session.declineTransfer(previous.id, on: link)
+                dismissed = link
+            }
         } message: { _ in
             Text("Move the saved look, setup and ride history to this board. Controls will stay locked.")
         }

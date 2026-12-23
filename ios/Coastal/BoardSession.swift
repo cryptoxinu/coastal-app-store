@@ -1740,7 +1740,12 @@ final class BoardSession: NSObject {
                 prefs.calibrationHistory?.removeAll { $0.board == key }
                 prefs.mileage?[key] = nil
                 let photo = prefs.profile.look.photoID
-                prefs.profiles.removeAll { $0.peripheral == savedID }
+                let forgotten = prefs.selected
+                prefs.profiles = prefs.profiles.filter { $0.peripheral != savedID }.map { profile in
+                    var kept = profile
+                    kept.declinedMatches.remove(forgotten)
+                    return kept
+                }
                 if let photo { BoardPhoto.remove(photo) }
                 // Board reads the band from these checks, so they go even where Plan isn't running.
                 TripCheckStore.forget(key, in: defaults)

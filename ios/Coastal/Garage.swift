@@ -93,6 +93,8 @@ struct Garage: View {
                         openBoard()
                     } label: { card(profile, selected: false) }
                     .disabled(!session.canSwitchBoard)
+                } else if profile.restored {
+                    card(profile, selected: false)
                 }
             }
             if !session.demo {
@@ -166,7 +168,7 @@ struct Garage: View {
                     Label(session.demo ? "Demo" : (session.connected ? "Connected" : "Your board"), systemImage: "checkmark")
                         .font(.footnote.weight(.medium)).foregroundStyle(Color.charge)
                 } else {
-                    Text("Switch board").font(.footnote).foregroundStyle(Color.ember)
+                    Text(profile.restored ? "From backup · pair to connect" : "Switch board").font(.footnote).foregroundStyle(Color.ember)
                 }
             }
         }.padding(.vertical, 4).accessibilityElement(children: .combine)

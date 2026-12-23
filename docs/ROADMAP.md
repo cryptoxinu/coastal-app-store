@@ -39,6 +39,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | 🔨 | Wheel and pulley setups that riders name, reuse, edit and delete | Rides keep the setup they were ridden on, even after it's deleted |
 | 🔨 | Looks: stock, finishes such as Orange camo, or the rider's own photo | The preview shows the rider's wheels, color and pulley |
 | 🔨 | Protect the garage at first unlock | An early launch waits for pairing, settings and history before saving or connecting |
+| 🔨 | Import a portable iPhone backup | A rider reviews new boards, setups, rides and trips before anything is added. [Version 1 schema](../shared/vectors/backup.schema.json) and [example](../shared/vectors/backup.json) |
 | 🔨 | Recognize a board on a new iPhone | Only rider confirmation moves a profile and its rides. New controls stay locked |
 | 🔨 | Keep recovery copies for 30 days | The next garage opening after expiry removes only the set-aside copies. Ride history stays in the phone backup |
 | 🔨 | Open older iPhone files | The version 1 fixtures open and a damaged board or setup leaves the others intact |

@@ -3,7 +3,7 @@ import OSLog
 
 /// An allowlist. Raw preferences, ride sources, balance sources and controller records contain hardware identifiers.
 struct RiderArchive: Encodable {
-    struct Board: Encodable {
+    struct Board: Codable {
         let id: UUID
         let name: String
         let model: String?
@@ -19,7 +19,7 @@ struct RiderArchive: Encodable {
         let mileage: Mileage?
     }
 
-    struct Point: Encodable {
+    struct Point: Codable {
         let time: Date
         let latitude, longitude: Double
         let altitudeMeters, verticalAccuracy: Double?
@@ -42,12 +42,12 @@ struct RiderArchive: Encodable {
         }
     }
 
-    struct Pulse: Encodable {
+    struct Pulse: Codable {
         let time: Date
         let bpm: Int
     }
 
-    struct Recording: Encodable {
+    struct Recording: Codable {
         let id: UUID
         let start: Date
         let end: Date

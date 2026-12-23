@@ -31,7 +31,14 @@ extension BoardSession {
             guard let previous = prefs.controllerRecords[candidate.historyKey] else { return false }
             return previous.model == current.model && previous.motorID == current.motorID
         }
-        return matches.count == 1 ? matches.first : nil
+        guard matches.count == 1, let match = matches.first,
+              !prefs.profile.declinedMatches.contains(match.id) else { return nil }
+        return match
+    }
+
+    func declineTransfer(_ profileID: UUID, on link: UUID) {
+        guard linkID == link, matchingBoard?.id == profileID else { return }
+        prefs.profile.declinedMatches.insert(profileID)
     }
 }
 
@@ -49,8 +56,10 @@ extension Preferences {
         var moved = original
         moved.peripheral = address
         moved.restored = false
+        moved.declinedMatches = []
         moved.reported = current.reported
         profiles.removeAll { $0.id == current.id }
+        for i in profiles.indices { profiles[i].declinedMatches.remove(current.id) }
         selected = moved.id
         profile = moved
         rides = rides.map { ride in

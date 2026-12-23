@@ -35,6 +35,8 @@ struct PrivacyView: View {
                 Button { export() } label: {
                     Label(exporting ? "Preparing file…" : "Export my data", systemImage: "square.and.arrow.up")
                 }.disabled(exporting).accessibilityIdentifier("exportData")
+                BackupImportButton(session: state.session)
+                    .disabled(!canDelete || shown.demo || !state.access.allowed)
                 if let status { Text(status) }
             } header: { Text("On this iPhone") } footer: {
                 Text("One JSON file includes your boards, setups, photos, saved rides, routes, heart rate, trips, places and terms decision. Share it only with someone you trust.")
