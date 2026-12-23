@@ -156,25 +156,32 @@ extension Preferences {
 @MainActor
 final class GarageStore {
     private let defaults: UserDefaults
-    let ridesURL: URL
+    private let customURL: URL?
+    private let protectedDataAvailable: () -> Bool
+    private(set) lazy var ridesURL: URL = {
+        if let customURL { return customURL }
+        if defaults === UserDefaults.standard { return URL.applicationSupportDirectory.appending(path: "Rides.json") }
+        // Independent suites, including radio replay, never touch the rider's history.
+        let file = defaults.string(forKey: "historyID").flatMap(UUID.init(uuidString:)) ?? UUID()
+        defaults.set(file.uuidString, forKey: "historyID")
+        return URL.applicationSupportDirectory.appending(path: "Rides-\(file).json")
+    }()
     private let writeFile: (Data, URL) throws -> Void
     private var savedRevision: UUID?
-    private(set) var settingsUnavailable = false
+    private(set) var settingsUnavailable = true
     private(set) var historyPending = false
     private(set) var blocked = false
     private let log = Logger(subsystem: "Coastal", category: "Garage")
     private(set) var recoveryNeeded = false
 
-    init(defaults: UserDefaults, ridesURL: URL? = nil, writeFile: @escaping (Data, URL) throws -> Void = { data, url in
+    init(defaults: UserDefaults, ridesURL: URL? = nil, protectedDataAvailable: @escaping () -> Bool = { true },
+         writeFile: @escaping (Data, URL) throws -> Void = { data, url in
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }) {
         self.writeFile = writeFile
         self.defaults = defaults
-        // Independent defaults suites (including radio replay) must never touch the rider's history.
-        let file = defaults.string(forKey: "historyID").flatMap(UUID.init(uuidString:)) ?? UUID()
-        self.ridesURL = ridesURL ?? URL.applicationSupportDirectory
-            .appending(path: defaults === UserDefaults.standard ? "Rides.json" : "Rides-\(file).json")
-        if defaults !== UserDefaults.standard { defaults.set(file.uuidString, forKey: "historyID") }
+        customURL = ridesURL
+        self.protectedDataAvailable = protectedDataAvailable
     }
 
     /// Selecting a peripheral only moves the display and calibration scope. Trust stays in BoardSession.
@@ -198,6 +205,13 @@ final class GarageStore {
     }
 
     func load(fallback: Preferences? = nil) -> Preferences {
+        // Only check when opening. After first authentication a recorded ride must still
+        // checkpoint when the rider turns off the screen.
+        guard protectedDataAvailable() else {
+            settingsUnavailable = true
+            blocked = true
+            return Preferences()
+        }
         blocked = false
         var prefs = fallback ?? Preferences()
         let data = defaults.data(forKey: "garage")
@@ -221,7 +235,7 @@ final class GarageStore {
 
     /// A checkpoint may have been restored while the file was locked. A completed ride on disk wins a tie.
     func retryHistory(in prefs: inout Preferences) {
-        guard blocked, let stored = readHistory() else { return }
+        guard !settingsUnavailable, blocked, let stored = readHistory() else { return }
         blocked = false
         let ids = Set(stored.map(\.id))
         let pending = prefs.rides.filter { !ids.contains($0.id) }

@@ -11,6 +11,7 @@ protocol CBPeripheralDelegate {}
     enum Phase { case active, inactive }
     static let shared = UIApplication()
     var applicationState = Phase.active
+    var isProtectedDataAvailable = true
     var expirations: [UIBackgroundTaskIdentifier: () -> Void] = [:]
     private var next = 1
     func beginBackgroundTask(withName: String?, expirationHandler: (() -> Void)?) -> UIBackgroundTaskIdentifier {
