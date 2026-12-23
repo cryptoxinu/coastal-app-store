@@ -93,7 +93,7 @@ struct BoundaryRequest {
     var waitingForEarlierRead: Bool
     /// The final reading must be a reply, so any odometer notification stops first.
     var waitingForSilence = false
-    enum ChargerCheck { case draining, requested }
+    enum ChargerCheck { case silencing, draining, requested }
     var chargerCheck: ChargerCheck?
 }
 

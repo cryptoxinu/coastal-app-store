@@ -2438,6 +2438,10 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
             access[field]?.subscriptionFailed = true
             logger.notice("Notifications unavailable for \(field.label). Using readable values.")
         }
+        if field == .charging, let request = boundary, request.chargerCheck == .silencing {
+            guard request.deadline > clock(), error == nil, !c.isNotifying else { failChargerCheck(); return }
+            checkRideCharger(device)
+        }
         if field == .odometer, let request = boundary, request.waitingForSilence {
             guard !c.isNotifying else { failBoundary(); return }
             boundary?.waitingForSilence = false
@@ -2492,6 +2496,7 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
             if state == .live && needsClock { publishReadings() }
             if let request = boundary, request.purpose == .start {
                 if chargingNow { failChargerCheck(); return }
+                if request.chargerCheck == .silencing { return }
                 if let check = request.chargerCheck {
                     guard request.deadline > now, requested, !c.isNotifying, error == nil,
                           board.isCharging == false else { failChargerCheck(); return }
@@ -2586,8 +2591,12 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
     /// Start needs a post-tap charger read. Drain a parked poll first. Core Bluetooth
     /// uses the same callback for reads and notifications, so require a quiet channel.
     private func checkRideCharger(_ device: CBPeripheral) {
+        if switching.contains(.charging) {
+            boundary?.chargerCheck = .silencing
+            return
+        }
         guard let c = chars[.charging], c.properties.contains(.read), !c.isNotifying,
-              !switching.contains(.charging), !services.isDraining(.charging, c),
+              !services.isDraining(.charging, c),
               access[.charging]?.timedOut != true else { failChargerCheck(); return }
         if reads.isPending(.charging) { boundary?.chargerCheck = .draining; return }
         boundary?.chargerCheck = .requested

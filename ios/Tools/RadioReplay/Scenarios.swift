@@ -1023,6 +1023,21 @@ extension BoardSession {
                 precondition(packet.isCharging(at: r.now) && !packet.isCharging(at: r.now + 26))
             }
         }
+        run("Start just after Finish waits for charger notifications to stop") { r in
+            r.riding()
+            r.s.requestBoundary(.finish)
+            r.settle()
+            r.reply(.odometer)
+            precondition(r.s.active == nil && r.handle(.charging).isNotifying)
+            r.s.requestBoundary(.start)
+            r.reply(.odometer)
+            r.notify(.charging, [0])
+            precondition(r.s.awaitingMileage && r.s.active == nil && !r.peer.reads.contains { $0.field == .charging })
+            r.settle()
+            precondition(!r.handle(.charging).isNotifying && r.s.active == nil)
+            r.reply(.charging)
+            precondition(r.s.active != nil)
+        }
         run("a charger poll already in flight cannot approve Start") { r in
             r.firstLink()
             r.advance(23, except: [.charging])
