@@ -422,6 +422,49 @@ final class RouterTests: XCTestCase {
         }
         XCTAssertLessThan(time, .seconds(8))
     }
+
+    // MARK: Station entrances
+
+    /// Like 191 St, whose entrance is about 300 m from its center: an entrance the rider passes on the far side of both
+    /// stations, with the place 100 m beyond it.
+    func testAFarEntranceKeepsItsSideInBothDirections() throws {
+        typealias W = TimetableWriter
+        var w = W(part: .subway, firstDay: 20261217, dayCount: 10)
+        w.stop("A", "A St", 40.7000, -73.9500)
+        w.stop("B", "B St", 40.7400, -73.9500)
+        let route = w.route("1"), days = w.service((17...26).map { 20261200 + $0 })
+        w.patterns.append(W.Pattern(route: route, stops: [0, 1], headsign: "B St", trips: [
+            W.trip(W.seconds("08:20"), gaps: [600], headsign: "B St", service: days),
+        ]))
+        for index in 0..<2 { w.transfers.append(.init(from: index, to: index, seconds: 180)) }
+        w.entrances.append(.init(stop: 0, lat: 40.6973, lon: -73.9500))
+        w.entrances.append(.init(stop: 1, lat: 40.7427, lon: -73.9500))
+        let from = Spot(lat: 40.6964, lon: -73.9500), to = Spot(lat: 40.7436, lon: -73.9500), date = F.at(20261218, "08:00")
+        let trip = try XCTUnwrap(try F.map([w], at: date).find(walk(from, to, date)))
+        let entering = try XCTUnwrap(trip.moves.first), leaving = try XCTUnwrap(trip.moves.last)
+        XCTAssertFalse(entering.leavesStation)
+        XCTAssertTrue(leaving.leavesStation)
+
+        XCTAssertEqual(entering.atEntrance.from, from)
+        XCTAssertEqual(entering.atEntrance.to, try XCTUnwrap(entering.entrance).spot, "Into the station by its entrance")
+        XCTAssertEqual(leaving.atEntrance.from, try XCTUnwrap(leaving.entrance).spot, "Out of the station by its entrance")
+        XCTAssertEqual(leaving.atEntrance.to, to)
+        for move in [entering.atEntrance, leaving.atEntrance] {
+            XCTAssertEqual(move.from.miles(to: move.to) * 1609.344, 100, accuracy: 5, "Only the street part")
+        }
+    }
+
+    // MARK: Days
+
+    /// A trip across midnight reads yesterday, today, tomorrow and the day after. A second search builds none again.
+    func testFourServiceDaysStayCached() throws {
+        let network = try F.map([F.b46()], at: F.at(20261218, "23:50")).network
+        let before = network.built
+        for _ in 0..<2 {
+            for day in 24...27 { _ = network.slice(ServiceDay(value: Int32(20261200 + day))) }
+        }
+        XCTAssertEqual(network.built - before, 4)
+    }
 }
 
 /// Section 5.2, loosely, in Debug on the real slices: 5 times the `-O` budgets, to catch a regression. The budgets

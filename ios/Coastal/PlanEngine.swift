@@ -33,12 +33,17 @@ struct TripOption: Identifiable, Equatable, Sendable {
     var fixedMinutes = 0.0
     /// When MapKit gave `fixedMinutes`. Apple's arrival is anchored here, never to a later clock (delta audit R1).
     var fixedAt: Date?
+    /// Where Apple's trip starts, for the clock its arrival is told by.
+    var fixedZone: TimeZone?
 
     // Filled in by `timed`.
     private(set) var itinerary: Itinerary
     private(set) var modes: [ModePlan] = []
     /// Nil when the battery level is unknown or the board stays off.
     private(set) var battery: ModePlan?
+    /// The battery plan over a skate no street route confirmed. It can still rule the way out, but its distance is a
+    /// guess, so nothing shows it as the arrival battery.
+    private(set) var guessedBattery: ModePlan?
     private(set) var minutes = 0.0
     private(set) var running = true
     private(set) var alert: ServiceAlert?
@@ -67,7 +72,19 @@ struct TripOption: Identifiable, Equatable, Sendable {
         minutes = kind == .apple ? fixedMinutes : draft.minutes
     }
 
+    /// A street stretch with no route from Apple Maps: its miles and minutes are a straight-line guess.
+    var unverified: Bool { draft.moves.contains(where: \.unverified) }
+    var unverifiedSkate: Bool { draft.moves.contains { $0.unverified && !$0.walking } }
+
     var rides: [TransitRide] { itinerary.rides }
+    /// The clocks where it starts.
+    var zone: TimeZone {
+        switch draft.steps.first {
+        case .move(let move)?: RegionPack.zone(at: move.from)
+        case .ride(let ride)?: ride.zone
+        case nil: fixedZone ?? .current
+        }
+    }
     var skateMiles: Double { draft.moves.reduce(0) { $0 + ($1.walking ? 0 : $1.miles) } }
     var walkMiles: Double { draft.moves.reduce(0) { $0 + ($1.walking ? $1.miles : 0) } }
     var skateMinutes: Double { itinerary.moves.reduce(0) { $0 + ($1.walking ? 0 : $1.minutes) } }
@@ -145,6 +162,12 @@ struct TripOption: Identifiable, Equatable, Sendable {
         result.modes = plans(result.conditions)
         result.battery = result.modes.first { $0.mode == mode } ?? ModePlan.pick(result.modes, current: rider.mode)
         let speed = result.battery?.mode ?? mode ?? rider.mode ?? 2
+        result.guessedBattery = nil
+        if unverifiedSkate {
+            result.guessedBattery = result.battery
+            result.battery = nil
+            result.modes = []
+        }
         guard kind != .apple else { return result }
         // Times every step in one ride mode: skate legs at its pace, then train and bus departures from there.
         func time(_ speed: Int) {
@@ -319,12 +342,13 @@ enum TripScore {
         let skating = option.skateMinutes
         if option.skateMiles > 0 {
             if context.weather?.road == .ice { return Verdict(blocker: .ice) }
-            switch option.battery?.oneWay.reach {
+            let battery = option.battery ?? option.guessedBattery
+            switch battery?.oneWay.reach {
             case .short: return Verdict(blocker: .batteryShort)
             case .tight: verdict.add(.batteryTight, 12)
             default: break
             }
-            if option.battery?.oneWay.reach == .ok, option.battery?.roundTrip.reach == .short { verdict.add(.batteryTight, 3) }
+            if battery?.oneWay.reach == .ok, battery?.roundTrip.reach == .short { verdict.add(.batteryTight, 3) }
             switch context.weather?.road {
             case .rain(let date): verdict.add(.rain(date), (skating > shortSkate ? 20 : 10) + skating * 2)
             case .wet: verdict.add(.wet, 4 + skating * 0.5)
@@ -442,7 +466,7 @@ enum TripScore {
     static func phrase(_ cause: Cause, _ option: TripOption, now: Date) -> String {
         switch cause {
         case .ice: return "icy streets. Don’t skate"
-        case .rain(let date): return "rain " + RideWeather.when(date, now: now)
+        case .rain(let date): return "rain " + RideWeather.when(date, now: now, in: option.zone)
         case .wet: return "streets are wet"
         case .batteryShort: return "not enough battery"
         case .batteryTight: return "battery is tight"
@@ -509,7 +533,7 @@ enum TripScore {
         let extra = Int(best.minutes.rounded()) - Int(fastest.minutes.rounded())
         let recommended = "\(mode(best)) recommended."
         switch cause {
-        case .rain(let date): return "Rain \(RideWeather.when(date, now: now)). " + recommended
+        case .rain(let date): return "Rain \(RideWeather.when(date, now: now, in: best.zone)). " + recommended
         case .ice: return "Icy streets. " + recommended
         case .wet: return "Wet streets. " + recommended
         case .batteryShort, .batteryTight:

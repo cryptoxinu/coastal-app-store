@@ -93,6 +93,19 @@ test('bus visits carry trip and onward calls', async () => {
   assert.deepEqual(slimBusTrips({}), [])
 })
 
+test('bus visits keep when the bus last reported and drop expired reports', () => {
+  const now = Date.parse('2026-12-17T18:00:00.000-05:00') / 1000
+  const report = (recorded, until) => ({ ...visit(null), RecordedAtTime: recorded, ...(until ? { ValidUntilTime: until } : {}) })
+  const feed = { Siri: { ServiceDelivery: { StopMonitoringDelivery: [{ MonitoredStopVisit: [
+    report('2026-12-17T17:59:30.000-05:00', '2026-12-17T18:01:00.000-05:00'),
+    report('2026-12-17T17:50:00.000-05:00'),
+    report('2026-12-17T17:58:00.000-05:00', '2026-12-17T17:59:59.000-05:00'),
+    report('not a time', 'not a time')] }] } } }
+  for (const slim of [slimBuses, slimBusTrips]) {
+    assert.deepEqual(slim(feed, now).map((bus) => bus.seen), [now - 30, now - 600, undefined], 'The expired report is gone')
+  }
+})
+
 test('asks Bus Time for onward calls', async (t) => {
   const asked = []
   t.mock.method(globalThis, 'fetch', async (url) => {

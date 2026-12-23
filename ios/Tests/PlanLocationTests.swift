@@ -12,7 +12,8 @@ final class PlanLocationTests: XCTestCase {
         override func requestWhenInUseAuthorization() { prompts += 1 }
         override var authorizationStatus: CLAuthorizationStatus { undecided ? .notDetermined : allowed ? .authorizedWhenInUse : .denied }
         override var accuracyAuthorization: CLAccuracyAuthorization { reduced ? .reducedAccuracy : .fullAccuracy }
-        override func requestLocation() {}
+        var asks = 0
+        override func requestLocation() { asks += 1 }
     }
 
     private let manager = Manager()
@@ -458,5 +459,39 @@ final class PlanLocationTests: XCTestCase {
         manager.allowed = true
         await model.reappeared()
         XCTAssertEqual(model.phase, .locating)
+    }
+
+    // MARK: A fix good enough to name the street
+
+    func testARoughOrOldFixIsNotMyLocation() {
+        let locator = PlanLocator(timeout: .seconds(60), makeManager: { self.manager })
+        locator.find()
+        locator.locationManagerDidChangeAuthorization(manager)
+        func fix(accuracy: Double, age: Double) {
+            locator.locationManager(manager, didUpdateLocations: [CLLocation(
+                coordinate: start.spot.coordinate, altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1, timestamp: Date.now - age)])
+        }
+        let asked = manager.asks
+        fix(accuracy: 500, age: 0)
+        XCTAssertEqual(locator.state, .finding, "500 m can be streets away")
+        fix(accuracy: 10, age: 60)
+        XCTAssertEqual(locator.state, .finding, "A minute ago can be streets away")
+        XCTAssertEqual(manager.asks, asked + 2, "Asked again each time")
+        fix(accuracy: 10, age: 0)
+        XCTAssertEqual(locator.state, .found(start.spot))
+    }
+
+    func testOnlyRoughFixesKeepThePreviousPlansStart() async throws {
+        let model = model()
+        model.go(to: end)
+        fix(model, start)
+        try await plan(model)
+        model.refresh()
+        model.locator.locationManager(manager, didUpdateLocations: [CLLocation(
+            coordinate: end.spot.coordinate, altitude: 0, horizontalAccuracy: 1500, verticalAccuracy: -1, timestamp: .now)])
+        XCTAssertEqual(model.locator.state, .finding)
+        model.locator.locationManager(manager, didFailWithError: CLError(.locationUnknown))
+        XCTAssertEqual(model.origin?.spot, start.spot)
+        XCTAssertTrue(model.usingEarlierLocation)
     }
 }

@@ -159,7 +159,8 @@ final class ReviewScreens: XCTestCase {
     @MainActor
     func testDashboardPersistence() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-skip-first-run", "-test-dashboard"]
+        // A demo's layout is temporary, so this needs a board that isn't one.
+        app.launchArguments = ["-read-only-board", "-skip-first-run", "-test-dashboard"]
         app.launch()
         let edit = app.buttons["editBoard"]
         XCTAssertTrue(edit.waitForExistence(timeout: 60))

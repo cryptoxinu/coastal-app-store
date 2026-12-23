@@ -491,7 +491,7 @@ struct OptionCard: View {
 
     /// The transit card's first line: when to leave, or when and where the first ride leaves.
     nonisolated static func firstRide(_ option: TripOption, selected: Bool, updated: Date) -> String {
-        func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        func time(_ date: Date) -> String { RegionClock.time(date, in: option.zone, now: updated) }
         guard let first = option.rides.first else { return "" }
         // Selected, the departure line above the cards says when to leave.
         if selected { return "\(first.line) from \(first.from.name)" }
@@ -504,7 +504,6 @@ struct OptionCard: View {
         // No frequency is made up from one wait (delta audit R1).
         return "\(first.line) from \(first.from.name)"
     }
-    private func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
     // MARK: Step by step
 
@@ -623,7 +622,7 @@ enum PlanMaps {
     static func arrival(_ option: TripOption, from now: Date) -> String? {
         guard option.kind == .apple, option.timeKnown, let asked = option.fixedAt, now.timeIntervalSince(asked) < PlanModel.planLife
         else { return nil }
-        return "Arrive \(asked.addingTimeInterval(option.minutes * 60).formatted(date: .omitted, time: .shortened))"
+        return "Arrive \(RegionClock.time(asked.addingTimeInterval(option.minutes * 60), in: option.zone))"
     }
 
     /// Door to door, from where the rider is or the typed start.
@@ -771,7 +770,7 @@ enum PlanStep {
         let text = "Board the \(ride.line) \(ride.way) at \(ride.from.name)"
         guard let time = time(ride, now: now) else { return text }
         let estimate = aged(ride, now: now) != nil && ride.scheduledDeparts == nil
-        return text + " · " + (estimate ? "about " : "") + time.formatted(date: .omitted, time: .shortened)
+        return text + " · " + (estimate ? "about " : "") + RegionClock.time(time, in: ride.zone, now: now)
     }
 
     static func getOff(_ ride: TransitRide) -> String {

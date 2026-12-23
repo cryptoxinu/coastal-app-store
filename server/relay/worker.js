@@ -39,23 +39,27 @@ export function slimAlerts(feed, now) {
   })
 }
 
-export function slimBuses(feed) {
+// Bus Time says when a bus last reported (RecordedAtTime) and until when that holds (ValidUntilTime). `seen` carries
+// the first, so the app never shows an old report as fresh, and a report past the second is dropped. Both are optional.
+export function slimBuses(feed, now = Date.now() / 1000) {
   const visits = feed?.Siri?.ServiceDelivery?.StopMonitoringDelivery?.[0]?.MonitoredStopVisit ?? []
   const one = (value) => (Array.isArray(value) ? value[0] : value) ?? ''
-  return visits.flatMap(({ MonitoredVehicleJourney: bus }) => {
+  return visits.flatMap(({ MonitoredVehicleJourney: bus, RecordedAtTime, ValidUntilTime }) => {
+    if (Date.parse(ValidUntilTime ?? '') / 1000 <= now) return []
+    const seen = Date.parse(RecordedAtTime ?? '')
     const time = Date.parse(bus?.MonitoredCall?.ExpectedDepartureTime ?? bus?.MonitoredCall?.ExpectedArrivalTime ?? '')
     const line = one(bus?.PublishedLineName)
-    return time && line ? [{ line, to: one(bus.DestinationName), at: Math.round(time / 1000) }] : []
+    return time && line ? [{ line, to: one(bus.DestinationName), at: Math.round(time / 1000), ...(seen ? { seen: Math.round(seen / 1000) } : {}) }] : []
   })
 }
 
 // One visit at a time through slimBuses, so its rules stay in one place, plus the run's trip, direction and
 // its onward calls in feed order. MTA's example OnwardCall has no time, and its docs say the first may come
 // before the monitored stop, so `at` is optional and the app finds the stops it needs. Old builds ignore all three.
-export function slimBusTrips(feed) {
+export function slimBusTrips(feed, now = Date.now() / 1000) {
   const visits = feed?.Siri?.ServiceDelivery?.StopMonitoringDelivery?.[0]?.MonitoredStopVisit ?? []
   const wrap = (visit) => ({ Siri: { ServiceDelivery: { StopMonitoringDelivery: [{ MonitoredStopVisit: [visit] }] } } })
-  return visits.flatMap((visit) => slimBuses(wrap(visit)).map((slim) => ({ ...slim, ...busRun(visit?.MonitoredVehicleJourney) })))
+  return visits.flatMap((visit) => slimBuses(wrap(visit), now).map((slim) => ({ ...slim, ...busRun(visit?.MonitoredVehicleJourney) })))
 }
 
 const first = (value) => (Array.isArray(value) ? value[0] : value)

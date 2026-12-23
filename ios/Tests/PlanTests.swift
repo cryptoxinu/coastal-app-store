@@ -1101,7 +1101,7 @@ final class PlanExposureTests: XCTestCase {
     /// own; missed, the way claims no exact arrival or departure. No frequency is made up from one wait (delta audit R1).
     func testTheTimetableRunIsCheckedAgainWhenTheTripIsRetimed() throws {
         let now = hour("2026-12-20T15:00:00Z")
-        func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        func time(_ date: Date) -> String { newYorkTime(date) }
         let skated = option("transit", [skate(1)], at: now).minutes
         let leaves = now + (skated + 6) * 60
         let caught = option("transit", [skate(1), timetabled(departs: leaves)], at: now)
@@ -1343,7 +1343,7 @@ final class PlanScheduleTests: XCTestCase {
         XCTAssertNotNil(TripTiming.age(RideDeparture(departs: ride.departs!, arrives: ride.departs! + 540, source: .live, route: "L", toward: "",
                                                      run: nil, calls: [], fetched: now), now: expiry), "The guide's own rule")
         // "Scheduled" goes with the run's own timetable time, never the old prediction.
-        func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        func time(_ date: Date) -> String { newYorkTime(date) }
         XCTAssertEqual(ride.scheduledDeparts, F.at(sunday, "01:45:30"), "The same run, so its timetable time is known")
         XCTAssertEqual(PlanStep.board(ride, now: now), "Board the L toward \(ride.toward) at Bedford Av · \(time(F.at(sunday, "01:46:30")))")
         XCTAssertEqual(PlanStep.board(ride, now: now + 301), "Board the L toward \(ride.toward) at Bedford Av · \(time(F.at(sunday, "01:45:30")))")
@@ -1366,7 +1366,7 @@ final class PlanScheduleTests: XCTestCase {
         let map = try lMap(), now = F.at(sunday, "01:35")
         let option = try lTrip(map, walk: 2, at: now).timed(rider, mode: nil, live: LiveTransit(schedule: map), at: now)
         let ride = try XCTUnwrap(option.rides.first)
-        let time = try XCTUnwrap(ride.scheduledDeparts).formatted(date: .omitted, time: .shortened)
+        let time = newYorkTime(try XCTUnwrap(ride.scheduledDeparts))
         XCTAssertEqual(PlanStep.board(ride, now: now), "Board the L toward \(ride.toward) at Bedford Av · \(time)")
         XCTAssertEqual(PlanStep.getOff(ride), "Get off at 14 St-Union Sq · 3 stops")
         XCTAssertFalse(ride.toward.isEmpty)

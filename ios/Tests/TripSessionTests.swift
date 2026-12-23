@@ -1004,7 +1004,8 @@ final class TripSessionTests: XCTestCase {
         XCTAssertEqual(watch.sent.last?.transit, WatchNav.Transit(line: "L", board: "Bedford Av", exit: "1 Av", stops: 3, stopsLeft: nil,
                                                                   action: "Board", toward: "8 Av", departs: Grid.start + 180,
                                                                   source: "scheduled", next: nil,
-                                                                  arrives: trip.shownArrival(now: clock.now)?.arrives, nextAbout: "Lorimer St"),
+                                                                  arrives: trip.shownArrival(now: clock.now)?.arrives, nextAbout: "Lorimer St",
+                                                                  zone: "America/New_York"),
                        "On the platform: board, toward 8 Av, the plan's average wait, scheduled, the arrival the Watch "
                        + "shows once aboard, and the next stop by the timetable as an estimate, not a "
                        + "fact")
@@ -1092,7 +1093,7 @@ final class TripSessionTests: XCTestCase {
         XCTAssertEqual(transit.nextAbout, "Graham Av")
         XCTAssertNil(transit.next)
         XCTAssertEqual(transit.action, "Board")
-        XCTAssertEqual(trips.transitNote, "Arrive \((Grid.start + 900).formatted(date: .omitted, time: .shortened)) · scheduled")
+        XCTAssertEqual(trips.transitNote, "Arrive \(newYorkTime(Grid.start + 900)) · scheduled")
 
         store.flush()
         let saved = try XCTUnwrap(store.load(at: clock.now))

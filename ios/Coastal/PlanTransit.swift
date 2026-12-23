@@ -52,6 +52,8 @@ struct TransitRide: Equatable, Sendable {
     /// swapped in another line.
     var way: String { swapped || toward.isEmpty ? "to \(to.name)" : "toward \(toward)" }
     var line: String { TransitMap.name(route) }
+    /// The clocks at its stops.
+    var zone: TimeZone { RegionPack.zone(at: from.spot) }
 
 }
 
@@ -74,6 +76,8 @@ struct TransitMove: Equatable, Sendable {
     var route: FrozenRoute?
     /// The station entrance this leg starts or ends at, when the timetable has one.
     var entrance: Entrance? = nil
+    /// The leg leaves the station, so `entrance` is where it starts. Otherwise the entrance is where it ends.
+    var leavesStation = false
     /// No street route confirmed this leg can be walked or skated.
     var unverified = false
     /// A street stretch long enough to need turns, with no route: its time is an estimate and the guide has no turns.

@@ -205,7 +205,8 @@ enum TripTiming {
         var runs = live.runs(for: ride, after: arrival, now: now, limit: 3)
         // Without a timetable or feed to ask, the run the plan chose, while it can still be caught, and
         // only while no current feed has cancelled or overtaken it.
-        if runs.isEmpty, let departs = ride.scheduledDeparts, departs >= arrival + LiveTransit.margin, !live.excludes(ride, now: now) {
+        if runs.isEmpty, let departs = ride.scheduledDeparts, departs >= arrival + LiveTransit.margin,
+           departs <= arrival + LiveTransit.margin + LiveTransit.horizon, !live.excludes(ride, now: now) {
             runs = [RideDeparture(departs: departs, arrives: ride.scheduledArrives ?? departs + ride.scheduled * 60, source: .scheduled,
                                   route: ride.route, toward: ride.toward, run: ride.run, calls: ride.calls, fetched: nil)]
         }
@@ -221,15 +222,15 @@ enum TripTiming {
     /// - scheduled: "1:45 AM · scheduled";
     /// - aged: "about 1:45 AM · last seen 6 min ago". Live data older than `LiveTransit.staleAfter` is never called live,
     ///   and never scheduled either: it is an estimate.
-    static func line(_ run: RideDeparture, now: Date) -> String {
-        let time = run.departs.formatted(date: .omitted, time: .shortened)
+    static func line(_ run: RideDeparture, now: Date, in zone: TimeZone) -> String {
+        let time = RegionClock.time(run.departs, in: zone, now: now)
         if let age = age(run, now: now) { return "about \(time) · last seen \(age) min ago" }
         if let label = run.source.advisory { return "\(label) \(time)" }
         return "\(time) · \(sourceWords(run, now: now))"
     }
 
-    static func laterTime(_ run: RideDeparture, now: Date) -> String {
-        let time = run.departs.formatted(date: .omitted, time: .shortened)
+    static func laterTime(_ run: RideDeparture, now: Date, in zone: TimeZone) -> String {
+        let time = RegionClock.time(run.departs, in: zone, now: now)
         guard let label = shownSource(run, now: now)?.advisory else { return time }
         return label + " " + time
     }
@@ -253,8 +254,8 @@ enum TripTiming {
     }
 
     /// What VoiceOver says for `line`: the source spelled out, never only a colour or a dot.
-    static func spoken(_ run: RideDeparture, now: Date) -> String {
-        let time = run.departs.formatted(date: .omitted, time: .shortened)
+    static func spoken(_ run: RideDeparture, now: Date, in zone: TimeZone) -> String {
+        let time = RegionClock.time(run.departs, in: zone, now: now)
         if let age = age(run, now: now) { return "Leaves about \(time), estimate last seen \(age) minutes ago" }
         switch shownSource(run, now: now) {
         case .live?:
@@ -320,8 +321,8 @@ enum TripTiming {
     }
 
     /// "Leave by 1:38 AM", with "(scheduled)" when the departure it aims for isn't live. "Leave now" inside a minute.
-    static func leaveText(_ leave: Date, for run: RideDeparture?, now: Date) -> String {
-        let start = leave.timeIntervalSince(now) < 60 ? "Leave now" : "Leave by \(leave.formatted(date: .omitted, time: .shortened))"
+    static func leaveText(_ leave: Date, for run: RideDeparture?, now: Date, in zone: TimeZone) -> String {
+        let start = leave.timeIntervalSince(now) < 60 ? "Leave now" : "Leave by \(RegionClock.time(leave, in: zone, now: now))"
         guard let run else { return start }
         if age(run, now: now) != nil { return start + " (estimate)" }
         return shownSource(run, now: now) == .scheduled ? start + " (scheduled)" : start
@@ -330,10 +331,10 @@ enum TripTiming {
     /// "L 1:45 AM · live" on the way, "Arrive about 2:15 AM · last seen 2:05 AM" aboard: the Lock Screen's transit
     /// note. It redraws only when times change, so an old time says when it was seen rather than how long ago. A live
     /// boarding time's arrival is scheduled.
-    static func note(_ run: RideDeparture, arriving: Bool, now: Date) -> String {
-        let time = (arriving ? run.arrives : run.departs).formatted(date: .omitted, time: .shortened)
+    static func note(_ run: RideDeparture, arriving: Bool, now: Date, in zone: TimeZone) -> String {
+        let time = RegionClock.time(arriving ? run.arrives : run.departs, in: zone, now: now)
         if age(run, now: now) != nil, let fetched = run.fetched {
-            return "about \(time) · last seen \(fetched.formatted(date: .omitted, time: .shortened))"
+            return "about \(time) · last seen \(RegionClock.time(fetched, in: zone))"
         }
         let source = shownSource(run, now: now)
         if let label = source?.advisory { return "\(time) · " + label.lowercased() }
@@ -856,6 +857,13 @@ final class TripGuide: Identifiable {
         if control.recording?.trip == id { control.requestBoundary(.finish) }
     }
 
+    /// The trip's recording ride and its odometer now, nil when the board has no current reading.
+    var odometer: (ride: UUID, ticks: UInt32?)? {
+        guard let recording = control.recording, recording.trip == id else { return nil }
+        let ride = control.rideAtBinding
+        return (recording.id, ride?.id == recording.id ? ride?.ticks : nil)
+    }
+
     private func claim(_ ride: UUID, new: Bool = false) {
         let baseline: TripPromise.Baseline = new ? .start : .existing(control.rideAtBinding, id: ride)
         control.tagActiveRide(trip: id)
@@ -1022,6 +1030,9 @@ final class TripGuide: Identifiable {
                 time = run.arrives
             } else if let run = live.runs(for: ride, after: time, now: now, limit: 1).first {
                 time = run.arrives
+            } else if let run = live.stopped(ride, after: time, now: now)?.next {
+                // The line has stopped for now, so the averages would promise a train that isn't coming.
+                time = run.arrives
             } else {
                 time += (ride.scheduledWait + ride.scheduled) * 60
             }
@@ -1145,15 +1156,16 @@ final class TripGuide: Identifiable {
     private func trackArrival(now: Date) {
         guard let ride = leg.ride, let trip = boarded?.trip else { return }
         let arrives: Date?
+        let bus = ride.bus ? live.visits(ride.to.id, at: now)?.first { $0.trip == trip } : nil
         if ride.bus {
-            arrives = live.visits(ride.to.id, at: now)?.first { $0.trip == trip }?.departs
+            arrives = bus?.departs
         } else {
             arrives = live.call(trip: trip, at: ride.to.id, now: now)?.arrives
         }
         guard let arrives else { return }
         liveArrival = arrives
         // As old as the list or feed it came from, never stamped with the moment it was looked up.
-        let fetched = ride.bus ? live.busesFetched(at: ride.to.id) : LiveTransit.feed(ride.route).flatMap { live.feeds[$0]?.updated }
+        let fetched = ride.bus ? bus.flatMap { live.reported($0, at: ride.to.id) } : LiveTransit.feed(ride.route).flatMap { live.feeds[$0]?.updated }
         if let run = boardedRun ?? aimedRun {
             let source = LiveTransit.feed(ride.route).flatMap { live.feeds[$0]?.trains.first { $0.trip == trip }?.source }
             boardedRun = RideDeparture(departs: run.departs, arrives: arrives, source: source ?? .live, route: run.route, toward: run.toward,
@@ -1179,7 +1191,9 @@ final class TripGuide: Identifiable {
         guard state == .active, let aim, aim.source.confirmed, index < aim.leg, now > aim.departs,
               let ride = legs[aim.leg].ride else { return nil }
         if ride.bus {
-            guard live.visits(ride.from.id, at: now) != nil else { return nil }
+            guard let listed = live.listed(ride.from.id, at: now) else { return nil }
+            // Still listed, on a report too old to say where it is: that is no evidence it left.
+            if let trip = aim.trip, listed.contains(where: { $0.trip == trip }), live.visits(ride.from.id, at: now)?.contains(where: { $0.trip == trip }) == false { return nil }
         } else {
             guard let feed = LiveTransit.feed(ride.route), live.isCurrent(feed, at: now) else { return nil }
         }
@@ -1204,14 +1218,27 @@ final class TripGuide: Identifiable {
         nextRun = next
         setAim(next, leg: aim.leg, now: now)
         if let next { heard[aim.leg] = Heard(leg: aim.leg, expected: next.departs, said: next.departs, catchable: true) }
-        let time = aim.departs.formatted(date: .omitted, time: .shortened)
-        let then = next.map { " · Next \(ride.line) \(TripTiming.line($0, now: now))" } ?? " · Rest of trip in Apple Maps"
+        let time = RegionClock.time(aim.departs, in: ride.zone)
+        let then = next.map { " · Next \(ride.line) \(TripTiming.line($0, now: now, in: ride.zone))" } ?? " · Rest of trip in Apple Maps"
         return LiveNotice(text: "The \(time) \(ride.line) has left" + then, good: false)
     }
 
-    /// Where the rest of the trip goes from: the missed ride's stop, to the end of the last leg.
+    /// The ride the rider is waiting for or heading to, when its line has stopped for now: nothing leaves within the
+    /// horizon Plan uses. `next` is the run it starts again with. Nil while a run can still be caught.
+    func stopped(now: Date) -> (leg: Int, next: RideDeparture?)? {
+        guard state == .active else { return nil }
+        if leg.kind == .ride {
+            // Aboard, only the next connection matters. A ride with no run left has no rider aboard anything.
+            if let ride = leg.ride, ride.unserved { return live.stopped(ride, after: max(now, platform), now: now).map { (leg: index, next: $0.next) } }
+        }
+        guard let next = nextRide, let ride = legs[next].ride else { return nil }
+        if aim?.leg == next, aimedRun != nil { return nil }
+        return live.stopped(ride, after: reaching(next, now: now), now: now).map { (leg: next, next: $0.next) }
+    }
+
+    /// Where the rest of the trip goes from: the missed ride's stop, or the stopped line's, to the end of the last leg.
     var recovery: (from: TransitStop, to: Spot)? {
-        guard let leg = (missedRun ?? aim)?.leg, let ride = legs[leg].ride, let end = legs.last?.end else { return nil }
+        guard let leg = missedRun?.leg ?? stopped(now: clock())?.leg ?? aim?.leg, let ride = legs[leg].ride, let end = legs.last?.end else { return nil }
         return (ride.from, end)
     }
 
@@ -1259,7 +1286,7 @@ final class TripGuide: Identifiable {
             if abs(arrives.timeIntervalSince(heard.said)) >= Self.noticeAfter {
                 heard.said = arrives
                 self.heard[index] = heard
-                let text = "\(ride.line) \(Self.lateness(arrives.timeIntervalSince(heard.expected))) · arrive \(arrives.formatted(date: .omitted, time: .shortened))"
+                let text = "\(ride.line) \(Self.lateness(arrives.timeIntervalSince(heard.expected))) · arrive \(RegionClock.time(arrives, in: ride.zone))"
                 return LiveNotice(text: text, good: arrives < heard.expected)
             }
         }
@@ -1273,15 +1300,21 @@ final class TripGuide: Identifiable {
         guard moved || flipped else { self.heard[aim.leg] = heard; return nil }
         heard.said = aim.departs
         self.heard[aim.leg] = heard
-        let time = aim.departs.formatted(date: .omitted, time: .shortened)
+        let time = RegionClock.time(aim.departs, in: ride.zone)
         if flipped, catchable == false {
             let later = live.runs(for: ride, after: reaching(aim.leg, now: now), now: now, limit: 1).first
-            return LiveNotice(text: "Can’t make the \(time) \(ride.line)" + (later.map { " · next \(TripTiming.line($0, now: now))" } ?? ""),
+            return LiveNotice(text: "Can’t make the \(time) \(ride.line)" + wayOn(later, leg: aim.leg, ride: ride, now: now),
                               good: false)
         }
         if flipped { return LiveNotice(text: "The \(time) \(ride.line) can be caught again", good: true) }
         return LiveNotice(text: "\(ride.line) \(Self.lateness(aim.departs.timeIntervalSince(heard.expected))) · leaves \(time)",
                           good: aim.departs < heard.expected)
+    }
+
+    /// What a notice says comes after a run the rider won't get: the next one, or the way on once the line has stopped.
+    private func wayOn(_ next: RideDeparture?, leg: Int, ride: TransitRide, now: Date) -> String {
+        if let next { return " · next \(TripTiming.line(next, now: now, in: ride.zone))" }
+        return live.stopped(ride, after: reaching(leg, now: now), now: now) == nil ? "" : " · Rest of trip in Apple Maps"
     }
 
     /// "running 6 min late", "running 4 min early" or "back on time".
@@ -1410,7 +1443,7 @@ final class TripGuide: Identifiable {
         guard let ride = legs[aim.leg].ride else { return false }
         if let key = run.run { return live.rulesOut(key, for: ride, now: now) }
         guard run.source != .scheduled, let trip = aim.trip else { return false }
-        if ride.bus { return live.visits(ride.from.id, at: now).map { !$0.contains { $0.trip == trip } } ?? false }
+        if ride.bus { return live.listed(ride.from.id, at: now).map { !$0.contains { $0.trip == trip } } ?? false }
         guard let feed = LiveTransit.feed(ride.route), live.isCurrent(feed, at: now) else { return false }
         return !live.trains(for: ride, after: now - LiveTransit.margin - 1, now: now, limit: 8).contains { $0.trip == trip }
     }
@@ -1445,11 +1478,11 @@ final class TripGuide: Identifiable {
         // Said once, after the next refresh, as `takeNotice` would have said it, and never twice for one run.
         let key = "\(aim.leg)@\(run.departs.timeIntervalSince1970)"
         guard excluded || (gone && told), droppedSaid.insert(key).inserted else { return }
-        let time = run.departs.formatted(date: .omitted, time: .shortened)
+        let time = RegionClock.time(run.departs, in: ride.zone)
         let what = !excluded ? "Can’t make the \(time) \(ride.line)"
             : run.run.map { live.cancels($0, now: now) } == true ? "The \(time) \(ride.line) is cancelled"
             : "The \(time) \(ride.line) is no longer due at \(ride.from.name)"
-        dropped = Dropped(notice: LiveNotice(text: what + (next.map { " · next \(TripTiming.line($0, now: now))" } ?? ""), good: false),
+        dropped = Dropped(notice: LiveNotice(text: what + wayOn(next, leg: aim.leg, ride: ride, now: now), good: false),
                           gave: aim, gone: run, aim: self.aim, run: aimedRun, key: key)
     }
 

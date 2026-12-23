@@ -296,7 +296,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertNil(TripGuideView.departures(scheduled.board, ride: lRide, now: now), "No frequency made up from one wait (delta audit R1)")
         let soon = RideDeparture(departs: now + 120, arrives: now + 660, source: .live, route: "L", toward: "8 Av", run: nil, calls: [], fetched: now)
         XCTAssertEqual(TripGuideView.departures(TripTiming.Board(departures: [soon]), ride: lRide, now: now),
-                       "\((now + 120).formatted(date: .omitted, time: .shortened)) · live, in 2 min")
+                       "\(newYorkTime(now + 120)) · live, in 2 min")
         XCTAssertNil(TripTiming.plan(TripOption(id: "skate", kind: .skate, draft: Itinerary(steps: [
             .move(TransitMove(from: origin, to: park, toward: "", miles: 3, minutes: 0))
         ], extraFares: 0)), live: feed, now: now), "Nothing to catch on a skate")
@@ -873,13 +873,13 @@ final class TripGuideTests: XCTestCase {
             RideDeparture(departs: now + 360, arrives: now + 900, source: source, route: "L", toward: "8 Av", run: nil, calls: [],
                           fetched: source == .scheduled ? nil : (at ?? now) - 20)
         }
-        XCTAssertEqual(TripTiming.line(run(.live), now: now), "\(at) · live, in 6 min")
-        XCTAssertEqual(TripTiming.line(run(.liveBoarding), now: now), "\(at) · live · arrival scheduled")
-        XCTAssertEqual(TripTiming.line(run(.scheduled), now: now), "\(at) · scheduled")
-        XCTAssertEqual(TripTiming.line(run(.live, at: now + 330), now: now + 330), "\(at) · live, due now")
-        XCTAssertEqual(TripTiming.spoken(run(.live), now: now), "Leaves \(at), live time, in 6 minutes")
-        XCTAssertEqual(TripTiming.spoken(run(.liveBoarding), now: now), "Leaves \(at), live departure, scheduled arrival")
-        XCTAssertEqual(TripTiming.spoken(run(.scheduled), now: now), "Leaves \(at), scheduled time")
+        XCTAssertEqual(TripTiming.line(run(.live), now: now, in: newYorkZone), "\(at) · live, in 6 min")
+        XCTAssertEqual(TripTiming.line(run(.liveBoarding), now: now, in: newYorkZone), "\(at) · live · arrival scheduled")
+        XCTAssertEqual(TripTiming.line(run(.scheduled), now: now, in: newYorkZone), "\(at) · scheduled")
+        XCTAssertEqual(TripTiming.line(run(.live, at: now + 330), now: now + 330, in: newYorkZone), "\(at) · live, due now")
+        XCTAssertEqual(TripTiming.spoken(run(.live), now: now, in: newYorkZone), "Leaves \(at), live time, in 6 minutes")
+        XCTAssertEqual(TripTiming.spoken(run(.liveBoarding), now: now, in: newYorkZone), "Leaves \(at), live departure, scheduled arrival")
+        XCTAssertEqual(TripTiming.spoken(run(.scheduled), now: now, in: newYorkZone), "Leaves \(at), scheduled time")
 
         let scheduled = TripTiming.Board(departures: [run(.scheduled)])
         XCTAssertFalse(scheduled.live)
@@ -888,9 +888,9 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(TripGuideView.spokenDepartures(scheduled, ride: lRide, now: now), "L. Leaves \(at), scheduled time")
         XCTAssertNil(TripGuideView.departures(TripTiming.Board(departures: []), ride: lRide, now: now), "No frequency made up")
         XCTAssertEqual(TripGuideView.spokenDepartures(TripTiming.Board(departures: []), ride: lRide, now: now), "L, no times known")
-        XCTAssertEqual(TripGuideView.rideTimes(run(.live, at: now + 400), now: now + 400).text, "Arrive \(clockTime(15)) · live")
-        XCTAssertEqual(TripGuideView.rideTimes(run(.scheduled), now: now + 400).spoken, "Arrives \(clockTime(15)), scheduled time")
-        XCTAssertEqual(TripGuideView.rideTimes(run(.liveBoarding, at: now + 400), now: now + 400).text,
+        XCTAssertEqual(TripGuideView.rideTimes(run(.live, at: now + 400), now: now + 400, in: newYorkZone).text, "Arrive \(clockTime(15)) · live")
+        XCTAssertEqual(TripGuideView.rideTimes(run(.scheduled), now: now + 400, in: newYorkZone).spoken, "Arrives \(clockTime(15)), scheduled time")
+        XCTAssertEqual(TripGuideView.rideTimes(run(.liveBoarding, at: now + 400), now: now + 400, in: newYorkZone).text,
                        "Arrive \(clockTime(15)) · arrival scheduled")
 
         // The mark beside the time is the first time's own source: never Live beside a scheduled
@@ -907,10 +907,10 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(TripGuideView.spokenCountdown(two, ride: lRide, reaching: now + 240, now: now),
                        "L. Leaves \(at), scheduled time. Then \(clockTime(10)). You’ll reach the platform about \(clockTime(4)).")
         // The age is said as it is shown.
-        XCTAssertEqual(TripGuideView.rideTimes(run(.live, at: now + 400), now: now + 580).text, "Arrive \(clockTime(15)) · live · 3 min ago")
-        XCTAssertEqual(TripGuideView.rideTimes(run(.live, at: now + 400), now: now + 580).spoken,
+        XCTAssertEqual(TripGuideView.rideTimes(run(.live, at: now + 400), now: now + 580, in: newYorkZone).text, "Arrive \(clockTime(15)) · live · 3 min ago")
+        XCTAssertEqual(TripGuideView.rideTimes(run(.live, at: now + 400), now: now + 580, in: newYorkZone).spoken,
                        "Arrives \(clockTime(15)), live time from 3 minutes ago")
-        XCTAssertEqual(TripTiming.spoken(run(.liveBoarding), now: now + 180),
+        XCTAssertEqual(TripTiming.spoken(run(.liveBoarding), now: now + 180, in: newYorkZone),
                        "Leaves \(at), live departure from 3 minutes ago, scheduled arrival")
     }
 
@@ -970,7 +970,7 @@ final class TripGuideTests: XCTestCase {
         await rig.trips.checking?.value
     }
 
-    private func clockTime(_ minutes: Double) -> String { (now + minutes * 60).formatted(date: .omitted, time: .shortened) }
+    private func clockTime(_ minutes: Double) -> String { newYorkTime(now + minutes * 60) }
 
     /// The rider reaches the platform 8 min in and boards T1, the trip's last train.
     private func board(_ rig: Rig) async {
@@ -1344,13 +1344,13 @@ final class TripGuideTests: XCTestCase {
             RideDeparture(departs: now + 360, arrives: now + 900, source: .live, route: "L", toward: "8 Av", run: nil, calls: [],
                           fetched: now - age)
         }
-        XCTAssertEqual(TripTiming.line(run(age: 30), now: now), "\(at) · live, in 6 min")
-        XCTAssertEqual(TripTiming.line(run(age: 240), now: now), "\(at) · live · 4 min ago")
-        XCTAssertEqual(TripTiming.line(run(age: 360), now: now), "about \(at) · last seen 6 min ago")
-        XCTAssertEqual(TripTiming.spoken(run(age: 240), now: now), "Leaves \(at), live time from 4 minutes ago")
-        XCTAssertEqual(TripTiming.spoken(run(age: 360), now: now), "Leaves about \(at), estimate last seen 6 minutes ago")
+        XCTAssertEqual(TripTiming.line(run(age: 30), now: now, in: newYorkZone), "\(at) · live, in 6 min")
+        XCTAssertEqual(TripTiming.line(run(age: 240), now: now, in: newYorkZone), "\(at) · live · 4 min ago")
+        XCTAssertEqual(TripTiming.line(run(age: 360), now: now, in: newYorkZone), "about \(at) · last seen 6 min ago")
+        XCTAssertEqual(TripTiming.spoken(run(age: 240), now: now, in: newYorkZone), "Leaves \(at), live time from 4 minutes ago")
+        XCTAssertEqual(TripTiming.spoken(run(age: 360), now: now, in: newYorkZone), "Leaves about \(at), estimate last seen 6 minutes ago")
         XCTAssertNil(TripTiming.shownSource(run(age: 360), now: now), "Neither live nor scheduled")
-        XCTAssertEqual(TripTiming.leaveText(now + 120, for: run(age: 360), now: now),
+        XCTAssertEqual(TripTiming.leaveText(now + 120, for: run(age: 360), now: now, in: newYorkZone),
                        "Leave by \(clockTime(2)) (estimate)")
 
         let rig = try rig()
@@ -1362,7 +1362,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(rig.source.asked, 2)
         XCTAssertEqual(rig.host.staleDates.last ?? nil, stale, "The Lock Screen's live time goes stale with the feed")
         let boarded = try XCTUnwrap(rig.trip.boardedRun)
-        XCTAssertEqual(TripGuideView.rideTimes(boarded, now: rig.clock.now).text, "Arrive \(clockTime(18)) · live · 4 min ago")
+        XCTAssertEqual(TripGuideView.rideTimes(boarded, now: rig.clock.now, in: newYorkZone).text, "Arrive \(clockTime(18)) · live · 4 min ago")
         XCTAssertEqual(rig.host.updates.last?.note, "Arrive \(clockTime(18)) · live")
         XCTAssertEqual(rig.watch.sent.last?.transit?.source, "live")
         // The Watch learns when the live time was fetched, so it ages it on its own if the phone
@@ -1374,10 +1374,10 @@ final class TripGuideTests: XCTestCase {
         rig.trips.wakeUp()
         XCTAssertEqual(rig.source.asked, 2, "Before the backed-off fetch")
         let shown = try XCTUnwrap(rig.trip.shownArrival(now: rig.clock.now))
-        XCTAssertEqual(TripGuideView.rideTimes(shown, now: rig.clock.now).text, "Arrive about \(clockTime(18)) · last seen 5 min ago")
-        XCTAssertEqual(TripGuideView.rideTimes(shown, now: rig.clock.now).spoken,
+        XCTAssertEqual(TripGuideView.rideTimes(shown, now: rig.clock.now, in: newYorkZone).text, "Arrive about \(clockTime(18)) · last seen 5 min ago")
+        XCTAssertEqual(TripGuideView.rideTimes(shown, now: rig.clock.now, in: newYorkZone).spoken,
                        "Arrives about \(clockTime(18)), estimate last seen 5 minutes ago")
-        let seen = fetched.formatted(date: .omitted, time: .shortened)
+        let seen = newYorkTime(fetched)
         XCTAssertEqual(rig.host.updates.last?.note, "Arrive about \(clockTime(18)) · last seen \(seen)", "Never scheduled, never live")
         XCTAssertNil(rig.watch.sent.last?.transit?.source, "No word rather than a wrong one")
         XCTAssertEqual(rig.watch.sent.last?.transit?.arrives, now + 18 * 60)
@@ -1961,10 +1961,10 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(trip.aim, TripGuide.Aim(leg: 1, departs: now + 720, trip: nil, source: .scheduled))
         let plan = try XCTUnwrap(TripTiming.plan(option, live: times, now: now))
         let leave = try XCTUnwrap(plan.leaveBy, "A scheduled run gives a leave-by")
-        XCTAssertEqual(TripTiming.leaveText(leave, for: plan.board.departures.first, now: now),
-                       "Leave by \(leave.formatted(date: .omitted, time: .shortened)) (scheduled)")
+        XCTAssertEqual(TripTiming.leaveText(leave, for: plan.board.departures.first, now: now, in: newYorkZone),
+                       "Leave by \(newYorkTime(leave)) (scheduled)")
         XCTAssertEqual(TripDepartureLine.text(plan, now: now),
-                       "Leave by \(leave.formatted(date: .omitted, time: .shortened)). Board at \(clockTime(12))")
+                       "Leave by \(newYorkTime(leave)). Board at \(clockTime(12))")
 
         // The scheduled time passes with the rider still short of the station.
         time = now + 900
@@ -2199,7 +2199,7 @@ final class TripGuideTests: XCTestCase {
         ride.scheduledArrives = now + 1140
         let catchable = TripTiming.board(for: ride, live: LiveTransit(), reaching: now + 300, now: now)
         XCTAssertEqual(TripGuideView.departures(catchable, ride: ride, now: now),
-                       "\((now + 600).formatted(date: .omitted, time: .shortened)) · scheduled")
+                       "\(newYorkTime(now + 600)) · scheduled")
         let missed = TripTiming.board(for: ride, live: LiveTransit(), reaching: now + 590, now: now)
         XCTAssertNil(TripGuideView.departures(missed, ride: ride, now: now), "Missed: no time is claimed")
         let unknown = TripTiming.board(for: lRide, live: LiveTransit(), reaching: now, now: now)
@@ -2217,7 +2217,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(board.departures.map(\.departs), [now + 720, now + 1200, now + 1680])
         XCTAssertFalse(board.live)
         XCTAssertEqual(TripGuideView.departures(board, ride: lRide, now: now),
-                       "\((now + 720).formatted(date: .omitted, time: .shortened)) · scheduled")
+                       "\(newYorkTime(now + 720)) · scheduled")
     }
 
     /// N5: the door-to-door time is fixed at arrival, and a late first ride keeps it.

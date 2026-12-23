@@ -227,8 +227,16 @@ final class PlanLocator: NSObject, @preconcurrency CLLocationManagerDelegate {
         guard manager === self.manager else { return }
         guard let point = locations.last, point.horizontalAccuracy >= 0, CLLocationCoordinate2DIsValid(point.coordinate),
               abs(point.timestamp.timeIntervalSinceNow) < 120 else { finish(.failed); return }
+        // A fix from a cell tower or a while ago can be streets away. Ask again until the deadline: with nothing better,
+        // the plan on screen stays, marked as from an earlier location, or the rider chooses a start.
+        guard Self.isStreetLevel(point, at: .now) else { manager.requestLocation(); return }
         fixDate = point.timestamp
         finish(.found(Spot(lat: point.coordinate.latitude, lon: point.coordinate.longitude)))
+    }
+
+    /// Good enough to say which street a plan starts on: the trip monitor's accuracy and the guide's freshness.
+    static func isStreetLevel(_ point: CLLocation, at now: Date) -> Bool {
+        (0...TripMonitor.worstAccuracy).contains(point.horizontalAccuracy) && abs(now.timeIntervalSince(point.timestamp)) <= TripProgress.oldest
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
@@ -463,7 +471,7 @@ struct TripPlan: Sendable {
 
     /// The banner for the selected option, when rain, snow or ice meets it. It names the recommended way.
     func banner(for option: TripOption) -> String? {
-        guard let weather = context(for: option).weather, let lead = weather.warning(at: updated),
+        guard let weather = context(for: option).weather, let lead = weather.warning(at: updated, in: option.zone),
               let most = options.map(\.skateMinutes).max(), options.contains(where: { $0.skateMiles > 0 }) else { return nil }
         guard let recommended else { return lead + (weather.road == .ice ? " Don’t skate." : " Skate with care.") }
         if case .rain = weather.road, recommended.id == option.id, option.skateMinutes > TripScore.shortSkate {
@@ -477,6 +485,7 @@ struct TripPlan: Sendable {
     private func appleOption(_ id: String) -> TripOption {
         var option = TripOption(id: id, kind: .apple, fixedMinutes: apple.minutes ?? 0)
         option.fixedAt = apple.minutes == nil ? nil : appleAsked
+        option.fixedZone = RegionPack.zone(at: window.start)
         return option
     }
 
@@ -498,8 +507,12 @@ struct TripPlan: Sendable {
         // Apple's transit card has no steps, so Coastal can't guide it: it is never ranked or recommended.
         var ranked = TripScore.ranked(timed, context(for:))
         let apple = timed.first { $0.kind == .apple }
+        // A way Apple Maps found streets for comes before one measured in a straight line, which can cross water. With
+        // no such way, as offline, the estimates stay in order.
+        ranked = ranked.filter { !$0.unverified } + ranked.filter(\.unverified)
         // A short walk beats carrying the board for a few minutes saved.
-        if let walk = ranked.first(where: { TripScore.isShortWalk($0, among: timed) }), ranked.first?.kind == .skate {
+        if let walk = ranked.first(where: { TripScore.isShortWalk($0, among: timed) }), ranked.first?.kind == .skate,
+           !walk.unverified {
             ranked.removeAll { $0.id == walk.id }
             ranked.insert(walk, at: 0)
         }
@@ -588,7 +601,9 @@ struct TripPlan: Sendable {
     /// The quickest option that isn't ruled out by ice or the battery, Apple's excepted, when it beats `best` by 2 shown minutes.
     private static func fastest(_ options: [TripOption], best: TripOption?, verdicts: [String: TripScore.Verdict]) -> String? {
         guard let best else { return nil }
-        let quickest = options.filter { $0.running && $0.kind != .apple && verdicts[$0.id]?.blocker == nil }
+        let quickest = options.filter {
+            $0.running && $0.kind != .apple && verdicts[$0.id]?.blocker == nil && (best.unverified || !$0.unverified)
+        }
             .min { $0.minutes == $1.minutes ? $0.id < $1.id : $0.minutes < $1.minutes }
         guard let quickest, quickest.id != best.id, Int(best.minutes.rounded()) - Int(quickest.minutes.rounded()) >= 2 else { return nil }
         return quickest.id
@@ -620,11 +635,11 @@ extension TransitMove {
     /// The street part of a leg into or out of a station goes to the entrance the timetable names, not the platform.
     var atEntrance: TransitMove {
         guard let entrance, !inStation else { return self }
-        let entering = entrance.spot.miles(to: to) <= entrance.spot.miles(to: from)
-        var move = TransitMove(from: entering ? from : entrance.spot, to: entering ? entrance.spot : to, toward: toward, miles: miles,
+        var move = TransitMove(from: leavesStation ? entrance.spot : from, to: leavesStation ? to : entrance.spot, toward: toward, miles: miles,
                                minutes: minutes, station: station, inStation: inStation, walking: walking, quality: quality, safety: safety,
                                timing: timing, route: route)
         move.entrance = entrance
+        move.leavesStation = leavesStation
         move.unverified = unverified
         return move
     }
@@ -872,6 +887,8 @@ struct TripPlanner: Sendable {
     /// Street miles per straight mile, for a trip without a street route.
     static let streetDetour = 1.3
     static let walkEstimate = "Walking time is an estimate: Apple Maps had no walking route."
+    static let legEstimate = "Part of this way is an estimate: Apple Maps had no street route."
+    static let noBattery = "Battery on arrival isn’t known."
 
     /// Walk on Apple's walking route. The skate's route is reused only when it already was Apple's walking
     /// answer; otherwise one walking request. Without one, the time is an estimate and there are no turns.
@@ -881,7 +898,7 @@ struct TripPlanner: Sendable {
         var move = TransitMove(from: start, to: end, toward: "", miles: foot?.miles ?? answer?.miles ?? start.miles(to: end) * Self.streetDetour,
                                minutes: 0, walking: true)
         move.route = foot
-        move.unverified = foot == nil
+        move.unverified = answer == nil
         var option = TripOption(id: "walk", kind: .walk, draft: Itinerary(steps: [.move(move)], extraFares: 0))
         if let answer {
             option.paths = [TripPath(spots: answer.path, style: .walk)]
@@ -925,6 +942,7 @@ struct TripPlanner: Sendable {
                     routed = true
                     notices += route.notices
                 }
+                move.unverified = far && !routed
                 if !move.walking {
                     let (leg, descent) = conditions(path, data: data, weather: weather)
                     if firstDescent == nil, move.miles > 0 { firstDescent = routed && descent }
@@ -945,7 +963,9 @@ struct TripPlanner: Sendable {
         result.earlyDescent = firstDescent == true
         result.paths = paths
         result.notices = Array(Set(notices)).sorted()
-        if walkingPath { result.routeNote = Self.walkingPath }
+        result.routeNote = [walkingPath ? Self.walkingPath : nil, result.unverified ? Self.legEstimate : nil,
+                            result.unverifiedSkate ? Self.noBattery : nil].compactMap { $0 }.joined(separator: " ")
+        if result.routeNote?.isEmpty == true { result.routeNote = nil }
         return result
     }
 
@@ -1591,6 +1611,7 @@ final class PlanModel {
 
     private func forget(_ promise: inout TripPromise) {
         promise.legs = nil
+        promise.rebase = nil
         promise.bound = nil
         promise.board = nil
     }
@@ -1745,6 +1766,12 @@ extension PlanModel: TripPromising {
         guard var promise, promise.trip == trip else { return }
         promise.rerouted = true
         if let skating { promise.reroute(leg: skating.leg, skating.way) }
+        keep(promise)
+    }
+
+    func rebased(trip: UUID, _ rebase: TripPromise.Rebase) {
+        guard var promise, promise.trip == trip, promise.legs != nil else { return }
+        promise.rebase = rebase
         keep(promise)
     }
 

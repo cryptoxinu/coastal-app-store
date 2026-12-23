@@ -54,6 +54,8 @@ struct WatchNav: Codable, Equatable, Sendable {
         /// Set on the Watch once the times have expired: whole minutes since they were last seen, shown with an estimate
         /// and no action. The phone never sends it.
         var lastSeen: Int? = nil
+        /// The zone the times are told in, by identifier, as on the phone. Nil from an older phone: the Watch's own.
+        var zone: String? = nil
 
         /// Live times last this long after their fetch, as on the phone (`LiveTransit.staleAfter`). A phone that says
         /// nothing for as long leaves its times aged too, live or not.
@@ -100,16 +102,17 @@ struct WatchNav: Codable, Equatable, Sendable {
             var rows: [String] = []
             if let action { rows.append(action) }
             rows.append(toward.map { "\(line) toward \($0)" } ?? to.map { "\(line) to \($0)" } ?? line)
+            let zone = zone.flatMap { TimeZone(identifier: $0) } ?? .current
             // Aboard, the useful time is the arrival. The words match the phone's.
             // Aged, in the phone's words: "about 1:45 AM · last seen 6 min ago".
             if let lastSeen, let time = arrives ?? departs {
-                let about = "about \(time.formatted(date: .omitted, time: .shortened)) · last seen \(lastSeen) min ago"
+                let about = "about \(RegionClock.time(time, in: zone)) · last seen \(lastSeen) min ago"
                 rows.append(arrives == nil ? about : "Arrive \(about)")
             } else if action == "Ride" || action == "Exit", let arrives {
-                rows.append("Arrive \(arrives.formatted(date: .omitted, time: .shortened))"
+                rows.append("Arrive \(RegionClock.time(arrives, in: zone))"
                             + (source.map { $0 == "live boarding" ? " · scheduled" : " · \($0)" } ?? ""))
             } else if let departs {
-                rows.append("\(departs.formatted(date: .omitted, time: .shortened))"
+                rows.append("\(RegionClock.time(departs, in: zone))"
                             + (source.map { $0 == "live boarding" ? " · live · arrival scheduled" : " · \($0)" } ?? ""))
             }
             rows.append("Get off at \(exit)")

@@ -37,8 +37,14 @@ protocol TripPromising: AnyObject {
     /// Coastal took a new route on its own. The check stays, noted as rerouted (S22). On a skate leg (counting skate
     /// legs from 0), the leg is compared with its new way from here.
     func rerouted(trip: UUID, skating: (leg: Int, way: LegReroute)?)
+    /// What is left of a skate leg is known afresh, so its arrival battery counts from here.
+    func rebased(trip: UUID, _ rebase: TripPromise.Rebase)
     /// Battery left at the destination while `ride` records a leg of the promised trip: the Plan's own figure.
     func arrival(riding ride: Ride) -> Arrival?
+}
+
+extension TripPromising {
+    func rebased(trip: UUID, _ rebase: TripPromise.Rebase) {}
 }
 
 /// Apple's transit arrival from where the rider is now, for the re-check before boarding.
@@ -168,9 +174,12 @@ final class TripSession {
     @ObservationIgnored private var monitor: TripMonitor?
     /// Drops fixes from before Start, from the future, stale or out of order, before anything sees them.
     @ObservationIgnored private var fresh = FreshFixes(since: .distantPast)
-    /// A resume with no recent fix to ask from owes a reroute: settled by joining the line or by a request the gate
-    /// admits, never by a fix that can't tell the street.
+    /// The rider may be away from the route on purpose, after a resume, another option or another app's streets, so a
+    /// reroute is owed: settled by joining the line or by a request the gate admits, never by a fix that can't tell the
+    /// street.
     @ObservationIgnored private var pendingReroute = false
+    /// The odometer no longer says how much of the skate leg is left. The next match on the line does.
+    @ObservationIgnored private var rebaseDue = false
     /// Coastal was away: the trip monitor's progress counts again from the first good fix.
     @ObservationIgnored private var rebasing = false
     @ObservationIgnored private(set) var gate = RerouteGate()
@@ -258,6 +267,12 @@ final class TripSession {
         packet.rideWorkout = ride == quietRide ? false : nil
     }
 
+    /// Whose promise a guided trip keeps, and whose loaded streets rank a reroute: the app's plan, or a demo's own.
+    func follow(_ plan: PlanModel) {
+        promises = plan
+        ranking = { [plan] in RerouteRanking(plan: plan) }
+    }
+
     // MARK: Lifecycle
 
     /// From the foreground, after the rider picked how to navigate. An external navigator opens separately.
@@ -298,6 +313,7 @@ final class TripSession {
         observeBoard()
         fresh = FreshFixes(since: clock())
         pendingReroute = false
+        rebaseDue = false
         rebasing = false
         location.onFixes = { [weak self] fixes in self?.ingest(fixes) }
         beginWorkout(guide)
@@ -430,6 +446,8 @@ final class TripSession {
         // new one.
         pendingReroute = followed != nil
         rebasing = pendingReroute
+        // Until the line is found again, the miles ridden meanwhile say nothing about what is left.
+        if pendingReroute, let route = followed { rebase(meters: route.meters, from: guide.odometer.map { (ride: $0.ride, ticks: nil) }) }
         reloadTimes(guide)
     }
 
@@ -471,6 +489,7 @@ final class TripSession {
         // Owed until a request is admitted or the follower joins, so a gate still backing off leaves a pointer, not a
         // stranded follower.
         pendingReroute = true
+        rebaseDue = guide.leg.skates
         rebasing = here == nil
         guard let street else { return }
         if mayReroute() {
@@ -643,6 +662,15 @@ final class TripSession {
         self.routes = routes
         leg = -1
         refresh()
+        // Taken mid-trip, the new way can start streets from here.
+        if was != option.id { oweReroute() }
+    }
+
+    /// The accepted route may not be under the rider any more: a fix off it asks for the rest of the leg from there.
+    private func oweReroute() {
+        joining = nil
+        pendingReroute = live && follower != nil
+        rebaseDue = pendingReroute && guide?.leg.skates == true
     }
 
     func setVoice(_ on: Bool) { voice.set(on: on) }
@@ -690,7 +718,8 @@ final class TripSession {
         publish()
     }
 
-    /// Back from Maps. Picks up the same accepted route; no new route, no new ride.
+    /// Back from Maps. Picks up the same accepted route, no new ride. Only when Maps took other streets does the first
+    /// fix that can tell ask for a route from here.
     func followInCoastal() {
         guard live, navigator != .coast else { return }
         navigator = .coast
@@ -698,6 +727,7 @@ final class TripSession {
         problem = nil
         remember(.coast)
         legChanged(speak: false)
+        oweReroute()
         publish()
         fetchLive()
     }
@@ -728,9 +758,11 @@ final class TripSession {
         let leg = guide.leg.id, was = (rejoin?.meters ?? 0) + (follower?.remaining ?? route.meters)
         // How much of the leg was still ahead. Unknown when the follower never joined, as after a resume.
         let left = follower.flatMap { $0.phase == .acquiring ? nil : $0.remaining }
+        // The new way starts where it was asked from, so its miles count from the odometer there.
+        let odometer = guide.odometer
         let source = PausedRoutes(source: routeSource, maps: maps, asked: now)
         recovery.fetch(from: here, to: end, walking: route.walking, source: source) { [weak self] result in
-            self?.rerouted(result, leg: leg, was: was, left: left)
+            self?.rerouted(result, leg: leg, was: was, left: left, odometer: odometer)
         }
     }
 
@@ -742,7 +774,8 @@ final class TripSession {
 
     /// Swaps the frozen route in place. The recording, the other legs and the trip check carry on. `left` is how much
     /// of the old route was still ahead, nil when unknown.
-    private func rerouted(_ result: Result<[FrozenRoute], PlanFailure>, leg: Int, was: Double, left: Double?) {
+    private func rerouted(_ result: Result<[FrozenRoute], PlanFailure>, leg: Int, was: Double, left: Double?,
+                          odometer: (ride: UUID, ticks: UInt32?)?) {
         guard live, let guide, guide.state == .active, guide.leg.id == leg, navigator == .coast, follower?.phase != .following else {
             recovery.cancel()
             return
@@ -762,6 +795,7 @@ final class TripSession {
         // Apple's way steps straight back onto the route, as quick: the same route, and a pointer to it.
         if let old = followed, let follower, let join = ranking().rejoin(best, old: old, along: follower.along, start: now) {
             joining = (leg, RouteIndex(best.path), join.lead, join.merge)
+            rebase(meters: join.lead + max(0, follower.index.length - join.merge), from: odometer)
             recovery.back()
             save(force: true)
             publish()
@@ -784,9 +818,19 @@ final class TripSession {
         let skating = guide.leg.skates ? left.map { (leg: guide.legs[..<guide.index].filter(\.skates).count,
                                                      way: ranking().way(best, left: $0, mode: guide.option.battery?.mode, start: now)) } : nil
         promises?.rerouted(trip: guide.id, skating: skating)
+        rebase(meters: best.meters, from: odometer)
         save(force: true)
         publish(tap: WatchNav.Tap(id: "\(revision).reroute", kind: .alert))
         armWake()
+    }
+
+    /// `meters` of this skate leg were left at `odometer`, for the arrival battery. Without a reading there, the next
+    /// match on the line settles it.
+    private func rebase(meters: Double, from odometer: (ride: UUID, ticks: UInt32?)?) {
+        guard let guide, guide.leg.skates else { rebaseDue = false; return }
+        rebaseDue = odometer != nil && odometer?.ticks == nil
+        promises?.rebased(trip: guide.id, .init(leg: guide.legs[..<guide.index].filter(\.skates).count, miles: meters / 1609.344,
+                                                ride: odometer?.ride, ticks: odometer?.ticks))
     }
 
     /// Plan's pick: the least time on Plan's clock (pace, hills and the car readings the plan already has) weighted by
@@ -853,6 +897,9 @@ final class TripSession {
                     else { handle([event], alert: &alert, tap: &tap) }
                 }
                 if pendingReroute { settleOwed(from: fix) }
+                if rebaseDue, matched, let odometer = guide.odometer, odometer.ticks != nil {
+                    rebase(meters: follower.remaining, from: odometer)
+                }
             } else {
                 if guide.leg.kind == .ride { countStops(fix) }
                 guide.ingest(fix)
@@ -1094,6 +1141,7 @@ final class TripSession {
             case .backOnRoute:
                 recovery.cancel()
                 joining = nil
+                rebaseDue = guide?.leg.skates == true
                 voice.say("Back on route.")
             case .uncertain:
                 voice.stop()
@@ -1152,8 +1200,9 @@ final class TripSession {
                 // Another app had the last leg. Coastal takes the next: Maps can't be opened from the background.
                 navigator = .coast
                 restElsewhere = false
-                // A reroute a resume owed was for the last leg's route.
+                // A reroute owed was for the last leg's route.
                 pendingReroute = false
+                rebaseDue = false
             }
             leg = guide.index
             legChanged(speak: true)
@@ -1315,10 +1364,10 @@ final class TripSession {
         guard live, let guide, guide.state == .active, navigator == .coast else { return nil }
         let now = guide.now
         // Live data too old to call live is never relabeled scheduled.
-        if let run = guide.shownArrival(now: now) { return "Arrive " + TripTiming.note(run, arriving: true, now: now) }
+        if let run = guide.shownArrival(now: now) { return "Arrive " + TripTiming.note(run, arriving: true, now: now, in: guide.leg.ride?.zone ?? .current) }
         // A ride with no run left has no time, and never borrows a later ride's.
         guard guide.leg.kind != .ride, let next = guide.nextRide, let ride = guide.legs[next].ride, let run = guide.aimedRun, guide.aim?.leg == next else { return nil }
-        return "\(ride.line) " + TripTiming.note(guide.shown(run, leg: next, now: now), arriving: false, now: now)
+        return "\(ride.line) " + TripTiming.note(guide.shown(run, leg: next, now: now), arriving: false, now: now, in: ride.zone)
     }
 
     /// Remembers a guide start asked with trip workouts Off until it lands or fails. A start that
@@ -1461,7 +1510,7 @@ final class TripSession {
                                 arrives: run?.arrives, nextAbout: known ? nil : next.map { WatchNav.clip($0.name) },
                                 to: ride.swapped || ride.toward.isEmpty ? WatchNav.clip(ride.to.name) : nil,
                                 // The Watch ages a live time on its own if this phone goes quiet.
-                                fetched: shown == .scheduled ? nil : run?.fetched)
+                                fetched: shown == .scheduled ? nil : run?.fetched, zone: ride.zone.identifier)
     }
 
     /// Tenths of a second since the trip began: far inside 32 bits for any trip, and it keeps growing across a resume
