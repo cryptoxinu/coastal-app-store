@@ -43,7 +43,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ⏳ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance |
 | ⏳ | Bundle fresh New York schedules | Buses covered past January 2, 2027 |
 | ⏳ | San Francisco: Muni and BART schedules, then Muni live times | Added as data plus one region entry |
-| 💤 | Spoken directions and Watch guidance | |
+| 🔨 | Spoken directions and Watch guidance | Turns scale with speed and expire on the phone and wrist when the rider passes the turn or loses position |
 
 The trip planner that exists today stays. Swapping it out would cost months and gain riders nothing.
 

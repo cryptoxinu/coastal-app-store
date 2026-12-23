@@ -45,9 +45,9 @@ extension TripAttributes.ContentState {
     func shownDistance(stale: Bool) -> String? { stale || phase != .turn ? nil : distance }
 
     func shownText(stale: Bool) -> String {
+        if phase == .paused || (phase == .turn && stale) { return "Turns paused. Stop safely." }
         if stale, !final { return "Check Coastal" }
         switch phase {
-        case .paused: return "GPS weak · Turns paused"
         case .maps: return "Using Maps"
         default: return text
         }

@@ -236,7 +236,7 @@ final class TripAutoTests: XCTestCase {
         XCTAssertEqual(rides.boundaries, [.start], "The recording carries on")
         XCTAssertEqual(trip.index, 0)
         XCTAssertTrue(speech.said.contains("Rerouting."))
-        XCTAssertTrue(speech.said.contains("Next, turn left onto Kent Ave"))
+        XCTAssertFalse(speech.said.contains("Next, turn left onto Kent Ave"), "Wait for a match on the new route")
         XCTAssertEqual(trips.status, "New route · 1 min longer")
         XCTAssertEqual(host.updates.last?.note, "New route · 1 min longer", "On the Lock Screen")
         XCTAssertEqual(watch.sent.last?.status, "New route · 1 min longer", "On the Watch")
