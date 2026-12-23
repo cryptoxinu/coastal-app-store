@@ -395,6 +395,7 @@ extension BoardProfile {
         id = try c.decode(UUID.self, forKey: .id)
         peripheral = try c.decodeIfPresent(UUID.self, forKey: .peripheral)
         reported = try c.decodeIfPresent(BoardModel.self, forKey: .reported)
+        fullChargeDismissed = try c.decodeIfPresent(Bool.self, forKey: .fullChargeDismissed)
         override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
         name = try c.saved(.name, default: "")
         look = try c.saved(.look, default: .stock)
