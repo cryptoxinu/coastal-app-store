@@ -86,9 +86,13 @@ class RecordingTest {
         assertFalse(app.paused.value)
         app.received(BoardState(Phase.Waiting, address = profile.id))
         app.sample()
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(13))
-        app.sample()
-        assertTrue(app.active.value!!.interrupted)
+        val vector = org.json.JSONObject(requireNotNull(javaClass.getResource("/gap.json")).readText())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(vector.getLong("seconds")))
+        app.received(board())
+        assertNotNull(app.sample())
+        assertFalse(app.paused.value)
+        assertEquals(vector.getBoolean("partial"), app.active.value!!.interrupted)
+        assertEquals(vector.getBoolean("clean"), app.active.value!!.clean)
         app.finish(false)
         assertNull(app.active.value)
     }
@@ -154,6 +158,23 @@ class RecordingTest {
         app.received(board().copy(rideStart = null))
         assertFalse(app.begin())
         assertNull(app.active.value)
+    }
+
+
+    @Test fun missingMotorDetailsAndLostModesCanStillRecord() {
+        for (count in 1..2) {
+            open()
+            val state = board()
+            val now = SystemClock.elapsedRealtime()
+            app.received(state.copy(ready = false, snapshot = state.snapshot
+                .ingest(Field.MotorId, byteArrayOf(), now)
+                .ingest(Field.Count, byteArrayOf(count.toByte()), now)))
+            assertTrue(app.begin())
+            assertNotNull(app.sample())
+            assertFalse(app.paused.value)
+            if (count == 1) assertFalse(app.active.value!!.clean)
+            app.finish(false)
+        }
     }
 
 }
