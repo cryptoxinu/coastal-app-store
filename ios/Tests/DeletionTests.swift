@@ -25,14 +25,19 @@ final class DeletionTests: XCTestCase {
         RouteStore(directory: root.appending(path: "Routes"), thumbnails: root.appending(path: "Thumbs"))
     }
 
-    private func session(with rides: [Ride]) throws -> (BoardSession, () -> BoardSession) {
+    private var defaults: UserDefaults!
+
+    private func session(with rides: [Ride], routes: RouteStore = .shared) throws -> (BoardSession, () -> BoardSession) {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        self.defaults = defaults
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let url = root.appending(path: "Garage/Rides.json")
         let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { true })
         session.prefs.rides = rides
-        return (session, { BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }) })
+        return (session, {
+            BoardSession(defaults: defaults, routes: RouteRecorder(store: routes), ridesURL: url, protectedDataAvailable: { true })
+        })
     }
 
     private func ride() throws -> Ride {
@@ -96,6 +101,79 @@ final class DeletionTests: XCTestCase {
         XCTAssertEqual(board.deleteRide(pending.id, files: store()), .done)
         XCTAssertFalse(board.archivePending)
         XCTAssertTrue(reopen().prefs.rides.isEmpty)
+    }
+
+    /// Killed after the deletion was saved and before the ride's own copy and its files went.
+    func testAKillDuringADeletionNeverBringsTheRideBack() throws {
+        let routes = store()
+        let (board, reopen) = try session(with: [], routes: routes)
+        board.simulateConnection(board: .demo, id: UUID())
+        board.beginRide()
+        try lock("Garage", true)
+        board.endRide()
+        let pending = try XCTUnwrap(board.prefs.rides.first)
+        let copy = try XCTUnwrap(defaults.data(forKey: "inProgress"))
+        try lock("Garage", false)
+        XCTAssertTrue(board.deleteRide(pending.id))
+        defaults.set(copy, forKey: "inProgress")
+        defaults.set(true, forKey: "inProgressEnded")
+        try routes.save(RideRoute(rideID: pending.id, start: pending.start))
+
+        let relaunched = reopen()
+        XCTAssertTrue(relaunched.prefs.rides.isEmpty)
+        XCTAssertFalse(relaunched.archivePending)
+        XCTAssertNil(defaults.data(forKey: "inProgress"))
+        XCTAssertNil(try routes.load(pending.id), "Its route goes too")
+        XCTAssertTrue(reopen().prefs.rides.isEmpty)
+    }
+
+    /// Killed before anything of the deletion was saved: the ride and its route are both still there.
+    func testADeletionThatWasNeverSavedLeavesTheRideAndItsRoute() throws {
+        let only = try ride(), routes = store()
+        let (board, reopen) = try session(with: [only], routes: routes)
+        try routes.save(RideRoute(rideID: only.id, start: only.start))
+        board.deletions.add(only)
+        let relaunched = reopen()
+        XCTAssertEqual(relaunched.prefs.rides, [only])
+        XCTAssertNotNil(try routes.load(only.id))
+        XCTAssertTrue(relaunched.deletions.entries.isEmpty)
+    }
+
+    func testAFailedDeletionIsNotRemembered() throws {
+        let only = try ride()
+        let (board, _) = try session(with: [only])
+        try lock("Garage", true)
+        XCTAssertFalse(board.deleteRide(only.id))
+        XCTAssertTrue(board.deletions.entries.isEmpty)
+        try lock("Garage", false)
+        XCTAssertTrue(board.deleteRide(only.id))
+        XCTAssertEqual(board.deletions.entries.map(\.id), [only.id])
+    }
+
+    /// The Watch sends heart rate once, and it can arrive long after its ride was deleted.
+    func testHeartRateOfADeletedRideIsNeverKept() throws {
+        let routes = store()
+        let start = Date.now.addingTimeInterval(-600)
+        var recorder = HeartRateRecorder(start: start)
+        for second in 0..<600 { recorder.add(120, at: start.addingTimeInterval(Double(second))) }
+        let trace = try XCTUnwrap(recorder.trace)
+        for named in [true, false] {
+            var gone = try ride()
+            gone.start = start
+            gone.end = start.addingTimeInterval(600)
+            let (board, reopen) = try session(with: [gone], routes: routes)
+            board.prefs.watchLayout.showsHeartRate = true
+            let payload = WatchHeartRate(rideStart: named ? gone.start : nil, trace: trace)
+            // Waiting when the ride is deleted.
+            try routes.saveHeartRateInbox([payload])
+            XCTAssertEqual(board.deleteRide(gone.id, files: routes), .done)
+            XCTAssertTrue(routes.loadHeartRateInbox().isEmpty, "named: \(named)")
+            // Arriving after it, and after a relaunch.
+            board.receiveHeartRate(payload, store: routes)
+            XCTAssertTrue(routes.loadHeartRateInbox().isEmpty, "named: \(named)")
+            reopen().receiveHeartRate(payload, store: routes)
+            XCTAssertTrue(routes.loadHeartRateInbox().isEmpty, "named: \(named)")
+        }
     }
 
     func testARouteLeftBehindByADeletedRideCanBeDeletedAgain() throws {

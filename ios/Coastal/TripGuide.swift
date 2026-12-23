@@ -403,11 +403,11 @@ extension BoardSession: TripRideControl {
     /// once it's true.
     @discardableResult
     func deleteRide(_ id: UUID) -> Bool {
-        guard !historyUnavailable else { return false }
+        guard !historyUnavailable, let ride = prefs.rides.first(where: { $0.id == id }) else { return false }
         var next = prefs
         next.rides.removeAll { $0.id == id }
         next.trips = next.trips.map { TripRecord.referenced($0, rides: next.rides, active: active?.tripID) }
-        return keepDeletion(next)
+        return keepDeletion(next, of: ride)
     }
 }
 

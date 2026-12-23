@@ -173,8 +173,8 @@ struct RiderArchive: Encodable {
             return PassiveHistory(trips: trips, charges: charges)
         }
         let dashboard = DashboardLayout.read(UserDefaults.standard.data(forKey: DashboardLayout.key) ?? Data())
-        func archive(_ boards: [Board], _ rides: [Recording]) -> RiderArchive {
-            RiderArchive(passiveHistory: history, selectedBoard: boards.first { $0.id == prefs.selected }?.id,
+        func archive(_ boards: [Board], _ rides: [Recording], selected: UUID?) -> RiderArchive {
+            RiderArchive(passiveHistory: history, selectedBoard: selected,
                          termsDecision: decision,
                          boards: boards, setups: prefs.setups, rides: rides, trips: prefs.trips ?? [],
                          recentPlaces: recent, batteryNotes: notes, metric: prefs.metric, dashboard: dashboard,
@@ -185,7 +185,8 @@ struct RiderArchive: Encodable {
         // Compact, so a file is exactly as long as its pieces and the commas between them.
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
-        let empty = try encoder.encode(archive([], [])).count
+        // Naming the selected board takes room too, in whichever file has it.
+        let empty = try encoder.encode(archive([], [], selected: prefs.selected)).count
         var partBoards: [Board] = [], partRides: [Recording] = [], size = empty
 
         /// Starts another file first when these don't fit in this one.
@@ -206,7 +207,7 @@ struct RiderArchive: Encodable {
             }
         }
         func finish() throws {
-            try save(encoder.encode(archive(partBoards, partRides)))
+            try save(encoder.encode(archive(partBoards, partRides, selected: partBoards.first { $0.id == prefs.selected }?.id)))
             partBoards = []
             partRides = []
             size = empty

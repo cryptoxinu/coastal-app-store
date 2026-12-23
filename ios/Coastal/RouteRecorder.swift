@@ -48,6 +48,9 @@ final class RouteRecorder {
     /// At launch, before any ride starts: rebuilds the files of a ride that was killed mid-recording.
     func recoverInterrupted() { store.recoverJournals() }
 
+    /// The files of a ride whose deletion was interrupted.
+    func delete(_ ride: UUID) -> Bool { store.delete(ride) }
+
     /// Continue the existing journal only after the restored board and pack match.
     /// A finished or unreadable file must never be overwritten by a partial ride.
     func resume(_ ride: Ride, mapping: Bool) -> Bool {

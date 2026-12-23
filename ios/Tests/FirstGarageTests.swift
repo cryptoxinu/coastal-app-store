@@ -116,6 +116,28 @@ final class FirstGarageTests: XCTestCase {
         XCTAssertTrue(defaults.dictionaryRepresentation().contains { $0.key.hasPrefix("garageBackup-") && $0.value as? Data == damaged })
     }
 
+    func testADamagedSettingDoesNotTakeTheRidesWithIt() throws {
+        let damage: [(String, Any)] = [
+            ("dashboard", ["title": "Weekend", "underneath": "yes"]), ("dashboard", 3), ("reserve", "low"),
+            ("baselineModes", [1, 2]), ("boardTuning", "none"), ("calibrationDismissed", ["x"]), ("trips", "none"), ("metric", "km")
+        ]
+        for (field, value) in damage {
+            let (defaults, url) = try storage()
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: original()) as? [String: Any])
+            json[field] = value
+            let damaged = try JSONSerialization.data(withJSONObject: json)
+            defaults.set(damaged, forKey: "garage")
+            let store = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true })
+            let prefs = store.load()
+            XCTAssertEqual(prefs.rides.count, 3, field)
+            XCTAssertEqual(prefs.profile.peripheral?.uuidString, shown, field)
+            XCTAssertTrue(store.recoveryNeeded, field)
+            XCTAssertTrue(defaults.dictionaryRepresentation().contains { $0.key.hasPrefix("garageBackup-") && $0.value as? Data == damaged }, field)
+            try store.save(prefs)
+            XCTAssertEqual(GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load().rides.count, 3, field)
+        }
+    }
+
     func testTodaysSettingsAreLeftAlone() throws {
         XCTAssertNil(FirstGarage(try JSONEncoder().encode(Preferences())))
         XCTAssertNil(FirstGarage(Data("broken".utf8)))

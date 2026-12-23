@@ -297,6 +297,36 @@ final class TripSessionTests: XCTestCase {
 
     // MARK: Following
 
+    /// The demo's trips use the app's one trip session, and leave nothing of the rider's changed.
+    func testADemoTripIsNeverOfferedAgainAndEndsWithTheDemo() throws {
+        let demoSuite = "\(suite)-demo", demoDefaults = try XCTUnwrap(UserDefaults(suiteName: demoSuite))
+        defer { demoDefaults.removePersistentDomain(forName: demoSuite) }
+        defaults.set(Navigator.apple.rawValue, forKey: TripSession.navigatorKey)
+        let planner = TripPlanner.forArguments(["-plan-sample"])
+        let own = PlanModel(planner: planner, defaults: defaults), trial = PlanModel(planner: planner, defaults: demoDefaults)
+        // The rider's own trip, left by a Coastal that was closed.
+        trips.follow(own)
+        let real = guide(skateOption())
+        trips.start(real, routes: [0: Grid.routeA], navigator: .coast, remembers: false)
+        store.flush()
+        trips = makeSession()
+        trips.follow(own)
+        trips.loadResumable()
+        XCTAssertEqual(trips.resumable?.id, real.id)
+
+        trips.follow(trial, demo: demoDefaults)
+        trips.start(guide(skateOption()), routes: [0: Grid.routeA], navigator: .coast)
+        XCTAssertEqual(trips.preferred, .coast)
+        store.flush()
+        XCTAssertEqual(store.load(at: clock.now)?.id, real.id, "The demo's trip is on no disk")
+
+        trips.follow(own)
+        XCTAssertNil(trips.guide, "The demo's trip ends with it")
+        XCTAssertFalse(location.running)
+        XCTAssertEqual(trips.preferred, .apple)
+        XCTAssertEqual(trips.resumable?.id, real.id, "The rider's own is offered again")
+    }
+
     func testFollowsTheAcceptedRouteOnEverySurfaceAndArrives() {
         let trip = guide(skateOption())
         trips.start(trip, routes: [0: Grid.routeA], navigator: .coast)
@@ -1217,7 +1247,8 @@ final class TripSessionTests: XCTestCase {
         XCTAssertNil(resumed.boardedRun, "The timetable can't bring a cancelled run back")
         XCTAssertNil(resumed.shownArrival(now: clock.now))
         XCTAssertEqual(resumed.leg.ride?.unserved, true)
-        XCTAssertNotEqual(watch.sent.last?.transit?.action, "Board")
+        XCTAssertNotNil(watch.sent.last?.transit)
+        XCTAssertNil(watch.sent.last?.transit?.action, "Nothing to board or ride")
         clock.now = Grid.start + 460
         await resumed.refresh()
         XCTAssertNil(resumed.boardedRun, "Nor an offline refresh")

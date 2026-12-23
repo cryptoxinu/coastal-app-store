@@ -218,6 +218,27 @@ final class WatchTests: XCTestCase {
                        "A ride the rider ended on the watch is not rejoined")
     }
 
+    /// Tap Join, and the ride ends on iPhone before another packet of it arrives.
+    func testJoiningARideThatEndsAtOnceEndsTheWorkout() {
+        let now = Date.now, ride = now.addingTimeInterval(-60)
+        var link = WatchRideLink()
+        link.join(packet(at: now, rideStart: ride))
+        XCTAssertEqual(link.linkedRide, ride)
+        XCTAssertNotNil(link.expires, "A phone that then goes quiet ends it too")
+        XCTAssertEqual(link.observe(packet(at: now.addingTimeInterval(1)), at: now.addingTimeInterval(1),
+                                    workoutRunning: true, foreground: true), .endWorkout)
+        var none = WatchRideLink()
+        none.join(packet(at: now))
+        XCTAssertNil(none.linkedRide)
+    }
+
+    /// Up to 30 s waiting to be sent, then up to 45 s while iPhone reaches the board.
+    func testAStartCanBeTakenBackForAsLongAsItCanStillBeginARide() {
+        let sent = Date.now
+        XCTAssertTrue(WatchCommand.mayStillStart(sent: sent, at: sent + 75))
+        XCTAssertFalse(WatchCommand.mayStillStart(sent: sent, at: sent + 120))
+    }
+
     func testASilentPhoneEndsTheLinkButAShortGapDoesNot() {
         let now = Date.now
         let ride = now.addingTimeInterval(-60)

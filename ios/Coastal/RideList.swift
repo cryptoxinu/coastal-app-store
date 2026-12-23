@@ -8,6 +8,8 @@ extension BoardSession {
     /// The history goes first: a ride still in the list keeps its route, log and heart rate.
     func deleteRide(_ id: UUID, files: RouteStore) -> RideDeletion {
         guard deleteRide(id) else { return .notSaved }
+        // Heart rate already waiting for this ride goes too.
+        if !demo { receiveHeartRate(nil, store: files) }
         return files.delete(id) ? .done : .filesLeft
     }
 }

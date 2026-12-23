@@ -181,13 +181,14 @@ private struct CoastalRoot: View {
         tab = 0
     }
 
-    /// Either demo gets its own places and layout, and the rider's come back when it ends.
+    /// Either demo gets its own places, layout and trips, and the rider's come back when it ends.
     private func demoChanged(_ on: Bool) {
-        let space = on ? DemoSpace.storage().map {
+        let storage = on ? DemoSpace.storage() : nil
+        let space = storage.map {
             DemoSpace(session: trial ?? session, trips: trips, dashboard: dashboardData, defaults: $0)
-        } : nil
+        }
         demo = space
-        trips.follow(space?.plan ?? state.plan)
+        trips.follow(space?.plan ?? state.plan, demo: storage)
     }
 
     /// The trip shows over every tab, so the Live Activity and a resumed trip open it wherever Coastal was.

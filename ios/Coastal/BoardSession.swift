@@ -343,6 +343,7 @@ final class BoardSession: NSObject {
         garageOpened = true
         // A ride killed mid-recording left a journal of checkpoints. Its route and log are rebuilt before anything shows.
         routes.recoverInterrupted()
+        finishDeletions()
         if let data = defaults.data(forKey: "inProgress") {
             do {
                 let decoder = JSONDecoder()
@@ -374,6 +375,24 @@ final class BoardSession: NSObject {
 
     /// Set with "inProgress" once that ride has ended.
     private static let endedKey = "inProgressEnded"
+
+    var deletions: DeletedRides { DeletedRides(defaults: defaults) }
+
+    /// Finishes what a kill interrupted, before the checkpoint could bring a deleted ride back.
+    private func finishDeletions() {
+        guard !garage.blocked else { return }
+        let saved = Set(prefs.rides.map(\.id))
+        let checkpoint = defaults.data(forKey: "inProgress").flatMap { try? JSONDecoder().decode(Ride.self, from: $0) }?.id
+        for ride in deletions.entries {
+            // The deletion itself was never saved, or a backup brought the ride back.
+            guard !saved.contains(ride.id) else { deletions.remove(ride.id); continue }
+            if checkpoint == ride.id {
+                defaults.removeObject(forKey: "inProgress")
+                defaults.removeObject(forKey: Self.endedKey)
+            }
+            if routes.delete(ride.id), clock().timeIntervalSince(ride.end) >= HeartRateInbox.maximumAge { deletions.remove(ride.id) }
+        }
+    }
 
     private func archiveInterrupted(_ checkpoint: Ride) {
         var ride = checkpoint
@@ -1878,14 +1897,17 @@ final class BoardSession: NSObject {
     }
 
     /// Shows a deletion only once it's on disk. Unlike a restore it may run beside a recording ride.
-    func keepDeletion(_ candidate: Preferences) -> Bool {
+    func keepDeletion(_ candidate: Preferences, of ride: Ride) -> Bool {
         guard !historyUnavailable else { return false }
         guard !demo else { prefs = candidate; return true }
+        deletions.add(ride)
         do {
             try keep(candidate)
             return true
         } catch {
             logger.error("Deletion not saved, code \((error as NSError).code)")
+            // Half of it may be in place, and the next launch then finishes the rest.
+            if !garage.unfinished { deletions.remove(ride.id) }
             return false
         }
     }

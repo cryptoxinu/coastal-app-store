@@ -12,6 +12,12 @@ struct WatchCommand: Codable, Equatable, Sendable {
     static let maxAge: TimeInterval = 30
     /// Longer than the iPhone's longest wait to connect for a ride (45 s).
     static let startWindow: TimeInterval = 60
+
+    /// Whether a start tapped at `sent` may still begin a ride: it can wait to be sent, and iPhone then for its board.
+    static func mayStillStart(sent: Date, at now: Date) -> Bool {
+        now.timeIntervalSince(sent) < maxAge + startWindow
+    }
+
     static let prefix = Data("coastal.command:".utf8)
 
     let kind: WatchCommandKind
@@ -168,6 +174,14 @@ struct WatchRideLink: Equatable, Sendable {
         linkedRide = nil
         linkedAt = nil
         return true
+    }
+
+    /// The rider tapped to join the ride this packet shows. The next packet may already be the end of it.
+    mutating func join(_ packet: WatchPacket) {
+        guard let ride = packet.rideStart else { return }
+        linkedRide = ride
+        linkedAt = packet.sentAt
+        handledRide = ride
     }
 
     mutating func observe(_ packet: WatchPacket, at now: Date, workoutRunning: Bool,

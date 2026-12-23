@@ -203,6 +203,25 @@ final class BackupTests: XCTestCase {
         for ride in prefs.rides { XCTAssertEqual(try target.loadLog(ride.id), try source.loadLog(ride.id)) }
     }
 
+    /// A part can be filled to the byte, and the selected board's id is part of it.
+    func testNoPartIsOverTheLimitWhereverItFalls() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let routes = RouteStore(directory: root.appending(path: "Routes"), thumbnails: root.appending(path: "Thumbs"))
+        var prefs = Preferences()
+        prefs.profile = BoardProfile(id: prefs.selected, reported: .miniX, name: "Day")
+        prefs.rides = try (0..<3).map { index in
+            try XCTUnwrap(Ride(board: .demo, source: prefs.profile.historyKey, setup: prefs.setup,
+                                at: Date.now.addingTimeInterval(Double(-index) * 3600)))
+        }
+        let whole = try RiderArchive.data(prefs: prefs, recent: [], routes: routes).data.count
+        for limit in (whole - 80)...whole {
+            var parts: [Int] = []
+            _ = try RiderArchive.export(prefs, recent: [], routes: routes, limit: limit) { parts.append($0.count) }
+            XCTAssertLessThanOrEqual(try XCTUnwrap(parts.max()), limit)
+        }
+    }
+
     func testManyFullSizePhotosImportTogether() throws {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: example()) as? [String: Any])
         let board = try XCTUnwrap((json["boards"] as? [[String: Any]])?.first)

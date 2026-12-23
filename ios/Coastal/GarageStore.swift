@@ -319,9 +319,9 @@ final class GarageStore {
         let moved: (prefs: Preferences, damaged: Bool)
         do { moved = try first.converted(paired: defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))) }
         catch {
-            recoveryNeeded = true
+            // Never open today's settings from it: they would leave its rides out, and the next save would replace them.
             log.error("First garage unreadable, code \((error as NSError).code)")
-            return
+            throw error
         }
         guard let stored = readHistory(at: copies.now) else { throw CocoaError(.fileReadUnknown) }
         var prefs = moved.prefs
@@ -336,6 +336,9 @@ final class GarageStore {
         let settings, rides: Data
     }
     private var stepURL: URL { ridesURL.appendingPathExtension("next") }
+    /// A step failed after its history may have gone in. Its file stays, so a launch from here finishes it, until the
+    /// next save replaces it with everything in memory.
+    private(set) var unfinished = false
 
     /// Both halves go into one file first. If Coastal is killed before both are in place, the next launch finishes from it.
     private func commit(_ settings: Data, rides: [Ride]) throws {
@@ -346,12 +349,22 @@ final class GarageStore {
         try writeFile(encoder.encode(step), stepURL)
         do { try apply(step) }
         catch {
-            // Called off. The next save writes the history in memory again.
+            // The next save writes the history in memory again.
             historyPending = true
             savedRevision = nil
-            try clearStep()
+            unfinished = mayHold(step.rides)
+            if !unfinished {
+                // Called off: the history on disk is still the old one.
+                do { try clearStep() } catch { unfinished = true }
+            }
             throw error
         }
+    }
+
+    private func mayHold(_ rides: Data) -> Bool {
+        do { return try Data(contentsOf: ridesURL) == rides }
+        catch CocoaError.fileReadNoSuchFile { return false }
+        catch { return true }
     }
 
     private func apply(_ step: Step) throws {
@@ -362,6 +375,7 @@ final class GarageStore {
         defaults.synchronize()
         guard defaults.data(forKey: "garage") == step.settings else { throw CocoaError(.fileWriteUnknown) }
         historyPending = false
+        unfinished = false
         do { try clearStep() }
         catch { log.error("Finished step not cleared, code \((error as NSError).code)") }
     }
@@ -456,16 +470,17 @@ final class GarageStore {
 
     func save(_ prefs: Preferences, requireHistory: Bool = false) throws {
         guard !settingsUnavailable, prefs.valid else { throw CocoaError(.fileWriteUnknown) }
-        // An earlier step's file must never be applied over newer changes.
-        try clearStep()
         let settings = try JSONEncoder().encode(prefs)
-        if requireHistory, savedRevision != prefs.rideRevision {
-            // A transfer, unlike a normal edit, cannot commit one side of a board/history change.
+        if unfinished || requireHistory && savedRevision != prefs.rideRevision {
+            // A transfer, unlike a normal edit, cannot commit one side of a board/history change. Its file replaces an
+            // earlier step's in one write, so an unfinished one is never dropped with only its history in place.
             guard !blocked, prefs.rides.allSatisfy(\.validSnapshot) else { throw CocoaError(.fileWriteUnknown) }
             try commit(settings, rides: prefs.rides)
             savedRevision = prefs.rideRevision
             return
         }
+        // An earlier step's file must never be applied over newer changes.
+        try clearStep()
         // Settings remain writable even if a ride must stay in its recovery checkpoint.
         defer { defaults.set(settings, forKey: "garage") }
         if savedRevision != prefs.rideRevision {

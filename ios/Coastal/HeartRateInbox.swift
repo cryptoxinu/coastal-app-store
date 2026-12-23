@@ -28,15 +28,15 @@ struct HeartRateInbox {
     }
 
     /// Attaches what it can to `rides`, writing each ride's file, and keeps what may still match.
-    /// Returns whether any ride changed.
+    /// Heart rate of a ride in `deleted` goes. Returns whether any ride changed.
     @discardableResult
-    mutating func receive(_ payload: WatchHeartRate?, rides: inout [Ride], at now: Date) -> Bool {
+    mutating func receive(_ payload: WatchHeartRate?, rides: inout [Ride], deleted: [DeletedRides.Entry] = [], at now: Date) -> Bool {
         var queue = pending
         if let payload, !queue.contains(payload) { queue.append(payload) }
         var changed = false
         var left: [WatchHeartRate] = []
         for item in queue where now.timeIntervalSince(item.trace.end) < Self.maximumAge {
-            switch Self.attach(item, to: &rides, store: store) {
+            switch Self.attach(item, to: &rides, deleted: deleted, store: store) {
             case .attached: changed = true
             case .wait: left.append(item)
             case .drop: break
@@ -64,7 +64,7 @@ struct HeartRateInbox {
         case ride(Int)
         /// Its ride may not be saved yet.
         case wait
-        /// It can never attach: its ride already has heart rate, or no readings fall inside it.
+        /// It can never attach: its ride already has heart rate or was deleted, or no readings fall inside it.
         case drop
     }
 
@@ -72,9 +72,9 @@ struct HeartRateInbox {
 
     /// Writes the trimmed readings to the ride's file, then records the summary on the ride.
     /// A failed write leaves the payload waiting for another try.
-    static func attach(_ payload: WatchHeartRate, to rides: inout [Ride], store: RouteStore) -> Outcome {
+    static func attach(_ payload: WatchHeartRate, to rides: inout [Ride], deleted: [DeletedRides.Entry] = [], store: RouteStore) -> Outcome {
         let index: Int
-        switch match(payload, in: rides) {
+        switch match(payload, in: rides, deleted: deleted) {
         case .wait: return .wait
         case .drop: return .drop
         case .ride(let found): index = found
@@ -94,21 +94,23 @@ struct HeartRateInbox {
     /// A payload that names its iPhone ride goes to that ride only, so a still-recording ride
     /// never loses its heart rate to an earlier one that overlaps the workout. Without a name,
     /// the largest overlap wins. A ride that already has heart rate keeps it.
-    static func match(_ payload: WatchHeartRate, in rides: [Ride]) -> Match {
+    static func match(_ payload: WatchHeartRate, in rides: [Ride], deleted: [DeletedRides.Entry] = []) -> Match {
         let own = rides.indices.filter { rides[$0].source != "demo" }
         if let named = payload.rideStart {
             guard let index = own.first(where: { abs(rides[$0].start.timeIntervalSince(named)) <= startTolerance })
-            else { return .wait }
+            else { return deleted.contains { abs($0.start.timeIntervalSince(named)) <= startTolerance } ? .drop : .wait }
             return rides[index].heartSummary == nil ? .ride(index) : .drop
         }
         let trace = payload.trace
-        let scored = own.filter { rides[$0].heartSummary == nil }.compactMap { index -> (Int, TimeInterval)? in
-            let ride = rides[index]
-            let overlap = min(ride.end, trace.end).timeIntervalSince(max(ride.start, trace.start))
-            guard overlap >= min(minimumOverlap, ride.duration / 2), overlap > 0 else { return nil }
-            return (index, overlap)
+        func overlap(_ start: Date, _ end: Date) -> TimeInterval? {
+            let shared = min(end, trace.end).timeIntervalSince(max(start, trace.start))
+            return shared > 0 && shared >= min(minimumOverlap, end.timeIntervalSince(start) / 2) ? shared : nil
         }
-        return scored.max { $0.1 < $1.1 }.map { .ride($0.0) } ?? .wait
+        let scored = own.filter { rides[$0].heartSummary == nil }.compactMap { index in
+            overlap(rides[index].start, rides[index].end).map { (index, $0) }
+        }
+        if let best = scored.max(by: { $0.1 < $1.1 }) { return .ride(best.0) }
+        return deleted.contains { overlap($0.start, $0.end) != nil } ? .drop : .wait
     }
 }
 
@@ -122,7 +124,7 @@ extension BoardSession {
         var inbox = HeartRateInbox(store: store)
         guard payload != nil || !inbox.pending.isEmpty else { return }
         var rides = demo ? [] : prefs.rides
-        if inbox.receive(payload, rides: &rides, at: .now), !demo { prefs.rides = rides }
+        if inbox.receive(payload, rides: &rides, deleted: deletions.entries, at: .now), !demo { prefs.rides = rides }
     }
 
     /// Moves heart rate that early lane builds kept in defaults into files: readings saved inside

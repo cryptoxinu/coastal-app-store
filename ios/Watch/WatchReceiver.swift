@@ -168,7 +168,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     func cancelPendingStart() {
         if pendingCommand?.kind == .startRide { pendingCommand = nil }
         if [.starting, .refused, .waiting].contains(commandStatus?.outcome) { commandStatus = nil }
-        if let sent = startSentAt, Date.now.timeIntervalSince(sent) < WatchCommand.startWindow { send(.endRide, withdraws: sent) }
+        if let sent = startSentAt, WatchCommand.mayStillStart(sent: sent, at: .now) { send(.endRide, withdraws: sent) }
         startSentAt = nil
     }
 

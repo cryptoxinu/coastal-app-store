@@ -161,8 +161,12 @@ final class TripSession {
     @ObservationIgnored let location: any TripLocating
     @ObservationIgnored private let activity: TripActivity
     @ObservationIgnored private weak var watch: (any NavSending)?
-    @ObservationIgnored private let store: TripStore
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let ownStore: TripStore
+    @ObservationIgnored private let ownDefaults: UserDefaults
+    /// Set while a demo shows.
+    @ObservationIgnored private var demoDefaults: UserDefaults?
+    private var defaults: UserDefaults { demoDefaults ?? ownDefaults }
+    private var store: TripStore { demoDefaults == nil ? ownStore : TripStore(url: nil) }
     @ObservationIgnored private let routeSource: any FollowRouteSource
     @ObservationIgnored let clock: () -> Date
     @ObservationIgnored var metric: () -> Bool = { false }
@@ -220,8 +224,8 @@ final class TripSession {
         self.voice = voice
         self.activity = activity
         self.watch = watch
-        self.store = store
-        self.defaults = defaults
+        ownStore = store
+        ownDefaults = defaults
         self.routeSource = routes
         self.alerts = alerts
         self.clock = clock
@@ -268,7 +272,14 @@ final class TripSession {
     }
 
     /// Whose promise a guided trip keeps, and whose loaded streets rank a reroute: the app's plan, or a demo's own.
-    func follow(_ plan: PlanModel) {
+    /// `demo` is the demo's own settings while one shows. Its trips are never saved for Resume, its navigator isn't the
+    /// rider's, and a trip still on screen ends with it.
+    func follow(_ plan: PlanModel, demo: UserDefaults? = nil) {
+        let demoEnded = demoDefaults != nil && demo == nil
+        if demoEnded, guide != nil { close() }
+        demoDefaults = demo
+        // A demo trip puts away the rider's own offer to resume. It comes back from its file.
+        defer { if demoEnded { loadResumable() } }
         promises = plan
         ranking = { [plan] in RerouteRanking(plan: plan) }
     }
@@ -1484,10 +1495,13 @@ final class TripSession {
         // early.
         let liveArrival = run.flatMap { TripTiming.shownSource($0, now: now) == .live ? $0.arrives : nil }
         // A stop counted above ground means aboard, whatever the timetable says.
-        let action = if stopsLeft.map({ $0 <= 1 }) ?? false || (liveArrival.map { now >= $0 - 60 } ?? false) {
+        let action: String? = if stopsLeft.map({ $0 <= 1 }) ?? false || (liveArrival.map { now >= $0 - 60 } ?? false) {
             "Exit"
         } else if stopsPassed == 0, let departs, now < departs {
             "Board"
+        } else if stopsPassed == 0, ride.unserved {
+            // Nothing more is coming, and the rider isn't aboard.
+            nil
         } else {
             "Ride"
         }

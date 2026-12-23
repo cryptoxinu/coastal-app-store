@@ -4,19 +4,49 @@ import Foundation
 /// shown. This reads that format once and gives it today's shape: a profile per board, a named setup for each pair of
 /// fitted parts, and the rides for their own file.
 struct FirstGarage {
+    /// Each part is read on its own: one damaged setting must not take the rides with it.
     private struct Saved: Decodable {
-        struct Look: Decodable {
-            let title: String?
-            let underneath: Bool?
+        private enum CodingKeys: String, CodingKey {
+            case board, boardOverride, dashboard, tuning, baselines, boardTuning, baselineModes, reserve, calibrationDismissed, rides
         }
+        private enum LookKeys: String, CodingKey { case title, underneath }
         let board, boardOverride: BoardModel?
-        let dashboard: Look?
+        let title: String?
+        let underneath: Bool?
         let tuning, baselines: [String: Double]?
         let boardTuning: [String: [String: Double]]?
         let baselineModes: [String: Int]?
         let reserve: Int?
         let calibrationDismissed: Date?
-        let rides: SavedRecords<Ride>
+        let rides: SavedRecords<Ride>?
+        let damaged: Bool
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            var damaged = false
+            func part<Key, T: Decodable>(_ key: Key, in container: KeyedDecodingContainer<Key>?) -> T? {
+                do { return try container?.decodeIfPresent(T.self, forKey: key) } catch {
+                    damaged = true
+                    return nil
+                }
+            }
+            board = part(.board, in: c)
+            boardOverride = part(.boardOverride, in: c)
+            var look: KeyedDecodingContainer<LookKeys>?
+            if c.contains(.dashboard) {
+                do { look = try c.nestedContainer(keyedBy: LookKeys.self, forKey: .dashboard) } catch { damaged = true }
+            }
+            title = part(.title, in: look)
+            underneath = part(.underneath, in: look)
+            tuning = part(.tuning, in: c)
+            baselines = part(.baselines, in: c)
+            boardTuning = part(.boardTuning, in: c)
+            baselineModes = part(.baselineModes, in: c)
+            reserve = part(.reserve, in: c)
+            calibrationDismissed = part(.calibrationDismissed, in: c)
+            rides = part(.rides, in: c)
+            self.damaged = damaged
+        }
     }
 
     private let original: [String: Any]
@@ -80,10 +110,13 @@ struct FirstGarage {
         }
         let data = try JSONSerialization.data(withJSONObject: moved)
         let old = try JSONDecoder().decode(Saved.self, from: data)
-        var prefs = try JSONDecoder().decode(Preferences.self, from: data)
+        var damaged = old.damaged
+        var prefs = Preferences()
+        do { prefs = try JSONDecoder().decode(Preferences.self, from: data) } catch { damaged = true }
         var ids = Set<UUID>()
-        prefs.rides = old.rides.values.filter { $0.validSnapshot && ids.insert($0.id).inserted }
-        let damaged = prefs.recovered || old.rides.damaged || prefs.rides.count != old.rides.values.count
+        let rides = old.rides?.values ?? []
+        prefs.rides = rides.filter { $0.validSnapshot && ids.insert($0.id).inserted }
+        if prefs.recovered || old.rides?.damaged == true || prefs.rides.count != rides.count { damaged = true }
 
         func profile(_ address: UUID?) -> BoardProfile {
             let shown = address == paired, record = address?.uuidString ?? ""
@@ -92,9 +125,9 @@ struct FirstGarage {
             if shown {
                 board.reported = old.board ?? board.reported
                 board.override = old.boardOverride
-                board.name = String((old.dashboard?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
+                board.name = String((old.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(32))
             }
-            board.underneath = old.dashboard?.underneath ?? false
+            board.underneath = old.underneath ?? false
             board.activeSetup = fitted.flatMap { setup($0) }?.id
             board.reserve = min(50, max(0, old.reserve ?? 15))
             // Before each board had its own calibration, one was shared.
@@ -125,7 +158,13 @@ struct FirstGarage {
                 prefs.calibrationDismissals = (prefs.calibrationDismissals ?? [:]).merging([address: date]) { mine, _ in mine }
             }
         }
-        guard prefs.valid else { throw CocoaError(.fileReadCorruptFile) }
+        guard prefs.valid else {
+            // The rides still move, to the paired board with nothing else on it.
+            var plain = Preferences()
+            plain.rides = prefs.rides
+            plain.profile = BoardProfile(id: plain.selected, peripheral: paired)
+            return (plain, true)
+        }
         return (prefs, damaged)
     }
 }
