@@ -25,8 +25,11 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertNil(store.read())
         var saved = snapshot()
         saved.rides = [.init(start: now, end: now.addingTimeInterval(600), miles: 2.5, spent: 30, interrupted: false)]
+        saved.picture = Data([1, 2, 3])
         try store.write(saved)
         XCTAssertEqual(store.read(), saved)
+        let url = try XCTUnwrap(store.url)
+        XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
         try Data("{".utf8).write(to: XCTUnwrap(store.url))
         XCTAssertNil(store.read())
         XCTAssertThrowsError(try WidgetStore(url: nil).write(saved))

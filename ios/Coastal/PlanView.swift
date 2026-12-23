@@ -36,8 +36,9 @@ struct PlanView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-plan-sample"), args.contains("-plan-xr") {
             // A disconnected Mini X with stock wheels. Keep the test's manual charge and no live board.
-            let setup = Setup(model: .miniX)
-            let energy = RangeModel(history: [], source: "sample", setup: setup, modes: setup.model.modeCount, model: setup.model)
+            let model = BoardModel.miniX
+            let setup = Setup(model: model)
+            let energy = RangeModel(history: [], source: "sample", setup: setup, modes: model.modeCount, model: model)
             return PlanRider(charge: rider.charge, energy: energy, setup: setup)
         }
         #endif

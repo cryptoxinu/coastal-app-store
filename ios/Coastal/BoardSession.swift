@@ -1305,6 +1305,8 @@ final class BoardSession: NSObject {
         linkBoard = id
         phase = .fields(deadline: clock() + 20)
         board.ingest(.model, [UInt8(model.rawValue)])
+        // Exercise the persistence guard even if a callback tries to remember the model too early.
+        noteModel()
         evaluateLink(at: clock())
     }
 
