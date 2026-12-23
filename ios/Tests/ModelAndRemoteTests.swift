@@ -49,7 +49,9 @@ final class ModelAndRemoteTests: XCTestCase {
     }
 
     func testForegroundModePollAndSilentSubscription() {
-        XCTAssertFalse(SubscriptionPlan(trust: .verified, recording: false).wants(.mode, readable: false))
+        let parked = SubscriptionPlan(trust: .verified, recording: false)
+        XCTAssertFalse(parked.wants(.mode, readable: true))
+        XCTAssertTrue(parked.wants(.mode, readable: false))
         for recording in [true, false] {
             for lowPower in [true, false] {
                 var policy = PollPolicy(recording: recording, background: false, lowPower: lowPower, inspecting: false)

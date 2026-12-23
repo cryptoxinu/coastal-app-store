@@ -139,8 +139,7 @@ struct SubscriptionPlan {
         guard trust.subscriptionsAllowed else { return false }
         switch field {
         case .battery, .odometer: return true
-        case .mode: return recording
-        case .speed, .charging: return recording || !readable
+        case .speed, .charging, .mode: return recording || !readable
         case .modeCount: return !readable
         // Weights the ride's energy by section. Coastal doesn't poll for it.
         case .power: return recording || (!readable && inspecting && !background && !lowPower)
