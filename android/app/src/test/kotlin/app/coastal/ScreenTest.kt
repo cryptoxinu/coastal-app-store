@@ -47,7 +47,7 @@ class ScreenTest {
     private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
         "camo", "custom", "setup", "empty", "full", "garage", "detail", "find",
         "camo-kit", "setup-color", "last", "changed", "long", "agreement", "accept", "declined",
-        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall", "model")
+        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall", "recall-link", "model")
 
     private fun record(size: String, scale: Float) {
         RuntimeEnvironment.setFontScale(scale)
@@ -79,6 +79,10 @@ class ScreenTest {
                     "settings" -> compose.onNodeWithText("Delete all Coastal data").performScrollTo()
                     "recall" -> compose.onNodeWithText("Battery recall").assertIsDisplayed()
                     "full-battery" -> compose.onNodeWithText(fullBatteryNotice.detail).assertIsDisplayed()
+                    "recall-link" -> {
+                        compose.onNodeWithText("I checked my battery").assertDoesNotExist()
+                        compose.onNodeWithText("Battery recall").performScrollTo()
+                    }
                     "model" -> {
                         compose.onNodeWithText("Choose model").performScrollTo().performClick()
                         compose.onNodeWithText("Boosted Mini X").performScrollTo()
@@ -115,7 +119,8 @@ class ScreenTest {
         val kit = Kit("Sunrise", Parts(105, 68), Wheel.Orange)
         val board = when (scene) {
             "model" -> Profile("deck", "Mini X", BoardModel.Stealth, modelOverride = BoardModel.MiniX)
-            "recall" -> Profile("deck", "Dual+", BoardModel.DualPlus)
+            "recall", "recall-link" -> Profile("deck", "Dual+", BoardModel.DualPlus,
+                seenNotices = if (scene == "recall-link") setOf(BATTERY_RECALL) else emptySet())
             "unknown" -> Profile("unknown", "My board", null)
             "camo" -> demoBoard.copy(finish = Finish.Camo, underside = true)
             "camo-kit" -> demoBoard.copy(finish = Finish.Camo, underside = true, kit = kit.id)
@@ -137,7 +142,7 @@ class ScreenTest {
             .ingest(Field.Battery, byteArrayOf(82), 0).ingest(Field.Odometer, byteArrayOf(0, 64, -100, 0), 0)
         val state = when (scene) {
             "disconnected", "unknown", "last", "long" -> BoardState()
-            "recall" -> BoardState(Phase.Live, snapshot.ingest(Field.Model, byteArrayOf(2), 0)
+            "recall", "recall-link" -> BoardState(Phase.Live, snapshot.ingest(Field.Model, byteArrayOf(2), 0)
                 .ingest(Field.PackModel, "B2SR".toByteArray(), 0), address = board.id, ready = true)
             "full-battery", "charging" -> BoardState(Phase.Live, snapshot.ingest(Field.Battery, byteArrayOf(98), 0)
                 .ingest(Field.Charging, byteArrayOf(if (scene == "charging") 1 else 0), 0), address = board.id, ready = true)

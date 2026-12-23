@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 
 const val DEMO = "demo"
+const val BATTERY_RECALL = "battery-recall"
 
 @Serializable
 enum class Finish { Stock, Camo, Photo }
@@ -27,6 +28,7 @@ data class Profile(
     val last: LastReading? = null, val seenNotices: Set<String> = emptySet(),
     val modelOverride: BoardModel? = null
 ) {
+    val recallAcknowledged get() = BATTERY_RECALL in seenNotices
     val shownModel get() = model?.let { modelOverride ?: it }
     fun setup(parts: Parts?): Setup? = shownModel?.let { choice ->
         val base = Setup(choice, parts, kitId = kit.takeIf { parts != null }, reportedModel = model.takeIf { it != choice })

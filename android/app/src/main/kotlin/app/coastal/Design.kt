@@ -8,6 +8,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -146,7 +151,31 @@ fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier, kit: 
     val model = profile.shownModel
     if (model == null) {
         Box(modifier.fillMaxWidth().height(height.dp), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.deck), "Unknown model", Modifier.size(72.dp), tint = quiet)
+            Canvas(Modifier.fillMaxWidth(.78f).height(76.dp).semantics { contentDescription = "Unknown model" }) {
+                val w = minOf(size.width, size.height * 3.8f)
+                val h = w / 3.8f
+                val x = center.x - w / 2
+                val y = center.y
+                for (axle in listOf(.14f, .86f)) {
+                    for (side in listOf(-.5f, .30f)) {
+                        drawRoundRect(quiet, Offset(x + w * axle - h * .14f, y + h * side),
+                            Size(h * .28f, h * .2f), CornerRadius(h * .05f))
+                    }
+                }
+                val deck = Path().apply {
+                    moveTo(x, y)
+                    for (side in listOf(-1, 1)) {
+                        val edge = y + side * h * .32f
+                        val start = if (side < 0) x else x + w
+                        val length = -side * w
+                        cubicTo(start, edge, start + length * .1f, y + side * h * .2f, start + length * .25f, edge)
+                        cubicTo(start + length * .4f, edge, start + length * .6f, edge, start + length * .75f, edge)
+                        cubicTo(start + length * .9f, y + side * h * .2f, start + length, edge, start + length, y)
+                    }
+                    close()
+                }
+                drawPath(deck, quiet, style = Stroke(minOf(2.dp.toPx(), h * .06f)))
+            }
         }
         return
     }

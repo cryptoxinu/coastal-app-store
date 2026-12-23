@@ -154,7 +154,7 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                     if (garage.board?.model != null) {
                         Action(if (pickModel) "Close model choices" else "Choose model") { pickModel = !pickModel }
                         if (pickModel) {
-                            Label("The controller reports ${board.model?.label}. Your choice changes the picture, speed, distance and range on this phone.")
+                            Label("Your board reports ${board.model?.label}. Your choice changes the picture, speed, distance and range on this phone.")
                             val options = listOf<BoardModel?>(null) + BoardModel.entries
                             Choices(options.map { it?.title ?: "Automatic" }, options.indexOf(board.modelOverride)) { index ->
                                 val chosen = options[index]
