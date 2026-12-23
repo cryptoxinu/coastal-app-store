@@ -161,7 +161,7 @@ struct RideCalibration: View {
                 LabeledContent("Battery", value: "\(ride.initial)% → \(ride.remaining)%")
                 if ride.interrupted {
                     Label("Partial ride. The connection ended early.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(Color.caution)
                 }
                 if let miles = ride.gpsMiles {
                     LabeledContent("GPS distance", value: "\(p.number(miles, digits: 2)) \(p.unit)")

@@ -74,25 +74,23 @@ private struct Axle {
             backing.fill(face(size, y: position), with: .color(Color.pulley(setup.teeth)))
             backing.stroke(face(size, y: position), with: .color(.shadowInk), style: StrokeStyle(lineWidth: 2, dash: [1, 2]))
         }
-        do {
-            var tread = Path()
-            tread.addRoundedRect(in: CGRect(x: -r, y: -w-d, width: 2*r, height: w+2*d),
-                                 cornerSize: CGSize(width: r, height: d))
-            c.fill(tread, with: .linearGradient(Gradient(colors: [tint.opacity(0.6), tint, tint, tint]),
-                                               startPoint: CGPoint(x: -r, y: 0), endPoint: CGPoint(x: r, y: 0)))
-            c.fill(tread, with: .linearGradient(Gradient(colors: [.shadowInk.opacity(0.65), .clear, .ink.opacity(0.24),
-                                                                 .clear, .shadowInk.opacity(0.58)]),
-                                               startPoint: CGPoint(x: -r, y: 0), endPoint: CGPoint(x: r, y: 0)))
-            c.fill(face(1), with: .color(tint))
-            c.fill(face(1), with: .linearGradient(Gradient(colors: [.shadowInk.opacity(0.6), .clear, .shadowInk.opacity(0.35)]),
-                                                  startPoint: CGPoint(x: 0, y: -d), endPoint: CGPoint(x: 0, y: d)))
-            c.stroke(face(0.97), with: .color(.ink.opacity(0.33)), lineWidth: 1.4)
-            c.fill(face(0.61), with: .color(.hub))
-            c.stroke(face(0.58), with: .color(.ink.opacity(0.3)), lineWidth: 2)
-            c.stroke(face(0.76), with: .color(.ink.opacity(0.7)), style: StrokeStyle(lineWidth: 2, dash: [13, 6, 4, 5]))
-            c.fill(face(0.34), with: .color(.bearing))
-            c.fill(face(0.24), with: .color(.raised))
-        }
+        var tread = Path()
+        tread.addRoundedRect(in: CGRect(x: -r, y: -w-d, width: 2*r, height: w+2*d),
+                             cornerSize: CGSize(width: r, height: d))
+        c.fill(tread, with: .linearGradient(Gradient(colors: [tint.opacity(0.6), tint, tint, tint]),
+                                           startPoint: CGPoint(x: -r, y: 0), endPoint: CGPoint(x: r, y: 0)))
+        c.fill(tread, with: .linearGradient(Gradient(colors: [.shadowInk.opacity(0.65), .clear, .ink.opacity(0.24),
+                                                             .clear, .shadowInk.opacity(0.58)]),
+                                           startPoint: CGPoint(x: -r, y: 0), endPoint: CGPoint(x: r, y: 0)))
+        c.fill(face(1), with: .color(tint))
+        c.fill(face(1), with: .linearGradient(Gradient(colors: [.shadowInk.opacity(0.6), .clear, .shadowInk.opacity(0.35)]),
+                                              startPoint: CGPoint(x: 0, y: -d), endPoint: CGPoint(x: 0, y: d)))
+        c.stroke(face(0.97), with: .color(.ink.opacity(0.33)), lineWidth: 1.4)
+        c.fill(face(0.61), with: .color(.hub))
+        c.stroke(face(0.58), with: .color(.ink.opacity(0.3)), lineWidth: 2)
+        c.stroke(face(0.76), with: .color(.ink.opacity(0.7)), style: StrokeStyle(lineWidth: 2, dash: [13, 6, 4, 5]))
+        c.fill(face(0.34), with: .color(.bearing))
+        c.fill(face(0.24), with: .color(.raised))
         if inner {
             if drive { pulley(at: 5) }
             let length: CGFloat = drive ? 36 : 78
@@ -119,7 +117,7 @@ struct BoardArtwork: View {
             } else if let model = setup.model {
                 Image("Board-\(model.artwork)-\(underside ? "under" : "top")").resizable().scaledToFit()
             } else {
-                Image(systemName: "skateboard.fill").resizable().scaledToFit().foregroundStyle(Color.quiet).padding(20)
+                BoardSilhouette()
             }
         }
         .aspectRatio(1.5, contentMode: .fit)

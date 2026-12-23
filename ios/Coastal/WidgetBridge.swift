@@ -56,7 +56,7 @@ struct WidgetReloadPolicy {
             new.charging?.value != old.charging?.value || new.rides != old.rides ||
             new.mode?.value != old.mode?.value || new.lights?.value != old.lights?.value ||
             (new.battery == nil) != (old.battery == nil) || new.belowReserve != old.belowReserve ||
-            new.setupID != old.setupID || new.art != old.art || new.picture != old.picture ||
+            new.setupID != old.setupID || new.calibration != old.calibration || new.art != old.art || new.picture != old.picture ||
             new.name != old.name || new.setup != old.setup || new.metric != old.metric || new.reserve != old.reserve
     }
 
@@ -74,11 +74,12 @@ extension WidgetSnapshot {
         let board = session.board
         let now = packet.sentAt
         self = previous ?? WidgetSnapshot()
-        let sameEstimate = setupID == prefs.setup.id && setup == prefs.setupTitle && art == prefs.shownModel?.artwork
+        let sameEstimate = setupID == prefs.setup.id && dimensions == prefs.setup.detail && art == prefs.shownModel?.artwork
             && calibration == prefs.setup.calibration && reserve == prefs.reserve && !session.boardChanged
         name = prefs.boardName
         setup = prefs.setupTitle
         setupID = prefs.setup.id
+        dimensions = prefs.setup.detail
         calibration = prefs.setup.calibration
         art = prefs.shownModel?.artwork
         metric = prefs.metric
@@ -178,7 +179,6 @@ final class WidgetBridge {
         // Never show one board's charge under another. The identifier stays in the app.
         let id = session.savedID?.uuidString
         let sameBoard = id != nil && id == defaults.string(forKey: "widgetBoard")
-        if !sameBoard { defaults.set(id, forKey: "widgetBoard") }
         var snapshot = WidgetSnapshot(session, packet: packet, previous: sameBoard ? last : nil)
         if redraw || !sameBoard {
             let art = BoardArtwork(setup: next.setup, underside: next.underneath, look: next.look,
@@ -186,10 +186,11 @@ final class WidgetBridge {
             // Keep the thumbnail and its readings in one atomic app-group snapshot.
             snapshot.picture = ImageRenderer(content: art.frame(width: 360, height: 240)).uiImage?.pngData()
         }
-        let action = policy.next(snapshot, since: last, at: packet.sentAt, foreground: foreground)
+        let action = policy.next(snapshot, since: sameBoard ? last : nil, at: packet.sentAt, foreground: foreground)
         guard action != .skip else { return }
         do {
             try store.write(snapshot)
+            if !sameBoard { defaults.set(id, forKey: "widgetBoard") }
             last = snapshot
             if action == .reload { reload() }
         } catch {

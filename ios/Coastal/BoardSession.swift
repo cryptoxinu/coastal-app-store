@@ -1563,6 +1563,7 @@ final class BoardSession: NSObject {
     func disconnect(forget: Bool = false) {
         guard !disconnecting else { return }
         if demo {
+            if let photo = prefs.profile.look.photoID { BoardPhoto.remove(photo) }
             if let savedPrefs { prefs = savedPrefs; self.savedPrefs = nil }
             active = nil
             clearLink()

@@ -664,6 +664,7 @@ extension BoardSession {
     /// The home screen's range: live, or from the last reading while the board is away, so the number
     /// doesn't vanish between connections. Nil while connected until battery and mode are read.
     var shownRange: (estimate: RangeEstimate, live: Bool)? {
+        guard prefs.shownModel != nil, !boardChanged else { return nil }
         if let live = rangeEstimate { return (live, true) }
         guard !connected, let charge = lastReading?.battery, let mode = lastMode, modeSlots?.contains(mode) ?? true,
               let away = rangeModel.range(mode: mode, charge: charge, reserve: prefs.reserve) else { return nil }

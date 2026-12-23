@@ -149,3 +149,60 @@ extension GarageTests {
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(files.first)), broken)
     }
 }
+
+extension GarageTests {
+    func testSwitchRestoresProfileAndBlocksDuringRide() throws {
+        let defaults = try garage()
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        addTeardownBlock { try FileManager.default.removeItem(at: dir) }
+        let url = dir.appending(path: "history")
+        let session = BoardSession(defaults: defaults, ridesURL: url)
+        let a = UUID(), b = UUID()
+        session.simulateConnection(board: .demo, id: a)
+        session.prefs.profile.name = "Evenings"
+        session.prefs.profile.look = .finish(.orangeCamo)
+        session.prefs.reserve = 30
+        session.prefs.choose(ChosenRange(miles: 12, mode: 2))
+        session.disconnect()
+        session.simulateConnection(board: .demo, id: b)
+        XCTAssertEqual(session.prefs.profile.look, .stock)
+        XCTAssertNil(session.prefs.chosenRange)
+        session.beginRide()
+        XCTAssertNotNil(session.active)
+        session.selectBoard(a)
+        XCTAssertEqual(session.savedID, b)
+        session.endRide()
+        session.selectBoard(a)
+        XCTAssertFalse(session.connected)
+        XCTAssertEqual(session.savedID, a)
+        XCTAssertEqual(session.boardName, "Evenings")
+        XCTAssertEqual(session.prefs.chosenRange?.miles, 12)
+        let restored = BoardSession(defaults: defaults, ridesURL: url)
+        XCTAssertEqual(restored.prefs.reserve, 30)
+        XCTAssertEqual(restored.prefs.profile.look, .finish(.orangeCamo))
+        restored.selectBoard(b)
+        XCTAssertEqual(restored.prefs.reserve, 15)
+        XCTAssertNil(restored.prefs.chosenRange)
+    }
+
+    func testWidgetKeepsRangeOnRenameButDropsItOnSameSizeSwitch() throws {
+        let session = BoardSession(defaults: try garage())
+        session.simulateConnection(board: .demo, id: UUID())
+        var wheels = WheelSetup(name: "Day", mm: 90, teeth: 66, color: .blue)
+        session.prefs.saveSetup(wheels)
+        func snapshot(_ previous: WidgetSnapshot?) -> WidgetSnapshot {
+            WidgetSnapshot(session, packet: session.watchPacket(at: .now), previous: previous)
+        }
+        let first = snapshot(nil)
+        XCTAssertNotNil(first.range)
+        session.disconnect()
+        wheels.name = "Evening"
+        session.prefs.saveSetup(wheels)
+        let renamed = snapshot(first)
+        XCTAssertEqual(renamed.range, first.range)
+        session.prefs.saveSetup(WheelSetup(name: "Evening", mm: 90, teeth: 66, color: .blue))
+        let other = snapshot(renamed)
+        XCTAssertNotEqual(other.setupID, renamed.setupID)
+        XCTAssertNil(other.range)
+    }
+}

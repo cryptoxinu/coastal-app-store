@@ -8,6 +8,6 @@ trap 'rm -rf "$scratch"' EXIT
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 xcrun --sdk iphonesimulator swiftc -swift-version 6 -sdk "$sdk" -target "$(uname -m)-apple-ios17.0-simulator" \
     -module-cache-path "$scratch/modules" -module-name CoastalReplay -o "$scratch/replay" \
-    Coastal/{BoardModel,BoardPhoto,GarageStore,BoardSession,PassiveCalibration,BoardStatus,LinkPhase,ConnectionDiagnostics,ConnectionPolicy,Protocol,BeamsTransaction,ModeTransaction,Mileage,RideExtras,Rides,RideGPS,RouteRecorder,RouteModel,RideLog,GPSCalibration,DemoRide,RideEnergy,RideEvents,RangeModel,PlanStreets,WatchRide,Telemetry,WatchPacket,HeartRate,RideHeartRateAnalysis,TripCheckStore}.swift \
+    Coastal/{BoardModel,BoardPhoto,Colors,GarageStore,BoardSession,PassiveCalibration,BoardStatus,LinkPhase,ConnectionDiagnostics,ConnectionPolicy,Protocol,BeamsTransaction,ModeTransaction,Mileage,RideExtras,Rides,RideGPS,RouteRecorder,RouteModel,RideLog,GPSCalibration,DemoRide,RideEnergy,RideEvents,RangeModel,PlanStreets,WatchRide,Telemetry,WatchPacket,HeartRate,RideHeartRateAnalysis,TripCheckStore}.swift \
     Shared/BoardAdvertisement.swift Tools/RadioReplay/*.swift
 xcrun simctl spawn "$device" "$scratch/replay" ${2:+"$2"}

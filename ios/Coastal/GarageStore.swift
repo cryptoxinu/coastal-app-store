@@ -1,10 +1,6 @@
 import Foundation
 import OSLog
 
-enum WheelColor: String, Codable, CaseIterable, Sendable {
-    case charcoal, orange, ivory, crimson, blue, teal, violet, yellow
-}
-
 struct WheelSetup: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     init(id: UUID = UUID(), name: String, mm: Int, teeth: Int, color: WheelColor) {

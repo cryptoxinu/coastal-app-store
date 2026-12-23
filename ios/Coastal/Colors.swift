@@ -1,5 +1,9 @@
 import SwiftUI
 
+enum WheelColor: String, Codable, CaseIterable, Sendable {
+    case charcoal, orange, ivory, crimson, blue, teal, violet, yellow
+}
+
 extension Color {
     private static func rgb(_ hex: Int) -> Color {
         Color(red: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
@@ -18,6 +22,8 @@ extension Color {
     static let stop = rgb(0xFF453A)
 
     static let shadowInk = rgb(0)
+    static let elevation = rgb(0x8CB3FF)
+    static let flare = rgb(0xFF9E40)
     static let axle = rgb(0x474747)
     static let hub = rgb(0x1F1F1F)
     static let bearing = rgb(0x8C8C8C)
@@ -44,5 +50,30 @@ extension Color {
         case 68: .redPulley
         default: .brass
         }
+    }
+}
+
+/// A neutral deck and two trucks, independent of the model artwork.
+struct BoardSilhouette: View {
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 300, y: size.height / 200)
+            context.translateBy(x: 150, y: 100)
+            context.rotate(by: .degrees(-24))
+            for x in [-80, 80] {
+                for y in [-39, 27] {
+                    let wheel = CGRect(x: x - 14, y: y, width: 28, height: 12)
+                    context.fill(Path(roundedRect: wheel, cornerRadius: 4), with: .color(.bearing))
+                }
+            }
+            let deck = Path(roundedRect: CGRect(x: -133, y: -32, width: 266, height: 64), cornerRadius: 32)
+            context.fill(deck, with: .color(.raised))
+            context.stroke(deck, with: .color(.quiet), lineWidth: 1.5)
+            for x in [-88, -72, 72, 88] {
+                for y in [-10, 10] {
+                    context.fill(Path(ellipseIn: CGRect(x: x - 2, y: y - 2, width: 4, height: 4)), with: .color(.bearing))
+                }
+            }
+        }.aspectRatio(1.5, contentMode: .fit)
     }
 }

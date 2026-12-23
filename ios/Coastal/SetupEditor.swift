@@ -5,6 +5,7 @@ struct SetupEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     let original: WheelSetup?
+    let id: UUID
     let board: UUID
     @State private var name: String
     @State private var mm: String
@@ -14,6 +15,7 @@ struct SetupEditor: View {
 
     init(session: BoardSession, item: WheelSetup, editing: Bool) {
         self.session = session
+        id = item.id
         original = editing ? item : nil
         board = session.prefs.selected
         _name = State(initialValue: item.name)
@@ -23,7 +25,7 @@ struct SetupEditor: View {
     }
 
     private var draft: WheelSetup {
-        WheelSetup(id: original?.id ?? UUID(), name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+        WheelSetup(id: id, name: name.trimmingCharacters(in: .whitespacesAndNewlines),
                    mm: Int(mm) ?? 0, teeth: Int(teeth) ?? 0, color: color)
     }
 
