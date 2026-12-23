@@ -22,8 +22,6 @@ struct Garage: View {
     static let notDeleted = "Some trip history couldn’t be deleted. Try again."
 
     @Bindable var session: BoardSession
-    @State private var forget = false
-    @State private var deleteRoutes = false
     @State private var deleteFailed = false
 
     let state: CoastalState
@@ -62,15 +60,6 @@ struct Garage: View {
                 session.scan()
             }
         }
-        .confirmationDialog("Forget this board?", isPresented: $forget, titleVisibility: .visible) {
-            Button("Forget board", role: .destructive) { if session.canSwitchBoard { session.disconnect(forget: true) } }
-        } message: { Text("This removes the board’s photo and settings. Your setups and rides stay on this iPhone.") }
-        .confirmationDialog("Delete all saved routes?", isPresented: $deleteRoutes, titleVisibility: .visible) {
-            Button("Delete all routes", role: .destructive) {
-                guard session.active == nil else { return }
-                Task { deleteFailed = !(await Self.deleteLocationHistory()) }
-            }
-        } message: { Text("Ride stats and heart rate stay.") }
         .alert(Self.notDeleted, isPresented: $deleteFailed) { Button("OK", role: .cancel) {} }
         .toolbar {
             if session.demo {
@@ -124,8 +113,11 @@ struct Garage: View {
                 .disabled(!session.canSwitchBoard || session.demo)
             Toggle("Save ride routes", isOn: $session.prefs.keepRoutes)
                 .disabled(session.active != nil || session.demo || !p.useGPS)
-            Button("Delete all routes", role: .destructive) { deleteRoutes = true }
-                .disabled(session.active != nil || session.demo)
+            ConfirmButton(title: "Delete all routes", question: "Delete all saved routes?", confirm: "Delete all routes",
+                          detail: "Ride stats and heart rate stay.") {
+                guard session.active == nil else { return }
+                Task { deleteFailed = !(await Self.deleteLocationHistory()) }
+            }.disabled(session.active != nil || session.demo)
         } header: { Text("Riding & location") } footer: { Text(Self.locationNote) }
         Section("Watch & widgets") {
             NavigationLink {
@@ -149,7 +141,10 @@ struct Garage: View {
         NavigationLink("Remote") { ControllerView(session: session) }
         NavigationLink("Battery log") { BatteryLog(session: session) }
         if session.savedID != nil && !session.demo {
-            Button("Forget board", role: .destructive) { forget = true }.disabled(!session.canSwitchBoard)
+            ConfirmButton(title: "Forget board", question: "Forget this board?", confirm: "Forget board",
+                          detail: "This removes the board’s photo and settings. Your setups and rides stay on this iPhone.") {
+                if session.canSwitchBoard { session.disconnect(forget: true) }
+            }.disabled(!session.canSwitchBoard)
         }
     }
 

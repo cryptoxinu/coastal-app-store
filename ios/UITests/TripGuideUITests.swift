@@ -139,7 +139,12 @@ final class TripGuideUITests: XCTestCase {
                 element.exists && element.frame.minY > window.minY + 100 && element.frame.maxY < window.maxY - 40
             }
             let toggle = app.switches["watchTripWorkouts"].firstMatch
-            for _ in 0..<12 where !shown(toggle) { app.swipeUp() }
+            // Short drags: at the largest text a full swipe can carry the switch past the screen.
+            for _ in 0..<30 where !shown(toggle) {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                           withVelocity: .fast, thenHoldForDuration: 0.1)
+            }
             XCTAssertTrue(shown(toggle))
             XCTAssertEqual(toggle.label, "Track trips as Watch workouts")
             if toggle.value as? String == "0" {

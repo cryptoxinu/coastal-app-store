@@ -302,6 +302,8 @@ private struct CoastalRoot: View {
 
     private func launched() {
         RiderArchive.cleanUp()
+        // On a first install the phone's storage isn't readable yet when the app's state is made.
+        session.retryRideStorage()
         trips.loadResumable()
         state.promises.start()
         publishWatch()
@@ -360,6 +362,8 @@ private struct CoastalRoot: View {
     }
 
     private func sceneChanged(_ phase: ScenePhase) {
+        // Saved data opens even for a rider who hasn't agreed, so they can export or delete it.
+        if phase == .active, !access.erasing { session.retryRideStorage() }
         let entry: SetupGate.Entry = phase == .active ? .reconnect : .background
         guard access.permits(entry, continuing: session.active != nil || trips.guide != nil) else { return }
         switch phase {

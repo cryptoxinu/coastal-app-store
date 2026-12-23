@@ -4,6 +4,32 @@ extension ReviewScreens {
     @MainActor func testFirstRunAndPrivacy() { readyScreens(large: false) }
     @MainActor func testFirstRunAndPrivacyLargestText() { readyScreens(large: true) }
 
+    /// The Garage asks before deleting routes, and leaving the question deletes nothing.
+    @MainActor func testGarageAsksBeforeDeletingRoutes() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-garage", "-skip-first-run"]
+        app.launch()
+        let delete = app.buttons["Delete all routes"].firstMatch
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
+        for _ in 0..<10 where !delete.exists || !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        shotOfQuestion(app, "Ride stats and heart rate stay", name: "Garage-delete-routes")
+        XCTAssertTrue(delete.isHittable)
+    }
+
+    /// Checks that the question is on screen, then leaves it without agreeing.
+    @MainActor private func shotOfQuestion(_ app: XCUIApplication, _ detail: String, name: String) {
+        let question = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", detail)).firstMatch
+        let shown = question.waitForExistence(timeout: 15)
+        capture(app, name)
+        if !shown { add(XCTAttachment(string: app.debugDescription)) }
+        XCTAssertTrue(shown, "Coastal asks first")
+        // iOS 26 can show the question beside its button, with no Cancel. A tap outside leaves it.
+        if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
+        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.12)).tap() }
+        XCTAssertTrue(question.waitForNonExistence(timeout: 15))
+    }
+
     @MainActor func readyScreens(large: Bool, small: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -57,9 +83,7 @@ extension ReviewScreens {
         XCTAssertTrue(app.navigationBars["Legal & privacy"].waitForExistence(timeout: 15))
         shot("privacy")
         reveal("Delete all Coastal data").tap()
-        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 15))
-        shot("delete")
-        app.buttons["Cancel"].tap()
+        shotOfQuestion(app, "Remove all Coastal data", name: "Ready-delete" + (small ? "-small" : "") + (large ? "-largest" : ""))
         let export = app.buttons["exportData"]
         for _ in 0..<10 where !export.exists || !export.isHittable { app.swipeDown() }
         XCTAssertTrue(export.isHittable)

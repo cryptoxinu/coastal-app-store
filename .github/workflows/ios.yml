@@ -12,6 +12,10 @@ on:
         description: Run the screen tests too. Turn off for a quick check of a branch in progress.
         type: boolean
         default: true
+      only:
+        description: Rerun just these screen tests, as Class/test separated by spaces.
+        type: string
+        default: ''
 permissions: { contents: read }
 concurrency:
   group: ios-${{ github.ref }}
@@ -61,6 +65,7 @@ jobs:
         with: { name: ios-build-log, path: '${{ runner.temp }}/build.log', retention-days: 7 }
   replay:
     name: Radio replay
+    if: "!inputs.only"
     runs-on: macos-26
     timeout-minutes: 15
     steps:
@@ -77,6 +82,7 @@ jobs:
           bash ios/Tools/RadioReplay/run.sh "$device"
   unit:
     name: ${{ matrix.name }}
+    if: "!inputs.only"
     needs: build
     runs-on: macos-26
     timeout-minutes: 45
@@ -90,6 +96,7 @@ jobs:
       - name: Wait for the simulator
         run: *wait
       - name: Test
+        env: { ONLY: '${{ inputs.only }}' }
         run: |
           set -o pipefail
           cd "$RUNNER_TEMP" && tar xzf products.tgz
@@ -100,6 +107,9 @@ jobs:
             device="id=$(xcrun simctl create "Smallest phone" "${{ matrix.phone }}" "$runtime")"
           fi
           only=(${{ matrix.only }})
+          if [ "${{ matrix.id }}" = chosen ]; then
+            for name in $ONLY; do only+=("-only-testing:CoastalUITests/$name"); done
+          fi
           if [ -n "${{ matrix.turn }}" ]; then
             tests=$(sed -nE 's/^ *func (test[A-Za-z0-9_]+)\(.*/\1/p' Products/CoastalUITests.swift | awk 'NR % 3 == ${{ matrix.turn }}')
             [ -n "$tests" ] || { echo "::error::No screen tests found."; exit 1; }
@@ -120,7 +130,7 @@ jobs:
           retention-days: 7
   screens:
     name: ${{ matrix.name }}
-    if: github.event_name != 'workflow_dispatch' || inputs.screens
+    if: github.event_name != 'workflow_dispatch' || (inputs.screens && !inputs.only)
     needs: build
     runs-on: macos-26
     timeout-minutes: 45
@@ -136,8 +146,20 @@ jobs:
           - { name: UI tests (routes and screens), id: ui-screens, only: '-only-testing:CoastalUITests -skip-testing:CoastalUITests/CoastalUITests -skip-testing:CoastalUITests/TripGuideUITests -skip-testing:CoastalUITests/ReviewScreens/testSmallPhone' }
           - { name: Smallest phone, id: ui-small, phone: iPhone SE (3rd generation), only: '-only-testing:CoastalUITests/ReviewScreens/testSmallPhone' }
     steps: *test
+  chosen:
+    name: ${{ matrix.name }}
+    if: inputs.only
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - { name: Chosen screen tests, id: chosen }
+    steps: *test
   check-app:
     name: Coastal Check
+    if: "!inputs.only"
     runs-on: macos-26
     timeout-minutes: 30
     steps:

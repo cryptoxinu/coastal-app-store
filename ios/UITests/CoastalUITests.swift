@@ -936,7 +936,8 @@ extension CoastalUITests {
             defer { screen = now }
             return now.origin == .zero && now.width > 0 && now == screen
         }, evaluatedWith: window)
-        wait(for: [settled], timeout: 15)
+        // The first plan on a fresh simulator can keep it busy for a minute.
+        wait(for: [settled], timeout: 60)
         return screen
     }
 

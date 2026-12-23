@@ -10,8 +10,6 @@ struct PrivacyView: View {
     let state: CoastalState
     let shown: BoardSession
     let reset: () -> Void
-    @State private var deletion: Deletion?
-    @State private var newRider = false
     @State private var problem: String?
     @State private var status: String?
     @State private var sharing: ExportFile?
@@ -38,26 +36,6 @@ struct PrivacyView: View {
         .navigationTitle("Legal & privacy").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(Color.road)
         .task(id: scene) { if scene == .active { permissions = await Permission.current() } }
-        .confirmationDialog("Review agreements for another rider?", isPresented: $newRider, titleVisibility: .visible) {
-            Button("Review agreements") {
-                guard canDelete, !shown.demo else { return }
-                state.health.set(nil)
-                state.access.newRider()
-                state.session.disconnect()
-                state.watch.publish(WatchPacket(sentAt: .now, connected: false, recording: false,
-                                                dashboard: WatchDashboard(), setup: "", readings: [:], noBoard: true))
-                reset()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The next rider must confirm their age and accept both agreements. Saved data stays on this iPhone.")
-        }
-        .confirmationDialog(deletion?.question ?? "", isPresented: Binding(get: { deletion != nil }, set: {
-            if !$0 { deletion = nil }
-        }), titleVisibility: .visible, presenting: deletion) { item in
-            Button(item.rawValue, role: .destructive) { Task { await erase(item) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { item in Text(item.detail) }
         .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK", role: .cancel) {}
         }
@@ -89,8 +67,9 @@ struct PrivacyView: View {
     private var deleteSection: some View {
         Section {
             ForEach(Deletion.allCases, id: \.self) { item in
-                Button(item.rawValue, role: .destructive) { deletion = item }
-                    .disabled(!canDelete)
+                ConfirmButton(title: item.rawValue, question: item.question, confirm: item.rawValue, detail: item.detail) {
+                    Task { await erase(item) }
+                }.disabled(!canDelete)
             }
         } header: { Text("Delete data") } footer: {
             if !canDelete { Text("Finish the ride, trip or current action before deleting.") }
@@ -108,7 +87,11 @@ struct PrivacyView: View {
                 }
             }
             if state.access.allowed {
-                Button("Someone else is riding") { newRider = true }.disabled(!canDelete || shown.demo)
+                ConfirmButton(title: "Someone else is riding", question: "Review agreements for another rider?",
+                              confirm: "Review agreements", role: nil,
+                              detail: "The next rider must confirm their age and accept both agreements. Saved data stays on this iPhone.",
+                              action: startNewRider)
+                    .disabled(!canDelete || shown.demo)
             }
             if let publisher = Bundle.main.object(forInfoDictionaryKey: "CoastalPublisher") as? String,
                !publisher.isEmpty, !publisher.hasPrefix("$(") {
@@ -162,6 +145,16 @@ struct PrivacyView: View {
                 problem = "Couldn’t export all saved data. Unlock your phone and check available storage."
             }
         }
+    }
+
+    private func startNewRider() {
+        guard canDelete, !shown.demo else { return }
+        state.health.set(nil)
+        state.access.newRider()
+        state.session.disconnect()
+        state.watch.publish(WatchPacket(sentAt: .now, connected: false, recording: false,
+                                        dashboard: WatchDashboard(), setup: "", readings: [:], noBoard: true))
+        reset()
     }
 
     private func erase(_ item: Deletion) async {
