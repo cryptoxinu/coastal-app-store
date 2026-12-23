@@ -1,10 +1,12 @@
 """Stage a complete Pages site. A region's failed build keeps its last good manifest and parts."""
-import hashlib, json, os, pathlib, re, shutil, subprocess, sys, tarfile, tempfile, urllib.error, urllib.request
+import datetime, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tarfile, tempfile, urllib.error, urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import compile as compiler
 import ctt
+
+RELEASE = 'transit-sources'
 
 
 def restore(url, directory):
@@ -31,15 +33,71 @@ def restore(url, directory):
     return True
 
 
+def uploads():
+    """Everything attached to the release, by name."""
+    found = subprocess.check_output(['gh', 'release', 'view', RELEASE, '--json', 'assets'], text=True, timeout=60)
+    return {asset['name']: asset for asset in json.loads(found)['assets']}
+
+
+def archives(region, names):
+    """This region's source archives, oldest first. The one without a date came before they were versioned."""
+    stem = re.escape(region['archive'].removesuffix('.tar'))
+    return sorted((name for name in names if re.fullmatch(stem + r'(-\d{8}T\d{6}Z)?\.tar', name)),
+                  key=lambda name: (len(name), name))
+
+
+def unpack(region, scratch, cache, assets):
+    """Fills the cache from the newest archive that opens. An interrupted run can leave an older one beside it."""
+    failure = None
+    for name in reversed(archives(region, assets)):
+        cache.mkdir()
+        try:
+            subprocess.run(['gh', 'release', 'download', RELEASE, '--pattern', name, '--output', scratch / name],
+                           check=True, timeout=100)
+            with tarfile.open(scratch / name) as source:
+                source.extractall(cache, filter='data')
+            return
+        except (OSError, tarfile.TarError, subprocess.SubprocessError) as error:
+            print(f'::warning::{name} could not be opened ({error}).')
+            shutil.rmtree(cache)
+            failure = error
+    raise failure
+
+
+def delete(name):
+    """A leftover archive does no harm and the next upload tries again, so this never fails a run."""
+    try:
+        subprocess.run(['gh', 'release', 'delete-asset', RELEASE, name, '--yes'], check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f'::warning::{name} could not be deleted ({error}).')
+
+
+def save(region, scratch, cache):
+    """Uploads the cache under a new name and checks it before deleting the older archives. The release always
+    holds a complete one, whenever a run stops."""
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    archive = scratch / region['archive'].replace('.tar', f'-{stamp}.tar')
+    with tarfile.open(archive, 'w') as target:
+        target.add(cache, arcname='.')
+    subprocess.run(['gh', 'release', 'upload', RELEASE, archive], check=True, timeout=100)
+    found = uploads()
+    sent = found.get(archive.name, {})
+    digest = 'sha256:' + hashlib.sha256(archive.read_bytes()).hexdigest()
+    if (sent.get('state'), sent.get('size'), sent.get('digest')) != ('uploaded', archive.stat().st_size, digest):
+        delete(archive.name)
+        raise ValueError(f'{archive.name} did not upload completely')
+    for name in archives(region, found):
+        if name != archive.name:
+            delete(name)
+
+
 def rebuild(key, region, scratch, previous, assets):
-    archive, cache, output = scratch / region['archive'], scratch / 'cache', scratch / 'new'
-    cache.mkdir()
-    if archive.name in assets:
-        subprocess.run(['gh', 'release', 'download', 'transit-sources', '--pattern', archive.name,
-                        '--output', archive], check=True, timeout=100)
-        with tarfile.open(archive) as source:
-            source.extractall(cache, filter='data')
-    elif previous.exists():
+    cache, output = scratch / 'cache', scratch / 'new'
+    if archives(region, assets):
+        unpack(region, scratch, cache, assets)
+    elif not previous.exists():
+        cache.mkdir()
+    else:
         raise ValueError('source archive missing for published region')
 
     backup = cache / 'published'
@@ -58,9 +116,7 @@ def rebuild(key, region, scratch, previous, assets):
     if backup.exists():
         shutil.rmtree(backup)
     shutil.copytree(output, backup)
-    with tarfile.open(archive, 'w') as target:
-        target.add(cache, arcname='.')
-    subprocess.run(['gh', 'release', 'upload', 'transit-sources', archive, '--clobber'], check=True, timeout=100)
+    save(region, scratch, cache)
     return output
 
 
@@ -86,7 +142,7 @@ def stage(key, region, site, assets, warnings):
             print(f'::warning::{key} could not restore Pages ({error}). Trying the release backup.')
             if previous.exists():
                 shutil.rmtree(previous)
-            if region['archive'] not in assets:
+            if not archives(region, assets):
                 raise
         try:
             output = rebuild(key, region, scratch, previous, assets)
@@ -95,7 +151,7 @@ def stage(key, region, site, assets, warnings):
             print(f'::warning::{key} update failed ({error}). Keeping the previous schedule.')
             if previous.exists():
                 output = previous
-            elif region['archive'] not in assets:
+            elif not archives(region, assets):
                 return False  # First publication of a new region failed.
             else:
                 raise  # Never delete a region if both copies are unavailable.
@@ -107,8 +163,8 @@ def stage(key, region, site, assets, warnings):
 
 
 if __name__ == '__main__':
-    assets = subprocess.check_output(['gh', 'release', 'view', 'transit-sources', '--json', 'assets',
-                                      '--jq', '.assets[].name'], text=True, timeout=60).splitlines()
+    # An upload that was cut off is listed too, but isn't in this state.
+    assets = [name for name, asset in uploads().items() if asset['state'] == 'uploaded']
     warnings = []
     site = pathlib.Path('site')
     published = False

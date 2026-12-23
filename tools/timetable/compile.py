@@ -23,6 +23,7 @@ PART_ID, MODE = {'subway': 1, 'bus': 2}, {'subway': 0, 'bus': 3}
 ENTRANCES = 'https://data.ny.gov/resource/i9wp-a4ja.json?$limit=5000'
 ENTRANCE_COUNT = 'https://data.ny.gov/resource/i9wp-a4ja.json?$select=count(*)'
 STATIONS = 'https://data.ny.gov/resource/39hk-dx4f.json?$limit=2000'
+STATION_COUNT = 'https://data.ny.gov/resource/39hk-dx4f.json?$select=count(*)'
 BASE_SERVICE = re.compile(r'(Weekday|Saturday|Sunday)(_C\d+)?$')
 SUBWAY_KEY = re.compile(r'\d{6}_[A-Z0-9]+\.{1,2}[NS]')  # 000650_L..N, 036000_GS.N: what GTFS-rt sends
 NONE = 0xFFFFFFFF
@@ -40,6 +41,15 @@ Reused = collections.namedtuple('Reused', 'entry data')
 def compiler_id(region):
     # Changes to a different region's sources shouldn't make riders download this one again.
     return hashlib.sha256(pathlib.Path(__file__).read_bytes() + json.dumps(region).encode()).hexdigest()[:16]
+
+
+def recipe(region, lists=()):
+    """Everything besides its feeds that decides a part's bytes: the compiler, the region, and the subway's
+    entrance and station lists. The source doesn't promise a row order, so a reshuffled list counts as the same."""
+    digest = hashlib.sha256(compiler_id(region).encode())
+    for rows in lists:
+        digest.update(json.dumps(sorted(json.dumps(row, sort_keys=True) for row in rows)).encode())
+    return digest.hexdigest()[:16]
 
 
 class CompileError(Exception):
@@ -775,8 +785,8 @@ def check_update(kind: str, raw: bytes, previous: pathlib.Path, today: datetime.
         need(total >= MIN_FRACTION * expected, f'{kind}: trip count fell from {expected:g} to {total} on {date}')
 
 
-def reusable(kind, groups, today, folder, cache, region=DEFAULT):
-    """The published part to keep instead of recompiling: same sources, same compiler, still valid. A part
+def reusable(kind, groups, today, folder, cache, region=DEFAULT, lists=()):
+    """The published part to keep instead of recompiling: same sources, same recipe, still valid. A part
     recompiled from unchanged sources would differ only in META.compiled and cost the app a download."""
     folder, cache = pathlib.Path(folder), pathlib.Path(cache)
     try:
@@ -785,7 +795,7 @@ def reusable(kind, groups, today, folder, cache, region=DEFAULT):
     except (OSError, ValueError):
         return None
     entry = next((p for p in previous.get('parts', []) if p.get('part') == kind), None)
-    if not entry or entry.get('format') != FORMAT or known.get(entry['sha256']) != compiler_id(region):
+    if not entry or entry.get('format') != FORMAT or known.get(entry['sha256']) != recipe(region, lists):
         return None
     if not entry['validFrom'] <= number(today) <= entry['validThrough']:
         return None
@@ -799,8 +809,9 @@ def reusable(kind, groups, today, folder, cache, region=DEFAULT):
     return Reused(entry, data) if hashlib.sha256(data).hexdigest() == entry['sha256'] else None
 
 
-def remember(cache, manifest, previous=None, region=DEFAULT):
-    """Records which compiler made each published part, for reusable(). Keeps the current and previous parts."""
+def remember(cache, manifest, previous=None, region=DEFAULT, lists=None):
+    """Records the recipe of each published part, for reusable(). Keeps the current and previous parts.
+    lists: part name -> the lists it was compiled with."""
     path = pathlib.Path(cache) / 'compiled.json'
     try:
         known = json.loads(path.read_text())
@@ -808,7 +819,8 @@ def remember(cache, manifest, previous=None, region=DEFAULT):
         known = {}
     keep = {p['sha256'] for m in (manifest, previous or {}) for p in m.get('parts', [])}
     known = {sha: c for sha, c in known.items() if sha in keep}
-    known.update({p['sha256']: known.get(p['sha256'], compiler_id(region)) for p in manifest['parts']})
+    known.update({p['sha256']: known.get(p['sha256'], recipe(region, (lists or {}).get(p['part'], ())))
+                  for p in manifest['parts']})
     path.write_text(json.dumps(known, indent=1, sort_keys=True))
 
 
@@ -951,17 +963,18 @@ def main(argv=None):
                     fetch_feed(args.cache, name, today, region)
             if region.get('mta') and 'subway' in kinds:
                 fetch_json(args.cache, 'entrances', ENTRANCES, ENTRANCE_COUNT)
-                fetch_json(args.cache, 'stations', STATIONS)
+                fetch_json(args.cache, 'stations', STATIONS, STATION_COUNT)
         wanted = json.loads(args.slice.read_text()) if args.slice else {}
         load = lambda n: json.loads((args.cache / f'{n}.json').read_text()) if (args.cache / f'{n}.json').exists() else None
         compiled = args.compiled or datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        parts = []
+        parts, lists = [], {}
         for kind in kinds:
             routes = set(wanted[kind]) if kind in wanted else None
             entrances, stations = (load('entrances'), load('stations')) if region.get('mta') and kind == 'subway' else (None, None)
             need(not region.get('mta') or kind != 'subway' or (entrances and stations), 'subway: entrances.json or stations.json missing from the cache')
+            lists[kind] = [rows for rows in (entrances, stations) if rows]
             groups = cached_feeds(args.cache, feeds[kind], region)
-            kept = reusable(kind, groups, today, args.previous, args.cache, region) if args.previous and not args.slice else None
+            kept = reusable(kind, groups, today, args.previous, args.cache, region, lists[kind]) if args.previous and not args.slice else None
             parts.append(kept or compile_part(kind, groups, today, day(args.first) if args.first else None, routes,
                                               entrances, stations, compiled, region))
             if not kept and not args.slice:
@@ -973,7 +986,7 @@ def main(argv=None):
                 prefix = '' if args.region == 'nyc' else args.region + '-'
                 (args.bundle / f"{prefix}{entry['part']}.ctt.z").write_bytes((args.out / entry['path']).read_bytes())
         previous = args.previous / 'manifest.json' if args.previous else None
-        remember(args.cache, manifest, json.loads(previous.read_text()) if previous and previous.exists() else None, region)
+        remember(args.cache, manifest, json.loads(previous.read_text()) if previous and previous.exists() else None, region, lists)
     except CompileError as e:
         print(f'compile failed: {e}', file=sys.stderr)
         return 1

@@ -35,6 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - run: python3 -m unittest tools/ci/test_public_check.py tools/ci/test_export_screenshots.py
       - run: python3 tools/timetable/test_compile.py
       - run: python3 tools/plandata/test_build.py
       - run: node --test server/relay/worker.test.mjs
