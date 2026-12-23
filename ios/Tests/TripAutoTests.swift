@@ -878,7 +878,7 @@ final class TripAutoTests: XCTestCase {
         trips.resignedActive()
         let trip = guide(skate(to: (2400, 0), meters: 2400, minutes: 8))
         trips.start(trip, routes: [:], navigator: .coast)
-        feed(line(from: (0, 0), to: (2370, 0), t: 0, every: 2, steps: 237))
+        feed(line(from: (0, 0), to: (2380, 0), t: 0, every: 2, steps: 238))
         XCTAssertEqual(trip.state, .arrived)
         XCTAssertEqual(alerts.haptics, [true])
         XCTAssertTrue(alerts.notes.isEmpty, "Only an end that offers Resume is notified")
@@ -957,6 +957,8 @@ final class TripAutoTests: XCTestCase {
         XCTAssertEqual(trip.state, .active, "Rough fixes neither arrive nor stall the trip")
         XCTAssertNil(trips.ending)
         feed([at(1000, 990, 400, accuracy: 8)])
+        XCTAssertEqual(trip.state, .active, "One good fix cannot finish the trip")
+        feed([at(1000, 995, 401, accuracy: 8)])
         XCTAssertEqual(trip.state, .arrived)
     }
 
@@ -1023,7 +1025,7 @@ final class TripAutoTests: XCTestCase {
     func testARadiusArrivalOnScreenLeavesTheRideRecording() {
         let trip = guide(skate(to: (2400, 0), meters: 2400, minutes: 8))
         trips.start(trip, routes: [:], navigator: .coast)
-        feed(line(from: (0, 0), to: (2370, 0), t: 0, every: 2, steps: 237))
+        feed(line(from: (0, 0), to: (2380, 0), t: 0, every: 2, steps: 238))
         assertArrivedAndStillRecording(trip, boundaries: [.start])
     }
 
@@ -1093,8 +1095,23 @@ final class TripAutoTests: XCTestCase {
         XCTAssertEqual(rides.boundaries, [.start])
     }
 
-    /// Stopped 120 m short of the door at the end of a followed street: 20 s near and slow is there.
-    func testStoppingNearTheDoorForTwentySecondsArrivesWhileFollowing() {
+    func testLoopPassesTheDoorWithMostOfTheRouteStillAhead() {
+        let loop = FrozenRoute(path: Grid.path([(0, 0), (200, 0), (200, 100), (100, 100), (100, 10)]),
+                               steps: [], mode: .cycling, meters: 490, notices: [])
+        let trip = guide(skate(to: (100, 10), meters: 490, minutes: 4))
+        trips.start(trip, routes: [0: loop], navigator: .coast)
+        feed(line(from: (0, 0), to: (100, 0), t: 0, steps: 10))
+        feed((11...36).map { at(100, 0, Double($0), speed: 0) })
+        XCTAssertEqual(trip.state, .active)
+        XCTAssertGreaterThan(trips.follower?.remaining ?? 0, 300)
+        feed(line(from: (110, 0), to: (200, 0), t: 37, steps: 9))
+        feed(line(from: (200, 10), to: (200, 100), t: 47, steps: 9))
+        feed(line(from: (190, 100), to: (100, 100), t: 57, steps: 9))
+        feed(line(from: (100, 90), to: (100, 20), t: 67, steps: 7))
+        XCTAssertEqual(trip.state, .arrived)
+    }
+
+    func testRedLightShortOfTheDoorKeepsGuidanceAndDwellNeedsContinuousFixes() {
         let trip = startCorner()
         feed(line(from: (0, 0), to: (1000, 0), t: 0, steps: 100))
         feed(line(from: (1000, 10), to: (1000, 880), t: 101, steps: 87))
@@ -1102,7 +1119,12 @@ final class TripAutoTests: XCTestCase {
         feed((1...10).map { at(1000, 880, 188 + Double($0), speed: 0) })
         XCTAssertEqual(trip.state, .active, "Ten seconds isn't yet")
         feed((11...21).map { at(1000, 880, 188 + Double($0), speed: 0) })
-        XCTAssertEqual(trip.state, .arrived)
+        XCTAssertEqual(trip.state, .active, "A red light 120 m short")
+        feed(line(from: (1000, 890), to: (1000, 950), t: 210, steps: 6))
+        feed([at(1000, 950, 217, speed: 0), at(1000, 950, 239, speed: 0)])
+        XCTAssertEqual(trip.state, .active, "Silence is not dwell")
+        feed((240...259).map { at(1000, 950, Double($0), speed: 0) })
+        XCTAssertEqual(trip.state, .arrived, "Stopped a little early on the final stretch")
         XCTAssertEqual(rides.boundaries, [.start], "And the ride keeps recording")
     }
 
@@ -1595,13 +1617,15 @@ final class TripAutoTests: XCTestCase {
     }
 
     /// A2: a fix from just before Resume, at the door, helps find the route but never arrives: arrival can't be
-    /// undone. The first fix after Resume at the door does arrive.
+    /// undone. Two fresh fixes after Resume at the door do arrive.
     func testAFixFromJustBeforeAResumeAtTheDoorIsNoArrival() {
         resumeAfterAKill(at: 300)
         deliver(at(1000, 1000, 297))
         XCTAssertEqual(trips.guide?.state, .active, "Three seconds before Resume: not where the rider is now")
         XCTAssertEqual(trips.guide?.fix?.time, Grid.start + 297, "It still counts toward finding the route")
         feed([at(1000, 1000, 301)])
+        XCTAssertEqual(trips.guide?.state, .active)
+        feed([at(1000, 1000, 302)])
         XCTAssertEqual(trips.guide?.state, .arrived)
     }
 

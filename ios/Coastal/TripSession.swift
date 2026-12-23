@@ -845,8 +845,10 @@ final class TripSession {
                 guide.ingest(fix)
             }
             if afterStart, guide.state == .active, var monitor {
-                // The one arrival rule (S22): 40–75 m, or near and slow for 20 s, followed street or not.
-                if let reason = monitor.ingest(fix, guide.moment(at: guide.now)) {
+                // A loop or a station can pass close to the door with most of the trip still ahead.
+                let final = guide.isLast && guide.index == current && clock().timeIntervalSince(fix.time) <= RouteFollower.oldest
+                let canArrive = final && (follower?.onFinalStretch(at: fix) ?? true)
+                if let reason = monitor.ingest(fix, guide.moment(at: guide.now), canArrive: canArrive) {
                     self.monitor = monitor
                     return finish(reason)
                 }

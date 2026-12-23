@@ -147,15 +147,25 @@ struct RouteFollower: Sendable {
         return next
     }
 
+    /// A nearby destination only counts after the last maneuver and real progress on this leg.
+    func onFinalStretch(at sample: TripFix) -> Bool {
+        if phase == .arrived { return true }
+        return guiding && fix?.time == sample.time && remaining <= TripMonitor.finalStretch &&
+            along >= min(index.length / 2, TripMonitor.arriveMeters) &&
+            !cues.contains { $0.turn != .arrive && $0.along > along }
+    }
+
     // MARK: Fixes
 
     mutating func ingest(_ fix: TripFix, now: Date) -> [FollowEvent] {
         guard phase != .arrived else { return [] }
         let age = now.timeIntervalSince(fix.time)
         guard (-1...Self.oldest).contains(age), fix.time > lastTime ?? .distantPast else { return check(now: now) }
+        if fix.time.timeIntervalSince(lastTime ?? .distantPast) >= Self.silence { arriving = 0 }
         lastTime = fix.time
         guard (0...Self.worstAccuracy).contains(fix.accuracy) else {
             confident = false
+            arriving = 0
             strays = []
             joining = nil
             return check(now: now)
@@ -230,6 +240,7 @@ struct RouteFollower: Sendable {
     /// Require displacement as well as speed. Jitter at a light can look fast between individual fixes.
     private mutating func stray(_ fix: TripFix, offset: Double) -> [FollowEvent] {
         speedSamples = []
+        arriving = 0
         if let previous = strays.last, offset < previous.offset - Self.passMeters ||
             fix.time.timeIntervalSince(previous.time) > Self.silence { strays = [] }
         strays.append((fix.time, offset, fix.spot))
@@ -302,7 +313,7 @@ struct RouteFollower: Sendable {
 
     /// Two good fixes on the last stretch, near the routed end.
     private mutating func arrival(_ fix: TripFix) -> [FollowEvent] {
-        guard phase == .following, remaining <= 20, fix.spot.meters(to: index.spot(at: index.length)) <= 25 else {
+        guard onFinalStretch(at: fix), remaining <= 20, fix.spot.meters(to: index.spot(at: index.length)) <= 25 else {
             arriving = 0
             return []
         }
