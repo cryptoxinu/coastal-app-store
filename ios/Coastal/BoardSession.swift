@@ -263,10 +263,16 @@ final class BoardSession: NSObject {
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     /// Privacy always describes the rider’s garage, even while the demo is showing.
     var riderPreferences: Preferences { savedPrefs ?? prefs }
-    /// The saved board comes from an earlier version, which never asked which model it is.
+    /// The saved board comes from an earlier version, which never asked which model it is. Coastal doesn't connect
+    /// on its own until the rider has seen it. A ride started from the Watch comes first.
     var needsBoardCheck: Bool {
-        garageOpened && !demo && state != .live && canSwitchBoard && savedID != nil
-            && prefs.profile.peripheral == savedID && prefs.profile.checked != true
+        garageOpened && !demo && state != .live && canSwitchBoard && savedID != nil && prefs.profile.checked != true
+    }
+
+    /// `pairing` is after the pairing steps, which a board that lost its pairing needs before it can connect.
+    func boardChecked(pairing: Bool = false) {
+        prefs.profile.checked = true
+        if pairing, hold == .pairing { scan() } else { connect() }
     }
 
     var riderDataUnavailable: Bool { !garageOpened || garage.blocked }
@@ -515,7 +521,8 @@ final class BoardSession: NSObject {
     private var wantsLink: Bool {
         guard garageOpened, !demo, mayHoldLink else { return false }
         if chosen != nil { return true }
-        return savedID != nil && hold == .none && (autoConnect || asked || rideNeedsLink)
+        let onItsOwn = autoConnect && prefs.profile.checked == true
+        return savedID != nil && hold == .none && (onItsOwn || asked || rideNeedsLink)
     }
 
     /// Safe to call from anywhere. It only ever issues a connection request.

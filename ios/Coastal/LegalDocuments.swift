@@ -70,7 +70,7 @@ final class RiderAccess {
     private let defaults: UserDefaults
     private let documents: [LegalDocument]
     private(set) var decision: Decision?
-    private(set) var fixture = false
+    private var fixture = false
     var reviewing = false
     var erasing = false
     var allowed: Bool { fixture || (decision?.agreed == true && !firstRun && !switchingRider) }

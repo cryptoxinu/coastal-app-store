@@ -95,24 +95,37 @@ final class NamedWheelsTests: XCTestCase {
         let (defaults, url) = try storage()
         let open = { BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }) }
         let session = open(), miles = session.prefs.rides.map(\.miles), calibration = session.prefs.setup.calibration
+        session.becameActive()
+        XCTAssertTrue(session.autoConnect)
+        XCTAssertEqual(session.phase, .idle, "Nothing connects before the rider has seen the board")
         XCTAssertTrue(session.needsBoardCheck)
-        let ids = session.prefs.profiles.map(\.id)
-        session.prefs.pick(.miniX, for: ids[0])
-        session.prefs.pick(.stealth, for: ids[1])
-        XCTAssertEqual(session.prefs.selected, ids[0])
-        XCTAssertEqual(session.prefs.profiles.map(\.model), [.miniX, .stealth])
-        XCTAssertEqual(session.prefs.profiles.map(\.reported), [.miniS, .miniS])
+        session.prefs.pick(.miniX)
+        XCTAssertEqual(session.prefs.profiles.map(\.model), [.miniX, .miniS])
+        XCTAssertEqual(session.prefs.profile.reported, .miniS)
         XCTAssertEqual(session.prefs.setup.calibration, calibration)
-        session.prefs.pick(.miniS, for: ids[1])
-        XCTAssertNil(session.prefs.profiles[1].override, "What the board reports needs no pick")
+        session.prefs.pick(.miniS)
+        XCTAssertNil(session.prefs.profile.override, "What the board reports needs no pick")
+        session.prefs.pick(.miniX)
         XCTAssertTrue(session.needsBoardCheck)
-        session.prefs.boardsChecked()
+        session.prefs.profile.checked = true
         XCTAssertFalse(session.needsBoardCheck)
         XCTAssertTrue(session.writable.isEmpty)
         let reopened = open()
         XCTAssertFalse(reopened.needsBoardCheck)
         XCTAssertEqual(reopened.prefs.shownModel, .miniX)
         XCTAssertEqual(reopened.prefs.rides.map(\.miles), miles)
+    }
+
+    /// Choosing the second board in Garage used to connect to it straight away.
+    func testEachMovedBoardIsCheckedBeforeItConnects() throws {
+        let (defaults, url) = try storage()
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { true })
+        session.becameActive()
+        session.prefs.profile.checked = true
+        try session.selectBoard(XCTUnwrap(UUID(uuidString: other)))
+        XCTAssertEqual(session.savedID?.uuidString, other)
+        XCTAssertTrue(session.needsBoardCheck)
+        XCTAssertEqual(session.phase, .idle)
     }
 
     func testABoardPairedInCoastalIsntCheckedAgain() {
