@@ -1,12 +1,12 @@
 # Coastal transit relay
 
-Optional Cloudflare Worker for New York and BART. Plan works from its local schedules when the relay is unset or unavailable. BART live times are off by default. [MTA data terms](https://www.mta.info/developers/terms-and-conditions) apply.
+Optional Cloudflare Worker for New York and BART. Plan works from its local schedules when the relay is unset or unavailable. BART live times are on by default. [MTA data terms](https://www.mta.info/developers/terms-and-conditions) apply.
 
-## Optional BART predictions
+## BART predictions
 
 The [BART agreement](https://www.bart.gov/schedules/developers/developer-license-agreement) grants “non-exclusive, limited and revocable rights to use, reproduce, and redistribute BART Data” and says “By using BART Data, you agree to be bound”. It reserves ownership and permits changes or revocation. It offers no warranty. The posted terms contain no fee or indemnity clause. The [official trip feed](https://www.bart.gov/schedules/developers/gtfs-realtime) needs no registration. Use no BART marks, logos or official map.
 
-Only after the operator agrees to those terms, set the Worker variable `BART_ENABLED` to the string `true`. Without it, even cached requests to `/v1/bart` return 503. The upstream is the HTTPS form of the agency's tripupdate.aspx URL. Verify HTTPS and prediction matches before rollout. Coastal matches trip IDs and service days against the local schedule. Unsupported trips, including the unmatched Antioch and Pittsburg Center IDs, and stations without predictions stay on the timetable.
+Whoever runs the relay is the one who accepts the agreement, by using the data. The maintainer accepted it for Coastal on December 23, 2026. Riders have nothing to accept. The bundled BART schedule falls under the same agreement. [wrangler.toml](wrangler.toml) sets `BART_ENABLED` to `true`. With any other value, even cached requests to `/v1/bart` return 503. The upstream is the HTTPS form of the agency's tripupdate.aspx URL. On December 23, 2026 it answered over HTTPS and 40 of its 50 trains matched the published schedule. The rest stay on the timetable. Coastal matches trip IDs and service days against the local schedule. Unsupported trips, including the unmatched Antioch and Pittsburg Center IDs, and stations without predictions stay on the timetable.
 
 ## Sharing one refresh
 

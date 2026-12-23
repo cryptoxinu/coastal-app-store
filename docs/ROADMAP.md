@@ -59,6 +59,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ⏳ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance |
 | 🔨 | Bundle fresh New York schedules | Buses covered past January 2, 2027 |
 | 🔨 | San Francisco Bay Area train schedules | Added as data plus one region entry |
+| 🔨 | Live BART times | On in the relay. Riders see them once the relay is running and set in the app |
 | 🔒 | Muni | The agency's data license is reviewed and accepted first |
 | 🔨 | Spoken directions and Watch guidance | Turns scale with speed and expire on the phone and wrist when the rider passes the turn or loses position |
 
