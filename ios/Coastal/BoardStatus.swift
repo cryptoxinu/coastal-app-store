@@ -66,7 +66,7 @@ enum BoardStatus: Equatable {
         switch self {
         case .noPermission: .openSettings
         case .newRider, .notFound, .noReply, .unsupported: .findBoard
-        case .searching, .pairingPrompt, .connecting: .cancel
+        case .searching, .choosing, .pairingPrompt, .connecting: .cancel
         case .disconnected: .connect
         case .pairAgain: .pairAgain
         case .changed: .review

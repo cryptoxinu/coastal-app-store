@@ -511,6 +511,10 @@ private struct ConnectPanel: View {
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("statusTitle")
                 }
                 if let line = status.line { Text(line).font(.body).foregroundStyle(Color.quiet) }
+                if session.longWait {
+                    Text("Close other board apps and disconnect the board from other phones.")
+                        .font(.subheadline).foregroundStyle(Color.quiet)
+                }
                 if working { ProgressView().tint(.ember).padding(.top, 6) }
             }.multilineTextAlignment(.center)
             if session.savedID != nil, session.nearby.isEmpty, let last = session.lastReading {
@@ -538,18 +542,24 @@ private struct ConnectPanel: View {
             ForEach(session.nearby) { item in
                 let twins = session.nearby.filter { $0.name == item.name }.count > 1
                 let name = twins ? "\(item.name) · \(item.id.uuidString.suffix(4))" : item.name
+                let hints = session.candidateHints(item).joined(separator: " · ")
                 HStack {
-                    Text(name).font(.headline).lineLimit(2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(name).font(.headline).fixedSize(horizontal: false, vertical: true)
+                        if !hints.isEmpty { Text(hints).font(.subheadline).foregroundStyle(Color.quiet) }
+                    }
                     Spacer()
                     Button { session.pair(item.id) } label: {
                         Text("Connect").font(.headline).foregroundStyle(Color.onEmber).padding(.horizontal, 18).frame(minHeight: 44)
                             .background(Color.ember, in: Capsule())
                     }
                     .accessibilityLabel("Connect to \(name)")
+                    .accessibilityHint(hints)
                     .accessibilityIdentifier("connectBoard")
                 }.panel()
             }
-            Text("Keep the remote off for now.").font(.subheadline).foregroundStyle(Color.quiet)
+            Text("Not sure? Move away from other boards and scan again.")
+                .font(.subheadline).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
         }
     }
 
@@ -563,6 +573,7 @@ private struct ConnectPanel: View {
                 }
             }
             if case .looking = status { secondary("Scan") { session.scan() } }
+            if status == .searching || status == .choosing { secondary("Scan again") { session.scan() } }
             switch status {
             case .newRider, .searching, .notFound, .noReply, .unsupported: secondary("How to pair", showGuide)
             default: EmptyView()

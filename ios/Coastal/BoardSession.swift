@@ -81,6 +81,8 @@ final class BoardSession: NSObject {
     private(set) var phase = LinkPhase.idle {
         didSet { syncClock() }
     }
+    private var waitingSince: Date?
+    private(set) var longWait = false
     var state: Link { phase.link }
     var stage: ConnectionStage { phase.stage }
     private(set) var hold = ReconnectHold.none
@@ -440,6 +442,7 @@ final class BoardSession: NSObject {
         linkBoard = device.identifier
         peripheral = device
         device.delegate = self
+        waitingSince = clock()
         phase = .connecting(deadline: deadline)
         switch ConnectionStart(device.state, fromSystemList: true) {
         case .wait: break
@@ -726,6 +729,7 @@ final class BoardSession: NSObject {
         scanWanted = false
         guard state == .live else {
             // A pending request would reconnect a parked board behind the rider's back.
+            chosen = nil
             closeLink()
             return
         }
@@ -1275,8 +1279,15 @@ final class BoardSession: NSObject {
 
     // MARK: Finding a board
 
+    func candidateHints(_ item: Nearby) -> [String] {
+        var hints: [String] = []
+        if prefs.profiles.contains(where: { $0.peripheral == item.id }) { hints.append("Saved") }
+        if item.match.pairingHint == true { hints.append("Pairing signal") }
+        return hints
+    }
+
     func scan() {
-        guard !demo, !background, !connected, active == nil, state != .scanning else { return }
+        guard !demo, !background, !connected, active == nil else { return }
         cancelRideRequest(nil, watch: "No ride. iPhone is looking for boards")
         closeLink()
         chosen = nil
@@ -1344,8 +1355,8 @@ final class BoardSession: NSObject {
     }
 
     func cancelConnection() {
-        guard !demo, state == .scanning || state == .connecting, active == nil else { return }
-        if state == .scanning, !lookup {
+        guard !demo, state == .scanning || state == .connecting || !nearby.isEmpty, active == nil else { return }
+        if !lookup, state == .scanning || !nearby.isEmpty {
             endDiscovery()
             phase = .idle
             return
@@ -1425,6 +1436,8 @@ final class BoardSession: NSObject {
 
     private func goLive(at now: Date, incomplete: Bool = false) {
         guard let id = linkBoard else { return }
+        waitingSince = nil
+        longWait = false
         phase = .live(since: now)
         identityDeadline = incomplete ? now : now + 20
         refreshingServices = false
@@ -1476,6 +1489,8 @@ final class BoardSession: NSObject {
     }
 
     private func clearLink() {
+        waitingSince = nil
+        longWait = false
         linkBoard = nil
         linkRecord = nil
         services = BoardServices()
@@ -1705,6 +1720,7 @@ final class BoardSession: NSObject {
 
     func tick(at time: Date? = nil) {
         let now = time ?? clock()
+        if let waitingSince, now.timeIntervalSince(waitingSince) >= 20 { longWait = true }
         if demo {
             if let active {
                 demoTick += 1
