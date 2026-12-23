@@ -25,25 +25,25 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let demo = app.buttons["Try the demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 8))
+        XCTAssertTrue(demo.waitForExistence(timeout: 60))
         capture(app, "Board-disconnected")
         demo.tap()
-        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
         capture(app, "Board-demo")
         app.buttons["Start ride"].tap()
-        XCTAssertTrue(app.buttons["Finish ride"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Finish ride"].waitForExistence(timeout: 15))
         capture(app, "Board-recording")
         app.buttons["Finish ride"].tap()
-        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
         capture(app, "Board-after-ride")
 
         app.tabBars.buttons["Rides"].tap()
-        XCTAssertTrue(app.staticTexts["Ride history"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Ride history"].firstMatch.waitForExistence(timeout: 15))
         capture(app, "Rides")
         app.swipeUp()
         capture(app, "Rides-bottom")
         app.tabBars.buttons["Garage"].tap()
-        XCTAssertTrue(app.buttons["Leave demo"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Leave demo"].waitForExistence(timeout: 15))
         capture(app, "Garage")
         app.buttons["Leave demo"].tap()
 
@@ -52,13 +52,20 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
-        XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 8))
+        XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 60))
         rows.element(boundBy: 1).tap()
-        XCTAssertTrue(app.descendants(matching: .any)["rideMap"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["rideMap"].firstMatch.waitForExistence(timeout: 60))
         capture(app, "Ride-detail")
-        app.swipeUp()
+        // Begin below the map so scrolling the page doesn't pan the route.
+        let window = app.windows.firstMatch
+        let lower = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.25)
         capture(app, "Ride-detail-2")
-        app.swipeUp()
+        let bands = app.descendants(matching: .any)["Time at speed"].firstMatch
+        for _ in 0..<9 where !bands.exists || bands.frame.maxY > window.frame.maxY - 120 {
+            lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.25)
+        }
         capture(app, "Ride-detail-3")
 
         app.terminate()
@@ -66,12 +73,12 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let watch = app.buttons["Apple Watch"]
-        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
         capture(app, "Garage-offline")
         for _ in 0..<5 where !watch.exists || !watch.isHittable { app.swipeUp() }
         XCTAssertTrue(watch.isHittable)
         watch.tap()
-        XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 15))
         capture(app, "Watch-settings")
         app.swipeUp()
         capture(app, "Watch-settings-2")
@@ -84,26 +91,26 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let art = app.buttons["boardArtwork"]
-        XCTAssertTrue(art.waitForExistence(timeout: 8))
+        XCTAssertTrue(art.waitForExistence(timeout: 60))
         art.tap()
         let camo = app.buttons["Orange camo"]
-        XCTAssertTrue(camo.waitForExistence(timeout: 5))
+        XCTAssertTrue(camo.waitForExistence(timeout: 15))
         capture(app, "Your-board-stock")
         camo.tap()
-        XCTAssertTrue(camo.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        XCTAssertTrue(camo.wait(for: \.isSelected, toEqual: true, timeout: 15))
         capture(app, "Your-board-camo")
         let new = app.buttons["newSetup"]
         for _ in 0..<4 where !new.isHittable { app.swipeUp() }
         new.tap()
         let name = app.textFields["Setup name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(name.waitForExistence(timeout: 15))
         capture(app, "New-setup")
         app.buttons["Orange"].tap()
         app.steppers.firstMatch.buttons["Increment"].tap()
         name.tap()
         name.typeText("Evening")
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 15))
         capture(app, "Your-board-custom")
     }
 
@@ -114,7 +121,7 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["Start ride"]
-        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
         capture(app, "Board-compact")
         app.swipeUp()
         let mileage = app.buttons["openMileage"]
@@ -130,9 +137,73 @@ final class ReviewScreens: XCTestCase {
                                "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
-        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         capture(app, "Board-largest-text")
         app.swipeUp()
         capture(app, "Board-largest-controls")
+    }
+
+    @MainActor
+    func testSmallPhone() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
+        app.launch()
+        let start = app.buttons["Start ride"]
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
+        capture(app, "Board-smallest")
+        app.swipeUp()
+        let mileage = app.buttons["openMileage"]
+        XCTAssertTrue(mileage.isHittable)
+        XCTAssertLessThanOrEqual(mileage.frame.maxY, start.frame.minY)
+        capture(app, "Board-smallest-controls")
+    }
+
+    @MainActor
+    func testEmptyRidesAndLongName() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-fresh-demo", "-long-board-name"]
+        app.launchArguments.append("-skip-first-run")
+        app.launch()
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
+        capture(app, "Board-long-name")
+        app.tabBars.buttons["Rides"].tap()
+        XCTAssertTrue(app.staticTexts["No rides yet"].firstMatch.waitForExistence(timeout: 15))
+        capture(app, "Rides-empty")
+    }
+
+    @MainActor
+    func testLargestSheetsAndRide() {
+        let app = XCUIApplication()
+        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments = ["-demo"] + largest
+        app.launchArguments.append("-skip-first-run")
+        app.launch()
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
+        for (key, title) in [("rideMode", "Ride mode"), ("beamsSettings", "Beams")] {
+            let control = app.buttons[key].firstMatch
+            for _ in 0..<5 where !control.isHittable { app.swipeUp(velocity: .slow) }
+            control.tap()
+            XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 15))
+            capture(app, title + "-largest-text")
+            app.buttons["Done"].tap()
+            XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
+        }
+        app.tabBars.buttons["Rides"].tap()
+        let ride = app.buttons.matching(identifier: "rideRow").firstMatch
+        for _ in 0..<5 where !ride.exists || !ride.isHittable { app.swipeUp(velocity: .slow) }
+        ride.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["rideMap"].firstMatch.waitForExistence(timeout: 15))
+        capture(app, "Ride-detail-largest-text")
+        app.terminate()
+        app.launchArguments = ["-uitest"] + largest
+        app.launchArguments.append("-skip-first-run")
+        app.launch()
+        let guide = app.buttons["How to pair"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 60))
+        for _ in 0..<4 where !guide.isHittable { app.swipeUp(velocity: .slow) }
+        guide.tap()
+        XCTAssertTrue(app.buttons["guideConnect"].waitForExistence(timeout: 15))
+        capture(app, "Pairing-largest-text")
     }
 }

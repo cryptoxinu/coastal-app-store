@@ -42,8 +42,8 @@ struct TripLeg: Identifiable, Equatable, Sendable {
             guard let ride else { return "" }
             if ride.unserved { return "\(ride.line) from \(ride.from.name) · no \(ride.bus ? "buses" : "trains") listed" }
             return "Board the \(ride.line) \(ride.way) at \(ride.from.name)"
-        case .skate: return exit ?? "Skate to \(endName)"
-        case .walk: return exit ?? "Walk to \(endName)"
+        case .skate: return "Skate to \(endName)"
+        case .walk: return "Walk to \(endName)"
         }
     }
 
@@ -361,7 +361,8 @@ extension BoardSession: TripRideControl {
 
     func saveTrip(_ record: TripRecord) {
         // Trips whose rides were all deleted go too.
-        var trips = TripRecord.referenced(prefs.trips ?? [], rides: prefs.rides, active: active?.tripID)
+        var trips = prefs.trips ?? []
+        if !historyUnavailable { trips = TripRecord.referenced(trips, rides: prefs.rides, active: active?.tripID) }
         trips.removeAll { $0.id == record.id }
         trips.insert(record, at: 0)
         prefs.trips = Array(trips.prefix(TripRecord.kept))
@@ -370,6 +371,7 @@ extension BoardSession: TripRideControl {
     /// Deletes a saved ride, and its trip's destination once no saved or recording ride belongs to that trip.
     /// Route files and caches are the caller's to remove.
     func deleteRide(_ id: UUID) {
+        guard !historyUnavailable else { return }
         var next = prefs
         next.rides.removeAll { $0.id == id }
         next.trips = next.trips.map { TripRecord.referenced($0, rides: next.rides, active: active?.tripID) }
@@ -482,8 +484,8 @@ final class TripGuide: Identifiable {
         self.destination = destination
         self.live = live
         self.control = control
-        if source is RegionalTransit {
-            self.source = RegionPack.transit(for: option.rides)?.live ?? NoLiveTimes()
+        if let regional = source as? RegionalTransit {
+            self.source = regional.resolve(([option] + alternatives).flatMap(\.rides)) ?? NoLiveTimes()
         } else { self.source = source }
         self.clock = clock
         let now = clock()
@@ -510,8 +512,8 @@ final class TripGuide: Identifiable {
     var boardedAny: Bool { legs[...index].contains { $0.kind == .ride } }
     /// Live times refresh until the rider gets off the last train or bus, not just until they board it (S23).
     var refreshes: Bool { state == .active && hasLiveSource && (leg.kind == .ride || ridesAhead) }
-    /// Seconds to the next live refresh: 30, doubling after each failure up to five minutes.
-    var refreshDelay: Double { min(300, 30 * pow(2, Double(min(failures, 4)))) }
+    /// Same cadence and backoff as Plan.
+    var refreshDelay: Double { source.refreshDelay(failures: failures) }
 
     // MARK: Lifecycle
 
@@ -944,7 +946,7 @@ final class TripGuide: Identifiable {
         guard !watched.isEmpty else { return false }
         let next = await source.update(live, for: watched, at: now)
         guard state == .active else { return false }
-        // A failed fetch keeps the earlier feed, which may still look current, so only a newer one counts.
+        // A cache hit may still look current, so only a newer feed counts.
         // Bus visits are cleared on every update, so any that are there just arrived.
         let fresh = watched.contains { ride in
             if ride.bus { return next.buses[ride.from.id] != nil }

@@ -248,7 +248,8 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
             WatchReset.record(time)
         }
         if let data = context["coastal.readings"] as? Data, let snapshot = decode(data),
-           snapshot.connected, !snapshot.readings.isEmpty, snapshot.sentAt > readings?.sentAt ?? .distantPast {
+           snapshot.connected, !snapshot.readings.isEmpty, packet?.acceptsReadings(at: snapshot.sentAt) != false,
+           snapshot.sentAt > readings?.sentAt ?? .distantPast {
             readings = snapshot
             store.saveReadings(snapshot)
             updateComplication()
@@ -284,7 +285,9 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         // Background context can arrive after a live message. Preserve the phone timestamp.
         if let packet, packet.sentAt >= incoming.sentAt { return }
         packet = incoming
-        if incoming.noBoard == true && (readings != nil || !setupComplete) { forgetBoard() }
+        if incoming.noBoard == true, !setupComplete || readings != nil || savedSummary != nil || shared?.data(forKey: WatchComplication.key) != nil {
+            forgetBoard()
+        }
         if incoming.rideStart != nil { startSentAt = nil }
         if let notice = incoming.rideNotice, commandStatus?.outcome == .starting,
            let at = commandStatusAt, incoming.sentAt > at {
@@ -310,8 +313,8 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     /// Writes the summary for the widget extension and reloads it only for a visible change.
     private func updateComplication(_ summary: WatchComplication? = nil) {
         guard setupComplete, let settings = packet?.dashboard ?? readings?.dashboard,
-              var next = summary ?? WatchComplication(readings: readings, settings: settings) else { return }
-        guard WatchReset.accepts(next.asOf) else { return }
+              var next = summary ?? WatchComplication(readings: readings, settings: settings),
+              WatchReset.accepts(next.asOf), packet?.acceptsReadings(at: next.asOf) != false else { return }
         next.accent = settings.accent
         next.focus = settings.complication
         next.riding = packet.map { $0.rideStart != nil && $0.isRecent(at: .now) } ?? false

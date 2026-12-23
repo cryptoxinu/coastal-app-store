@@ -235,7 +235,7 @@ final class RangeAndBeamsUITests: XCTestCase {
     func testRatedRangeHasItsUnit() {
         var prefs = Preferences()
         prefs.metric = false
-        XCTAssertEqual(BatteryView.rated(7.9, prefs: prefs), "Rated 7.9 mi")
+        XCTAssertEqual(BatteryView.rated(7.9, prefs: prefs), "Boosted’s figure for this charge 7.9 mi")
         prefs.metric = true
         XCTAssertTrue(BatteryView.rated(7.9, prefs: prefs).hasSuffix(" km"))
     }
@@ -357,7 +357,7 @@ final class Release20ScreenTests: XCTestCase {
 
     func testBatteryAndRangeCopy() {
         XCTAssertEqual(BatteryView.footer(reserve: 15),
-                       "Learns from your rides. Rated is Boosted’s original figure for stock wheels. Both stop at your 15% reserve.")
+                       "Coastal learns from your rides. Both estimates for this charge stop at your 15% reserve. Full charge shows the distance from 100% to empty.")
         let estimate = RangeEstimate(miles: 8, low: 7, high: 9, full: 12, rated: 12, ratedLeft: 8, rides: 4, trips: 11,
                                      confidence: .precise, learned: nil)
         XCTAssertEqual(BatteryView.learnedTitle, "Learned from")

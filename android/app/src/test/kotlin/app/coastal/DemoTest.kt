@@ -17,13 +17,13 @@ class DemoTest {
 
     @Test fun startAndFinishDemoFromLauncher() {
         compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Try the demo").performScrollTo().performClick()
+        compose.onNodeWithText("Try the demo").performClick()
         compose.onNodeWithText("82%").assertExists()
-        compose.onNodeWithText("Start ride").performScrollTo().performClick()
-        compose.onNodeWithText("Finish ride").performScrollTo().performClick()
+        compose.onNodeWithText("Start ride").performClick()
+        compose.onNodeWithText("Finish ride").performClick()
         compose.onNodeWithText("Rides").performClick()
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Ride details").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Ride details").performScrollTo().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Ride details").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Ride details").performClick()
         compose.onNodeWithText("Delete ride").performScrollTo().performClick()
         compose.onNodeWithText("Keep ride").performClick()
         compose.onNodeWithText("Delete ride").assertExists()
@@ -31,9 +31,26 @@ class DemoTest {
 
     @Test fun rotationKeepsRecording() {
         compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Try the demo").performScrollTo().performClick()
-        compose.onNodeWithText("Start ride").performScrollTo().performClick()
+        compose.onNodeWithText("Try the demo").performClick()
+        compose.onNodeWithText("Start ride").performClick()
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Finish ride").assertExists()
+    }
+
+    @Test fun unsavedSetupSurvivesRotation() {
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Try the demo").performClick()
+        compose.onNodeWithText("Stock · 80 mm · 56T").performClick()
+        compose.onNodeWithText("Orange camo").performClick()
+        compose.onNodeWithText("New setup").performScrollTo().performClick()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Sunrise")
+        compose.onNodeWithContentDescription("Increase Wheel size (mm)").performScrollTo().performClick()
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Sunrise").assertExists()
+        compose.onNodeWithText("81").assertExists()
+        compose.onNodeWithText("Save setup").performClick()
+        compose.onNodeWithContentDescription("Show top").assertExists()
+        compose.onNodeWithText("Save board").performClick()
+        compose.onNodeWithText("Sunrise · 81 mm · 56T").assertExists()
     }
 }

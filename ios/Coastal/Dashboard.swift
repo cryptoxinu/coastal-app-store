@@ -324,6 +324,7 @@ private struct ControlSheet<Content: View>: View {
         NavigationStack {
             content.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+        .presentationBackground(Color.road)
         .presentationDetents([.medium, .large])
         .preferredColorScheme(.dark)
     }

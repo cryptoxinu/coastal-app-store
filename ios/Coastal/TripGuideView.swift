@@ -55,7 +55,6 @@ struct TripGuideView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     // Wait for a ride start in flight, so it can't record after the trip view is gone.
                     if guide.state == .active { Button("End") { confirmEnd = true }.disabled(guide.starting).accessibilityIdentifier("endTrip") }
-                    else { Button("Done") { trips.close(); close() }.disabled(guide.starting) }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if guide.state == .active { navigatorButton }
@@ -110,6 +109,7 @@ struct TripGuideView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Step \(guide.index + 1) of \(guide.legs.count)").font(.caption.weight(.semibold)).foregroundStyle(Color.quiet)
                     Text(leg.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+                    if let exit = leg.exit { Text(exit).font(.subheadline).foregroundStyle(Color.quiet) }
                 }
             }.accessibilityElement(children: .combine)
             if trips.restInMaps {
@@ -142,7 +142,7 @@ struct TripGuideView: View {
         let minutes = TripTiming.minutesLeft(on: leg, fix: guide.fix, started: guide.legStarted, now: now)
         // Stairs come last, so the street part is what's left before them.
         let miles = leg.minutes > 0 ? leg.miles * min(3, max(0, minutes - leg.stairs) / leg.minutes) : leg.miles
-        return "\(prefs.number(miles)) \(prefs.unit), about \(max(1, Int(minutes.rounded()))) min"
+        return "\(TurnWords.distance(miles * 1609.344, metric: prefs.metric)), about \(max(1, Int(minutes.rounded()))) min"
     }
 
     /// The train or bus the rider is on or waiting for: where to get off, and when it leaves or arrives, with the
@@ -200,7 +200,7 @@ struct TripGuideView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !large { Spacer(minLength: 0) }
-                SourceMark(source: board.mark(now: now))
+                if board.mark(now: now) != .scheduled { SourceMark(source: board.mark(now: now)) }
             }
             if board.departures.count > 1 {
                 Text("Then " + board.departures.dropFirst().map { $0.departs.formatted(date: .omitted, time: .shortened) }.formatted(.list(type: .and)))
@@ -318,7 +318,7 @@ struct TripGuideView: View {
         } else if session.awaitingMileage {
             Label("Starting ride…", systemImage: "hourglass").font(.subheadline.weight(.semibold)).foregroundStyle(Color.quiet)
         }
-        if let notice = guide.notice {
+        if let notice = guide.notice, notice != TripGuide.notConnected || guide.leg.skates {
             Label(notice, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.yellow)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tripNotice")
         }
@@ -381,7 +381,9 @@ struct TripGuideView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Trip ended", systemImage: "flag.slash.fill").font(.title2.bold())
             if let ending = trips.ending {
-                Text(ending.reason.text + ".").foregroundStyle(Color.quiet).accessibilityIdentifier("tripEndReason")
+                let explanation = ending.reason == .tooLong || ending.reason == .overdue
+                    ? "Coastal stopped this trip because it ran far past its planned time." : ending.reason.text + "."
+                Text(explanation).foregroundStyle(Color.quiet).accessibilityIdentifier("tripEndReason")
             }
             endRideButton
             if trips.canResume, let ending = trips.ending {
@@ -421,6 +423,7 @@ struct TripGuideView: View {
                                 .font(.caption).foregroundStyle(Color.quiet)
                         }
                         Text(leg.title).font(.subheadline.weight(isCurrent ? .bold : .semibold))
+                        if let exit = leg.exit { Text(exit).font(.footnote).foregroundStyle(Color.quiet) }
                         Text(detail(leg, now)).font(.footnote).foregroundStyle(Color.quiet).monospacedDigit()
                     }
                     .padding(.top, 4).padding(.bottom, 14).fixedSize(horizontal: false, vertical: true)
@@ -444,7 +447,7 @@ struct TripGuideView: View {
             }
             return text
         case .skate, .walk:
-            return "\(prefs.number(leg.miles)) \(prefs.unit), \(max(1, Int((leg.minutes + leg.stairs).rounded()))) min"
+            return "\(TurnWords.distance(leg.miles * 1609.344, metric: prefs.metric)), \(max(1, Int((leg.minutes + leg.stairs).rounded()))) min"
         }
     }
 

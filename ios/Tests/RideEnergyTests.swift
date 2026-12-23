@@ -196,6 +196,35 @@ final class RideEnergyTests: XCTestCase {
         XCTAssertTrue(modes.charging)
     }
 
+    @MainActor
+    func testDemoHeadlinesAndChartUseTheRecordedSpeeds() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: defaults)
+        session.preview()
+        XCTAssertEqual(session.prefs.rides.count, 3)
+        for ride in session.prefs.rides {
+            let log = DemoRoute.log(for: ride)
+            let mph = log.board.compactMap(\.stockMPH).map { $0 * ride.setup.factor }
+            let analysis = RideAnalysis(ride: ride, route: DemoRoute.make(for: ride), log: log)
+            XCTAssertEqual(mph.reduce(0, +) / 3600, ride.miles, accuracy: 0.001)
+            XCTAssertEqual(mph.reduce(0, +) / Double(mph.count), try XCTUnwrap(analysis.averageMPH), accuracy: 0.001)
+            XCTAssertEqual(try XCTUnwrap(mph.max()), ride.peak, accuracy: 0.001)
+            XCTAssertEqual(analysis.trace.compactMap(\.mph).max(), analysis.maxMPH)
+            XCTAssertEqual(try XCTUnwrap(analysis.gpsMiles), ride.miles * DemoRoute.gpsRatio, accuracy: 0.015)
+        }
+    }
+
+    func testTraceKeepsASinglePeakBetweenSampledPoints() {
+        let points = (0..<10).map { F.point(Double($0), at: Double($0), board: $0 == 5 ? 18 : 9) }
+        let trace = RideAnalysis.trace(points, along: (0..<10).map(Double.init), altitudes: Array(repeating: nil, count: 10), limit: 4)
+        XCTAssertEqual(trace.compactMap(\.mph).max(), 18)
+        XCTAssertEqual(trace.first?.id, 0)
+        XCTAssertEqual(trace.last?.id, 9)
+        XCTAssertEqual(trace.map(\.id), trace.map(\.id).sorted())
+    }
+
     func testDemoRouteRendersEveryMetric() throws {
         var ride = F.ride(seconds: 1300, initial: 82, remaining: 44, miles: 3)
         ride.mode = 2

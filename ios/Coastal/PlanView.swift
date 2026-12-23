@@ -485,7 +485,7 @@ struct PlanView: View {
             Label(text.0, systemImage: text.1).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
                 .accessibilityLabel(text.0).accessibilityIdentifier("planConditions")
         }
-        if model.region == nil {
+        if model.data?.terrain == nil {
             Label("Range is an estimate on flat ground.", systemImage: "mountain.2")
                 .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("flatRange")
         } else if option.skateMiles > 0 {
@@ -722,6 +722,7 @@ struct PlanView: View {
 
     @ViewBuilder private func footnotes(_ plan: TripPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let region = model.region, region.streets == nil { Text(region.legend) }
             if model.region != nil, let warning = ScheduleStatus.shared.warning {
                 Text(warning.text).foregroundStyle(Color.ember).accessibilityIdentifier("scheduleWarning")
             } else {

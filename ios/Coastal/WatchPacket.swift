@@ -220,12 +220,17 @@ struct WatchPacket: Codable, Equatable, Sendable {
 
     static let defaultReserve = 15
 
-    /// True after Forget board, so the Watch drops the old board's last readings. Older Watches ignore it.
+    /// True after forgetting or switching boards until the selection has readings. Older Watches ignore it.
     var noBoard: Bool?
     /// The recording ride's own Watch workout choice: false for a ride the guide started on a trip whose workouts are
     /// off, in every packet for that ride. Nil for a ride the rider started.
     var rideWorkout: Bool?
     var setupRevision: String?
+
+    /// Complication transfers and application context can arrive after a board switch.
+    func acceptsReadings(at date: Date) -> Bool {
+        noBoard != true || date > sentAt
+    }
 
     /// Sent recently enough to act on, whether or not the board is connected.
     func isRecent(at time: Date) -> Bool {

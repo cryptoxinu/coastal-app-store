@@ -15,7 +15,7 @@ A companion for Boosted boards: charge, speed, miles left, rides, and trips that
 | ✅ | One public repo for both apps, with safety checks on every push | Private details, keys and picture metadata are caught before they land |
 | ✅ | Design system for both apps | [DESIGN.md](DESIGN.md) |
 | 🔨 | iPhone and Watch builds and tests on GitHub's free Macs | Unit, screen and trip tests all pass on `main` |
-| 🔨 | Android builds, tests and an installable APK on GitHub | Every push produces an APK |
+| ✅ | Android builds, tests and an installable APK on GitHub | Every push produces an APK |
 | ✅ | New York schedules rebuilt and hosted daily on GitHub Pages | The app picks up a new schedule without an app update |
 | 🔨 | Shared test cases | Both apps give the same distance, range and mode for the same board |
 
@@ -51,7 +51,7 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 
 | | Step | Done when |
 | --- | --- | --- |
-| 🔨 | Board, setups, looks, rides and demo, reading only | Installs from an APK, and its numbers match the iPhone's |
+| ✅ | Board, setups, looks, rides and demo, reading only | Installs from an APK, and its numbers match the iPhone's |
 | ⏳ | Signed releases | A new APK installs over the old one and keeps rides |
 | 🔒 | First connections to real boards | Tested on Android 8 to 11 and 12 or later, on phones from two makers |
 | 💤 | Plan, with open maps and no billing key | |
