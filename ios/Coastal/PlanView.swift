@@ -31,7 +31,17 @@ struct PlanView: View {
     private var checkBoard: String? { PlanModel.checkBoard(session) }
     /// Without a saved board, a typed battery level still works.
     private var current: PlanRider {
-        PlanRider(session, saved: model.savedCharge(boardKey ?? "none"), timing: model.timing(for: checkBoard))
+        let rider = PlanRider(session, saved: model.savedCharge(boardKey ?? "none"), timing: model.timing(for: checkBoard))
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-plan-sample"), args.contains("-plan-xr") {
+            // A disconnected Mini X with stock wheels. Keep the test's manual charge and no live board.
+            let setup = Setup(model: .miniX)
+            let energy = RangeModel(history: [], source: "sample", setup: setup, modes: setup.model.modeCount, model: setup.model)
+            return PlanRider(charge: rider.charge, energy: energy, setup: setup)
+        }
+        #endif
+        return rider
     }
     private var motion: Animation? { reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84) }
     private var isSearching: Bool { searching || !query.isEmpty }
@@ -81,7 +91,8 @@ struct PlanView: View {
             if arguments.contains("-plan-sample"), model.destination == nil {
                 model.start(from: PlanPlace(name: "Domino Park", spot: Spot(lat: 40.7146, lon: -73.9681)))
                 if arguments.contains("-plan-short") {
-                    model.go(to: PlanPlace(name: "McCarren Park", spot: Spot(lat: 40.7190, lon: -73.9560)))
+                    // At the sample's 3 mph, 0.29 miles is under six minutes even before comparing it to skating.
+                    model.go(to: PlanPlace(name: "Waterfront", spot: Spot(lat: 40.7178, lon: -73.9646)))
                 } else {
                     model.go(to: PlanPlace(name: "Bryant Park", spot: Spot(lat: 40.7536, lon: -73.9832)))
                 }
