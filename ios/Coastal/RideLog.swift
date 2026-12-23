@@ -68,11 +68,11 @@ struct RideLog: Codable, Equatable, Sendable {
 
     /// Adds a board reading when the speed reading is new. Returns whether it was kept.
     @discardableResult
-    mutating func record(_ snapshot: Snapshot, at now: Date) -> Bool {
+    mutating func record(_ snapshot: Snapshot, model: BoardModel? = nil, at now: Date) -> Bool {
         guard let speedTime = snapshot.dates[.speed], snapshot.fresh(.speed, at: now), speedTime >= start,
               speedTime.timeIntervalSince(board.last?.time ?? .distantPast) >= Self.minimumBoardInterval else { return false }
         board.append(BoardSample(
-            time: speedTime, stockMPH: snapshot.stockMPH,
+            time: speedTime, stockMPH: snapshot.stockMPH(for: model),
             battery: snapshot.fresh(.battery, at: now, seconds: 35) ? snapshot.byte(.battery) : nil,
             mode: snapshot.fresh(.mode, at: now, seconds: 35) ? snapshot.selection : nil,
             charging: snapshot.fresh(.charging, at: now, seconds: 25) ? snapshot.byte(.charging).map { $0 == 1 } : nil,

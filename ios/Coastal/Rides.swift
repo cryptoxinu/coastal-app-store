@@ -149,7 +149,7 @@ struct Ride: Codable, Identifiable, Equatable {
         ticks = counter
         remaining = charge
         end = time
-        if let speed = board.stockMPH, board.fresh(.speed, at: time) {
+        if let speed = board.stockMPH(for: setup.model), board.fresh(.speed, at: time) {
             let mph = abs(speed) * setup.factor
             if mph < 50 { peak = max(peak, mph) }
         }

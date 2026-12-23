@@ -21,6 +21,8 @@ A companion for Boosted boards: charge, speed, miles left, rides, and trips that
 
 ## Phase 1: Boards, setups and looks
 
+Speed and trip distance use the same wheel scale, including model overrides. The speed scale is inferred and needs a GPS ride on a Plus or Stealth.
+
 For riders with one board or five. Nothing comes preset: riders make their own setups.
 
 | | Step | Done when |

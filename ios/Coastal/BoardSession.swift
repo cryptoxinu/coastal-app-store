@@ -1926,7 +1926,7 @@ final class BoardSession: NSObject {
         }
         guard writable.contains(field) else { return .unavailable }
         if board.isCharging == true { return .charging }
-        if let speed = board.stockMPH, speed != 0 { return .moving }
+        if let speed = board.rawSpeed, speed != 0 { return .moving }
         if field == .mode {
             guard [3, 4, 6].contains(board.byte(.model)) else { return .unavailable }
             return modeFieldsAvailable && board.modeBlocker(baseline: baseline, at: time) == nil ? nil : .checking
@@ -2604,7 +2604,7 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         if board.byte(.battery) == nil || board.byte(.charging) == nil { active?.clean = false }
         active?.observe(rideSample(ride), at: now)
         // The route keeps the real readings, gaps included.
-        routes.observe(board, at: now)
+        routes.observe(board, model: ride.setup.model, at: now)
         if field == .battery { checkReserve() }
         if now.timeIntervalSince(persisted) > 15 { checkpoint() }
     }

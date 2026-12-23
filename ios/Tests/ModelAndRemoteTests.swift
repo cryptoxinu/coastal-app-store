@@ -12,6 +12,10 @@ final class ModelAndRemoteTests: XCTestCase {
             var ride = try XCTUnwrap(Ride(board: board, source: "deck", setup: setup, at: now))
             XCTAssertTrue(ride.observe(board, at: now))
             XCTAssertEqual(ride.peak, setup.diameter == 85 ? 10.625 : 10, accuracy: 1e-8)
+            var log = RideLog(rideID: ride.id, start: now)
+            XCTAssertTrue(log.record(board, model: setup.model, at: now))
+            let logged = try XCTUnwrap(log.board.first?.stockMPH)
+            XCTAssertEqual(-logged * setup.factor, ride.peak, accuracy: 1e-8)
             var start = try XCTUnwrap(Mileage(board, previous: nil))
             start.restartTrip(setup: setup)
             var end = board
