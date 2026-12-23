@@ -48,7 +48,7 @@ struct LimitedBoard: View {
 }
 
 enum AssentCopy {
-    static let safetySummary = "PLACEHOLDER — Riding risk summary pending review."
+    static let safetySummary = "Riding an electric skateboard can seriously injure or kill you. Coastal's battery, range, speed and routes can be wrong, and the app can stop or disconnect at any time. Trust what you see and feel over the app. You use it at your own risk."
     static let terms = "I am 18 or older, and I agree to the Terms of Use."
     static let risks = "I have read the Risk Agreement. I accept the risks of riding and release claims for ordinary negligence."
 }
@@ -134,24 +134,6 @@ struct DocumentLinks: View {
         } else {
             Text("The documents couldn’t be verified. Update Coastal to read them.")
         }
-    }
-}
-
-struct DocumentView: View {
-    let document: LegalDocument
-    let text: String
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Effective \(document.effectiveDate) · \(document.version)").font(.footnote).foregroundStyle(Color.quiet)
-                ForEach(Array(text.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
-                    if paragraph.hasPrefix("#") {
-                        Text(String(paragraph.drop(while: { $0 == "#" || $0 == " " })))
-                            .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                    } else { Text(.init(paragraph)) }
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(20).textSelection(.enabled)
-        }.background(Color.road).navigationBarTitleDisplayMode(.inline)
     }
 }
 

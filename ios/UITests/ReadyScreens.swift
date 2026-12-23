@@ -29,6 +29,15 @@ extension ReviewScreens {
         XCTAssertTrue(agree.waitForExistence(timeout: 15))
         XCTAssertFalse(agree.isEnabled)
         shot("documents")
+        if large {
+            reveal("Terms of Use").tap()
+            XCTAssertTrue(app.scrollViews["legalDocument"].waitForExistence(timeout: 15))
+            shot("terms")
+            app.swipeUp()
+            app.swipeUp()
+            shot("terms-reading")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
         reveal("termsBox").tap()
         XCTAssertFalse(agree.isEnabled)
         reveal("riskBox").tap()
