@@ -21,6 +21,16 @@ targets:
       - path: ../shared/legal
         type: folder
         buildPhase: resources
+    preBuildScripts:
+      - name: Check public contact address
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "$CONFIGURATION" = Release ] && [ "$PLATFORM_NAME" = iphoneos ]; then
+            case "$COASTAL_CONTACT" in
+              ?*@?*.?*) ;;
+              *) echo "error: Set COASTAL_CONTACT to a support address for distribution."; exit 1 ;;
+            esac
+          fi
     entitlements:
       path: Coastal/Coastal.entitlements
       properties:
@@ -61,6 +71,7 @@ targets:
             CFBundleTypeRole: Editor
             CFBundleURLSchemes: [coastal]
         ITSAppUsesNonExemptEncryption: false
+        CoastalContact: $(COASTAL_CONTACT)
         CoastalTransitRelay: ""
         CoastalTimetableURL: https://cryptoxinu.github.io/coastal-app-store
         UIApplicationSceneManifest:

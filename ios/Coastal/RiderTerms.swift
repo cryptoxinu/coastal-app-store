@@ -65,15 +65,9 @@ struct TermsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Terms & safety").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                if let legal = LegalDocuments.bundled {
+                if LegalDocuments.bundled != nil {
                     Text(AssentCopy.safetySummary)
-                    ForEach(legal.documents) { doc in
-                        NavigationLink {
-                            DocumentView(document: doc, text: legal.text[doc.id] ?? "")
-                        } label: {
-                            Label(doc.title, systemImage: "doc.text").frame(minHeight: 44)
-                        }
-                    }
+                    DocumentLinks()
                     if !access.allowed {
                         box(AssentCopy.terms, checked: $terms, id: "termsBox")
                         box(AssentCopy.risks, checked: $risks, id: "riskBox")
@@ -112,6 +106,28 @@ struct TermsView: View {
         }.buttonStyle(.plain).accessibilityLabel(label)
             .accessibilityValue(checked.wrappedValue ? "Checked" : "Unchecked")
             .accessibilityIdentifier(id)
+    }
+}
+
+struct DocumentLinks: View {
+    private static let titles = [
+        "terms": "Terms of Use", "safety": "Risk Agreement", "privacy": "Privacy policy",
+        "health-data": "Health data policy", "notices": "Data sources"
+    ]
+
+    var body: some View {
+        if let legal = LegalDocuments.bundled {
+            ForEach(legal.documents) { doc in
+                NavigationLink {
+                    DocumentView(document: doc, text: legal.text[doc.id] ?? "")
+                } label: {
+                    Text(Self.titles[doc.id] ?? doc.title).font(.body).underline().foregroundStyle(Color.ember)
+                        .frame(minHeight: 44).multilineTextAlignment(.leading)
+                }
+            }
+        } else {
+            Text("The documents couldn’t be verified. Update Coastal to read them.")
+        }
     }
 }
 

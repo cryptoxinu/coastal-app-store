@@ -23,15 +23,15 @@ struct PrivacyView: View {
     private var prefs: Preferences { state.session.riderPreferences }
     private var canDelete: Bool { state.canErase && shown.active == nil && !exporting }
 
+    private static let contact = (Bundle.main.object(forInfoDictionaryKey: "CoastalContact") as? String)
+        .flatMap { $0.contains("@") ? $0 : nil }
+
     var body: some View {
         List {
             Section {
                 Text("\(prefs.profiles.count) boards · \(prefs.setups.count) setups")
                 Text("\(prefs.rides.count) rides · \(state.plan.recent.count) recent places")
                 if shown.demo { Text("These are your saved items. Demo changes are temporary.") }
-                if let legal = LegalDocuments.bundled, let doc = legal.documents.first(where: { $0.id == "privacy" }) {
-                    NavigationLink(doc.title) { DocumentView(document: doc, text: legal.text[doc.id] ?? "") }
-                }
                 Button { export() } label: {
                     Label(exporting ? "Preparing file…" : "Export my data", systemImage: "square.and.arrow.up")
                 }.disabled(exporting).accessibilityIdentifier("exportData")
@@ -47,6 +47,20 @@ struct PrivacyView: View {
             } header: { Text("Delete data") } footer: {
                 if !canDelete { Text("Finish the ride, trip or current action before deleting.") }
                 Text("An offline Watch clears its copies when it next connects. Workouts saved in Health stay there. Manage them in Health.")
+            }
+            Section("Legal") {
+                DocumentLinks()
+                if let decision = state.access.decision {
+                    NavigationLink("Your decision") {
+                        ScrollView { DecisionRecord(decision: decision).padding(20) }
+                            .navigationTitle("Your decision").background(Color.road)
+                    }
+                }
+                if let address = Self.contact, let url = URL(string: "mailto:" + address) {
+                    Link("Contact", destination: url)
+                } else {
+                    Text("Contact address pending").foregroundStyle(Color.quiet)
+                }
             }
             Section("Permissions") {
                 ForEach(permissions, id: \.name) { permission in
@@ -68,7 +82,7 @@ struct PrivacyView: View {
                 Text("Your iPhone backup can include ride history, board settings and the names of places you followed trips to. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
             }
         }
-        .navigationTitle("Privacy & data").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Legal & privacy").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(Color.road)
         .task(id: scene) { if scene == .active { permissions = await Permission.current() } }
         .confirmationDialog(deletion?.question ?? "", isPresented: Binding(get: { deletion != nil }, set: {
@@ -127,7 +141,7 @@ struct PrivacyView: View {
 private enum Deletion: String, CaseIterable {
     case places = "Delete recent places"
     case rides = "Delete all rides"
-    case everything = "Delete everything"
+    case everything = "Delete all Coastal data"
 
     var question: String { rawValue + "?" }
     var detail: String {

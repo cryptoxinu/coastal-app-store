@@ -40,7 +40,7 @@ struct Garage: View {
             if state.access.permits(.pairing) || session.demo { settings }
             Section("Privacy & terms") {
                 NavigationLink { PrivacyView(state: state, shown: session, reset: reset) } label: {
-                    Label("Privacy & data", systemImage: "hand.raised")
+                    Label("Legal & privacy", systemImage: "hand.raised")
                 }.accessibilityIdentifier("privacy")
                 Button(state.access.allowed ? "Documents & agreement" : "Review terms") { state.access.reviewing = true }
             }
