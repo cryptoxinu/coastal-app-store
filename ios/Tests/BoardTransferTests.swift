@@ -61,7 +61,7 @@ final class BoardTransferTests: XCTestCase {
         XCTAssertTrue(session.lightsNeedConfirmation)
         XCTAssertTrue(session.writable.isEmpty)
         XCTAssertFalse(session.trust.settingsAllowed)
-        XCTAssertFalse(session.canConnectForRide)
+        XCTAssertTrue(session.canConnectForRide, "Recording a ride only reads, so it doesn't wait for controls")
         XCTAssertEqual(defaults.stringArray(forKey: "confirmedBeamsPower"), [])
         defaults.set(new.uuidString, forKey: "paired")
         let again = BoardSession(defaults: defaults, ridesURL: url)

@@ -24,9 +24,7 @@ extension ReviewScreens {
         capture(app, name)
         if !shown { add(XCTAttachment(string: app.debugDescription)) }
         XCTAssertTrue(shown, "Coastal asks first")
-        // iOS 26 can show the question beside its button, with no Cancel. A tap outside leaves it.
-        if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
-        else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.12)).tap() }
+        app.buttons["Cancel"].tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 15))
     }
 
@@ -85,7 +83,9 @@ extension ReviewScreens {
         reveal("Delete all Coastal data").tap()
         shotOfQuestion(app, "Remove all Coastal data", name: "Ready-delete" + (small ? "-small" : "") + (large ? "-largest" : ""))
         let export = app.buttons["exportData"]
-        for _ in 0..<10 where !export.exists || !export.isHittable { app.swipeDown() }
+        // A row under the navigation bar still counts as hittable, but the bar takes the tap.
+        let bar = app.navigationBars["Legal & privacy"].frame.maxY
+        for _ in 0..<10 where !export.exists || export.frame.minY < bar { app.swipeDown() }
         XCTAssertTrue(export.isHittable)
         export.tap()
         XCTAssertTrue(app.descendants(matching: .any)["riderShare"].waitForExistence(timeout: 15)
