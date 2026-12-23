@@ -96,6 +96,38 @@ final class GarageRecoveryTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
     }
 
+    func testDamagedButReadableMarkerProvesFirstUnlockAndIsRepaired() throws {
+        let (defaults, url) = try storage()
+        let marker = url.deletingLastPathComponent().appending(path: "Garage.open")
+        try Data().write(to: marker)
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { false })
+        XCTAssertNil(session.message)
+        XCTAssertEqual(try Data(contentsOf: marker), Data([1]))
+    }
+
+    func testUnreadableMarkerCannotLockOutAnUnlockedPhone() throws {
+        let (defaults, url) = try storage()
+        let marker = url.deletingLastPathComponent().appending(path: "Garage.open")
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { true })
+        XCTAssertNil(session.message)
+        session.prefs.reserve = 20
+        XCTAssertNotNil(defaults.data(forKey: "garage"))
+    }
+
+    func testLockedUpdateWithSavedBoardsButNoRidesOrMarker() throws {
+        let (defaults, url) = try storage()
+        var prefs = Preferences()
+        let id = UUID()
+        prefs.profile.peripheral = id
+        prefs.profile.name = "Weekend"
+        defaults.set(try JSONEncoder().encode(prefs), forKey: "garage")
+        defaults.set(id.uuidString, forKey: "paired")
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { false })
+        XCTAssertEqual(session.savedID, id)
+        XCTAssertEqual(session.prefs.boardName, "Weekend")
+    }
+
     func testFreshInstallWaitsWhenLockedAndWritesMarkerAfterOpening() throws {
         let (defaults, url) = try storage()
         let marker = url.deletingLastPathComponent().appending(path: "Garage.open")
