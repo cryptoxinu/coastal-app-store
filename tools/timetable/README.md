@@ -15,7 +15,7 @@ python3 -IB tools/timetable/compile.py --region sf --cache "$dir/cache" --out "$
 python3 -IB tools/timetable/ctt.py verify "$dir/out" --today "$(TZ=America/Los_Angeles date +%Y%m%d)"
 ```
 
-The daily Pages job checks each build before replacing its source archive in the existing transit-sources release. A failed compile keeps that region's published files. A new region can start without a previous archive. The release also keeps a backup of the last verified generation. If both copies are unavailable for an established region, deployment stops to prevent losing its files when Pages replaces the entire site.
+The daily Pages job checks each build before saving its sources in the existing transit-sources release. Each region's archive is uploaded under a new dated name and compared with what was sent, then the older one is deleted. If a run stops in between, the next one starts from the newest archive that opens. A failed compile keeps that region's published files. A new region can start without a previous archive. The release also keeps a backup of the last verified generation. If both copies are unavailable for an established region, deployment stops to prevent losing its files when Pages replaces the entire site.
 
 ## Schedule health
 

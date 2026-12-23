@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """python3 -I -m unittest discover -s tools/timetable -p 'test_*.py'. Offline: synthetic feeds and the
 committed fixtures in shared/fixtures/timetable only."""
-import datetime, hashlib, json, pathlib, struct, sys, tempfile, unittest
+import contextlib, datetime, hashlib, io, json, pathlib, struct, subprocess, sys, tarfile, tempfile, unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from unittest import mock
@@ -455,6 +455,34 @@ class PublishTests(unittest.TestCase):
             (cache / 'compiled.json').write_text(json.dumps({old['parts'][1]['sha256']: 'older-compiler'}))
             self.assertIsNone(ctt_compile.reusable('bus', groups(loop), today, first, cache))
 
+    def test_changed_station_lists_recompile_the_subway(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cache, first = (pathlib.Path(folder) / n for n in ('cache', 'one'))
+            cache.mkdir()
+            region, today = ctt_compile.DEFAULT, day('20261217')
+            _, _, _, doors, stations = fixtures.SYNTHETIC['l-sunday']
+            feeds = [[ctt_compile.Feed('test', fixtures.l_sunday())]]
+            made = ctt_compile.compile_part('subway', feeds, today, entrances=doors, stations=stations)
+            manifest = ctt_compile.publish(first, [made], '2026-12-17T09:30:00Z')
+            ctt_compile.remember(cache, manifest, None, region, {'subway': [doors, stations]})
+            kept = lambda *lists: ctt_compile.reusable('subway', feeds, today, first, cache, region, lists)
+            self.assertTrue(kept(doors, stations))
+            self.assertTrue(kept(doors[::-1], stations[::-1]))  # The same rows in another order.
+            self.assertIsNone(kept(doors, [{**stations[0], 'ada': '0'}] + stations[1:]))
+            self.assertIsNone(kept([{**doors[0], 'entry_allowed': 'changed'}] + doors[1:], stations))
+            self.assertIsNone(kept(doors + doors[:1], stations))
+
+    def test_a_short_station_list_stops_the_compile(self):
+        def http(url, headers=None):
+            if 'count' in url:
+                return io.BytesIO(b'[{"count": "2"}]')
+            return io.BytesIO(b'[{"a": 1}]' if '39hk-dx4f' in url else b'[{"a": 1}, {"a": 2}]')
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(ctt_compile, 'http', http), \
+                mock.patch.object(ctt_compile, 'fetch_feed'), contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(ctt_compile.main(['--cache', folder, '--out', folder + '/out', '--parts', 'subway']), 1)
+        self.assertIn('stations: 1 of 2 rows', errors.getvalue())
+
     def test_failed_compile_writes_nothing(self):
         with tempfile.TemporaryDirectory() as folder:
             cache, out = pathlib.Path(folder) / 'cache', pathlib.Path(folder) / 'out'
@@ -571,6 +599,103 @@ class RegionTests(unittest.TestCase):
                     self.assertEqual((site / path / 'manifest.json').read_text(), 'old' if key == failed else 'new')
                     self.assertTrue((site / path / 'parts/old').exists())
                     self.assertEqual((site / path / 'parts/new').exists(), key != failed)
+
+
+class Release:
+    """The GitHub release, as the gh commands daily.py runs see it."""
+
+    def __init__(self, **files):
+        self.files, self.fail, self.cut = files, None, False
+
+    def run(self, command, check, timeout):
+        if command[0] != 'gh':
+            return self.compile([str(c) for c in command])
+        action, rest = command[2], command[4:]
+        if action == self.fail:
+            if action == 'upload' and '--clobber' in rest:
+                self.files.pop(pathlib.Path(rest[0]).name, None)  # gh deletes the old file before it sends the new one.
+            raise subprocess.CalledProcessError(1, 'gh')
+        if action == 'download':
+            rest[3].write_bytes(self.files[rest[1]])
+        elif action == 'upload':
+            data = pathlib.Path(rest[0]).read_bytes()
+            self.files[pathlib.Path(rest[0]).name] = data[:len(data) // 2] if self.cut else data
+        elif action == 'delete-asset':
+            del self.files[rest[0]]
+
+    def compile(self, command):
+        out = pathlib.Path(command[command.index('--out') + 1])
+        ctt_compile.publish(out, [ctt_slice.synthetic('restricted-loop')], '2026-12-17T22:40:11Z')
+
+    def check_output(self, command, text, timeout):
+        return json.dumps({'assets': [{'name': name, 'state': 'uploaded', 'size': len(data),
+                                       'digest': 'sha256:' + hashlib.sha256(data).hexdigest()} for name, data in self.files.items()]})
+
+
+def tar(**files):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode='w') as target:
+        for name, text in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(text)
+            target.addfile(info, io.BytesIO(text.encode()))
+    return data.getvalue()
+
+
+class SourceArchiveTests(unittest.TestCase):
+    REGION = {'archive': 'sources.tar', 'parts': {'bus': ['test']}, 'zone': 'America/New_York'}
+
+    def rebuild(self, release):
+        """One region's daily run up to publication. Returns the cached source it started from."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(daily.subprocess, 'run', release.run), \
+                mock.patch.object(daily.subprocess, 'check_output', release.check_output), \
+                mock.patch.object(ctt_compile, 'local_today', lambda region: day(20261217)), \
+                contextlib.redirect_stdout(io.StringIO()):
+            scratch = pathlib.Path(tmp)
+            daily.rebuild('nyc', self.REGION, scratch, scratch / 'previous', list(release.files))
+            return (scratch / 'cache/feed').read_text()
+
+    def test_a_failed_upload_keeps_the_only_archive(self):
+        release = Release(**{'sources.tar': tar(feed='old')})
+        release.fail = 'upload'
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.rebuild(release)
+        self.assertEqual(release.files, {'sources.tar': tar(feed='old')})
+        release.fail = None
+        self.assertEqual(self.rebuild(release), 'old')
+
+    def test_a_checked_upload_replaces_the_old_archive(self):
+        release = Release(**{'sources.tar': tar(feed='old'), 'sf-sources.tar': b'another region'})
+        self.rebuild(release)
+        (sf, new) = sorted(release.files)
+        self.assertEqual(sf, 'sf-sources.tar')
+        self.assertRegex(new, r'^sources-\d{8}T\d{6}Z\.tar$')
+        self.assertEqual(self.rebuild(release), 'old')  # The next run starts from the new name alone.
+
+    def test_an_incomplete_upload_is_not_trusted(self):
+        release = Release(**{'sources.tar': tar(feed='old')})
+        release.cut = True
+        with self.assertRaisesRegex(ValueError, 'did not upload completely'):
+            self.rebuild(release)
+        self.assertEqual(list(release.files), ['sources.tar'])
+
+    def test_a_run_starts_from_the_newest_archive_that_opens(self):
+        old, new = 'sources-20261220T093000Z.tar', 'sources-20261221T093000Z.tar'
+        both = {'sources.tar': tar(feed='first'), old: tar(feed='old'), new: tar(feed='new')}
+        self.assertEqual(daily.archives(self.REGION, [new, 'sf-' + new, 'sources.tar', old]), ['sources.tar', old, new])
+        self.assertEqual(self.rebuild(Release(**both)), 'new')
+        self.assertEqual(self.rebuild(Release(**{**both, new: b'damaged'})), 'old')
+        with self.assertRaises(tarfile.TarError):
+            self.rebuild(Release(**{new: b'damaged'}))
+
+    def test_a_failed_delete_does_not_lose_the_update(self):
+        release = Release(**{'sources.tar': tar(feed='old')})
+        release.fail = 'delete-asset'
+        self.rebuild(release)
+        self.assertEqual(len(release.files), 2)
+        release.fail = None
+        self.rebuild(release)
+        self.assertEqual(len(release.files), 1)
 
 
 class RealSliceTests(unittest.TestCase):

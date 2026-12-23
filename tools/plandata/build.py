@@ -100,6 +100,7 @@ PROTECTED = {'Protected'}
 PAINTED = {'Conventional', 'Conventional Buffered', 'Curbside', 'Curbside Buffered'}
 SHARED = {'Shared', 'Signed Route', 'Wide Parking Lane', 'Link'}
 ROUGH = {'Unpaved', 'Boardwalk', 'Sidewalk', 'Ped Plaza'}
+LAYERS = ('avoid', 'busy', 'greenway', 'painted', 'poor', 'protected', 'shared')
 
 
 def lane_class(p):
@@ -115,21 +116,36 @@ def lane_class(p):
 
 
 def count(cache, name, url):
-    """The row count the source reports for the same query, so a capped download can't pass as complete."""
+    """The row count the source reports for the same query."""
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
     where = {'$where': query['$where'][0]} if '$where' in query else {}
-    base = url.split('.geojson')[0] + '.json?'
+    base = url.split('?')[0].replace('.geojson', '.json') + '?'
     return int(json.loads(fetch(cache, name + '-count.json', base + urllib.parse.urlencode({'$select': 'count(*)', **where})))[0]['count'])
+
+
+def complete(cache, name, url):
+    """Every row of a source, so an empty or capped download can't pass as the whole list."""
+    kind = '.geojson' if '.geojson?' in url else '.json'
+    rows = json.loads(fetch(cache, name + kind, url))
+    rows = rows['features'] if kind == '.geojson' else rows
+    expected = count(cache, name, url)
+    if len(rows) != expected:
+        raise ValueError(f'{name}: {len(rows)} of {expected} rows')
+    if not rows:
+        raise ValueError(f'{name}: no rows')
+    return rows
+
+
+def check_layers(layers):
+    """A renamed column would move every line into another layer. A missing one hides rough pavement or a lane."""
+    if empty := [name for name in LAYERS if not layers.get(name)]:
+        raise ValueError('no lines for ' + ', '.join(empty))
 
 
 def busy(cache):
     lines = []
     for name, url in BUSY.items():
-        features = json.loads(fetch(cache, name + '.geojson', url))['features']
-        expected = count(cache, name, url)
-        if len(features) != expected:
-            raise ValueError(f'{name}: {len(features)} of {expected} rows')
-        found = [line for f in features if f['geometry']
+        found = [line for f in complete(cache, name, url) if f['geometry']
                  for line in (f['geometry']['coordinates'] if f['geometry']['type'] == 'MultiLineString' else [f['geometry']['coordinates']])
                  if len(line) > 1]
         if not found:
@@ -139,22 +155,23 @@ def busy(cache):
 
 
 def streets(cache):
-    groups, bikes = collections.defaultdict(list), json.loads(fetch(cache, 'bike.geojson', BIKES))['features']
-    for f in bikes:
+    groups = collections.defaultdict(list)
+    for f in complete(cache, 'bike', BIKES):
         if f['properties']['status'] == 'Current' and f['geometry']:
             for line in f['geometry']['coordinates']:
                 if len(line) > 1:
                     groups[lane_class(f['properties'])].append(line)
     latest = {}
-    for row in json.loads(fetch(cache, 'ratings.json', RATINGS)):
+    for row in complete(cache, 'ratings', RATINGS):
         latest[row['oftcode']] = max(latest.get(row['oftcode'], ''), row['inspection'])
     seen = set()
-    for row in json.loads(fetch(cache, 'poor.json', POOR)):
+    for row in complete(cache, 'poor', POOR):
         code = row['oftcode']
         if row.get('the_geom') and row['inspection'] == latest.get(code) and code not in seen:
             seen.add(code)
             groups['poor'] += [l for l in row['the_geom']['coordinates'] if len(l) > 1]
     groups['busy'] = busy(cache)
+    check_layers(groups)
     print({k: len(v) for k, v in groups.items()})
     return {k: [encode(simplify(line)) for line in join(v)] for k, v in sorted(groups.items())}
 
