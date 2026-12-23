@@ -258,7 +258,7 @@ private fun Home(app: Coastal) {
     }
 
     @Composable fun route(id: String): List<Point> {
-        val points by remember(id) { app.storage.journal.route(id) }.collectAsStateWithLifecycle(emptyList())
+        val points by remember(id) { app.storage.route(id) }.collectAsStateWithLifecycle(emptyList())
         return points
     }
 
@@ -302,7 +302,7 @@ private fun Home(app: Coastal) {
                         tab = Screen.Board
                     }, deferChange = app::deferChange, acknowledgeRecall = app::acknowledgeRecall, dismissBattery = {
                         profile?.let { app.save(garage.save(it.copy(seenNotices = it.seenNotices + fullBatteryNotice.id))) }
-                    }, step = step)
+                    }, step = step, keepCheckpoint = app::keepCheckpoint)
                 Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards)
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },
                     { detail = it.id; tab = Screen.Detail }, { tab = Screen.Board })

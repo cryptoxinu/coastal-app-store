@@ -81,6 +81,27 @@ class StorageTest {
         assertTrue(copies().isEmpty())
     }
 
+    @Test fun aDamagedRouteTableLeavesTheRidesReadable() = storageTest {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = Storage(context)
+        val ride = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, listOf(Segment(1, 0, 90)))
+        storage.checkpoint(ride, false)
+        android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath("coastal.db").path, null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("DROP TABLE points") }
+        assertTrue(storage.route(ride.id).first().isEmpty())
+        assertTrue(storage.error.value.orEmpty().contains("route"))
+        assertEquals(listOf(ride), storage.rides.first())
+    }
+
+    @Test fun deletingEveryRideAlsoRemovesCopiesOfADamagedDatabase() = storageTest {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = Storage(context)
+        storage.checkpoint(Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, emptyList()), false)
+        val copy = damagedCopy(context.getDatabasePath("coastal.db")).apply { writeText("old rides") }
+        assertTrue(storage.erase(false))
+        assertFalse(copy.exists())
+    }
+
     @Test fun deletingARideRemovesItsSharedRoute() = storageTest {
         val context = RuntimeEnvironment.getApplication()
         val storage = Storage(context)

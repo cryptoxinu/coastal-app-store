@@ -28,6 +28,7 @@ Dark only for now. Always use a token, never a raw color, so a light theme can f
 | `charge` | `#00C7BE` | Battery and "you'll make it" |
 | `caution` | `#FFD60A` | Needs attention, still usable |
 | `stop` | `#FF453A` | Destructive or unsafe |
+| `stopText` | `#FF5A50` | Destructive words on Android, 4.5:1 on every surface there |
 
 One ember action per screen. Text needs 4.5:1 against what is behind it, large numbers 3:1. Never tell states apart by color alone.
 

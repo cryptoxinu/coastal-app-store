@@ -47,6 +47,8 @@ class Coastal : Application(), RideHost {
     // The finished ride, kept until it's on the phone.
     private var ended: Ride? = null
     private var saving = false
+    /// The last checkpoint of this ride couldn't be written, so a restart would lose what came after the one before.
+    private var behind = false
     private var triedAt = 0L
     private var saved: () -> Unit = {}
     private var foreground = false
@@ -95,7 +97,7 @@ class Coastal : Application(), RideHost {
                     finalAt?.let { if (elapsedRealtime() - it >= DISTANCE_WAIT) end(true) }
                     tripAt?.let { if (elapsedRealtime() - it >= DISTANCE_WAIT) keepTrip() }
                     if (step.value == RideStep.Unsaved && elapsedRealtime() - triedAt >= SAVE_RETRY) saveEnded(false)
-                }
+                } else session.tick(elapsedRealtime())
                 delay(1000)
             }
         }
@@ -517,6 +519,7 @@ class Coastal : Application(), RideHost {
             step.value = null
             if (stored) {
                 rideBeganAt = now
+                behind = false
                 lastSave = elapsedRealtime()
                 gap = null
                 segment = 0
@@ -535,7 +538,16 @@ class Coastal : Application(), RideHost {
 
     private fun checkpoint(ride: Ride, recording: Boolean) {
         lastSave = elapsedRealtime()
-        writes.trySend { storage.checkpoint(ride, recording) }
+        writes.trySend {
+            behind = try {
+                store(ride, recording)
+                false
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (!behind) storage.report("Couldn’t save to this phone. Check free space.", e)
+                true
+            }
+        }
     }
 
     override fun sample(): String? {
@@ -565,6 +577,7 @@ class Coastal : Application(), RideHost {
         paused.value = false
         active.value = updated
         if (now - lastSave >= 4000) checkpoint(updated, true)
+        if (behind) return "Can’t save. Free up space on this phone."
         return formatDistance(updated.miles, garage.value?.metric) + " · " + elapsed(updated.seconds)
     }
 
@@ -622,17 +635,22 @@ class Coastal : Application(), RideHost {
                 false
             }
             saving = false
-            if (stored) {
-                ended = null
-                active.value = null
-                step.value = null
-                saved()
-                saved = {}
-                if (session.phase == Phase.Idle) restore()
-            } else {
-                step.value = RideStep.Unsaved
-            }
+            if (stored) closeRide() else step.value = RideStep.Unsaved
         }
+    }
+
+    private fun closeRide() {
+        ended = null
+        active.value = null
+        step.value = null
+        saved()
+        saved = {}
+        if (session.phase == Phase.Idle) restore()
+    }
+
+    /// The rider gives up on the last save. The ride's latest checkpoint is on the phone and opens as a partial ride.
+    fun keepCheckpoint() {
+        if (step.value == RideStep.Unsaved && !saving) closeRide()
     }
 
     fun delete(id: String) {

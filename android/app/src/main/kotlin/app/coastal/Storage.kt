@@ -75,6 +75,11 @@ class Storage(private val context: Context) {
         .build()
     private val database = MutableStateFlow(open())
     val journal get() = database.value.journal()
+    /// A damaged route leaves its ride, and every other route, readable.
+    fun route(id: String) = journal.route(id).catch {
+        report("Couldn’t read this ride’s route.", it)
+        emit(emptyList())
+    }
     val garage = preferences.data.map { prefs ->
         val raw = prefs[key] ?: return@map Garage()
         try {
@@ -193,7 +198,9 @@ class Storage(private val context: Context) {
         return withContext(Dispatchers.IO) {
             val files = if (everything) backups(Long.MAX_VALUE) + context.cacheDir.listFiles().orEmpty() +
                 context.noBackupFilesDir.listFiles().orEmpty().filter { it.extension == "jpg" }
-                else listOf(File(context.cacheDir, "exports"))
+                // Copies of a damaged rides database hold rides and routes too.
+                else listOf(File(context.cacheDir, "exports")) +
+                    damagedCopies(context.getDatabasePath("coastal.db"), Long.MAX_VALUE)
             // One stubborn file doesn't keep the others.
             files.count { !removed(it) } == 0
         }

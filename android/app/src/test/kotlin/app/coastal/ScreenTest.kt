@@ -95,7 +95,8 @@ class ScreenTest {
                         compose.onNodeWithText("Trip").assertDoesNotExist()
                         compose.onNodeWithText("Ride mode").assertIsDisplayed()
                     }
-                    "unsaved" -> compose.onNodeWithText("Save ride").assertIsDisplayed().assertIsEnabled()
+                    "unsaved" -> for (choice in listOf("Save ride", "Keep only what’s saved"))
+                        compose.onNodeWithText(choice).assertIsDisplayed().assertIsEnabled()
                     "full" -> compose.onNodeWithText("Start").assertDoesNotExist()
                     "changed" -> compose.onNodeWithText("Yes, keep using it").assertExists()
                     "remote" -> {

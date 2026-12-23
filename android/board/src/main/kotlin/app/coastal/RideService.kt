@@ -84,7 +84,8 @@ class RideService : Service(), LocationListener {
         }
         if (!started) return end()
         recording = true
-        if (route) startLocation()
+        // The rider can turn routes off while the first save is still running.
+        if (route && host.wantsRoute) startLocation()
         else if (host.wantsRoute) host.problem("Location access is off. Recording without a route.")
         handler.post(update)
         if (stopping) stop(false)

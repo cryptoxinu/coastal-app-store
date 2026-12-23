@@ -245,7 +245,11 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     }
 
     fun tick(now: Long) {
-        if (!foreground && !recording) return
+        if (!foreground && !recording) {
+            // Pairing keeps the link open when the rider leaves the app. Once it's over, nothing needs the link.
+            if (phase in setOf(Phase.Connecting, Phase.Services, Phase.Fields, Phase.Live)) suspendLink()
+            return
+        }
         if (phase in setOf(Phase.Waiting, Phase.Live, Phase.Connecting, Phase.Fields, Phase.Services)) {
             if (pauseForPower()) return
             if (blocked != null) {

@@ -227,7 +227,7 @@ fun Dashboard(
     edit: () -> Unit, find: () -> Unit, reconnect: () -> Unit, pair: () -> Unit,
     ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {},
     dismissBattery: () -> Unit = {}, deferChange: () -> Unit = {}, acknowledgeRecall: (Profile) -> Unit = {},
-    step: RideStep? = null
+    step: RideStep? = null, keepCheckpoint: () -> Unit = {}
 ) {
     val profile = garage.board ?: return
     val connected = state.phase in setOf(Phase.Live, Phase.Demo) && state.address == profile.id
@@ -235,7 +235,8 @@ fun Dashboard(
     val last = profile.last.takeIf { !connected && state.phase != Phase.Changed && active == null }
     val setup = garage.setup
     val metric = garage.metric
-    val mode = board.mode ?: last?.mode
+    // Read from a file, unlike the board's own mode, so it may be anything.
+    val mode = board.mode ?: last?.mode?.takeIf { it in modes.indices }
     val battery = board.battery ?: last?.charge
     val packId = board.packId ?: last?.packId
     val count = board.byte(Field.Count) ?: profile.identity?.count
@@ -358,6 +359,7 @@ fun Dashboard(
                 RideStep.Unsaved -> "Save ride"
                 null -> if (active != null) "Finish ride" else "Start ride"
             }, primary = true, enabled = step == RideStep.Unsaved || step == null && (active != null || enabled), click = ride)
+            if (step == RideStep.Unsaved) Action("Keep only what’s saved", click = keepCheckpoint)
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Forget this board?") },

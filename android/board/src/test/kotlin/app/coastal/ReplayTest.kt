@@ -237,6 +237,23 @@ class ReplayTest {
         assertTrue(state.message.orEmpty().contains("forget", true))
     }
 
+    @Test fun leavingTheAppWhilePairingClosesTheLinkOncePairingEnds() = with(Fake()) {
+        session.select(saved, time)
+        exposeServices()
+        pairing = true
+        session.tick(++time)
+        session.foreground = false
+        session.suspendLink()
+        session.tick(++time)
+        assertEquals("Pairing still needs the link", Phase.Fields, session.phase)
+        pairing = false
+        session.tick(++time)
+        assertEquals(Phase.Idle, session.phase)
+        session.foreground = true
+        session.resume(++time)
+        assertEquals(Phase.Connecting, session.phase)
+    }
+
     @Test fun oneTimeIdentityReadRecovers() = with(Fake()) {
         session.select(saved, time)
         exposeServices()

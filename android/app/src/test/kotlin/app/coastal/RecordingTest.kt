@@ -362,6 +362,61 @@ class RecordingTest {
         } finally { controller.destroy() }
     }
 
+    @Test fun givingUpOnTheLastSaveStopsTheServiceAndKeepsThePartialRide() {
+        val controller = Robolectric.buildService(RideService::class.java).create()
+        try {
+            open()
+            val service = controller.get()
+            service.onStartCommand(Intent(), 0, 1)
+            settle("recording") { app.active.value != null }
+            val id = app.active.value!!.id
+            app.store = { _, _ -> throw android.database.sqlite.SQLiteFullException("full") }
+            service.onStartCommand(Intent(RideService.STOP), 0, 2)
+            settle("failure") { app.step.value == RideStep.Unsaved }
+            app.keepCheckpoint()
+            assertNull(app.active.value)
+            assertNull(app.step.value)
+            assertTrue(shadowOf(service).isStoppedBySelf)
+            assertEquals(id, rides().single().id)
+            assertTrue(rides().single().interrupted)
+        } finally { controller.destroy() }
+    }
+
+    @Test fun theNotificationSaysWhenARideIsNoLongerBeingSaved() {
+        open()
+        assertTrue(begin())
+        val save = app.store
+        fun later(what: String, stuck: Boolean) {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(5))
+            app.received(board())
+            settle(what) { (app.sample() == "Can’t save. Free up space on this phone.") == stuck }
+        }
+        app.store = { _, _ -> throw android.database.sqlite.SQLiteFullException("full") }
+        later("failing", true)
+        app.store = { _, _ -> }
+        later("saving again", false)
+        app.store = save
+        finish()
+    }
+
+    @Test fun routesTurnedOffDuringTheFirstSaveRecordNoRoute() {
+        val manager = app.getSystemService(android.location.LocationManager::class.java)
+        shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        shadowOf(manager).setProviderEnabled(android.location.LocationManager.GPS_PROVIDER, true)
+        val controller = Robolectric.buildService(RideService::class.java).create()
+        try {
+            open()
+            app.garage.value = app.garage.value!!.copy(routes = true)
+            val disk = CompletableDeferred<Unit>()
+            app.store = { _, _ -> disk.await() }
+            controller.get().onStartCommand(Intent(), 0, 1)
+            app.garage.value = app.garage.value!!.copy(routes = false)
+            disk.complete(Unit)
+            settle("recording") { app.active.value != null }
+            assertTrue(shadowOf(manager).getLocationRequests(android.location.LocationManager.GPS_PROVIDER).isEmpty())
+        } finally { controller.destroy() }
+    }
+
     @Test fun savingAgainByHandKeepsTheRide() {
         open()
         assertTrue(begin())
