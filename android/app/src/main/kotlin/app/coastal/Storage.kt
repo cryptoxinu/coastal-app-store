@@ -10,7 +10,7 @@ import app.coastal.core.Ride
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.Json
 
-private val Context.preferences by preferencesDataStore("coastal")
+internal val Context.preferences by preferencesDataStore("coastal")
 private val key = stringPreferencesKey("garage")
 private val codec = Json { ignoreUnknownKeys = true }
 

@@ -28,4 +28,12 @@ class DemoTest {
         compose.onNodeWithText("Keep ride").performClick()
         compose.onNodeWithText("Delete ride").assertExists()
     }
+
+    @Test fun rotationKeepsRecording() {
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Try the demo").performScrollTo().performClick()
+        compose.onNodeWithText("Start ride").performScrollTo().performClick()
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Finish ride").assertExists()
+    }
 }

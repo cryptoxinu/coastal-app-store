@@ -145,7 +145,7 @@ class Coastal : Application(), RideHost {
         else problem("Check Android’s Bluetooth settings and try again.")
     }
 
-    private fun received(state: BoardState) {
+    internal fun received(state: BoardState) {
         live.value = state
         val current = garage.value ?: return
         val id = state.address ?: return

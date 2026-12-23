@@ -8,6 +8,8 @@ data class Target(val address: String, val saved: Boolean = false, val identity:
 data class Operation(val field: Field, val notify: Boolean = false)
 
 interface Radio {
+    fun bonding(): Boolean = false
+    fun bonded(): Boolean = false
     fun connect(address: String, generation: Long): Boolean
     fun discover(): Boolean
     fun begin(operation: Operation): Boolean

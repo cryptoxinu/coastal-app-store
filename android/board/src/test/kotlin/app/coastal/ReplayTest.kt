@@ -8,6 +8,10 @@ import java.io.File
 class ReplayTest {
     private class Fake : Radio {
         val connections = mutableListOf<String>()
+        var pairing = false
+        var paired = false
+        override fun bonding() = pairing
+        override fun bonded() = paired
         var pending: Operation? = null
         val notifications = mutableListOf<Field>()
         var state = BoardState()
@@ -193,5 +197,65 @@ class ReplayTest {
         session.tick(60000)
         assertEquals(Phase.Idle, state.phase)
         assertEquals(listOf("candidate"), connections)
+    }
+
+    @Test fun transientModelFailureRetriesAndAuthenticationUsesAndroidPairing() = with(Fake()) {
+        session.select(saved, time)
+        exposeServices()
+        reply(257)
+        assertEquals(Phase.Waiting, state.phase)
+        session.select(saved, time)
+        exposeServices()
+        reply(137)
+        assertEquals(Phase.Pairing, state.phase)
+    }
+
+    @Test fun bondingPausesDeadlinesAndPairedRefusalOffersSettings() = with(Fake()) {
+        session.select(saved, time)
+        exposeServices()
+        pairing = true
+        session.tick(1000)
+        time = 44000
+        session.tick(time)
+        assertEquals(Phase.Fields, session.phase)
+        pairing = false
+        paired = true
+        session.tick(++time)
+        reply(5)
+        assertTrue(state.message.orEmpty().contains("forget", true))
+    }
+
+    @Test fun oneTimeIdentityReadRecovers() = with(Fake()) {
+        session.select(saved, time)
+        exposeServices()
+        reply()
+        reply()
+        reply(257)
+        drain()
+        assertFalse(state.ready)
+        time += 5000
+        session.tick(time)
+        drain()
+        assertTrue(state.ready)
+    }
+
+    @Test fun twoModesCanRecordWithoutUnlockingNotifications() = with(Fake()) {
+        session.select(Target("deck"), time)
+        exposeServices()
+        reply()
+        reply(bytes = byteArrayOf(2))
+        drain()
+        assertTrue(state.ready)
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test fun changedDetailsAreReadableBeforeAccepting() = with(Fake()) {
+        session.select(saved, time)
+        exposeServices()
+        reply(bytes = byteArrayOf(4))
+        drain()
+        assertEquals(Phase.Changed, state.phase)
+        assertEquals(BoardModel.Stealth, state.snapshot.identity()?.model)
+        assertTrue(notifications.isEmpty())
     }
 }

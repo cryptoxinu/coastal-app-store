@@ -2,6 +2,8 @@ package app.coastal.android
 
 import android.app.Application
 import androidx.room.Room
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import app.coastal.core.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -50,5 +52,35 @@ class StorageTest {
         assertEquals(2, export.lines().count { it == "<trkseg>" })
         assertTrue(export.contains("1970-01-01T00:01:00Z"))
         assertFalse(export.contains("private"))
+    }
+
+    @Test fun damagedGarageIsPreservedAndStartsEmpty() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        context.preferences.edit { it[stringPreferencesKey("garage")] = "broken" }
+        val storage = Storage(context)
+        assertEquals(Garage(), storage.garage.first())
+        assertTrue(context.preferences.data.first().asMap().values.contains("broken"))
+        assertNotNull(storage.error.value)
+    }
+
+    @Test fun damagedRowDoesNotHideTheOtherRides() = runBlocking {
+        val storage = Storage(RuntimeEnvironment.getApplication())
+        val ride = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, listOf(Segment(1, 0, 90)))
+        storage.checkpoint(ride, false)
+        storage.journal.checkpoint(SavedRide("invalid", 1, "{", false))
+        assertEquals(listOf(ride), storage.rides.first())
+        assertTrue(storage.error.value.orEmpty().contains("1"))
+    }
+
+    @Test fun damagedDatabaseIsKept() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val db = context.getDatabasePath("coastal.db")
+        db.parentFile!!.mkdirs()
+        val bytes = ByteArray(4096) { 17 }
+        db.writeBytes(bytes)
+        val storage = Storage(context)
+        assertTrue(storage.rides.first().isEmpty())
+        assertTrue(db.parentFile!!.listFiles().orEmpty().any { it.name.startsWith("coastal.db.damaged") &&
+            it.readBytes().contentEquals(bytes) })
     }
 }
