@@ -105,6 +105,7 @@ struct RouteMap: View {
                 Annotation("Finish", coordinate: finish) {
                     Image(systemName: "flag.checkered").font(.caption.bold()).padding(5)
                         .background(.black, in: Circle()).overlay(Circle().stroke(.white, lineWidth: 1.5))
+                        .accessibilityLabel("Finish")
                 }
             }
             if metric == .energy {

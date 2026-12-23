@@ -40,8 +40,8 @@ struct CalibrationCard: View {
                 Text("Distances corrected \(change.date.formatted(date: .abbreviated, time: .omitted)).")
                     .font(.caption).foregroundStyle(Color.quiet)
                 Spacer()
-                Button("Undo") { session.prefs.undoCalibration() }
-                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).disabled(locked)
+                Button { session.prefs.undoCalibration() } label: { Text("Undo").tapArea() }
+                    .disabled(locked)
             }
         }
     }

@@ -177,6 +177,9 @@ final class GarageStore {
     private(set) var settingsUnavailable = true
     private(set) var historyPending = false
     private(set) var blocked = false
+    /// The phone hasn't opened its protected storage yet: before the first unlock, and for a moment on a first launch.
+    /// Nothing is wrong, so nobody is told.
+    private(set) var waiting = false
     private let log = Logger(subsystem: "Coastal", category: "Garage")
     private(set) var recoveryNeeded = false
 
@@ -257,7 +260,8 @@ final class GarageStore {
     func load(fallback: Preferences? = nil, at now: Date = .now) -> Preferences {
         // Only check when opening. After first authentication a recorded ride must still
         // checkpoint when the rider turns off the screen.
-        guard canOpen() else {
+        waiting = !canOpen()
+        guard !waiting else {
             settingsUnavailable = true
             blocked = true
             return Preferences()

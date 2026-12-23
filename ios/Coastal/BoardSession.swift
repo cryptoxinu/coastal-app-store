@@ -308,7 +308,7 @@ final class BoardSession: NSObject {
         garageOpened = false
         let loaded = garage.load(fallback: fallback)
         guard !garage.settingsUnavailable else {
-            message = Self.historyAlert
+            if !garage.waiting { message = Self.historyAlert }
             return
         }
         prefs = loaded

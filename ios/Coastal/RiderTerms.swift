@@ -25,7 +25,7 @@ struct Introduction: View {
                         Text(safety ? "Read agreements" : "Before you ride").primaryAction()
                     }.buttonStyle(.plain)
                     if !safety {
-                        Button("Try the demo", action: demo).frame(maxWidth: .infinity, minHeight: 44)
+                        Button(action: demo) { Text("Try the demo").frame(maxWidth: .infinity).tapArea() }
                     }
                 }.padding(20).id(safety)
             }.coversStatusBar()
@@ -87,7 +87,7 @@ struct TermsView: View {
                     }
                 } else {
                     Text("Coastal couldn’t verify its documents. Update the app to finish setup.")
-                    Button("Continue without pairing") { access.continueWithoutSetup() }.frame(minHeight: 44)
+                    Button { access.continueWithoutSetup() } label: { Text("Continue without pairing").tapArea() }
                 }
             }.padding(20)
         }.coversStatusBar().background(Color.road)
@@ -153,7 +153,7 @@ struct DocumentLinks: View {
                     DocumentView(document: doc, text: legal.text[doc.id] ?? "")
                 } label: {
                     Text(Self.titles[doc.id] ?? doc.title).font(.body).underline().foregroundStyle(Color.ember)
-                        .frame(minHeight: 44).multilineTextAlignment(.leading)
+                        .multilineTextAlignment(.leading).tapArea()
                 }
             }
         } else {
@@ -194,7 +194,7 @@ struct RiskNotice: View {
         if !seen {
             VStack(alignment: .leading, spacing: 8) {
                 Label(text, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
-                Button("Got it") { seen = true }.frame(minHeight: 44)
+                Button { seen = true } label: { Text("Got it").tapArea() }
             }.panel()
         }
     }

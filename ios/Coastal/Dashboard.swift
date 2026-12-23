@@ -187,9 +187,8 @@ struct Dashboard: View {
                     .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }.accessibilityIdentifier("boardTitle")
             if session.active == nil {
-                Button("Edit") { sheet = .edit }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.tint)
-                    .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("editBoard")
+                Button { sheet = .edit } label: { Text("Edit").tapArea() }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.tint).accessibilityIdentifier("editBoard")
             }
             if session.connected && session.active == nil {
                 Menu {
@@ -553,8 +552,8 @@ struct StatusCard: View {
             }
             Spacer(minLength: 8)
             if let action = status.action {
-                Button(status.actionTitle ?? action.title) { perform(action) }
-                    .font(.headline).foregroundStyle(.tint).frame(minWidth: 44, minHeight: 44)
+                Button { perform(action) } label: { Text(status.actionTitle ?? action.title).tapArea() }
+                    .font(.headline).foregroundStyle(.tint)
             }
         }.panel()
     }

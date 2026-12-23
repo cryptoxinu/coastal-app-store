@@ -39,10 +39,10 @@ struct ControllerView: View {
                     Text("\(time) of recorded rides since you charged it.").monospacedDigit()
                     Text("Time outside recorded rides isn’t counted.").font(.footnote).foregroundStyle(Color.quiet)
                 }
-                Button("I charged the remote") {
+                Button {
                     session.prefs.remoteChargedAt = .now
                     session.prefs.remoteCheck = nil
-                }.frame(minHeight: 44)
+                } label: { Text("I charged the remote").tapArea() }
             }
             guide("Which light is on?") {
                 ForEach(RemoteCheck.Light.allCases, id: \.self) { light in
@@ -67,7 +67,7 @@ struct ControllerView: View {
                 if let check = session.prefs.remoteCheck {
                     Text("Last logged \(check.date.formatted(date: .abbreviated, time: .shortened))")
                         .font(.footnote).foregroundStyle(Color.quiet)
-                    Button("Clear") { session.prefs.remoteCheck = nil }.frame(minHeight: 44)
+                    Button { session.prefs.remoteCheck = nil } label: { Text("Clear").tapArea() }
                 }
             }
         }.padding(20)
@@ -76,7 +76,7 @@ struct ControllerView: View {
     @ViewBuilder private var search: some View {
         switch scanner.state {
         case .scanning:
-            Button("Stop looking") { scanner.stop() }.frame(minHeight: 44)
+            Button { scanner.stop() } label: { Text("Stop looking").tapArea() }
         case .pairing:
             Text("A Boosted remote nearby is ready to pair. It could be another rider’s.")
         case .unavailable:
@@ -86,7 +86,7 @@ struct ControllerView: View {
         case .idle: EmptyView()
         }
         if scanner.state != .scanning {
-            Button("Look for remote") { scanner.start() }.frame(minHeight: 44)
+            Button { scanner.start() } label: { Text("Look for remote").tapArea() }
         }
     }
 

@@ -52,11 +52,11 @@ struct BatteryRecall: View {
             Label("Battery recall", systemImage: "exclamationmark.triangle").font(.headline).foregroundStyle(Color.caution)
             Text("Some of these batteries were recalled in 2017 because they can catch fire. Check yours before you ride or charge it.")
             if let url = URL(string: "https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards") {
-                SwiftUI.Link("Check the 2017 recall", destination: url)
-                    .font(.headline).foregroundStyle(Color.ember).frame(minHeight: 44)
+                SwiftUI.Link(destination: url) { Text("Check the 2017 recall").tapArea() }
+                    .font(.headline).foregroundStyle(Color.ember)
             }
             if let checked {
-                Button("I checked my battery", action: checked).font(.headline).frame(minHeight: 44)
+                Button(action: checked) { Text("I checked my battery").tapArea() }.font(.headline)
             }
         }
     }

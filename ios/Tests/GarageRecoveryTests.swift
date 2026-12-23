@@ -62,6 +62,21 @@ final class GarageRecoveryTests: XCTestCase {
         XCTAssertEqual(BoardSession(defaults: defaults, ridesURL: url).prefs.boardName, "Weekend")
     }
 
+    /// The first launch after installing: the alert flashed, then took the trip screen down with it.
+    func testStorageThatOpensAMomentLaterRaisesNoAlert() throws {
+        let (defaults, url) = try storage()
+        var available = false
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { available })
+        XCTAssertTrue(session.historyUnavailable)
+        XCTAssertNil(session.message)
+        session.beginRide()
+        XCTAssertEqual(session.message?.title, "Ride history unavailable", "A rider who asks is told")
+        available = true
+        session.retryRideStorage()
+        XCTAssertFalse(session.historyUnavailable)
+        XCTAssertNil(session.message)
+    }
+
     func testAfterFirstUnlockALockedLaunchOpensWithoutWaitingForTheScene() throws {
         let (defaults, url) = try storage()
         let marker = url.deletingLastPathComponent().appending(path: "Garage.open")

@@ -105,9 +105,9 @@ struct LiveSpeed: View {
                 } else if gpsOff {
                     Text("GPS is off for this ride.")
                 } else {
-                    Button("Open Settings") {
+                    Button {
                         if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }.foregroundStyle(.mint).frame(minHeight: 44)
+                    } label: { Text("Open Settings").tapArea() }.foregroundStyle(.mint)
                 }
             }
             .font(.subheadline)

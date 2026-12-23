@@ -171,7 +171,7 @@ struct TripBatteryNotice: View {
             Label(title, systemImage: "exclamationmark.triangle")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Color.caution)
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 44)
+                .tapArea()
         }
         .accessibilityHint("Read about braking downhill.")
         .accessibilityIdentifier("tripBatteryNotice")

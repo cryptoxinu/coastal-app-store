@@ -513,8 +513,7 @@ struct TripGuideView: View {
             if guide.state == .active, let text = locationText {
                 Text(text)
                 if trips.location.state == .denied || trips.location.state == .approximate {
-                    Button("Open Settings") { URL(string: UIApplication.openSettingsURLString).map { openURL($0) } }
-                        .frame(minHeight: 44)
+                    Button { URL(string: UIApplication.openSettingsURLString).map { openURL($0) } } label: { Text("Open Settings").tapArea() }
                 }
             }
             if let footer = Self.timesFooter(guide.legs.compactMap(\.ride), live: guide.hasCurrentPredictions(at: guide.now)) { Text(footer) }

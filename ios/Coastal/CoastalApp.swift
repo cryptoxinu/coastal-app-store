@@ -437,6 +437,12 @@ extension View {
             .background(.tint, in: RoundedRectangle(cornerRadius: 18))
     }
 
+    /// Room for a finger around a short label. It goes on the label, inside the button: a frame around the button
+    /// takes up space but doesn't take taps.
+    func tapArea() -> some View {
+        frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+    }
+
     func eyebrow() -> some View {
         self.font(.caption2.bold()).tracking(1.7).textCase(.uppercase).foregroundStyle(Color.quiet)
     }

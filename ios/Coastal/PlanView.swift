@@ -175,15 +175,15 @@ struct PlanView: View {
             }
             if model.resolving { ProgressView() }
             if isSearching {
-                Button { endSearch() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
+                Button { endSearch() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).tapArea() }
                     .accessibilityLabel("Cancel search")
             } else {
                 VStack(spacing: 0) {
-                    Button { model.swap() } label: { Image(systemName: "arrow.up.arrow.down").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
+                    Button { model.swap() } label: { Image(systemName: "arrow.up.arrow.down").dynamicTypeSize(...Self.chromeGlyphs).tapArea() }
                         .accessibilityLabel("Swap places")
                         .disabled(model.origin == nil && model.destination == nil)
                     if model.destination != nil || model.origin != nil {
-                        Button { model.clear() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).frame(width: 44, height: 44) }
+                        Button { model.clear() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).tapArea() }
                             .accessibilityLabel("Clear destination")
                     }
                 }
@@ -422,7 +422,7 @@ struct PlanView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Using your earlier location").font(.headline)
                     if model.locator.state == .approximate { Text("Precise Location is off.").foregroundStyle(Color.quiet) }
-                    Button("Retry") { model.retry() }.frame(minHeight: 44).disabled(model.phase != .ready)
+                    Button { model.retry() } label: { Text("Retry").tapArea() }.disabled(model.phase != .ready)
                 }
             }
             results(plan, option).transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -434,8 +434,8 @@ struct PlanView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
-        Button("Where are you going?") { focused = .to }
-            .font(.title2.bold()).foregroundStyle(Color.ink).buttonStyle(.plain).frame(minHeight: 44)
+        Button { focused = .to } label: { Text("Where are you going?").tapArea() }
+            .font(.title2.bold()).foregroundStyle(Color.ink).buttonStyle(.plain)
             .accessibilityIdentifier("planWhere")
         let rider = model.rider
         let mode = min(rider.mode ?? 2, max(0, (rider.energy?.modeCount ?? 1) - 1))
@@ -843,7 +843,7 @@ struct PlanView: View {
         if !access.permits(.guidance) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Trip guidance and ride recording are off until you agree to the terms.")
-                Button("Review terms") { access.reviewing = true }.frame(minHeight: 44)
+                Button { access.reviewing = true } label: { Text("Review terms").tapArea() }
             }
         } else {
             availableActions(option, blocked: blocked)
