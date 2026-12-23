@@ -57,7 +57,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | Location trouble never hides a good plan or hangs | Every request ends within 12 seconds |
 | ✅ | Regions as data | A rider in Denver or Berlin sees nothing about New York |
 | ⏳ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance |
-| ✅ | Bundle fresh New York schedules | Buses covered past January 2, 2027 |
+| ⏳ | Bundle fresh New York schedules | Buses covered past January 2, 2027. The MTA hadn't published them on December 23; the daily refresh picks them up |
 | ✅ | San Francisco Bay Area train schedules | Added as data plus one region entry |
 | 🔨 | Live BART times | On in the relay. Riders see them once the relay is running and set in the app |
 | 🔒 | Muni | The agency's data license is reviewed and accepted first |
