@@ -1867,7 +1867,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(TripTiming.leaveText(leave, for: plan.board.departures.first, now: now),
                        "Leave by \(leave.formatted(date: .omitted, time: .shortened)) (scheduled)")
         XCTAssertEqual(TripDepartureLine.text(plan, now: now),
-                       "Leave by \(leave.formatted(date: .omitted, time: .shortened)) (scheduled). \(clockTime(12)) · scheduled")
+                       "Leave by \(leave.formatted(date: .omitted, time: .shortened)). Board at \(clockTime(12))")
 
         // The scheduled time passes with the rider still short of the station.
         time = now + 900

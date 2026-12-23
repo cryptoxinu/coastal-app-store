@@ -70,10 +70,9 @@ final class RouteFollowUITests: XCTestCase {
         shot(app, "Navigator chooser")
         coast.tap()
 
-        let banner = app.descendants(matching: .any)["turnBanner"].firstMatch
-        XCTAssertTrue(banner.waitForExistence(timeout: 15))
-        expectation(for: NSPredicate(format: "label CONTAINS %@", "onto S 5th St"), evaluatedWith: banner)
-        waitForExpectations(timeout: 20)
+        // The banner can appear before the replay's first fix. Wait for the turn in the same snapshot.
+        let firstTurn = NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "turnBanner", "onto S 5th St")
+        XCTAssertTrue(app.descendants(matching: .any).matching(firstTurn).firstMatch.waitForExistence(timeout: 40))
         XCTAssertFalse(label(app, "Street directions unavailable").exists)
         XCTAssertTrue(app.descendants(matching: .any)["Map of your route"].firstMatch.exists)
         shot(app, "Plan trip follow screen")

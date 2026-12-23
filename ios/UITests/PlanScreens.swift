@@ -1,0 +1,73 @@
+import XCTest
+
+extension ReviewScreens {
+    @MainActor
+    func testPlanScreens() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-plan", "-plan-sample", "-plan-typed", "-plan-clock", "12:00"]
+        app.launch()
+        let from = app.textFields["planFrom"], to = app.textFields["planTo"]
+        XCTAssertTrue(from.waitForExistence(timeout: 15))
+        XCTAssertTrue(to.exists)
+        XCTAssertFalse(app.buttons["Street colors"].exists)
+        capture(app, "Plan-empty-without-permission")
+
+        func type(_ field: XCUIElement, _ text: String) {
+            field.tap()
+            field.typeText(text)
+            let result = app.buttons["samplePlace"]
+            XCTAssertTrue(result.waitForExistence(timeout: 5))
+            result.tap()
+            XCTAssertTrue(result.waitForNonExistence(timeout: 5))
+        }
+
+        type(to, "Civic")
+        type(from, "Union")
+        let skate = app.buttons["option-skate"]
+        XCTAssertTrue(skate.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["option-walk"].exists)
+        XCTAssertTrue(app.buttons["option-apple"].exists)
+        XCTAssertFalse(app.buttons["Street colors"].exists)
+        capture(app, "Plan-Denver-both-typed")
+        app.buttons["Swap places"].tap()
+        XCTAssertEqual(from.value as? String, "Civic Center Park")
+        XCTAssertEqual(to.value as? String, "Union Station")
+        app.buttons["Clear destination"].tap()
+        from.tap()
+        XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["My location"].exists)
+        let clear = app.buttons["Clear recent places"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        clear.tap()
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
+        app.buttons["Choose on map"].tap()
+        let use = app.buttons["Use this point"]
+        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        use.tap()
+        XCTAssertTrue(app.buttons["Clear destination"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchArguments = ["-plan", "-plan-sample", "-plan-earlier", "-plan-clock", "12:00"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Using your earlier location"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.buttons["Retry"].exists)
+        XCTAssertTrue(skate.exists)
+        capture(app, "Plan-earlier-location")
+
+        for large in [false, true] {
+            app.terminate()
+            app.launchArguments = ["-plan", "-plan-sample", "-plan-berlin", "-plan-clock", "12:00"]
+            if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+            app.launch()
+            XCTAssertTrue(skate.waitForExistence(timeout: 20))
+            XCTAssertTrue(app.descendants(matching: .any)["flatRange"].firstMatch.exists)
+            for id in ["planConditions", "scheduleWarning"] {
+                XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists)
+            }
+            XCTAssertFalse(app.buttons["Street colors"].exists)
+            XCTAssertTrue(app.buttons["option-apple"].exists)
+            XCTAssertTrue(app.buttons["option-walk"].exists)
+            capture(app, large ? "Plan-largest-text" : "Plan-Berlin")
+        }
+    }
+}

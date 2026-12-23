@@ -1,0 +1,101 @@
+import MapKit
+
+/// Local resources travel together. Both ends must be covered to use a pack for directions.
+struct RegionPack: Sendable, Identifiable {
+    let id: String
+    let name: String
+    let latitude: ClosedRange<Double>
+    let longitude: ClosedRange<Double>
+    let timeZone: TimeZone
+    let transitParts: [TransitPart: String]
+    let streets: String
+    let elevation: String
+    typealias Bridge = (middle: Spot, deck: Double, reach: Double, level: (Spot, Spot)?)
+    let bridges: [Bridge]
+    let live: (any LiveSource)?
+    let legend: String
+    let liveCredit: String?
+    let updates: URL?
+    let cache: String
+    var store: TimetableStore { Self.stores[id]! }
+
+    private static let stores = Dictionary(uniqueKeysWithValues: all.map { pack in
+        var environment = TimetableStore.Environment.live
+        environment.directory = URL.applicationSupportDirectory.appending(path: pack.cache, directoryHint: .isDirectory)
+        environment.bundled = {
+            pack.transitParts.compactMapValues { name in
+                Bundle.main.url(forResource: name, withExtension: "ctt.z", subdirectory: "Timetable")
+                    ?? Bundle.main.url(forResource: name, withExtension: "ctt.z")
+            }
+        }
+        return (pack.id, TimetableStore(environment: environment, calendar: pack.calendar))
+    })
+
+    var calendar: Calendar {
+        var result = Calendar(identifier: .gregorian)
+        result.timeZone = timeZone
+        return result
+    }
+
+    func searchRegion(near spot: Spot) -> MKCoordinateRegion {
+        MKCoordinateRegion(center: spot.coordinate, span: .init(latitudeDelta: latitude.upperBound - latitude.lowerBound,
+                                                               longitudeDelta: longitude.upperBound - longitude.lowerBound))
+    }
+
+    private func contains(_ spot: Spot) -> Bool { latitude.contains(spot.lat) && longitude.contains(spot.lon) }
+
+    static func covering(_ spot: Spot, to end: Spot? = nil) -> RegionPack? {
+        all.first { pack in pack.contains(spot) && (end.map(pack.contains) ?? true) }
+    }
+
+    /// A resumed guide may now be far from the phone's last search or location.
+    static func transit(for rides: [TransitRide]) -> RegionPack? {
+        for ride in rides {
+            if let pack = covering(ride.from.spot) ?? covering(ride.to.spot) { return pack }
+        }
+        return nil
+    }
+
+    static let all = [bundled]
+    static let bundled = RegionPack(
+        id: "nyc", name: "New York", latitude: 40.49...40.92, longitude: -74.26 ... -73.69,
+        timeZone: TimeZone(identifier: "America/New_York")!, transitParts: [.bus: "bus", .subway: "subway"],
+        streets: "PlanStreets", elevation: "PlanElevation", bridges: riverCrossings,
+        live: RelayTransit.configured.map { RelayTransit(base: $0) },
+        legend: "Street data from NYC DOT and USGS. Subway and bus times from the MTA.",
+        liveCredit: "Subway and bus times from the MTA, via Coastal. May lag.",
+        updates: TimetableStore.configured, cache: "Timetable")
+
+    /// Deck height is the published clearance. Ground data shows the water under the East River and Newtown Creek
+    /// spans, and reach is half the total length: Brooklyn, Manhattan, Williamsburg, Queensboro, Pulaski, Kosciuszko.
+    /// The George Washington's deck runs level from bluff to bluff along `level`, its ends 1 km either side of
+    /// midspan. Only the stretch of route that stays on that line is on the deck: the Hudson River Greenway
+    /// passes under it at the water's edge. The line is the centre of the bridge's roadways in the bundled NYC data
+    /// (PlanStreets.json `busy`, NYC DOT truck routes): a least-squares fit through the twelve span pieces between
+    /// the Manhattan approach and the state line, which sit 7–10 m either side of it, bearing 284.7°. The NYC data
+    /// stops at the state line, so the New Jersey half is the same line continued. The bike path in the same data
+    /// runs 16 m north of it.
+    private static let riverCrossings: [Bridge] = [
+        (Spot(lat: 40.7064, lon: -73.9971), 39, 917, nil), (Spot(lat: 40.7037, lon: -73.9881), 41, 1045, nil),
+        (Spot(lat: 40.7148, lon: -73.9759), 41, 1114, nil), (Spot(lat: 40.7557, lon: -73.9515), 40, 1135, nil),
+        (Spot(lat: 40.7392, lon: -73.9525), 12, 430, nil), (Spot(lat: 40.7277, lon: -73.9291), 27, 918, nil),
+        (Spot(lat: 40.8517, lon: -73.9527), 65, 1000, (Spot(lat: 40.84940, lon: -73.94121), Spot(lat: 40.85395, lon: -73.96419)))
+    ]
+
+    @MainActor static var lastLocation: Spot? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-plan-local") || args.contains("-schedule-late") { return Spot(lat: 40.73, lon: -73.95) }
+        if args.contains("-plan") { return nil }
+        #endif
+        return StartWeather.spot(StartWeather.lastKnownFix(), at: .now)
+    }
+}
+
+/// Use only the relay configured for the same region as the timetable.
+struct RegionalTransit: LiveSource {
+    func update(_ live: LiveTransit, for rides: [TransitRide], at now: Date) async -> LiveTransit {
+        guard let source = RegionPack.transit(for: rides)?.live else { return live }
+        return await source.update(live, for: rides, at: now)
+    }
+}

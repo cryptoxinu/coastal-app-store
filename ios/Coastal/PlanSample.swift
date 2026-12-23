@@ -17,6 +17,10 @@ extension TripPlanner {
     }
 
     #if DEBUG
+    static let sampleStart = Spot(lat: 40.7146, lon: -73.9681)
+    // A walk under six minutes at the sample's 3 mph.
+    static let shortEnd = PlanPlace(name: "Waterfront", spot: Spot(lat: 40.7178, lon: -73.9646))
+
     static func forArguments(_ arguments: [String], now: Date = .now) -> TripPlanner {
         var planner = TripPlanner()
         planner.timetables = TripPlanner.refreshTimetable
@@ -27,14 +31,14 @@ extension TripPlanner {
         }
         // Applied after the sample, so the two together give the sample trip with no routes or weather.
         if arguments.contains("-plan-offline") {
-            planner.timetables = { false }
+            planner.timetables = { _ in false }
             planner.routes = OfflineRoutes()
             planner.forecast = NoForecast()
             planner.live = NoLiveTimes()
         }
         if arguments.contains("-plan-live-sample") {
             planner.live = SampleLiveTimes()
-            planner.timetables = { false }
+            planner.timetables = { _ in false }
         }
         if let flag = arguments.firstIndex(of: "-plan-clock"), arguments.indices.contains(flag + 1),
            let pinned = pinnedTime(arguments[flag + 1], today: now) {
@@ -48,8 +52,7 @@ extension TripPlanner {
     static func pinnedTime(_ text: String, today: Date) -> Date? {
         let parts = text.split(separator: ":").compactMap { Int($0) }
         guard parts.count == 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let calendar = RegionPack.bundled.calendar
         return calendar.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: today)
     }
     #endif
@@ -95,6 +98,7 @@ private struct SampleRoutes: RouteSource {
 private struct SampleForecast: ForecastSource {
     let rain: Bool
     func hours(at spot: Spot, around date: Date) async throws -> ([WeatherHour], WeatherCredit) {
+        guard NationalWeather.mayCover(spot) else { throw PlanFailure.noRoute }
         let hours = (-6...6).map { offset in
             WeatherHour(date: date.addingTimeInterval(Double(offset) * 3600 - 60), chance: rain && offset >= 0 ? 0.7 : 0, celsius: 4,
                         windMPH: 6, windFrom: 315)
@@ -122,5 +126,14 @@ extension FrozenRoute {
         steps.append(FrozenStep(instructions: "Arrive at the destination", notice: nil, meters: 0, path: [path[path.count - 1]]))
         return FrozenRoute(path: path, steps: steps, mode: mode, meters: Spot.length(path), notices: [])
     }
+}
+#endif
+
+#if DEBUG
+extension PlanSearch {
+    static let samples = [
+        PlanPlace(name: "Union Station", spot: Spot(lat: 39.7527, lon: -104.9992)),
+        PlanPlace(name: "Civic Center Park", spot: Spot(lat: 39.7392, lon: -104.9889))
+    ]
 }
 #endif

@@ -44,7 +44,7 @@ struct TimetableActive: Codable, Equatable, Sendable {
 /// previous generation is kept, so a bad download never leaves Plan without a timetable. A failed check logs and backs off.
 /// The expiry warning shows when schedules need updating. Runs off the main actor.
 actor TimetableStore {
-    static let shared = TimetableStore()
+    static var shared: TimetableStore { RegionPack.bundled.store }
 
     /// What the store touches outside itself, so tests can swap each piece.
     struct Environment: Sendable {
@@ -92,7 +92,11 @@ actor TimetableStore {
     private var inFlight: Task<Bool, Never>?
     private let log = Logger(subsystem: "Coastal", category: "Timetable")
 
-    init(environment: Environment = .live) { self.environment = environment }
+    private let calendar: Calendar
+    init(environment: Environment = .live, calendar: Calendar = ServiceDay.calendar) {
+        self.environment = environment
+        self.calendar = calendar
+    }
 
     /// Goes up each time any store activates a newer part, so cached end dates know to be read again.
     nonisolated static var activations: Int { activationLock.withLock { activationCount } }
@@ -113,7 +117,7 @@ actor TimetableStore {
             cleaned = true
             removeOldFiles(keeping: state)
         }
-        let day = ServiceDay(containing: date)
+        let day = ServiceDay(containing: date, calendar: calendar)
         return TransitPart.allCases.compactMap { part in candidates(part, state).first { $0.covers(day) } }
     }
 
@@ -212,7 +216,7 @@ actor TimetableStore {
     }
 
     private func endsSoon(at now: Date, plannedDays: Int, validDays: Int) -> Bool {
-        let today = ServiceDay(containing: now), parts = timetables(at: now)
+        let today = ServiceDay(containing: now, calendar: calendar), parts = timetables(at: now)
         guard parts.count == TransitPart.allCases.count else { return true }
         return parts.contains { part in
             part.validThrough < today.adding(validDays) || (part.plannedThrough.map { $0 < today.adding(plannedDays) } ?? false)
@@ -257,7 +261,7 @@ actor TimetableStore {
             return failed()
         }
 
-        let today = ServiceDay(containing: now)
+        let today = ServiceDay(containing: now, calendar: calendar)
         var complete = true, activated: [TransitPart: String] = [:]
         for entry in manifest.parts {
             guard let part = TransitPart(rawValue: entry.part) else { continue }

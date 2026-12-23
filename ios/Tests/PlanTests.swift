@@ -927,10 +927,10 @@ final class PlanModelTests: XCTestCase {
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
         var planner = TripPlanner(routes: GatedRoutes(gate: gate), forecast: NoForecast(), live: NoLiveTimes())
-        planner.timetables = { await timetables.refresh() }
+        planner.timetables = { _ in await timetables.refresh() }
         let model = PlanModel(planner: planner, defaults: store)
-        act(model) { model.start(from: PlanPlace(name: "Home", spot: home)) }
-        act(model) { model.go(to: PlanPlace(name: "First", spot: first)) }
+        act(model) { model.start(from: PlanPlace(name: "Home", spot: Spot(lat: 40.72, lon: -73.95))) }
+        act(model) { model.go(to: PlanPlace(name: "First", spot: Spot(lat: 40.725, lon: -73.95))) }
         try await settle { model.phase == .ready }
         let made = try XCTUnwrap(model.plan?.created)
 
@@ -946,7 +946,7 @@ final class PlanModelTests: XCTestCase {
 
     /// Without a refresh hook the planner fetches nothing: tests and samples stay off the network.
     func testAPlannerFetchesNoTimetableUnlessAsked() async {
-        let fetched = await TripPlanner(routes: GatedRoutes(gate: Gate()), forecast: NoForecast(), live: NoLiveTimes()).timetables()
+        let fetched = await TripPlanner(routes: GatedRoutes(gate: Gate()), forecast: NoForecast(), live: NoLiveTimes()).timetables(.bundled)
         XCTAssertFalse(fetched)
     }
 
