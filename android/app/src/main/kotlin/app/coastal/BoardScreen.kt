@@ -178,8 +178,25 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
 }
 
 data class Notice(val id: String, val title: String, val detail: String)
-val fullBatteryNotice = Notice("full-battery", "Battery is full. Braking downhill can shut the board off.",
-    "Ride on flat ground or uphill first. If the brakes cut out, foot brake or turn to slow down.")
+val fullBatteryNotice = Notice("full-battery", "Battery nearly full",
+    "Don't ride down a hill yet. Braking puts energy back into the battery, and when it's full, " +
+        "braking can weaken or stop, or the board can shut off. If you aren't sure, walk down.")
+
+@Composable
+private fun BatteryRecall() {
+    val context = LocalContext.current
+    var missing by remember { mutableStateOf(false) }
+    val url = "https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards"
+    Panel {
+        Text("Battery recall", style = heading, color = caution)
+        Text("Some of these batteries were recalled in 2017 because they can catch fire. Check yours before you ride or charge it.")
+        TextButton(onClick = {
+            try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            catch (_: android.content.ActivityNotFoundException) { missing = true }
+        }) { Text("Open CPSC recall", style = body, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
+        if (missing) Text("No browser found. Visit $url", style = label)
+    }
+}
 
 @Composable
 fun RiskNotice(notice: Notice, dismiss: () -> Unit) {
@@ -288,6 +305,7 @@ fun Dashboard(
                         Action("Reconnect", primary = true, click = reconnect)
                         Action("Find a board", click = find)
                     }
+                    if (profile.model == BoardModel.DualPlus && (board.pack ?: last?.pack) != 2) BatteryRecall()
                     if (warn) RiskNotice(fullBatteryNotice, dismissBattery)
                     if (connected) Panel {
                         Detail("Ride mode", mode?.let { modes[it] } ?: "—")

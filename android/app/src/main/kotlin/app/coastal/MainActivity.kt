@@ -220,6 +220,18 @@ private fun Home(app: Coastal) {
     }
     val garage = requireNotNull(settings)
     val profile = garage.board
+    val changes = app.policies.changes(garage)
+    if (changes.isNotEmpty() && active == null) {
+        val acknowledge = { app.save(garage.copy(seenVersions = app.policies.versions)) }
+        AlertDialog(onDismissRequest = acknowledge, title = { Text("What changed") }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (doc in changes) {
+                    Text(doc.title, style = heading)
+                    Text(doc.changes?.takeIf { it.isNotBlank() } ?: "Updated ${doc.effectiveDate}")
+                }
+            }
+        }, confirmButton = { TextButton(acknowledge) { Text("Got it") } })
+    }
     if (profile == null && tab == Screen.Board) {
         val agreed = app.permits(Entry.Connect)
         Box(Modifier.fillMaxSize().background(road).safeDrawingPadding()) {

@@ -29,6 +29,15 @@ class ConsentTest {
         )
         val agreement = policies.record(1, true, true)
         assertEquals(pinned, agreement.documents.associate { it.id to (it.version to it.sha256) })
+        val prior = agreement.copy(documents = agreement.documents.map {
+            if (it.id == "privacy") it.copy(version = "earlier") else it
+        })
+        assertTrue(policies.allowed(Entry.Start, prior))
+        val garage = Garage(agreement = prior)
+        assertEquals("privacy", policies.changes(garage).single().id)
+        assertTrue(policies.changes(garage.copy(seenVersions = policies.versions)).isEmpty())
+        assertFalse(policies.allowed(Entry.Start, agreement.copy(adultAndTerms = false)))
+        assertFalse(policies.allowed(Entry.Service, agreement.copy(acceptsRisk = false)))
         val altered = agreement.copy(documents = agreement.documents.map {
             if (it.id == "terms") it.copy(version = "old") else it
         })

@@ -38,7 +38,8 @@ val demoBoard = Profile(DEMO, "Mini X", BoardModel.MiniX)
 data class Garage(
     val boards: List<Profile> = emptyList(), val selected: String? = null,
     val kits: List<Kit> = emptyList(), val metric: Boolean? = null, val routes: Boolean = false,
-    val agreement: Agreement? = null, val declined: Boolean = false
+    val agreement: Agreement? = null, val declined: Boolean = false,
+    val seenVersions: Map<String, String> = emptyMap()
 ) {
     val board get() = boards.find { it.id == selected }
     val kit get() = kits.find { it.id == board?.kit }

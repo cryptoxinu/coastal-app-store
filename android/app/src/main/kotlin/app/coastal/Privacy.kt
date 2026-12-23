@@ -20,8 +20,30 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.coastal.board.*
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
 
 private const val contact = ""
+
+private const val riskSummary = "Riding an electric skateboard can seriously injure or kill you. " +
+    "Coastal's battery, range, speed and routes can be wrong, and the app can stop or disconnect at any time. " +
+    "Trust what you see and feel over the app. You use it at your own risk."
+
+@Composable
+private fun DocumentBody(markdown: String) {
+    for (line in markdown.lineSequence().filter { it.isNotBlank() }) {
+        val headingLine = line.startsWith("#")
+        val content = line.trimStart('#', ' ').replace(Regex("^[-*] "), "• ")
+        Text(buildAnnotatedString {
+            content.split("**").forEachIndexed { index, part ->
+                if (index % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part) }
+                else append(part)
+            }
+        }, style = if (headingLine) heading else body)
+    }
+}
 
 @Composable
 fun DocumentLinks(policies: Policies, ids: List<String>) {
@@ -35,7 +57,7 @@ fun DocumentLinks(policies: Policies, ids: List<String>) {
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Label("${doc.version} · ${doc.effectiveDate}")
-                        Text(policies.text.getValue(doc.id), style = body)
+                        DocumentBody(policies.text.getValue(doc.id))
                     }
                 },
                 confirmButton = { TextButton({ open = null }) { Text("Close") } })
@@ -54,7 +76,7 @@ private fun Confirmation(text: String, checked: Boolean, update: (Boolean) -> Un
 }
 
 private const val termsBox = "I am 18 or older, and I agree to the Terms of Use."
-private const val riskBox = "I have read the Risk Agreement. I accept the risks of riding and release claims for ordinary negligence."
+private const val riskBox = "I have read the Risk Agreement. I accept the risks of riding and give up the right to sue for injuries caused by the publisher's ordinary negligence, as that agreement explains."
 
 @Composable
 fun AgreementScreen(policies: Policies, decide: (Boolean, Boolean) -> Unit) {
@@ -63,7 +85,7 @@ fun AgreementScreen(policies: Policies, decide: (Boolean, Boolean) -> Unit) {
     val ready = terms && risks
     Page {
         Panel {
-            Text(policies.text.getValue("safety").substringBefore("\n\n"))
+            Text(riskSummary)
             DocumentLinks(policies, listOf("terms", "privacy", "safety"))
         }
         Panel {
@@ -123,7 +145,7 @@ fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review
     Page {
         Panel {
             Text("On this phone", style = heading)
-            Text("Coastal has no internet permission. It reads your board over Bluetooth. Only you can share a route or export your data.")
+            Text("Coastal has no internet permission. It reads your board over Bluetooth. Only you can share a route or export your data. The recall link opens in your browser.")
             Label("Shared route files are removed on next launch. Damaged copies are kept for up to 30 days.")
             if (recording) Label("Finish the ride before exporting or deleting data.", caution)
             Action("Export data", primary = true, enabled = !recording, click = export)

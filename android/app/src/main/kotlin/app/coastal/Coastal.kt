@@ -106,7 +106,7 @@ class Coastal : Application(), RideHost {
         val settings = garage.value ?: return
         val agree = terms && risks
         val next = settings.copy(agreement = if (agree) policies.record(System.currentTimeMillis(), terms, risks) else null,
-            declined = !agree)
+            declined = !agree, seenVersions = policies.versions)
         busy.value = true
         if (!agree) garage.value = next
         session.select(null, elapsedRealtime())

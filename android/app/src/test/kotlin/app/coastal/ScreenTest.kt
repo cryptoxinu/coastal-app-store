@@ -47,7 +47,7 @@ class ScreenTest {
     private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
         "camo", "custom", "setup", "empty", "full", "garage", "detail", "find",
         "camo-kit", "setup-color", "last", "changed", "long", "agreement", "accept", "declined",
-        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document")
+        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall")
 
     private fun record(size: String, scale: Float) {
         val app = RuntimeEnvironment.getApplication()
@@ -76,6 +76,7 @@ class ScreenTest {
                 when (name) {
                     "accept" -> compose.onNodeWithText("Not now").performScrollTo()
                     "settings" -> compose.onNodeWithText("Delete all Coastal data").performScrollTo()
+                    "recall" -> compose.onNodeWithText("Open CPSC recall").performScrollTo()
                     "full-battery" -> compose.onNodeWithText("Dismiss").performScrollTo()
                     "remote" -> {
                         compose.onNodeWithText("Remote guide").performScrollTo().performClick()
@@ -98,6 +99,7 @@ class ScreenTest {
     private fun Example(scene: String, photo: String) {
         val kit = Kit("Sunrise", Parts(105, 68), Wheel.Orange)
         val board = when (scene) {
+            "recall" -> Profile("deck", "Dual+", BoardModel.DualPlus)
             "unknown" -> Profile("unknown", "My board", null)
             "camo" -> demoBoard.copy(finish = Finish.Camo, underside = true)
             "camo-kit" -> demoBoard.copy(finish = Finish.Camo, underside = true, kit = kit.id)
@@ -119,6 +121,8 @@ class ScreenTest {
             .ingest(Field.Battery, byteArrayOf(82), 0).ingest(Field.Odometer, byteArrayOf(0, 64, -100, 0), 0)
         val state = when (scene) {
             "disconnected", "unknown", "last", "long" -> BoardState()
+            "recall" -> BoardState(Phase.Live, snapshot.ingest(Field.Model, byteArrayOf(2), 0)
+                .ingest(Field.PackModel, "B2SR".toByteArray(), 0), address = board.id, ready = true)
             "full-battery", "charging" -> BoardState(Phase.Live, snapshot.ingest(Field.Battery, byteArrayOf(98), 0)
                 .ingest(Field.Charging, byteArrayOf(if (scene == "charging") 1 else 0), 0), address = board.id, ready = true)
             "changed" -> BoardState(Phase.Changed, snapshot.ingest(Field.MotorId, byteArrayOf(5), 0)
