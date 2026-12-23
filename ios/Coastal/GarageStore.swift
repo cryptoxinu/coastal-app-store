@@ -328,6 +328,8 @@ final class GarageStore {
         let ids = Set(prefs.rides.map(\.id))
         prefs.rides = (prefs.rides + stored.filter { !ids.contains($0.id) }).sorted { $0.start > $1.start }
         try commit(JSONEncoder().encode(prefs), rides: prefs.rides)
+        // Opening now would read the old format again. The next opening finishes the move first.
+        guard !unfinished else { throw CocoaError(.fileWriteUnknown) }
         if moved.damaged { recoveryNeeded = true }
     }
 
@@ -336,8 +338,8 @@ final class GarageStore {
         let settings, rides: Data
     }
     private var stepURL: URL { ridesURL.appendingPathExtension("next") }
-    /// A step failed after its history may have gone in. Its file stays, so a launch from here finishes it, until the
-    /// next save replaces it with everything in memory.
+    /// A step is saved in its file but not in place yet. The next save replaces that file with everything in memory,
+    /// and a launch before then finishes it.
     private(set) var unfinished = false
 
     /// Both halves go into one file first. If Coastal is killed before both are in place, the next launch finishes from it.
@@ -349,15 +351,16 @@ final class GarageStore {
         try writeFile(encoder.encode(step), stepURL)
         do { try apply(step) }
         catch {
-            // The next save writes the history in memory again.
-            historyPending = true
-            savedRevision = nil
-            unfinished = mayHold(step.rides)
-            if !unfinished {
-                // Called off: the history on disk is still the old one.
-                do { try clearStep() } catch { unfinished = true }
+            if !unfinished, !mayHold(step.rides), (try? clearStep()) != nil {
+                // Called off: everything on disk is still the old version. The next save writes the history again.
+                historyPending = true
+                savedRevision = nil
+                throw error
             }
-            throw error
+            // Its file can't be taken back without leaving half a change behind. It holds both halves, so this is saved.
+            unfinished = true
+            historyPending = false
+            log.error("Step not in place yet, code \((error as NSError).code)")
         }
     }
 

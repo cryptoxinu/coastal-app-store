@@ -213,10 +213,10 @@ struct WatchRideLink: Equatable, Sendable {
         return .startWorkout
     }
 
-    /// A workout joined to a phone ride takes a moment to start. If the newest packet says that
-    /// ride has ended, or another one is recording, the workout must end too.
-    static func stillWanted(ride: Date, latest: WatchPacket?, at now: Date) -> Bool {
-        guard let latest, latest.isRecent(at: now) else { return true }
+    /// A workout joined to a phone ride takes a moment to start, or minutes while Health asks. If the newest packet since
+    /// `joined`, however old by now, says that ride has ended or another one is recording, the workout must end too.
+    static func stillWanted(ride: Date, latest: WatchPacket?, joined: Date) -> Bool {
+        guard let latest, latest.sentAt > joined else { return true }
         return latest.rideStart == ride
     }
 

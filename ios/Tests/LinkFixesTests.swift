@@ -60,14 +60,16 @@ final class LinkFixesTests: XCTestCase {
             WatchPacket(sentAt: sent, connected: true, recording: rideStart != nil, dashboard: WatchDashboard(),
                         setup: "", readings: [:], rideStart: rideStart)
         }
-        XCTAssertTrue(WatchRideLink.stillWanted(ride: ride, latest: packet(ride, sent: now), at: now))
-        XCTAssertFalse(WatchRideLink.stillWanted(ride: ride, latest: packet(nil, sent: now), at: now),
+        XCTAssertTrue(WatchRideLink.stillWanted(ride: ride, latest: packet(ride, sent: now), joined: now - 5))
+        XCTAssertFalse(WatchRideLink.stillWanted(ride: ride, latest: packet(nil, sent: now), joined: now - 5),
                        "The phone ended the ride while the workout started")
-        XCTAssertFalse(WatchRideLink.stillWanted(ride: ride, latest: packet(now, sent: now), at: now),
+        XCTAssertFalse(WatchRideLink.stillWanted(ride: ride, latest: packet(now, sent: now), joined: now - 5),
                        "Another ride is recording")
-        XCTAssertTrue(WatchRideLink.stillWanted(ride: ride, latest: packet(nil, sent: now.addingTimeInterval(-60)), at: now),
+        XCTAssertTrue(WatchRideLink.stillWanted(ride: ride, latest: packet(nil, sent: now - 60), joined: now - 5),
                       "An old packet proves nothing")
-        XCTAssertTrue(WatchRideLink.stillWanted(ride: ride, latest: nil, at: now))
+        XCTAssertTrue(WatchRideLink.stillWanted(ride: ride, latest: nil, joined: now))
+        XCTAssertFalse(WatchRideLink.stillWanted(ride: ride, latest: packet(nil, sent: now - 50), joined: now - 60),
+                       "Health's question took a while, and the ride ended during it")
     }
 
     // MARK: Complications (S20) and widgets (lifecycle 6, N3)

@@ -10,7 +10,7 @@ import OSLog
 struct HeartRateInbox {
     /// Where early lane builds kept waiting payloads. Removed by `BoardSession.migrateHeartRate()`.
     static let legacyKey = "coastal.heartRateInbox"
-    static let maximumAge: TimeInterval = 2 * 86400
+    static let maximumAge = DeletedRides.keptFor
     static let capacity = 4
     /// A Watch that knew the phone ride's start names it to within this.
     static let startTolerance: TimeInterval = 2
@@ -48,6 +48,11 @@ struct HeartRateInbox {
 
     mutating func expire(at now: Date) {
         update(pending.filter { now.timeIntervalSince($0.trace.end) < Self.maximumAge })
+    }
+
+    /// Drops what can only belong to a deleted ride. Attaches nothing, so it needs no health choice.
+    mutating func purge(rides: [Ride], deleted: [DeletedRides.Entry]) {
+        update(pending.filter { Self.match($0, in: rides, deleted: deleted) != .drop })
     }
 
     private mutating func update(_ kept: [WatchHeartRate]) {
@@ -125,6 +130,13 @@ extension BoardSession {
         guard payload != nil || !inbox.pending.isEmpty else { return }
         var rides = demo ? [] : prefs.rides
         if inbox.receive(payload, rides: &rides, deleted: deletions.entries, at: .now), !demo { prefs.rides = rides }
+    }
+
+    /// A ride was deleted: heart rate waiting for it goes too.
+    func forgetWaitingHeartRate(store: RouteStore) {
+        guard !demo else { return }
+        var inbox = HeartRateInbox(store: store)
+        inbox.purge(rides: prefs.rides, deleted: deletions.entries)
     }
 
     /// Moves heart rate that early lane builds kept in defaults into files: readings saved inside

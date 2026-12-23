@@ -4,6 +4,8 @@ import Foundation
 /// saved, files left by a kill during the deletion, or heart rate the Watch sends later. Only which ride, and when.
 struct DeletedRides {
     static let key = "deletedRides"
+    /// As long as heart rate from the Watch may still arrive.
+    static let keptFor: TimeInterval = 2 * 86400
 
     struct Entry: Codable, Equatable {
         let id: UUID

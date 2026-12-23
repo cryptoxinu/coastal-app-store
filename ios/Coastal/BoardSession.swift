@@ -380,17 +380,20 @@ final class BoardSession: NSObject {
 
     /// Finishes what a kill interrupted, before the checkpoint could bring a deleted ride back.
     private func finishDeletions() {
+        let entries = deletions.entries
+        guard !entries.isEmpty else { return }
+        // Even with the history locked: archived now, the ride would be merged back once it opens.
+        if let data = defaults.data(forKey: "inProgress"), let checkpoint = try? JSONDecoder().decode(Ride.self, from: data),
+           entries.contains(where: { $0.id == checkpoint.id }) {
+            defaults.removeObject(forKey: "inProgress")
+            defaults.removeObject(forKey: Self.endedKey)
+        }
         guard !garage.blocked else { return }
         let saved = Set(prefs.rides.map(\.id))
-        let checkpoint = defaults.data(forKey: "inProgress").flatMap { try? JSONDecoder().decode(Ride.self, from: $0) }?.id
-        for ride in deletions.entries {
+        for ride in entries {
             // The deletion itself was never saved, or a backup brought the ride back.
             guard !saved.contains(ride.id) else { deletions.remove(ride.id); continue }
-            if checkpoint == ride.id {
-                defaults.removeObject(forKey: "inProgress")
-                defaults.removeObject(forKey: Self.endedKey)
-            }
-            if routes.delete(ride.id), clock().timeIntervalSince(ride.end) >= HeartRateInbox.maximumAge { deletions.remove(ride.id) }
+            if routes.delete(ride.id), clock().timeIntervalSince(ride.end) >= DeletedRides.keptFor { deletions.remove(ride.id) }
         }
     }
 
@@ -770,6 +773,7 @@ final class BoardSession: NSObject {
         } else if garage.blocked {
             garage.retryHistory(in: &prefs)
             guard !garage.blocked else { return }
+            finishDeletions()
             if message == Self.historyAlert { message = nil }
             if garage.recoveryNeeded { message = Self.recoveryAlert }
         } else if archivePending || garage.historyPending {
@@ -1906,8 +1910,7 @@ final class BoardSession: NSObject {
             return true
         } catch {
             logger.error("Deletion not saved, code \((error as NSError).code)")
-            // Half of it may be in place, and the next launch then finishes the rest.
-            if !garage.unfinished { deletions.remove(ride.id) }
+            deletions.remove(ride.id)
             return false
         }
     }

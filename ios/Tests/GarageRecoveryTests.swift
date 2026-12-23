@@ -429,59 +429,58 @@ final class GarageRecoveryTests: XCTestCase {
         XCTAssertEqual(found.boardName, "After")
     }
 
-    /// The write reached the disk but still failed, as when reading it back does.
+    /// The new history reached the disk and the write still failed. From then on the step's file decides, whichever
+    /// write fails next.
     func testAFailureAfterTheHistoryWentInNeverLeavesHalfAChange() throws {
-        for saveAgain in [false, true] {
-            let (defaults, url) = try storage()
-            var failing = false
+        enum Failure { case none, afterWriting, beforeWriting, step }
+        for next in [Failure.none, .afterWriting, .beforeWriting, .step] {
+            let (defaults, url) = try storage(), stepURL = url.appendingPathExtension("next")
+            var failure = Failure.none
             let store = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }) { data, file in
+                if failure == .step, file == stepURL { throw CocoaError(.fileWriteOutOfSpace) }
+                if failure == .beforeWriting, file == url { throw CocoaError(.fileWriteOutOfSpace) }
                 try data.write(to: file, options: .atomic)
-                if failing, file == url { throw CocoaError(.fileWriteUnknown) }
+                if failure == .afterWriting, file == url { throw CocoaError(.fileWriteUnknown) }
             }
-            var before = store.load()
-            before.profile.name = "Before"
-            before.rides = [try ride()]
-            try store.save(before)
-            var after = before
-            after.profile.name = "After"
-            after.rides = []
-            failing = true
-            XCTAssertThrowsError(try store.save(after, requireHistory: true))
-            XCTAssertTrue(store.unfinished)
-            XCTAssertThrowsError(try store.save(before), "An ordinary save can't drop the step and leave the new history alone")
-            XCTAssertTrue(FileManager.default.fileExists(atPath: url.appendingPathExtension("next").path))
-            failing = false
-            if saveAgain {
-                // Coastal stays open and still shows the old rides, so they win.
-                before.reserve = 30
-                try store.save(before)
-                XCTAssertFalse(store.unfinished)
+            func relaunched() -> Preferences {
+                GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
             }
-            let found = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
-            XCTAssertEqual(found.rides, before.rides)
-            XCTAssertEqual(found.boardName, "Before")
-            XCTAssertEqual(found.reserve, saveAgain ? 30 : before.reserve)
+            var prefs = store.load()
+            prefs.profile.name = "Before"
+            prefs.rides = [try ride()]
+            try store.save(prefs)
+            prefs.profile.name = "Moved"
+            prefs.rides = [try ride(), try ride()]
+            let moved = prefs.rides
+            failure = .afterWriting
+            try store.save(prefs, requireHistory: true)
+            XCTAssertTrue(store.unfinished, "Saved in its file")
+
+            failure = next
+            prefs.profile.name = "Later"
+            prefs.rides = []
+            if next == .step { XCTAssertThrowsError(try store.save(prefs)) } else { try store.save(prefs) }
+            XCTAssertEqual(store.unfinished, next != .none)
+            let found = relaunched()
+            XCTAssertEqual(found.boardName, next == .step ? "Moved" : "Later", "\(next)")
+            XCTAssertEqual(found.rides, next == .step ? moved : [], "\(next)")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: stepURL.path))
         }
     }
 
-    func testAKillAfterAFailedStepFinishesIt() throws {
+    func testAFirstVersionMoveThatFailsHalfwayFinishesNextTime() throws {
         let (defaults, url) = try storage()
-        var failing = false
+        let first = try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "first-garage", withExtension: "json")))
+        defaults.set(first, forKey: "garage")
+        var failing = true
         let store = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }) { data, file in
             try data.write(to: file, options: .atomic)
             if failing, file == url { throw CocoaError(.fileWriteUnknown) }
         }
-        var prefs = store.load()
-        prefs.profile.name = "Before"
-        prefs.rides = [try ride()]
-        try store.save(prefs)
-        prefs.profile.name = "After"
-        prefs.rides = []
-        failing = true
-        XCTAssertThrowsError(try store.save(prefs, requireHistory: true))
-        let found = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
-        XCTAssertTrue(found.rides.isEmpty)
-        XCTAssertEqual(found.boardName, "After", "Both halves, never the new history with the old settings")
+        XCTAssertThrowsError(try store.save(store.load()), "Nothing opens until both halves are in place")
+        failing = false
+        XCTAssertEqual(store.load().rides.count, 3)
+        XCTAssertFalse(store.settingsUnavailable)
     }
 
     func testDamagedEntryDoesNotHideOtherRidesOrLoseTheOriginal() throws {

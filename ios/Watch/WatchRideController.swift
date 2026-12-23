@@ -97,21 +97,23 @@ final class WatchRideController {
         guard phoneRecording || receiver.packet?.isCharging(at: .now) != true else { return }
         if !phoneRecording { receiver.send(.startRide) } else { receiver.clearCommandStatus() }
         guard receiver.healthAllowed else { return }
-        phoneRide = phoneRecording ? receiver.packet?.rideStart : nil
+        let joined = phoneRecording ? receiver.packet : nil
+        phoneRide = joined?.rideStart
         phoneRideEnd = nil
-        if phoneRecording, let packet = receiver.packet { link.join(packet) }
+        if let joined { link.join(joined) }
         // The rider's own workout: no trip holds it.
         desk.riderStart(now: .now)
         save()
         arm()
-        start(joining: phoneRide)
+        start(joining: joined)
     }
 
     /// The phone ride may end while Health authorizes and collection begins. The workout then ends with it.
-    private func start(joining ride: Date?) {
+    private func start(joining packet: WatchPacket?) {
         Task {
             await workout.start()
-            if let ride, !WatchRideLink.stillWanted(ride: ride, latest: receiver.packet, at: .now) {
+            if let packet, let ride = packet.rideStart,
+               !WatchRideLink.stillWanted(ride: ride, latest: receiver.packet, joined: packet.sentAt) {
                 link.workoutEnded(phoneRide: nil)
                 workout.end()
             }
@@ -183,7 +185,7 @@ final class WatchRideController {
             // Joined on the Watch for the phone ride: the ride's link decides its end. Never over a trip's workout.
             guard desk.rideJoin(now: .now, phase: phase) else { break }
             save()
-            start(joining: packet.rideStart)
+            start(joining: packet)
         // A ride on the way ended: a trip still holding the workout keeps it.
         case .endWorkout: perform(desk.rideEnded())
         }

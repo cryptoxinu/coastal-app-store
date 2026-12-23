@@ -127,6 +127,26 @@ final class DeletionTests: XCTestCase {
         XCTAssertTrue(reopen().prefs.rides.isEmpty)
     }
 
+    /// The same kill, and the history can't be read at the next launch until the phone is unlocked.
+    func testALockedHistoryNeverBringsADeletedRideBack() throws {
+        let other = try ride(), gone = try ride(), routes = store()
+        let (board, reopen) = try session(with: [other], routes: routes)
+        board.deletions.add(gone)
+        defaults.set(try JSONEncoder().encode(gone), forKey: "inProgress")
+        defaults.set(true, forKey: "inProgressEnded")
+        try routes.save(RideRoute(rideID: gone.id, start: gone.start))
+        let history = root.appending(path: "Garage/Rides.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: history.path)
+        let relaunched = reopen()
+        XCTAssertTrue(relaunched.historyUnavailable)
+        XCTAssertTrue(relaunched.prefs.rides.isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: history.path)
+        relaunched.retryRideStorage()
+        XCTAssertEqual(relaunched.prefs.rides, [other])
+        XCTAssertNil(try routes.load(gone.id))
+        XCTAssertEqual(reopen().prefs.rides, [other])
+    }
+
     /// Killed before anything of the deletion was saved: the ride and its route are both still there.
     func testADeletionThatWasNeverSavedLeavesTheRideAndItsRoute() throws {
         let only = try ride(), routes = store()
@@ -164,10 +184,13 @@ final class DeletionTests: XCTestCase {
             let (board, reopen) = try session(with: [gone], routes: routes)
             board.prefs.watchLayout.showsHeartRate = true
             let payload = WatchHeartRate(rideStart: named ? gone.start : nil, trace: trace)
-            // Waiting when the ride is deleted.
-            try routes.saveHeartRateInbox([payload])
+            // Waiting when the ride is deleted, beside another ride's that no health choice allows yet.
+            let earlier = start.addingTimeInterval(-7200)
+            let kept = WatchHeartRate(rideStart: earlier, trace: HeartRateTrace(start: earlier, bpm: trace.bpm))
+            try routes.saveHeartRateInbox([kept, payload])
             XCTAssertEqual(board.deleteRide(gone.id, files: routes), .done)
-            XCTAssertTrue(routes.loadHeartRateInbox().isEmpty, "named: \(named)")
+            XCTAssertEqual(routes.loadHeartRateInbox(), [kept], "named: \(named)")
+            try routes.saveHeartRateInbox([])
             // Arriving after it, and after a relaunch.
             board.receiveHeartRate(payload, store: routes)
             XCTAssertTrue(routes.loadHeartRateInbox().isEmpty, "named: \(named)")
