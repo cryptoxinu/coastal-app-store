@@ -66,6 +66,8 @@ final class SharedVectorTests: XCTestCase {
         }
         for row in v.advertisements {
             let ad = BoardAdvertisement(name: row.name, services: row.services, manufacturer: row.manufacturer ?? [])
+            let excluded = BoardAdvertisement.exclusion(name: row.name, services: row.services)
+            XCTAssertEqual(excluded?.rawValue ?? "board", row.kind)
             XCTAssertEqual(ad != nil, row.kind == "board", row.name)
             XCTAssertEqual(ad?.versionHint, row.version)
             XCTAssertEqual(ad?.pairingHint, row.pairing)
