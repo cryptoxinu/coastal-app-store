@@ -215,7 +215,8 @@ struct PlanView: View {
         HStack(spacing: 8) {
             Text(field.rawValue).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
                 .fixedSize().accessibilityHidden(true)
-            let hint = field == .from && model.locationAllowed && model.destination?.isHere != true ? "My location" : "Choose place"
+            let hint = field == .from && model.locationAllowed && model.destination?.isHere != true ? "My location"
+                : field == .from && !model.canChooseLocation ? (stacked ? "Location off" : "Location is off. Choose a start") : "Choose place"
             TextField(field.rawValue, text: text, prompt: Text(editing == field ? "Search" : place?.name ?? hint)
                 .foregroundStyle(place == nil || editing == field ? Color.quiet : .primary))
                 .focused($focused, equals: field).submitLabel(.search).autocorrectionDisabled()
@@ -438,10 +439,6 @@ struct PlanView: View {
         Button { focused = .to } label: { Text("Where are you going?").tapArea() }
             .font(.title2.bold()).foregroundStyle(Color.ink).buttonStyle(.plain)
             .accessibilityIdentifier("planWhere")
-        if model.origin == nil, !model.canChooseLocation {
-            Text("Coastal can’t use your location. Choose where you start.").font(.subheadline).foregroundStyle(Color.quiet)
-                .fixedSize(horizontal: false, vertical: true)
-        }
         let rider = model.rider
         let mode = min(rider.mode ?? 2, max(0, (rider.energy?.modeCount ?? 1) - 1))
         let charge = rider.charge?.percent

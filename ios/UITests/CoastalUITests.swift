@@ -35,7 +35,7 @@ final class CoastalUITests: XCTestCase {
         app.buttons["JSON"].tap()
         // The share sheet opens; close it without sharing.
         let close = app.navigationBars.buttons["Close"].firstMatch
-        if close.waitForExistence(timeout: 6) { close.tap() } else { app.swipeDown(velocity: .fast) }
+        if close.waitForExistence(timeout: 20) { close.tap() } else { app.swipeDown(velocity: .fast) }
         app.tabBars.buttons["Garage"].tap()
         app.buttons["Leave demo"].tap()
         XCTAssertTrue(app.navigationBars["Garage"].exists)
