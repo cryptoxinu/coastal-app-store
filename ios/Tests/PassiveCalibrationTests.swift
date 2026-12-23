@@ -161,14 +161,15 @@ final class PassiveCalibrationTests: XCTestCase {
         XCTAssertEqual(store.charges.count, PassiveCalibration.chargeLimit)
     }
 
-    func testOldPreferencesStillDecode() throws {
+    func testSettingsExcludeRidesAndKeepPassiveCalibration() throws {
         var old = Preferences()
         old.rides = [try ride(range: 6)]
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
         json["calibration"] = nil
         let restored = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertNil(restored.calibration)
-        XCTAssertEqual(restored.rides.count, 1)
+        XCTAssertTrue(restored.rides.isEmpty)
+        XCTAssertNil(json["rides"])
         var current = restored
         current.calibration = PassiveCalibration(trips: [trip(range: 6)])
         let again = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(current))
@@ -320,7 +321,7 @@ final class PassiveCalibrationTests: XCTestCase {
         let suite = UUID().uuidString
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { store.removePersistentDomain(forName: suite) }
-        let a = UUID(), b = UUID(), setup = Preferences().setup, now = Date.now
+        let a = UUID(), b = UUID(), setup = Setup(), now = Date.now
         let probe = BoardSession(defaults: store)
         probe.simulateConnection(board: .demo, id: a)
         let pack = String(probe.source.split(separator: "/").last ?? "")
@@ -381,6 +382,7 @@ final class PassiveCalibrationTests: XCTestCase {
         store.set(id.uuidString, forKey: "paired")
         store.set(Data(json.utf8), forKey: "lastReading")
         var prefs = Preferences()
+        prefs.profile.reported = .miniX
         let trip = CalibrationTrip(source: source, setup: prefs.setup, mode: 1, miles: 2, initial: 82, remaining: 62,
                                    start: t0.addingTimeInterval(-3600), end: t0.addingTimeInterval(-1800), hidden: 0)
         prefs.calibration = PassiveCalibration(trips: [trip])

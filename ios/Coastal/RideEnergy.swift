@@ -12,11 +12,11 @@ enum PackCapacity {
     static let minimumPercent = 5
 
     /// `reported` is false when the pack size is assumed.
-    static func wattHours(pack: Int?, model: BoardModel = .miniX) -> (wattHours: Double, reported: Bool) {
+    static func wattHours(pack: Int?, model: BoardModel? = nil) -> (wattHours: Double, reported: Bool) {
         switch pack {
         case 1: (standardRange, true)
         case 2: (extendedRange, true)
-        default: (model.stockPack == 1 ? standardRange : extendedRange, false)
+        default: (model?.stockPack == 1 ? standardRange : extendedRange, false)
         }
     }
 }

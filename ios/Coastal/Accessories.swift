@@ -174,6 +174,8 @@ struct BatteryView: View {
         "Learns from your rides. Rated is Boosted’s original figure for stock wheels. Both stop at your \(reserve)% reserve."
     }
 
+    static func rated(_ miles: Double, prefs: Preferences) -> String { "Rated \(prefs.number(miles)) \(prefs.unit)" }
+
     static let learnedTitle = "Learned from"
 
     /// "4 rides, 11 trips · Precise", or "Not yet" before any ride or trip counts.
@@ -229,7 +231,7 @@ struct BatteryView: View {
                 if let estimate {
                     LabeledContent("Coastal estimate", value: "\(p.number(estimate.miles)) \(p.unit)")
                     if let rated = estimate.ratedLeft {
-                        LabeledContent("Rated", value: "\(p.number(rated)) \(p.unit)")
+                        LabeledContent("Rated", value: "\(p.number(rated)) \(p.unit)").accessibilityLabel(Self.rated(rated, prefs: p))
                     }
                     LabeledContent("Full charge", value: "\(p.number(estimate.full)) \(p.unit)")
                     LabeledContent(Self.learnedTitle, value: Self.calibration(estimate))
@@ -244,7 +246,8 @@ struct BatteryView: View {
                 }
             }
             Section {
-                startingRange
+                if p.shownModel != nil { startingRange }
+                else { Text("Connect or choose a model to see range.") }
             } footer: { Text("Used until Coastal learns from your rides.") }
             if let first = session.chargeHistory.points.first, let last = session.chargeHistory.points.last {
                 Section {

@@ -110,10 +110,10 @@ extension ModeTests {
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { storage.removePersistentDomain(forName: suite) }
         let session = BoardSession(defaults: storage)
-        session.preview()
+        session.preview(model: .stealth)
         let old = session.linkID
         session.disconnect()
-        session.preview()
+        session.preview(model: .stealth)
         session.selectMode(3, on: old, from: 2, count: 5, confirmed: true)
         XCTAssertEqual(session.board.selection, 2)
         session.beginRide()

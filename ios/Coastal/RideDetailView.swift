@@ -74,7 +74,7 @@ struct RideDetail: View {
                         .font(.caption.bold()).foregroundStyle(Color.ember)
                 }
             }
-            Text(ride.setup.title).font(.subheadline).foregroundStyle(Color.quiet)
+            Text(ride.setupTitle).font(.subheadline).foregroundStyle(Color.quiet)
         }
         .accessibilityElement(children: .combine)
     }
@@ -163,7 +163,7 @@ struct RideDetail: View {
             } label: {
                 Text("More").font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
-            .tint(.white)
+            .tint(Color.ink)
             .accessibilityIdentifier("moreStats")
             Text("\(ride.initial)% → \(ride.remaining)% of a \(Int(a.packWattHours)) Wh \(a.packReported ? "pack" : "pack (assumed)")")
                 .font(.caption).foregroundStyle(Color.quiet)
@@ -195,12 +195,12 @@ struct RideDetail: View {
                        values: a.trace.compactMap { t in t.mph.map { (t.miles * p.conversion, $0 * p.conversion) } },
                        xTitle: "Distance (\(p.unit))", selection: $selection)
                 .accessibilityIdentifier("speedChart")
-            TraceChart(title: "Battery", unit: "%", color: .mint, step: true, area: false,
+            TraceChart(title: "Battery", unit: "%", color: .charge, step: true, area: false,
                        values: a.trace.compactMap { t in t.battery.map { (t.miles * p.conversion, Double($0)) } },
                        xTitle: "Distance (\(p.unit))", selection: $selection)
                 .accessibilityIdentifier("batteryChart")
             if a.elevationGain != nil {
-                TraceChart(title: "Elevation", unit: p.metric ? "m" : "ft", color: Color(red: 0.55, green: 0.7, blue: 1), step: false, area: true,
+                TraceChart(title: "Elevation", unit: p.metric ? "m" : "ft", color: Color.elevation, step: false, area: true,
                            values: a.trace.compactMap { t in t.altitude.map { (t.miles * p.conversion, p.metric ? $0 : $0 * 3.28084) } },
                            xTitle: "Distance (\(p.unit))", selection: $selection)
                     .accessibilityIdentifier("elevationChart")
@@ -279,7 +279,7 @@ struct StatTile: View {
                 Text(title)
                 if estimate {
                     Text("Est.").font(.caption2.bold()).padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(.white.opacity(0.1), in: Capsule())
+                        .background(Color.ink.opacity(0.1), in: Capsule())
                 }
             }
             .font(.caption.weight(.medium)).foregroundStyle(Color.quiet)
@@ -329,7 +329,7 @@ struct TraceChart: View {
                             .lineStyle(StrokeStyle(lineWidth: 2))
                     }
                     if let selection {
-                        RuleMark(x: .value(xTitle, selection)).foregroundStyle(.white.opacity(0.6))
+                        RuleMark(x: .value(xTitle, selection)).foregroundStyle(Color.ink.opacity(0.6))
                             .lineStyle(StrokeStyle(lineWidth: 1))
                     }
                 }

@@ -38,6 +38,10 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var setup = ""
     /// The model's picture stem, for example "mini-x". Nil in files from older versions.
     var art: String?
+    var setupID: UUID?
+    var dimensions: String?
+    var calibration: Double?
+    var picture: Data?
     var metric = false
     var reserve = 15
     var connected = false
@@ -222,9 +226,13 @@ struct WidgetStore: Sendable {
     }
 
     func write(_ snapshot: WidgetSnapshot) throws {
-        guard let url else { throw CocoaError(.fileNoSuchFile) }
+        guard var url else { throw CocoaError(.fileNoSuchFile) }
         // Lock Screen widgets read this while the phone is locked.
         try JSONEncoder().encode(snapshot)
             .write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        // The thumbnail may be the rider’s photo. Keep it out of device backups too.
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
     }
 }

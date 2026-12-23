@@ -131,7 +131,7 @@ targets:
   CoastalWidgets:
     type: app-extension
     platform: iOS
-    sources: [Widgets, Coastal/WidgetSnapshot.swift, Coastal/RideAttributes.swift, Coastal/TripAttributes.swift]
+    sources: [Widgets, Coastal/Colors.swift, Coastal/WidgetSnapshot.swift, Coastal/RideAttributes.swift, Coastal/TripAttributes.swift]
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework

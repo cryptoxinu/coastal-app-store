@@ -5,79 +5,112 @@ struct WheelSettings: View {
     @Bindable var session: BoardSession
     private var p: Preferences { session.prefs }
     private var current: Setup { p.setup }
-    private var model: BoardModel { current.model }
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var editor: WheelSetup?
+    @State private var remove: WheelSetup?
+    @State private var ordering = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                preview
-                VStack(spacing: 8) {
-                    option("Stock", detail: "\(model.stockParts) · \(model.name)", selected: current.stock) {
-                        session.prefs.parts = nil
-                    }.accessibilityIdentifier("stockSetup")
-                    option("Custom", detail: current.stock ? "Your wheel size and pulley" : current.detail, selected: !current.stock) {
-                        if p.parts == nil { session.prefs.parts = Parts(mm: model.wheelMM, teeth: model.pulleyTeeth) }
-                    }.accessibilityIdentifier("customSetup")
+        VStack(spacing: 0) {
+            Deck(prefs: p).id(p.profile.underneath)
+                .frame(height: typeSize.isAccessibilitySize ? 104 : 160)
+                .frame(maxWidth: .infinity).padding(.vertical, 8)
+            List {
+                if !session.canSwitchBoard {
+                    Text(session.active != nil ? "Finish your ride to switch setups." : "Wait for the board to finish updating.")
+                        .foregroundStyle(Color.caution)
                 }
-                if !current.stock { custom }
-                calibration
+                DashboardSettings(session: session)
+                wheels.disabled(!session.canSwitchBoard)
+                Section("Name") {
+                    TextField("Name", text: Binding(get: { p.profile.name }, set: {
+                        session.prefs.profile.name = String($0.prefix(32))
+                    })).autocorrectionDisabled().submitLabel(.done)
+                }
+                Section {
+                    BoardModelPicker(prefs: $session.prefs).disabled(!session.canSwitchBoard)
+                } header: { Text("Model override") } footer: {
+                    Text("Choose a model if the board reports the wrong one. Only stock parts and estimates change.")
+                }
+                Section {
+                    NavigationLink("Battery & range") { BatteryView(session: session) }
+                    if p.shownModel != nil { calibration.disabled(!session.canSwitchBoard) }
+                }
             }
-            .padding(.horizontal, 18).padding(.vertical, 12)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .environment(\.editMode, .constant(ordering ? .active : .inactive))
         }
         .background(Color.road)
-        .disabled(session.active != nil || session.awaitingMileage)
-        .navigationTitle("Wheels").navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-            if session.active != nil { Text("Finish the ride to switch wheels.").padding().background(.ultraThinMaterial) }
+        .navigationTitle("Your board").navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
+        .sheet(item: $editor) { item in
+            SetupEditor(session: session, item: item, editing: p.setups.contains { $0.id == item.id })
         }
-    }
-
-    private var preview: some View {
-        VStack(spacing: 8) {
-            Deck(setup: current, startUnderneath: true).frame(height: 174)
-            HStack {
-                HubDetail(setup: current).frame(width: 56, height: 56)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(p.setupTitle).font(.headline)
-                    Text(model.name).font(.subheadline).foregroundStyle(Color.quiet)
-                }
-                Spacer()
+        .confirmationDialog("Delete this setup?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }),
+                            titleVisibility: .visible, presenting: remove) { item in
+            Button("Delete setup", role: .destructive) {
+                if session.canSwitchBoard { session.prefs.deleteSetup(item.id) }
             }
-        }.panel()
+        } message: { item in Text("Boards using \(item.name) return to stock. Saved rides keep their setup.") }
     }
 
-    private func option(_ title: String, detail: String, selected: Bool, choose: @escaping () -> Void) -> some View {
-        Button(action: choose) {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline)
-                    Text(detail).font(.subheadline).foregroundStyle(Color.quiet)
+    private var wheels: some View {
+        Section {
+            option(nil).accessibilityIdentifier("stockSetup")
+            ForEach(p.setups) { item in
+                option(item)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button("Delete", role: .destructive) { remove = item }.tint(Color.stop)
+                        Button("Edit") { editor = item }.tint(Color.ember)
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        Button("Duplicate") {
+                            editor = WheelSetup(name: String(item.name.prefix(27)) + " copy", mm: item.mm,
+                                                teeth: item.teeth, color: item.color)
+                        }.tint(Color.raised)
+                    }
+            }
+            .onMove { indices, offset in
+                session.prefs.setups.move(fromOffsets: indices, toOffset: offset)
+            }
+            Button {
+                editor = WheelSetup(name: "", mm: p.shownModel?.wheelMM ?? 80,
+                                    teeth: p.shownModel?.pulleyTeeth ?? 56, color: .charcoal)
+            } label: { Label("New setup", systemImage: "plus").frame(minHeight: 44) }
+            .disabled(ordering).accessibilityIdentifier("newSetup")
+        } header: {
+            HStack {
+                Text("Wheels & pulley")
+                Spacer()
+                if p.setups.count > 1 {
+                    Button(ordering ? "Done" : "Reorder") { ordering.toggle() }.frame(minHeight: 44)
+                }
+            }
+        } footer: {
+            if !p.setups.isEmpty { Text("Swipe left to edit or delete. Swipe right to duplicate.") }
+        }
+    }
+
+    private func option(_ item: WheelSetup?) -> some View {
+        let selected = p.profile.activeSetup == item?.id
+        let setup = p.setup(for: item)
+        return Button {
+            guard session.canSwitchBoard else { return }
+            session.prefs.profile.activeSetup = item?.id
+        } label: {
+            HStack(spacing: 12) {
+                if setup.stock && setup.model == nil { Image(systemName: "circle.dotted").frame(width: 44) }
+                else { HubDetail(setup: setup, color: item?.color ?? .charcoal).frame(width: 44, height: 44) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item?.name ?? "Stock").font(.headline).foregroundStyle(Color.ink)
+                    Text(setup.detail).font(.footnote).foregroundStyle(Color.quiet)
                 }
                 Spacer()
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundStyle(selected ? Color.ember : Color.gray)
-            }.padding(14).background(selected ? Color.ember.opacity(0.12) : Color.surface, in: RoundedRectangle(cornerRadius: 22))
-                .overlay(RoundedRectangle(cornerRadius: 22).stroke(selected ? Color.ember : .clear))
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.ember) }
+            }.frame(minHeight: 48).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var custom: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TextField("Name (optional)", text: Binding(get: { p.partsName ?? "" }, set: {
-                let name = String($0.prefix(24))
-                session.prefs.partsName = name.isEmpty ? nil : name
-            })).textInputAutocapitalization(.words)
-            Divider()
-            Stepper("Wheels   \(current.diameter) mm", value: Binding(get: { current.diameter }, set: {
-                session.prefs.parts = Parts(mm: $0, teeth: current.teeth)
-            }), in: 60...130)
-            Stepper("Pulley   \(current.teeth)T", value: Binding(get: { current.teeth }, set: {
-                session.prefs.parts = Parts(mm: current.diameter, teeth: $0)
-            }), in: 40...100)
-            Text("Stock is \(model.stockParts).").font(.footnote).foregroundStyle(Color.quiet)
-        }.tint(.ember).panel()
     }
 
     private var calibration: some View {
@@ -98,6 +131,6 @@ struct WheelSettings: View {
                 }
                 .accessibilityIdentifier("measuredCalibration")
             }
-        }.panel()
+        }
     }
 }

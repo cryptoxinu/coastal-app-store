@@ -148,60 +148,12 @@ struct CalibrationChange: Codable, Equatable, Sendable {
     let key: String
     let from: Double
     let to: Double
-    /// The board it was applied to, by record key. Nil in changes saved before F6, which `scopeTuning(to:)` copies
-    /// to each saved board.
-    var board: String?
-
-    init(date: Date, key: String, from: Double, to: Double, board: String? = nil) {
-        self.board = board
-        self.date = date
-        self.key = key
-        self.from = from
-        self.to = to
-    }
-
-    private enum CodingKeys: String, CodingKey { case board, date, key, from, to, wheel, teeth, customMM }
-
-    /// Changes saved by earlier versions name a wheel preset instead of a key.
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        board = try container.decodeIfPresent(String.self, forKey: .board)
-        date = try container.decode(Date.self, forKey: .date)
-        from = try container.decode(Double.self, forKey: .from)
-        to = try container.decode(Double.self, forKey: .to)
-        if let key = try container.decodeIfPresent(String.self, forKey: .key) {
-            self.key = key
-        } else {
-            let wheel = try container.decode(String.self, forKey: .wheel)
-            let teeth = try container.decode(Int.self, forKey: .teeth)
-            let custom = try container.decodeIfPresent(Int.self, forKey: .customMM)
-            guard let setup = LegacySetup.setup(wheel: wheel, teeth: teeth, customMM: custom,
-                                                model: LegacySetup.model(decoder)) else {
-                throw DecodingError.dataCorruptedError(forKey: .wheel, in: container, debugDescription: "Unknown wheel")
-            }
-            key = setup.key
-        }
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(date, forKey: .date)
-        try container.encode(key, forKey: .key)
-        try container.encode(from, forKey: .from)
-        try container.encode(to, forKey: .to)
-        try container.encodeIfPresent(board, forKey: .board)
-    }
+    let board: String
 
     func matches(_ setup: Setup, board: String?) -> Bool {
         self.board == board && key == setup.key
     }
 
-    /// This change, as one `board` made.
-    func on(_ board: String) -> CalibrationChange {
-        var change = self
-        change.board = board
-        return change
-    }
 }
 
 enum CalibrationAdvisor {
@@ -248,7 +200,7 @@ enum CalibrationAdvisor {
     /// GPS can't tell close ratios apart, so up to two candidates are named, never a certainty.
     static func likelyCause(ratio: Double, setup: Setup) -> String? {
         let actual = setup.factor * ratio
-        let model = setup.model
+        guard let model = setup.model else { return nil }
         var candidates: [(String, Double)] = []
         func consider(_ label: String, mm: Int, teeth: Int) {
             let other = Setup(model: model, parts: Parts(mm: mm, teeth: teeth), calibration: setup.calibration)
@@ -284,7 +236,7 @@ extension Preferences {
     }
 
     /// The date before which `board`'s rides no longer suggest anything.
-    func calibrationDismissed(for board: String) -> Date? { calibrationDismissals?[board] ?? calibrationDismissed }
+    func calibrationDismissed(for board: String) -> Date? { calibrationDismissals?[board] }
 
     mutating func dismissCalibration(for board: String, at date: Date) {
         var dates = calibrationDismissals ?? [:]

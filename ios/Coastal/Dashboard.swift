@@ -27,27 +27,24 @@ struct Dashboard: View {
     private var parked: Bool { session.connected || session.unlocking || session.refreshingServices }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                header
-                if session.active == nil, let finished = session.finished,
-                   let ride = p.rides.first(where: { $0.id == finished.id }) {
-                    FinishedRideCard(session: session, finished: finished, ride: ride)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 12) {
+                    header
+                    if session.active == nil, let finished = session.finished,
+                       let ride = p.rides.first(where: { $0.id == finished.id }) {
+                        FinishedRideCard(session: session, finished: finished, ride: ride)
+                    }
+                    if let ride = session.active {
+                        RecordingPanel(session: session, ride: ride) { sheet = .speed }
+                    } else if parked {
+                        parkedPanel
+                    } else {
+                        ConnectPanel(session: session, perform: perform, showGuide: { sheet = .guide })
+                    }
                 }
-                if let ride = session.active {
-                    RecordingPanel(session: session, ride: ride) { sheet = .speed }
-                } else if parked {
-                    parkedPanel
-                } else {
-                    ConnectPanel(session: session, perform: perform, showGuide: { sheet = .guide })
-                }
+                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
             }
-            .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
-        }
-        .background(LinearGradient(colors: [Color(white: 0.12), .road, .road], startPoint: .topTrailing, endPoint: .bottomLeading).ignoresSafeArea())
-        .buttonStyle(.plain)
-        .toolbar(.hidden, for: .navigationBar)
-        .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 // Above Start ride, so it is never scrolled out of sight. Sheets show their own.
                 if let notice = session.notice, !sheetShowsNotice {
@@ -66,14 +63,17 @@ struct Dashboard: View {
                     .accessibilityIdentifier("scheduleWarning")
                 }
                 if let weatherNote {
-                    Label(weatherNote.text, systemImage: weatherNote.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.black)
+                    Label(weatherNote.text, systemImage: weatherNote.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Color.onEmber)
                         .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity)
-                        .background(Color.yellow)
+                        .background(Color.caution)
                         .accessibilityIdentifier("weatherNote")
                 }
                 rideButton
             }
         }
+        .background(Color.road.ignoresSafeArea())
+        .buttonStyle(.plain)
+        .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $review) { BoardReview(session: session) }
         .sheet(item: $sheet) { item in
             switch item {
@@ -151,22 +151,27 @@ struct Dashboard: View {
     }
 
     private var header: some View {
-        HStack {
-            Brand()
-            Spacer()
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            NavigationLink { WheelSettings(session: session) } label: {
+                Text(session.boardName).font(.system(.title, design: .rounded, weight: .bold))
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }.accessibilityIdentifier("boardTitle")
             if session.connected && session.active == nil {
                 Menu {
                     Button(session.demo ? "Leave demo" : "Disconnect") { session.disconnect() }
                 } label: {
                     HStack(spacing: 7) {
-                        Circle().fill(session.demo || session.limited ? Color.yellow : Color.mint).frame(width: 7, height: 7)
+                        Circle().fill(session.demo || session.limited ? Color.caution : Color.charge).frame(width: 7, height: 7)
                         Text(session.demo ? "Demo" : (session.limited ? "No battery reading" : "Connected")).font(.caption.bold())
-                            .lineLimit(1).minimumScaleFactor(0.5)
+
                         Image(systemName: "chevron.down").font(.caption2.bold())
                     }
                     .padding(.horizontal, 12).frame(minHeight: 44)
-                    .background(.white.opacity(0.08), in: Capsule())
+                    .background(Color.raised, in: Capsule())
                 }
+            } else if !session.connected {
+                Text("Offline").font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
             }
         }
     }
@@ -196,74 +201,31 @@ struct Dashboard: View {
         if session.status.action != nil, session.connected {
             StatusCard(status: session.status, perform: perform)
         }
-        VStack(spacing: 4) {
-            Text(session.boardName).font(.system(.title, design: .rounded, weight: .bold)).lineLimit(2).minimumScaleFactor(0.75)
-            NavigationLink { WheelSettings(session: session) } label: {
-                HStack(spacing: 5) {
-                    Text(p.setupTitle)
-                    Image(systemName: "chevron.right").font(.caption2.bold())
-                }.font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).frame(minHeight: 44)
-            }
-        }.multilineTextAlignment(.center)
+        BoardHero(session: session)
         NavigationLink { BatteryView(session: session) } label: {
-            BatteryRing(percent: board.byte(.battery) ?? (session.connected ? nil : session.lastReading?.battery),
-                        charging: board.isCharging == true,
-                        range: session.rangeEstimate.map { "about \(p.number($0.miles)) \(p.unit) left" }, full: session.fullIn)
-                .opacity(session.connected ? 1 : 0.5)
+            ChargePanel(session: session)
         }
-        // Controls come right after the battery, so they never start out behind Start ride.
+        .accessibilityIdentifier("openRange")
         TimelineView(.periodic(from: .now, by: 1)) { clock in
             let now = max(clock.date, Date.now)
-            let stacked = typeSize.isAccessibilitySize
-            VStack(spacing: 14) {
-                let tiles = stacked ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-                // Both tiles take the taller one's height, so a two-line note can't leave them uneven.
-                tiles {
-                    modeTile(at: now)
-                    if !session.connected || session.discovered.contains(.lights) { lightsTile(at: now) }
-                }.fixedSize(horizontal: false, vertical: true)
-                let row = stacked ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 4))
-                row {
-                    let speed = session.correctedSpeed(at: now)
-                    Button { sheet = .speed } label: {
-                        Metric(title: "Speed", amount: p.number(speed), unit: p.speedUnit).frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("liveSpeed")
-                    .accessibilityLabel("Speed")
-                    .accessibilityValue(speed == nil ? "Unavailable" : p.number(speed) + " " + p.speedUnit)
-                    if !stacked { Divider().frame(height: 36) }
-                    NavigationLink { MileageView(session: session) } label: {
-                        Metric(title: distanceTitle, amount: p.number(distance), unit: p.unit)
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                    }.accessibilityIdentifier("openMileage")
-                    if !stacked { Divider().frame(height: 36) }
-                    NavigationLink { BatteryView(session: session) } label: {
-                        RangeMetric(shown: session.shownRange, prefs: p).frame(minHeight: 44).contentShape(Rectangle())
-                    }.accessibilityIdentifier("openRange")
-                }
+            let tiles = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            tiles {
+                modeTile(at: now)
+                if !session.connected || session.discovered.contains(.lights) { lightsTile(at: now) }
+            }.fixedSize(horizontal: false, vertical: true)
+        }
+        NavigationLink { MileageView(session: session) } label: {
+            let mileage = session.currentMileage ?? (session.connected ? nil : session.lastMileage)
+            let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+            line {
+                Text("Trip  \(p.number(mileage?.shownTrip(on: p.setup)?.miles)) \(p.unit)")
+                Text("Odometer  \(p.number(mileage?.total)) \(p.unit)")
+                Image(systemName: "chevron.right").accessibilityHidden(true)
             }
-        }
-        Deck(setup: p.setup, startUnderneath: p.appearance.underneath).id(p.appearance.underneath)
-            .frame(maxWidth: 300).frame(height: 120)
-    }
-
-    private var mileage: Mileage? { session.currentMileage ?? (session.connected ? nil : session.lastMileage) }
-
-    /// The odometer is the controller's own count, so it stays in stock miles. The trip meter is Coastal's, in true miles.
-    private var distance: Double? {
-        switch p.appearance.distance {
-        case .odometer: mileage?.total
-        case .trip: mileage?.shownTrip(on: p.setup)?.miles
-        case .recorded: session.recordedMiles
-        }
-    }
-
-    private var distanceTitle: String {
-        switch p.appearance.distance {
-        case .odometer: "Stock odometer"
-        case .trip: mileage?.shownTrip(on: p.setup)?.stock == true ? "Stock trip" : "Trip meter"
-        case .recorded: p.appearance.distance.label
-        }
+            .font(.system(.footnote, design: .rounded, weight: .medium)).monospacedDigit()
+            .foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+        }.accessibilityIdentifier("openMileage")
     }
 
     private func modeTile(at now: Date) -> some View {
@@ -273,7 +235,7 @@ struct Dashboard: View {
             VStack(alignment: .leading, spacing: 6) {
                 tileIcon("speedometer", lit: false, busy: session.pending == .mode || session.unlocking)
                 Text("Ride mode").font(.caption).foregroundStyle(Color.quiet)
-                Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                Text(name).font(.headline)
                 Text(place ?? " ").font(.caption).foregroundStyle(Color.quiet)
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).panel()
         }
@@ -309,7 +271,7 @@ struct Dashboard: View {
             .accessibilityAction(named: "Beams settings") { sheet = .beams }
             .accessibilityIdentifier("beamsToggle")
             Button { sheet = .beams } label: {
-                Image(systemName: "sun.max").frame(width: 44, height: 44).background(.white.opacity(0.08), in: Circle())
+                Image(systemName: "sun.max").frame(width: 44, height: 44).background(Color.raised, in: Circle())
             }
             .accessibilityLabel("Beams settings")
             .accessibilityIdentifier("beamsSettings")
@@ -337,7 +299,7 @@ struct Dashboard: View {
 
     private func tileIcon(_ symbol: String, lit: Bool, busy: Bool) -> some View {
         Group {
-            if busy { ProgressView() } else { Image(systemName: symbol).font(.title3).foregroundStyle(lit ? Color.ember : .white) }
+            if busy { ProgressView() } else { Image(systemName: symbol).font(.title3).foregroundStyle(lit ? Color.ember : .ink) }
         }.frame(height: 26)
     }
 }
@@ -365,87 +327,81 @@ private struct ControlSheet<Content: View>: View {
     }
 }
 
-/// Coastal's calibrated miles left, with the original Boosted figure underneath so the two can be compared.
-struct RangeMetric: View {
-    let shown: (estimate: RangeEstimate, live: Bool)?
-    let prefs: Preferences
+private struct BoardHero: View {
+    let session: BoardSession
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var p: Preferences { session.prefs }
 
     var body: some View {
-        VStack(spacing: 6) {
-            Metric(title: "Range", amount: prefs.number(shown?.estimate.miles), unit: prefs.unit)
-            if let rated = shown?.estimate.ratedLeft {
-                Text(Self.rated(rated, prefs: prefs)).font(.caption2.weight(.medium)).foregroundStyle(Color.quiet)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
+        NavigationLink { WheelSettings(session: session) } label: {
+            VStack(spacing: 0) {
+                BoardArtwork(setup: p.setup, underside: p.profile.underneath,
+                             look: p.profile.look, color: p.activeSetup?.color ?? .charcoal)
+                    .frame(height: typeSize.isAccessibilitySize ? 144 : 200)
+                    .background(Ellipse().fill(Color.ink.opacity(0.09)).blur(radius: 36))
+                HStack(spacing: 8) {
+                    Text(p.setupTitle).font(.subheadline.weight(.medium))
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }.foregroundStyle(Color.quiet).frame(minHeight: 44)
+            }.frame(maxWidth: .infinity).contentShape(Rectangle())
         }
-        .opacity(shown?.live == false ? 0.5 : 1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Range")
-        .accessibilityValue(value)
-    }
-
-    /// "Rated 7.9 mi", with its unit like the estimate above it.
-    static func rated(_ miles: Double, prefs: Preferences) -> String { "Rated \(prefs.number(miles)) \(prefs.unit)" }
-
-    private var value: String {
-        guard let shown else { return "Unavailable" }
-        var parts = ["\(prefs.number(shown.estimate.miles)) \(prefs.unit), Coastal estimate"]
-        if let rated = shown.estimate.ratedLeft { parts.append("rated \(prefs.number(rated)) \(prefs.unit)") }
-        if !shown.live { parts.append("from the last reading") }
-        return parts.joined(separator: ", ")
+        .accessibilityLabel(p.setupTitle)
+        .accessibilityValue(p.profile.underneath ? "Underside" : "Top")
+        .accessibilityIdentifier("boardArtwork")
     }
 }
 
-struct BatteryRing: View {
-    let percent: Int?
-    let charging: Bool
-    let range: String?
-    /// Time to full from the learned charge rate, such as "40 min".
-    var full: String?
+struct ChargePanel: View {
+    let session: BoardSession
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 62
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        VStack(spacing: 8) {
-            ring
-            // Large text doesn't fit inside the ring.
-            if typeSize.isAccessibilitySize { caption.multilineTextAlignment(.center) }
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Battery")
-        .accessibilityValue(Self.spoken(percent: percent, charging: charging, full: full))
-        .accessibilityIdentifier("battery")
-    }
-
-    /// The range caption stays on screen, but VoiceOver hears range once, from the Range metric.
     static func spoken(percent: Int?, charging: Bool, full: String?) -> String {
         [percent.map { "\($0) percent" } ?? "Unavailable", charging ? ["charging", full.map { "full in \($0)" }].compactMap { $0 }.joined(separator: ", ") : nil]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
-    @ViewBuilder private var caption: some View {
-        if charging { Label(full.map { "Full in \($0)" } ?? "Charging", systemImage: "bolt.fill").font(.subheadline.weight(.medium)).foregroundStyle(.mint) }
-        else if let range { Text(range).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet) }
-    }
-
-    private var ring: some View {
-        ZStack {
-            Circle().stroke(.white.opacity(0.1), lineWidth: 13)
-            Circle().trim(from: 0, to: CGFloat(percent ?? 0) / 100)
-                .stroke(Color.ember, style: StrokeStyle(lineWidth: 13, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: percent)
-            VStack(spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(percent.map(String.init) ?? "—").font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
-                    Text("%").font(.title2.bold()).foregroundStyle(Color.quiet)
-                }.lineLimit(1).minimumScaleFactor(0.5)
-                if !typeSize.isAccessibilitySize { caption }
-            }.padding(24)
+    var body: some View {
+        let p = session.prefs
+        let percent = session.board.byte(.battery)
+        let charging = session.board.isCharging == true
+        let miles = session.rangeEstimate?.miles
+        let estimate = miles.map { "≈\(p.number($0)) \(p.unit) left" } ?? "Range unavailable"
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+        VStack(alignment: .leading, spacing: 12) {
+            layout {
+                Text(percent.map { "\($0)%" } ?? "—")
+                    .font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Spacer(minLength: 0)
+                VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
+                    Text(estimate).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit()
+                    if charging {
+                        Text(session.fullIn.map { "Full in \($0)" } ?? "Charging").foregroundStyle(Color.charge)
+                    } else {
+                        Text("\(p.reserve)% reserve").foregroundStyle(Color.quiet)
+                    }
+                }.font(.footnote.weight(.medium))
+            }
+            GeometryReader { space in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.raised)
+                    Capsule().fill((percent ?? 100) <= p.reserve ? Color.caution : Color.charge)
+                        .frame(width: space.size.width * CGFloat(percent ?? 0) / 100)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: percent)
+                    Capsule().fill(Color.ink).frame(width: 3, height: 16)
+                        .overlay(Capsule().stroke(Color.road, lineWidth: 1))
+                        .offset(x: (space.size.width - 3) * CGFloat(p.reserve) / 100)
+                }.frame(height: 8)
+            }.frame(height: 8)
         }
-        .frame(width: 190, height: 190).padding(7)
+        .padding(.bottom, 4).panel()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery and Range")
+        .accessibilityValue(Self.spoken(percent: percent, charging: charging, full: session.fullIn)
+            + ", " + estimate + ", \(p.reserve) percent reserve")
     }
 }
 
@@ -466,13 +422,13 @@ private struct RecordingPanel: View {
             }.font(.headline)
             if session.rideGap != nil {
                 Label("Reconnecting. Your ride is still recording.", systemImage: "antenna.radiowaves.left.and.right")
-                    .font(.subheadline).foregroundStyle(.yellow).accessibilityIdentifier("rideGap")
+                    .font(.subheadline).foregroundStyle(Color.caution).accessibilityIdentifier("rideGap")
             }
             if let reserve = session.reserveWarning {
                 Label("Battery at \(reserve)%.", systemImage: "battery.25percent")
-                    .font(.headline).foregroundStyle(.black)
+                    .font(.headline).foregroundStyle(Color.onEmber)
                     .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.yellow, in: RoundedRectangle(cornerRadius: 14))
+                    .background(Color.caution, in: RoundedRectangle(cornerRadius: 14))
                     .accessibilityIdentifier("reserveBanner")
             }
             TimelineView(.periodic(from: .now, by: 1)) { clock in
@@ -515,7 +471,7 @@ struct StatusCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow).accessibilityHidden(true)
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 if let title = status.title { Text(title).font(.headline) }
                 if let line = status.line { Text(line).font(.subheadline).foregroundStyle(Color.quiet) }
@@ -544,8 +500,7 @@ private struct ConnectPanel: View {
 
     var body: some View {
         VStack(spacing: 22) {
-            Deck(setup: session.prefs.setup, startUnderneath: session.prefs.appearance.underneath)
-                .id(session.prefs.appearance.underneath).frame(maxHeight: 220).padding(.top, 8)
+            BoardHero(session: session)
             VStack(spacing: 8) {
                 if let title = status.title {
                     Text(title).font(.system(.title, design: .rounded, weight: .bold))
@@ -565,7 +520,8 @@ private struct ConnectPanel: View {
                 .accessibilityValue("\(last.battery) percent, " + last.date.formatted(.relative(presentation: .named)))
                 .accessibilityIdentifier("lastReading")
                 if let away = session.shownRange, !away.live {
-                    RangeMetric(shown: away, prefs: session.prefs).accessibilityIdentifier("offlineRange")
+                    Text("≈\(session.prefs.number(away.estimate.miles)) \(session.prefs.unit) left at last reading")
+                        .foregroundStyle(Color.quiet).accessibilityIdentifier("offlineRange")
                 }
             }
             if !session.nearby.isEmpty { boards }
@@ -582,7 +538,7 @@ private struct ConnectPanel: View {
                     Text(name).font(.headline).lineLimit(2)
                     Spacer()
                     Button { session.pair(item.id) } label: {
-                        Text("Connect").font(.headline).foregroundStyle(.black).padding(.horizontal, 18).frame(minHeight: 44)
+                        Text("Connect").font(.headline).foregroundStyle(Color.onEmber).padding(.horizontal, 18).frame(minHeight: 44)
                             .background(Color.ember, in: Capsule())
                     }
                     .accessibilityLabel("Connect to \(name)")

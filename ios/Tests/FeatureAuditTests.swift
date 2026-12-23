@@ -191,7 +191,7 @@ extension FeatureAuditTests {
     func testBadFinalSampleCannotCompleteOrCalibrate() throws {
         var board = Snapshot.demo
         let now = Date.now
-        var ride = try XCTUnwrap(Ride(board: board, source: "demo", setup: Preferences().setup, at: now))
+        var ride = try XCTUnwrap(Ride(board: board, source: "demo", setup: Setup(), at: now))
         ride.ticks += 32000
         board.ingest(.odometer, [255, 255, 255, 255])
         ride.finish(board, at: now.addingTimeInterval(600), interrupted: false)
@@ -207,7 +207,7 @@ extension FeatureAuditTests {
         let store = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { store.removePersistentDomain(forName: name) }
         let session = BoardSession(defaults: store)
-        session.preview()
+        session.preview(model: .stealth)
         let before = try XCTUnwrap(session.rangeEstimate(for: 4))
         // Range model v2: `rides` counts the whole model; the per-mode count is on the rate.
         XCTAssertEqual(session.rangeModel.rates[4].samples, 0)
@@ -233,7 +233,7 @@ extension FeatureAuditTests {
         let store = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { store.removePersistentDomain(forName: name) }
         let session = BoardSession(defaults: store)
-        session.preview()
+        session.preview(model: .stealth)
         let expert = try XCTUnwrap(session.rangeEstimate(for: 2))
         XCTAssertEqual(expert.rides, 3)
         // Hyper has no rides yet, so it's scaled from Expert and promises less.
@@ -242,7 +242,7 @@ extension FeatureAuditTests {
         XCTAssertLessThan(hyper.miles, expert.miles)
         session.requestBoundary(.restartTrip)
         let original = session.currentMileage?.total
-        session.prefs.parts = Parts(mm: 90, teeth: 56)
+        session.prefs.fit(Parts(mm: 90, teeth: 56))
         XCTAssertEqual(session.currentMileage?.total, original)
         // v2: rides on other wheels inform these through the shared terms, but never count as these wheels' rides.
         XCTAssertEqual(session.rangeModel.rates[2].origin, .otherSetups)
@@ -303,7 +303,7 @@ extension FeatureAuditTests {
         var board = Snapshot.demo
         board.ingest(.modeCount, [5])
         let start = Date.now.addingTimeInterval(-1800)
-        var ride = try XCTUnwrap(Ride(board: board, source: "board/pack", setup: Preferences().setup, at: start))
+        var ride = try XCTUnwrap(Ride(board: board, source: "board/pack", setup: Setup(), at: start))
         let perMile = UInt32(ride.setup.ticks(miles: 1).rounded())
         board.ingest(.odometer, withUnsafeBytes(of: (ride.startTicks + 2 * perMile).littleEndian) { Array($0) })
         board.ingest(.battery, [70])

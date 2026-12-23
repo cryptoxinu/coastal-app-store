@@ -15,7 +15,7 @@ struct Mileage: Codable, Equatable {
 
     /// The factory odometer always uses the reported model's stock scale.
     static func miles(ticks: UInt32, model: Int) -> Double {
-        Double(ticks) * (BoardModel(rawValue: model) ?? .miniX).milesPerTick
+        Double(ticks) * (BoardModel(rawValue: model)?.milesPerTick ?? .nan)
     }
 
     init?(_ board: Snapshot, previous: Mileage?) {

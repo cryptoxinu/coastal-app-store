@@ -162,20 +162,20 @@ extension ReleaseSafetyTests {
         session.simulateConnection(board: .demo, id: UUID())
         session.beginRide()
         let saved = try XCTUnwrap(defaults.data(forKey: "inProgress"))
-        session.prefs.baselines["invalid"] = .nan
+        session.prefs.profile.tuning["invalid"] = .nan
         session.endRide()
         XCTAssertEqual(defaults.data(forKey: "inProgress"), saved)
         session.beginRide()
         XCTAssertNil(session.active)
-        session.prefs.baselines["invalid"] = nil
+        session.prefs.profile.tuning["invalid"] = nil
         XCTAssertNil(defaults.data(forKey: "inProgress"))
         let restored = BoardSession(defaults: defaults)
         XCTAssertEqual(restored.prefs.rides.count, 1)
         session.beginRide()
-        session.prefs.baselines["invalid"] = .nan
+        session.prefs.profile.tuning["invalid"] = .nan
         session.endRide()
         session.prefs.rides.removeFirst()
-        session.prefs.baselines["invalid"] = nil
+        session.prefs.profile.tuning["invalid"] = nil
         XCTAssertNil(defaults.data(forKey: "inProgress"))
         XCTAssertEqual(BoardSession(defaults: defaults).prefs.rides.count, 1)
         session.beginRide()

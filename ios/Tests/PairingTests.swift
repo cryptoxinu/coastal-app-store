@@ -475,6 +475,7 @@ extension PairingTests {
                                   (Setup(parts: Parts(mm: 85, teeth: 68)), 8.75),
                                   (Setup(), 10),
                                   (Setup(parts: Parts(mm: 90, teeth: 60), calibration: 1.1), 11.55)] {
+            session.prefs.fit(setup.parts)
             session.prefs.setup = setup
             XCTAssertEqual(try XCTUnwrap(session.correctedSpeed(at: now)), expected, accuracy: 0.000001)
             for metric in [false, true] {

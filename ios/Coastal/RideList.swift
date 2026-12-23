@@ -153,7 +153,7 @@ struct RideCalibration: View {
     var body: some View {
         Form {
             Section(ride.start.formatted(date: .abbreviated, time: .shortened)) {
-                LabeledContent("Setup", value: ride.setup.title)
+                LabeledContent("Setup", value: ride.setupTitle)
                 LabeledContent("Distance", value: "\(p.number(ride.miles, digits: 2)) \(p.unit)")
                 LabeledContent("Duration", value: Duration.seconds(ride.duration).formatted(.time(pattern: .hourMinuteSecond)))
                 LabeledContent("Average", value: "\(p.number(ride.miles * 3600 / max(1, ride.duration))) \(p.speedUnit)")
@@ -161,7 +161,7 @@ struct RideCalibration: View {
                 LabeledContent("Battery", value: "\(ride.initial)% → \(ride.remaining)%")
                 if ride.interrupted {
                     Label("Partial ride. The connection ended early.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(Color.caution)
                 }
                 if let miles = ride.gpsMiles {
                     LabeledContent("GPS distance", value: "\(p.number(miles, digits: 2)) \(p.unit)")
