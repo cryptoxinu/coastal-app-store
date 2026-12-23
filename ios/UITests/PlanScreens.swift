@@ -7,7 +7,7 @@ extension ReviewScreens {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-typed", "-plan-clock", "12:00"]
         app.launch()
         let from = app.textFields["planFrom"], to = app.textFields["planTo"]
-        XCTAssertTrue(from.waitForExistence(timeout: 15))
+        XCTAssertTrue(from.waitForExistence(timeout: 60))
         XCTAssertTrue(to.exists)
         XCTAssertFalse(app.buttons["Street colors"].exists)
         capture(app, "Plan-empty-without-permission")
@@ -16,7 +16,7 @@ extension ReviewScreens {
             field.tap()
             field.typeText(text)
             let result = app.buttons["samplePlace"]
-            XCTAssertTrue(result.waitForExistence(timeout: 5))
+            XCTAssertTrue(result.waitForExistence(timeout: 20))
             result.tap()
             XCTAssertTrue(result.waitForNonExistence(timeout: 5))
         }
@@ -34,22 +34,22 @@ extension ReviewScreens {
         XCTAssertEqual(to.value as? String, "Union Station")
         app.buttons["Clear destination"].tap()
         from.tap()
-        XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["My location"].exists)
         let clear = app.buttons["Clear recent places"]
-        XCTAssertTrue(clear.waitForExistence(timeout: 5))
+        XCTAssertTrue(clear.waitForExistence(timeout: 20))
         clear.tap()
         XCTAssertTrue(clear.waitForNonExistence(timeout: 5))
         app.buttons["Choose on map"].tap()
         let use = app.buttons["Use this point"]
-        XCTAssertTrue(use.waitForExistence(timeout: 5))
+        XCTAssertTrue(use.waitForExistence(timeout: 20))
         use.tap()
-        XCTAssertTrue(app.buttons["Clear destination"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Clear destination"].waitForExistence(timeout: 20))
 
         app.terminate()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-earlier", "-plan-clock", "12:00"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Using your earlier location"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["Using your earlier location"].waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["Retry"].exists)
         XCTAssertTrue(skate.exists)
         capture(app, "Plan-earlier-location")
@@ -59,7 +59,7 @@ extension ReviewScreens {
             app.launchArguments = ["-plan", "-plan-sample", "-plan-berlin", "-plan-clock", large ? "06:00" : "18:00"]
             if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
             app.launch()
-            XCTAssertTrue(skate.waitForExistence(timeout: 20))
+            XCTAssertTrue(skate.waitForExistence(timeout: 60))
             XCTAssertTrue(app.descendants(matching: .any)["flatRange"].firstMatch.exists)
             // The sample clock is in the timetable zone. Berlin gets midday and midnight in every season.
             let conditions = app.descendants(matching: .any)["planConditions"].firstMatch

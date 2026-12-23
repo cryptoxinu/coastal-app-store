@@ -14,6 +14,7 @@ serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref 
 ksp = { id = "com.google.devtools.ksp", version = "2.3.16" }
 
 [libraries]
+exif = "androidx.exifinterface:exifinterface:1.4.2"
 activity = "androidx.activity:activity-compose:1.13.1"
 bom = "androidx.compose:compose-bom:2026.12.00"
 ui = { module = "androidx.compose.ui:ui" }

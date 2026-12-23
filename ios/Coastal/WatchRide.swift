@@ -218,12 +218,15 @@ struct WatchPacketStore {
         }
         let latest = decode(Self.latestKey)
         let readings = decode(Self.readingsKey)
-        return (latest, readings?.connected == true ? readings : nil)
+        guard let readings, readings.connected, latest?.acceptsReadings(at: readings.sentAt) != false else {
+            return (latest, nil)
+        }
+        return (latest, readings)
     }
 
     func needsSave(_ packet: WatchPacket, at now: Date) -> Bool {
         guard let saved, let savedAt else { return true }
-        return saved.connected != packet.connected || saved.recording != packet.recording ||
+        return saved.noBoard != packet.noBoard || saved.connected != packet.connected || saved.recording != packet.recording ||
             saved.rideStart != packet.rideStart || saved.dashboard != packet.dashboard ||
             saved.setup != packet.setup || now.timeIntervalSince(savedAt) >= Self.interval
     }

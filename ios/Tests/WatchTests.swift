@@ -50,6 +50,27 @@ final class WatchTests: XCTestCase {
                            rideStart: rideStart)
     }
 
+    func testReceiverRejectsATardySummaryAndCachedReadingsAfterSwitch() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var store = WatchPacketStore(defaults: defaults)
+        let now = Date.now
+        let old = packet(at: now.addingTimeInterval(-1))
+        store.save(packet(at: old.sentAt, connected: false), readings: old, at: old.sentAt)
+        var switched = packet(at: now, connected: false)
+        switched.noBoard = true
+        store.save(switched, readings: nil, at: now)
+        store.saveReadings(old)
+        let loaded = store.load()
+        XCTAssertEqual(loaded.latest, switched)
+        XCTAssertNil(loaded.readings)
+        let summary = try XCTUnwrap(WatchComplication(readings: old, settings: old.dashboard))
+        XCTAssertFalse(switched.acceptsReadings(at: summary.asOf))
+        XCTAssertFalse(switched.acceptsReadings(at: now))
+        XCTAssertTrue(switched.acceptsReadings(at: now.addingTimeInterval(1)))
+    }
+
     // MARK: Commands
 
     func testCommandRoundTripAndRejectsStaleFutureOrForeignData() throws {

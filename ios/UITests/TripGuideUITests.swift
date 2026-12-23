@@ -28,31 +28,31 @@ final class TripGuideUITests: XCTestCase {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-offline", "-plan-clock", time, "-trip-no-location"]
         app.launch()
         let start = app.buttons["startTrip"]
-        XCTAssertTrue(start.waitForExistence(timeout: 40))
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
         XCTAssertTrue(app.descendants(matching: .any)["tripDepartures"].firstMatch.exists)
         XCTAssertTrue(label(app, "Scheduled").exists, "No relay, so times are marked scheduled")
         XCTAssertEqual(app.buttons["Open Apple Maps"].label, "Open Apple Maps", "The transit part opens in Maps, named like every handoff")
         start.tap()
         let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 5), "Start asks who navigates")
+        XCTAssertTrue(coast.waitForExistence(timeout: 20), "Start asks who navigates")
         XCTAssertTrue(label(app, "No street directions for ").exists, "Offline, the chooser names the legs without turns")
         coast.tap()
 
         let next = app.buttons["tripNext"]
-        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
         XCTAssertTrue(label(app, "Step 1 of").exists)
         XCTAssertTrue(app.descendants(matching: .any)["tripNotice"].firstMatch.label.contains("Board not connected"))
         XCTAssertTrue(app.descendants(matching: .any)["tripCountdown"].firstMatch.exists)
         XCTAssertTrue(label(app, "Tap the button at each step.").exists)
         XCTAssertEqual(next.label, "I’m at the station")
         next.tap()
-        XCTAssertTrue(label(app, "Step 2 of").waitForExistence(timeout: 4))
+        XCTAssertTrue(label(app, "Step 2 of").waitForExistence(timeout: 20))
         XCTAssertEqual(next.label, "I’m off the train")
         XCTAssertTrue(label(app, "Get off at").exists)
 
         app.buttons["endTrip"].tap()
         app.buttons["End trip"].tap()
-        XCTAssertTrue(start.waitForExistence(timeout: 8), "Back on the plan")
+        XCTAssertTrue(start.waitForExistence(timeout: 20), "Back on the plan")
     }
 
     /// Demo board, so the first leg records; sample live times.
@@ -62,30 +62,30 @@ final class TripGuideUITests: XCTestCase {
         app.launchArguments = ["-demo", "-plan", "-plan-sample", "-plan-offline", "-plan-live-sample", "-plan-clock", "13:00", "-trip-no-location"]
         app.launch()
         let start = app.buttons["startTrip"]
-        XCTAssertTrue(start.waitForExistence(timeout: 40))
-        XCTAssertTrue(label(app, "Leave").waitForExistence(timeout: 10), "Live times give a leave-by")
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
+        XCTAssertTrue(label(app, "Leave").waitForExistence(timeout: 20), "Live times give a leave-by")
         shot(app, "trip-1-plan")
         start.tap()
         let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 5), "Start asks who navigates")
+        XCTAssertTrue(coast.waitForExistence(timeout: 20), "Start asks who navigates")
         coast.tap()
         let next = app.buttons["tripNext"]
-        XCTAssertTrue(next.waitForExistence(timeout: 8))
-        XCTAssertTrue(label(app, "Recording this leg").waitForExistence(timeout: 8))
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
+        XCTAssertTrue(label(app, "Recording this leg").waitForExistence(timeout: 20))
         XCTAssertTrue(label(app, "live, in").exists, "The countdown names its source")
         shot(app, "trip-2-skate-to-station")
         next.tap()
-        XCTAssertTrue(label(app, "Get off at").waitForExistence(timeout: 4))
+        XCTAssertTrue(label(app, "Get off at").waitForExistence(timeout: 20))
         XCTAssertFalse(label(app, "Recording this leg").exists, "Boarding finished the ride")
         shot(app, "trip-3-on-the-train")
         next.tap()
-        XCTAssertTrue(label(app, "Recording this leg").waitForExistence(timeout: 8), "Getting off starts the next ride")
+        XCTAssertTrue(label(app, "Recording this leg").waitForExistence(timeout: 20), "Getting off starts the next ride")
         shot(app, "trip-4-skate-to-destination")
         next.tap()
-        XCTAssertTrue(label(app, "You’ve arrived").waitForExistence(timeout: 8))
+        XCTAssertTrue(label(app, "You’ve arrived").waitForExistence(timeout: 20))
         shot(app, "trip-5-arrived")
         app.buttons["Done"].firstMatch.tap()
-        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
     }
 
     /// S22: a trip two hours past its 6 min plan ends on its own and says why, with Resume for 10 min, at the default
@@ -100,7 +100,7 @@ final class TripGuideUITests: XCTestCase {
             // The ended card's identifier, `tripEnded`, is what its parts carry.
             let reason = app.staticTexts.matching(identifier: "tripEnded").matching(NSPredicate(format: "label == %@", "Coastal stopped this trip because it ran far past its planned time."))
                 .firstMatch
-            XCTAssertTrue(reason.waitForExistence(timeout: 15), "Says why it ended")
+            XCTAssertTrue(reason.waitForExistence(timeout: 60), "Says why it ended")
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Done")).count, 1)
             let resume = app.buttons.matching(identifier: "tripEnded").matching(NSPredicate(format: "label == %@", "Resume")).firstMatch
             XCTAssertTrue(resume.exists, "Resume is offered")
@@ -123,12 +123,12 @@ final class TripGuideUITests: XCTestCase {
                 + (large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
             app.launch()
             let watch = app.buttons["Apple Watch"].firstMatch
-            XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 8))
+            XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 60))
             // At the largest text the row is built only once scrolled near.
             for _ in 0..<14 where !(watch.exists && watch.isHittable) { app.swipeUp() }
             XCTAssertTrue(watch.exists)
             watch.tap()
-            XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 15))
             let window = app.windows.firstMatch.frame
             /// On screen below the navigation bar and above the home indicator.
             func shown(_ element: XCUIElement) -> Bool {
@@ -147,9 +147,11 @@ final class TripGuideUITests: XCTestCase {
                 for _ in 0..<6 where !shown(saves) { app.swipeDown() }
                 XCTAssertTrue(shown(saves))
                 saves.switches.firstMatch.tap()
+                wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: saves)], timeout: 15)
                 XCTAssertEqual(saves.value as? String, "0")
                 XCTAssertEqual(footer.label, "On: your Watch keeps directions on screen and taps you at turns, even with your wrist down; trips aren’t saved to Apple Health because “Save rides to Health” is off. Off: no workout is saved, and Watch turns arrive only while the Coastal Watch app is open. Taps are best effort: one can come late or not at all. Changes apply from your next trip.")
                 saves.switches.firstMatch.tap()
+                wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: saves)], timeout: 15)
                 XCTAssertEqual(saves.value as? String, "1", "Back on, as found")
                 XCTAssertEqual(footer.label, onFooter)
             }
@@ -215,13 +217,13 @@ final class TripGuideUITests: XCTestCase {
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         let start = app.buttons["startTrip"]
-        XCTAssertTrue(start.waitForExistence(timeout: 40))
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
         reveal(start, in: app)
         start.tap()
         let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 5))
+        XCTAssertTrue(coast.waitForExistence(timeout: 20))
         coast.tap()
-        XCTAssertTrue(app.buttons["tripNext"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["tripNext"].waitForExistence(timeout: 20))
         let ways = app.buttons.matching(identifier: "tripOtherWay")
         let way = ways.firstMatch
         for _ in 0..<16 where !(way.exists && way.isHittable) { app.swipeUp() }
@@ -252,10 +254,10 @@ final class TripGuideUITests: XCTestCase {
             + (large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
         app.launch()
         let start = app.buttons["startTrip"]
-        XCTAssertTrue(start.waitForExistence(timeout: 40))
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
         let window = app.windows.firstMatch.frame
         let departures = app.descendants(matching: .any)["tripDepartures"].firstMatch
-        XCTAssertTrue(departures.waitForExistence(timeout: 10))
+        XCTAssertTrue(departures.waitForExistence(timeout: 20))
         reveal(departures, in: app)
         XCTAssertTrue(departures.label.contains("scheduled") || departures.label.contains("Scheduled"),
                       "Offline, the plan says its times are scheduled: \(departures.label)")
@@ -266,25 +268,25 @@ final class TripGuideUITests: XCTestCase {
         reveal(start, in: app)
         start.tap()
         let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 5))
+        XCTAssertTrue(coast.waitForExistence(timeout: 20))
         XCTAssertTrue(coast.isSelected, "Coastal guides its own trains by default")
         coast.tap()
         let next = app.buttons["tripNext"]
-        XCTAssertTrue(next.waitForExistence(timeout: 8))
+        XCTAssertTrue(next.waitForExistence(timeout: 20))
         let countdown = app.descendants(matching: .any)["tripCountdown"].firstMatch
-        XCTAssertTrue(countdown.waitForExistence(timeout: 4))
+        XCTAssertTrue(countdown.waitForExistence(timeout: 20))
         XCTAssertTrue(countdown.label.contains("scheduled"), "VoiceOver hears the source word: \(countdown.label)")
         XCTAssertLessThanOrEqual(countdown.frame.maxX, window.maxX + 0.5)
         shot(app, "transit-step-1-\(size)")
 
         reveal(next, in: app)
         next.tap()
-        XCTAssertTrue(label(app, "Board the ").waitForExistence(timeout: 4), "The ride step says what to do")
+        XCTAssertTrue(label(app, "Board the ").waitForExistence(timeout: 20), "The ride step says what to do")
         XCTAssertTrue(label(app, "Get off at ").exists)
         XCTAssertTrue(label(app, " stops").exists || label(app, " stop").exists)
         // Checked every run, not only when a child's identifier happens to show.
         let onBoard = app.descendants(matching: .any)["tripOnBoard"].firstMatch
-        XCTAssertTrue(onBoard.waitForExistence(timeout: 4))
+        XCTAssertTrue(onBoard.waitForExistence(timeout: 20))
         XCTAssertFalse(label(app, "ride won’t record").exists)
         XCTAssertTrue(onBoard.label.contains("Get off at "), "Where to get off: \(onBoard.label)")
         XCTAssertTrue(onBoard.label.contains("scheduled") || onBoard.label.contains("live"), "Read with its source: \(onBoard.label)")

@@ -52,13 +52,15 @@ private final class RelayAnswers: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var paths: [String] = []
     nonisolated(unsafe) static var answers: [String: (status: Int, body: Data)] = [:]
     nonisolated(unsafe) static var timeouts: Set<String> = []
+    nonisolated(unsafe) static var headers: [String: String] = [:]
     private static let lock = NSLock()
 
-    static func reset(_ answers: [String: (status: Int, body: Data)] = [:], timeouts: Set<String> = []) {
+    static func reset(_ answers: [String: (status: Int, body: Data)] = [:], timeouts: Set<String> = [], headers: [String: String] = [:]) {
         lock.withLock {
             paths = []
             self.answers = answers
             self.timeouts = timeouts
+            self.headers = headers
         }
     }
     static var asked: [String] { lock.withLock { paths } }
@@ -72,15 +74,15 @@ private final class RelayAnswers: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let path = request.url?.path() ?? ""
-        let (answer, timesOut) = Self.lock.withLock {
+        let (answer, timesOut, headers) = Self.lock.withLock {
             Self.paths.append(path)
-            return (Self.answers[path], Self.timeouts.contains(path))
+            return (Self.answers[path], Self.timeouts.contains(path), Self.headers)
         }
         if timesOut {
             client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             return
         }
-        let response = HTTPURLResponse(url: request.url!, statusCode: answer?.status ?? 404, httpVersion: nil, headerFields: nil)!
+        let response = HTTPURLResponse(url: request.url!, statusCode: answer?.status ?? 404, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: answer?.body ?? Data())
         client?.urlProtocolDidFinishLoading(self)
@@ -980,13 +982,40 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(live.impact(for: lRide)?.label, "L suspended")
     }
 
+    func testRelayAgeAndPolling() async throws {
+        let relay = RelayAnswers.relay()
+        XCTAssertEqual(RegionalTransit().refreshDelay(failures: 0), 60)
+        XCTAssertEqual(relay.refreshDelay(failures: 0), 60)
+        XCTAssertEqual(relay.refreshDelay(failures: 1), 120)
+        XCTAssertEqual(relay.refreshDelay(failures: 5), 300)
+        let bus = TransitRide(route: "B62", toward: "", from: TransitStop(index: 0, id: "307026", name: "Stop", spot: bedford,
+                                                                      accessible: true, bus: true),
+                          to: lRide.to, path: [], scheduledWait: 6, scheduled: 12, wait: 6, minutes: 12)
+        let now = try date(16, 12)
+        let answers = ["/v1/bus/307026": (200, Data("[]".utf8)), "/v1/alerts": (200, Data("[]".utf8))]
+        RelayAnswers.reset(answers, headers: ["X-Transit-Age": "45"])
+        let recent = await relay.update(LiveTransit(), for: [bus], at: now)
+        XCTAssertEqual(recent.busesFetched(at: "307026"), now - 45)
+        XCTAssertEqual(recent.alertsFetched, now - 45)
+        for headers in [["X-Transit-Age": "60"], ["X-Transit-Stale": "1"], ["X-Transit-Age": "-3"]] {
+            RelayAnswers.reset(answers, headers: headers)
+            let stale = await relay.update(recent, for: [bus], at: now)
+            XCTAssertNil(stale.busesFetched(at: "307026"))
+            XCTAssertEqual(stale.alertsFetched, now - 45)
+        }
+    }
+
     func testRelayFailuresFallBackToScheduleTimes() async throws {
         let now = try date(16, 12)
         let bus = TransitRide(route: "B62", toward: "", from: TransitStop(index: 0, id: "301", name: "Bus stop", spot: bedford, accessible: true, bus: true),
                               to: TransitStop(index: 0, id: "302", name: "Bus stop", spot: unionSquare, accessible: true, bus: true),
                               path: [bedford, unionSquare], scheduledWait: 6, scheduled: 12, wait: 6, minutes: 12)
         RelayAnswers.reset(["/v1/subway/gtfs-l": (429, Data()), "/v1/bus/301": (503, Data())], timeouts: ["/v1/alerts"])
-        let live = await RelayAnswers.relay().update(LiveTransit(), for: [lRide, bus], at: now)
+        var previous = LiveTransit()
+        previous.set(SubwayFeed(updated: now - 10, trains: []), for: "gtfs-l")
+        let offline = await NoLiveTimes().update(previous, for: [lRide], at: now)
+        XCTAssertTrue(offline.feeds.isEmpty)
+        let live = await RelayAnswers.relay().update(previous, for: [lRide, bus], at: now)
         XCTAssertEqual(Set(RelayAnswers.asked), ["/v1/subway/gtfs-l", "/v1/bus/301", "/v1/alerts"])
         XCTAssertTrue(live.feeds.isEmpty)
         XCTAssertTrue(live.buses.isEmpty)

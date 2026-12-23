@@ -13,7 +13,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sin
 
-data class Search(val scanning: Boolean = false, val results: List<Nearby> = emptyList(), val note: String? = null)
+data class Search(val scanning: Boolean = false, val results: List<Nearby> = emptyList(), val note: String? = null, val locationOff: Boolean = false)
 
 class Coastal : Application(), RideHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -28,6 +28,9 @@ class Coastal : Application(), RideHost {
     val paused = MutableStateFlow(false)
     private var foreground = false
     private var finding = false
+    private var connecting: String? = null
+    private var requestedAt: Long? = null
+    private var lastChargeSave = 0L
     private var gap: Long? = null
     private var segment = 0
     private var lastPoint = 0L
@@ -57,6 +60,12 @@ class Coastal : Application(), RideHost {
                         demo()
                         if (active.value != null) sample()
                     } else session.tick(elapsedRealtime())
+                    requestedAt?.let {
+                        if (elapsedRealtime() - it >= 12000) {
+                            requestedAt = null
+                            problem("No fresh distance reading. Try starting the ride again.")
+                        }
+                    }
                 }
                 delay(1000)
             }
@@ -69,6 +78,7 @@ class Coastal : Application(), RideHost {
         foreground = visible
         session.foreground = visible
         if (!visible) {
+            requestedAt = null
             stopSearch()
             if (active.value?.board == DEMO) finish(false)
             session.suspendLink()
@@ -93,15 +103,41 @@ class Coastal : Application(), RideHost {
         }
     }
 
+    fun discardDraftPhoto(name: String?) {
+        if (name == null || garage.value?.boards?.none { it.photo == name } != true) return
+        writes.trySend { storage.removePhoto(name) }
+    }
+
     fun choose(board: Profile) {
         if (active.value != null) return
+        connecting = null
+        requestedAt = null
+        finding = false
         stopSearch()
         session.select(null, elapsedRealtime())
         save(requireNotNull(garage.value).save(board))
         restore()
     }
 
+    fun forget(id: String) {
+        if (active.value != null) return
+        connecting = null
+        requestedAt = null
+        finding = false
+        session.select(null, elapsedRealtime())
+        save(requireNotNull(garage.value).forget(id))
+        restore()
+    }
+
+    fun useDetails(state: BoardState) {
+        val identity = state.snapshot.identity() ?: return
+        if (active.value != null || !session.useDetails(state.generation, identity, elapsedRealtime()))
+            problem("Details are no longer current. Reconnect and check again.")
+    }
+
     fun prepareSearch() {
+        requestedAt = null
+        connecting = null
         finding = true
         session.select(null, elapsedRealtime())
         search.value = Search()
@@ -110,6 +146,10 @@ class Coastal : Application(), RideHost {
     fun scan() {
         if (active.value != null || !foreground) return
         session.select(null, elapsedRealtime())
+        if (needsLocationSwitch()) {
+            search.value = Search(note = "Turn on Location in Android settings to search for nearby boards.", locationOff = true)
+            return
+        }
         search.value = Search(true)
         radio.scan({ result ->
             search.update { it.copy(results = (it.results + result).distinctBy(Nearby::address)) }
@@ -125,6 +165,7 @@ class Coastal : Application(), RideHost {
 
     fun cancelSearch() {
         finding = false
+        connecting = null
         stopSearch()
         if (active.value == null) {
             session.select(null, elapsedRealtime())
@@ -135,6 +176,8 @@ class Coastal : Application(), RideHost {
     fun connect(address: String) {
         if (active.value != null || !foreground) return
         stopSearch()
+        connecting = address
+        requestedAt = null
         val saved = garage.value?.boards?.find { it.id == address }
         session.select(Target(address, saved != null, saved?.identity, saved?.mileage), elapsedRealtime())
     }
@@ -146,26 +189,46 @@ class Coastal : Application(), RideHost {
     }
 
     internal fun received(state: BoardState) {
-        live.value = state
         val current = garage.value ?: return
+        if (state.address != null && state.address != (connecting ?: current.selected)) return
+        live.value = state
+        if (state.phase != Phase.Live) requestedAt = null
         val id = state.address ?: return
         val snapshot = state.snapshot
         val model = snapshot.model ?: return
+        if (state.phase == Phase.Changed && current.boards.any { it.id == id }) {
+            finding = false
+            connecting = null
+            if (current.selected != id) save(current.copy(selected = id))
+        }
         if (state.phase != Phase.Live) return
         finding = false
+        connecting = null
         val existing = current.boards.find { it.id == id }
         val board = existing ?: Profile(id, model.label, model)
         val identity = snapshot.identity().takeIf { state.ready }
         val ticks = snapshot.ticks
         val now = elapsedRealtime()
-        val updated = if (board.model == model) board.copy(identity = board.identity ?: identity)
-            else board.copy(model = model, identity = identity, mileage = null, finish = Finish.Stock, kit = null)
+        val observed = if (snapshot.battery != null && (board.last?.charge != snapshot.battery ||
+            now - lastChargeSave > 30000 || board.last?.mode != snapshot.mode)) {
+            lastChargeSave = now
+            LastReading(System.currentTimeMillis(), requireNotNull(snapshot.battery), snapshot.mode,
+                snapshot.capacity, snapshot.pack, snapshot.packId)
+        } else board.last
+        val updated = if (board.model == model) board.copy(identity = identity ?: board.identity, last = observed)
+            else board.copy(model = model, identity = identity, mileage = null, finish = Finish.Stock, kit = null, last = observed)
         val next = if (ticks != null && (updated.mileage == null || now - lastMileage >= 5000 ||
                 ticks < updated.mileage.ticks)) {
             lastMileage = now
             updated.copy(mileage = updated.mileage?.advance(ticks) ?: Mileage(model, ticks))
         } else updated
         if (current.board != next) save(current.save(next))
+        requestedAt?.let { start ->
+            if (state.ready && (snapshot.time(Field.Odometer) ?: -1) >= start && ticks != null) {
+                requestedAt = null
+                if (foreground && now - start < 12000) launchService()
+            }
+        }
     }
 
     private fun demo() {
@@ -187,7 +250,15 @@ class Coastal : Application(), RideHost {
         if (garage.value?.selected == DEMO) {
             demoAt = elapsedRealtime()
             begin()
-        } else try {
+        } else if (requestedAt == null && session.phase == Phase.Live) {
+            val now = elapsedRealtime()
+            requestedAt = now
+            session.refreshOdometer(now)
+        }
+    }
+
+    private fun launchService() {
+        try {
             startForegroundService(Intent(this, RideService::class.java))
         } catch (e: RuntimeException) { storage.report("Can’t start recording. Check Bluetooth access.", e) }
     }
@@ -201,19 +272,22 @@ class Coastal : Application(), RideHost {
         val settings = garage.value ?: return false
         val id = settings.selected ?: return false
         val state = live.value
-        val snapshot = state.snapshot.current(elapsedRealtime(), true)
-        val ride = if (foreground && state.address == id && state.ready && active.value == null)
+        val now = elapsedRealtime()
+        val snapshot = state.snapshot.current(now)
+        val fresh = snapshot.time(Field.Odometer)?.let { now - it in 0L..3000L } == true
+        val ride = if (fresh && foreground && state.address == id && state.ready && active.value == null)
             settings.setup?.let { Ride.start(id, it, snapshot, System.currentTimeMillis()) } else null
         if (ride == null) {
             problem("Wait for fresh readings and unplug the charger.")
             return false
         }
-        active.value = ride
+        val started = ride.copy(setupName = settings.kit?.name, wheelColor = settings.kit?.wheel?.name)
+        active.value = started
         session.recording = id != DEMO
         gap = null
         segment = 0
         lastPoint = 0
-        checkpoint(ride, true)
+        checkpoint(started, true)
         return true
     }
 
@@ -228,19 +302,25 @@ class Coastal : Application(), RideHost {
         val state = live.value
         val snapshot = state.snapshot.current(now, parked = ride.start == ride.end && gap == null)
         if (state.reset || state.phase == Phase.Changed || snapshot.charging == true ||
-            (state.phase == Phase.Live && snapshot.packId != ride.packId)) return null
+            (state.phase == Phase.Live && ride.packChanged(snapshot))) return null
+        val missingFor = gap?.let { now - it } ?: 0L
+        if (missingFor >= 600000) return null
+        if (missingFor >= 12000 && !ride.interrupted) {
+            active.value = ride.copy(interrupted = true)
+            checkpoint(requireNotNull(active.value), true)
+        }
         val updated = if (state.address == ride.board && snapshot.stockMph != null && (ride.board == DEMO ||
                 snapshot.identity()?.let { it == garage.value?.board?.identity } == true))
-            ride.observe(snapshot, System.currentTimeMillis()) else null
+            active.value?.observe(snapshot, System.currentTimeMillis()) else null
         if (updated == null) {
             if (gap == null) {
                 gap = now
                 segment++
                 paused.value = true
-                active.value = ride.copy(interrupted = true)
+                active.value = ride.copy(clean = false)
                 checkpoint(requireNotNull(active.value), true)
             }
-            return if (now - requireNotNull(gap) >= 600000) null else "Paused · Waiting for readings"
+            return "Paused · Waiting for readings"
         }
         gap = null
         paused.value = false

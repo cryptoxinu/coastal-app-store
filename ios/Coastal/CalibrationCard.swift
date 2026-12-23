@@ -45,8 +45,12 @@ struct CalibrationCard: View {
         }
     }
 
+    static func rideCount(_ count: Int) -> String {
+        count == 1 ? "1 ride" : "\(count) rides"
+    }
+
     private func detail(_ s: CalibrationSuggestion) -> String {
-        String(localized: "^[\(s.rides) ride](inflect: true)") + " · \(p.number(s.miles)) \(p.unit) of steady GPS · \(percent(s.measuredChange))"
+        Self.rideCount(s.rides) + " · \(p.number(s.miles)) \(p.unit) of steady GPS · \(percent(s.measuredChange))"
     }
 
     private func percent(_ change: Double) -> String {

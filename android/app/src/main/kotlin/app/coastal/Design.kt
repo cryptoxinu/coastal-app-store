@@ -36,13 +36,13 @@ val charge = Color(0xff00c7be)
 val caution = Color(0xffffd60a)
 val stop = Color(0xffff453a)
 val onEmber = Color.Black
-val Wheel.paint get() = listOf(quiet, ember, ink, charge, Color(0xff5499ff),
+val Wheel.paint get() = listOf(Color(0xff46494e), ember, ink, charge, Color(0xff5499ff),
     Color(0xffff759d), Color(0xffa7db58), Color(0xffba89ee))[ordinal]
 
 val lead = TextStyle(fontSize = 62.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
 val title = lead.copy(fontSize = 28.sp)
 val heading = lead.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-val body = heading.copy(fontWeight = FontWeight.Normal)
+val body = heading.copy(fontWeight = FontWeight.Normal, letterSpacing = 0.sp)
 val label = heading.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium)
 val windowWidth: Dp @Composable get() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 val windowHeight: Dp @Composable get() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
@@ -70,9 +70,9 @@ fun Page(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun Panel(content: @Composable ColumnScope.() -> Unit) {
+fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(22.dp)
-    Column(Modifier.fillMaxWidth().background(surface, shape).border(1.dp, line, shape).padding(16.dp),
+    Column(modifier.fillMaxWidth().background(surface, shape).border(1.dp, line, shape).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
@@ -108,42 +108,59 @@ fun Choices(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
                 .semantics { this.selected = selected == i }.clickable(role = Role.RadioButton) { onSelect(i) }
                 .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(item, Modifier.weight(1f), style = body)
-                if (i == selected) Text("✓", style = heading, color = ember)
+                if (i == selected) CheckMark()
             }
         }
     }
 }
 
 @Composable
-fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier, flip: Boolean = true) {
+fun CheckMark() = Icon(painterResource(R.drawable.check), "Selected", tint = ember)
+
+@Composable
+fun Footer(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(road).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+}
+
+@Composable
+fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier, kit: Kit? = null) {
     val context = LocalContext.current
-    var under by remember(profile.id) { mutableStateOf(false) }
-    val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, profile.photo) {
-        value = profile.photo?.let {
+
+    val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, profile.photo, profile.finish) {
+        value = profile.photo?.takeIf { profile.finish == Finish.Photo && File(it).name == it }?.let {
             withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(context.noBackupFilesDir, it).path)?.asImageBitmap() }
         }
     }
     val model = profile.model
     if (model == null) {
-        Box(modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { Label("Model unknown") }
+        Box(modifier.fillMaxWidth().height(height.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxWidth(.65f).height(48.dp).semantics { contentDescription = "Unknown model" }) {
+                drawRoundRect(quiet, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                for (x in listOf(.18f, .82f)) for (y in listOf(.4f, .6f))
+                    drawCircle(quiet, 2.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width*x, size.height*y))
+            }
+        }
         return
     }
     val camo = model.mini && profile.finish == Finish.Camo
     val art = when {
-        camo -> R.drawable.look_orange_camo_top to R.drawable.look_orange_camo_under
         model == BoardModel.MiniX -> R.drawable.board_mini_x_top to R.drawable.board_mini_x_under
         model == BoardModel.MiniS -> R.drawable.board_mini_s_top to R.drawable.board_mini_s_under
         model == BoardModel.Plus -> R.drawable.board_plus_top to R.drawable.board_plus_under
         model == BoardModel.Stealth -> R.drawable.board_stealth_top to R.drawable.board_stealth_under
         else -> R.drawable.board_dual_plus_top to R.drawable.board_dual_plus_under
     }
-    val gesture = if (flip) Modifier.clickable(onClickLabel = "Flip board") { under = !under } else Modifier
-    Crossfade(under, modifier.fillMaxWidth().height(height.dp).then(gesture),
+    Crossfade(profile.underside, modifier.fillMaxWidth().height(height.dp),
         animationSpec = tween(280), label = "Board") { underside ->
         val image = photo
         val description = "${model.title}, " + if (underside) "underside" else "top"
-        if (!underside && profile.finish == Finish.Photo && image != null)
-            Image(image, "My board photo", Modifier.fillMaxSize())
-        else Image(painterResource(if (underside) art.second else art.first), description, Modifier.fillMaxSize())
+        when {
+            camo -> Camo(underside, kit?.parts ?: Setup(model).fitted, kit?.wheel ?: Wheel.Graphite, Modifier.fillMaxSize())
+            !underside && profile.finish == Finish.Photo && image != null ->
+                Image(image, "My board photo", Modifier.fillMaxSize())
+            else -> Image(painterResource(if (underside) art.second else art.first), description, Modifier.fillMaxSize())
+        }
     }
 }

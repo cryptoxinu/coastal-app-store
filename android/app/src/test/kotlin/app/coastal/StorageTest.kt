@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import app.coastal.core.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,7 +19,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class StorageTest {
-    @Test fun checkpointsKeepRoutesAndRecoverAsPartial() = runBlocking {
+    private fun storageTest(block: suspend () -> Unit) = runBlocking { withTimeout(20000) { block() } }
+
+    @Test fun checkpointsKeepRoutesAndRecoverAsPartial() = storageTest {
         val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RideDatabase::class.java).build()
         try {
             val journal = db.journal()
@@ -54,16 +57,16 @@ class StorageTest {
         assertFalse(export.contains("private"))
     }
 
-    @Test fun damagedGarageIsPreservedAndStartsEmpty() = runBlocking {
+    @Test fun damagedGarageIsPreservedAndStartsEmpty() = storageTest {
         val context = RuntimeEnvironment.getApplication()
-        context.preferences.edit { it[stringPreferencesKey("garage")] = "broken" }
         val storage = Storage(context)
+        storage.preferences.edit { it[stringPreferencesKey("garage")] = "broken" }
         assertEquals(Garage(), storage.garage.first())
-        assertTrue(context.preferences.data.first().asMap().values.contains("broken"))
+        assertTrue(storage.preferences.data.first().asMap().values.contains("broken"))
         assertNotNull(storage.error.value)
     }
 
-    @Test fun damagedRowDoesNotHideTheOtherRides() = runBlocking {
+    @Test fun damagedRowDoesNotHideTheOtherRides() = storageTest {
         val storage = Storage(RuntimeEnvironment.getApplication())
         val ride = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, listOf(Segment(1, 0, 90)))
         storage.checkpoint(ride, false)
@@ -72,7 +75,7 @@ class StorageTest {
         assertTrue(storage.error.value.orEmpty().contains("1"))
     }
 
-    @Test fun damagedDatabaseIsKept() = runBlocking {
+    @Test fun damagedDatabaseIsKept() = storageTest {
         val context = RuntimeEnvironment.getApplication()
         val db = context.getDatabasePath("coastal.db")
         db.parentFile!!.mkdirs()
@@ -82,5 +85,32 @@ class StorageTest {
         assertTrue(storage.rides.first().isEmpty())
         assertTrue(db.parentFile!!.listFiles().orEmpty().any { it.name.startsWith("coastal.db.damaged") &&
             it.readBytes().contentEquals(bytes) })
+    }
+
+    @Test fun photoRotationAndReplacement() = storageTest {
+        val source = android.graphics.Bitmap.createBitmap(8, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        val rotated = source.oriented(90, false)
+        assertEquals(4, rotated.width)
+        assertEquals(8, rotated.height)
+        val context = RuntimeEnvironment.getApplication()
+        val storage = Storage(context)
+        val old = java.io.File(context.noBackupFilesDir, "prior.jpg").apply { writeBytes(byteArrayOf(1)) }
+        storage.save(Garage().save(demoBoard.copy(photo = old.name)))
+        storage.save(Garage().save(demoBoard.copy(photo = "next.jpg")))
+        assertFalse(old.exists())
+    }
+
+    @Test fun deletingASharedSetupPreservesRideParts() {
+        val kit = Kit("Street", Parts(92, 56), Wheel.Blue)
+        val garage = Garage().save(kit).save(demoBoard.copy(kit = kit.id))
+            .save(Profile("other", "Second", BoardModel.Plus, kit = kit.id))
+        val ride = Ride("other", garage.setup!!, 0, 0, 80, null, emptyList())
+        val duplicate = garage.duplicate(kit)
+        val updated = garage.save(duplicate).remove(kit)
+        assertTrue(updated.boards.all { it.kit == null })
+        assertEquals(duplicate, updated.kits.single())
+        assertNotEquals(kit.id, duplicate.id)
+        assertEquals(kit.parts, ride.setup.parts)
+        assertEquals(DEMO, updated.forget("other").selected)
     }
 }
