@@ -818,6 +818,7 @@ extension CoastalUITests {
         let quality = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Pavement: '")).firstMatch
         XCTAssertTrue(quality.waitForExistence(timeout: 60))
         XCTAssertTrue(quality.label.contains("% "), quality.label)
+        XCTAssertTrue(app.staticTexts["planRidingNotice"].label.contains("You decide where to ride."))
         let promise = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'safe'")).firstMatch
         XCTAssertFalse(promise.exists, "Plan should report measured traffic only")
         XCTAssertTrue(["Great", "Good", "Fair", "Rough"].contains { quality.label.contains($0) }, quality.label)

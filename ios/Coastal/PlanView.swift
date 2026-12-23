@@ -377,6 +377,13 @@ struct PlanView: View {
                 .scrollIndicators(.hidden)
                 .onChange(of: expanded) { _, open in if !open { withAnimation(motion) { scroll.scrollTo("top", anchor: .top) } } }
             }
+            // Keep the action in reach even when the notices take the whole screen at large text sizes.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if stacked, let plan = model.plan, let option = model.option, session.active == nil {
+                    actions(option, blocked: plan.isBlocked(option))
+                        .padding(.horizontal, 20).padding(.vertical, 6).background(Color.road)
+                }
+            }
             // Scroll content otherwise extends through the safe area behind the floating tabs.
             .clipped()
             .padding(.bottom, max(0, 96 - inset))
@@ -477,6 +484,10 @@ struct PlanView: View {
             Button("Retry") { model.retry() }.buttonStyle(.bordered).disabled(model.phase == .planning)
                 .accessibilityIdentifier("retryStreetRoutes")
         }
+        if let notice = plan.ridingNotice {
+            Text(notice).font(.footnote).foregroundStyle(Color.ink)
+                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("planRidingNotice")
+        }
         hero(plan, option)
         if option.kind == .transit { TripDepartureLine(option: option, live: plan.live, clock: model.clock) }
         if !option.modes.isEmpty { modePicker(option) }
@@ -560,7 +571,7 @@ struct PlanView: View {
                 }
             }
             if stacked {
-                actions(option, blocked: plan.isBlocked(option))
+                if session.active != nil { actions(option, blocked: plan.isBlocked(option)) }
                 if let arrival = Self.arrival(option, at: plan.updated) {
                     Text(arrival).font(.subheadline).foregroundStyle(Color.quiet)
                 }

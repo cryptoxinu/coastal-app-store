@@ -600,12 +600,13 @@ enum TransitOptions {
         search(map, from: start, to: end, at: date, skateMPH: skateMPH).options
     }
 
-    static func search(_ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double) -> Found {
+    static func search(_ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double, skating: Bool = true) -> Found {
         var found = Found(), seen: Set<String> = []
         @discardableResult
         func add(_ change: (inout TransitQuery) -> Void) -> Itinerary? {
             var query = TransitQuery(from: start, to: end, date: date, mph: skateMPH)
             change(&query)
+            if !skating { query.skating = false; query.mph = walkingMPH }
             if !query.banned.isEmpty { found.bans.append(query.banned) }
             guard !Task.isCancelled else { return nil }
             let trips = map.itineraries(query)
@@ -639,11 +640,13 @@ enum TransitOptions {
         return lines
     }
 
-    /// The extra search's trips, skating as the first search does.
-    static func banning(_ lines: Set<String>, _ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double) -> [TripOption] {
-        var query = TransitQuery(from: start, to: end, date: date, mph: skateMPH)
+    /// The extra search respects the same regional rule as the first one.
+    static func banning(_ lines: Set<String>, _ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double,
+                        skating: Bool = true) -> [TripOption] {
+        var query = TransitQuery(from: start, to: end, date: date, mph: skating ? skateMPH : walkingMPH)
+        query.skating = skating
         query.banned = lines
-        return map.itineraries(query).map { TripOption(id: "skate/" + $0.signature, kind: .transit, draft: $0) }
+        return map.itineraries(query).map { TripOption(id: (skating ? "skate/" : "walk/") + $0.signature, kind: .transit, draft: $0) }
     }
 
     /// The router's own pick among one search's trips (`TransitMap.find`): earliest at the door, with 3 minutes for each

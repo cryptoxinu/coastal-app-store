@@ -141,6 +141,30 @@ final class PlanIntelligenceTests: XCTestCase {
 
     // MARK: Traffic from street data
 
+    func testRegionalRuleCoversStreetAndTransitLegsAndKeepsTheNotice() async throws {
+        let city = try XCTUnwrap(RegionPack.covering(bedford))
+        let west = try XCTUnwrap(RegionPack.covering(Spot(lat: 37.78, lon: -122.42)))
+        XCTAssertTrue(city.skating.notice.contains("New York City"))
+        XCTAssertTrue(west.skating.notice.contains("California"))
+        let routes = CountedRoutes()
+        let loaded = try await bundled()
+        let now = try date(16, 12)
+        var planner = TripPlanner(routes: routes, forecast: NoForecast(), live: NoLiveTimes())
+        planner.skatingRule = { _, _ in .init(allowed: false, notice: city.skating.notice) }
+        let result = try await planner.plan(from: bedford, to: unionSquare, rider: rider(90), data: loaded, at: now)
+        XCTAssertEqual(result.ridingNotice, city.skating.notice)
+        XCTAssertTrue(result.options.contains { $0.kind == .walk })
+        XCTAssertTrue(result.options.contains { $0.kind == .transit })
+        XCTAssertTrue(result.options.allSatisfy { $0.skateMiles == 0 && $0.kind != .skate })
+        XCTAssertFalse(routes.requests.contains(false))
+        let allowed = try await plan(from: bedford, to: unionSquare, data: loaded)
+        XCTAssertTrue(allowed.options.contains { $0.kind == .skate })
+        XCTAssertTrue(allowed.ridingNotice?.contains(city.skating.notice) == true)
+        XCTAssertTrue(allowed.ridingNotice?.contains(TripPlan.ridingRisk) == true)
+        let away = try await plan(from: Spot(lat: 52.52, lon: 13.41), to: Spot(lat: 52.54, lon: 13.41), data: .outside)
+        XCTAssertEqual(away.ridingNotice, TripPlan.ridingRisk)
+    }
+
     func testPlanDescribesWhatWasMeasuredWithoutPromisingSafety() throws {
         let partial = skate("partial", miles: 1, safety: RoadSafety(separated: 1, coverage: 0.75))
         XCTAssertEqual(partial.traffic, "Traffic: mostly protected lanes. Data for 75% of the route.")

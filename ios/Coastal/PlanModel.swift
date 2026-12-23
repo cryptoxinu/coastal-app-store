@@ -393,6 +393,14 @@ struct TripPlan: Sendable {
     let busExpired: Bool
     /// Apple Maps was throttling or paused, so some routes are straight-line guesses or missing.
     let mapsBusy: Bool
+    static let ridingRisk = "This route may include traffic, bad surfaces, hills or places where riding isn't allowed. You decide where to ride."
+    var skating: RegionPack.Skating?
+    var ridingNotice: String? {
+        if skating?.allowed == false { return skating?.notice }
+        guard options.contains(where: { $0.skateMiles > 0 }) else { return nil }
+        return [skating?.notice, Self.ridingRisk].compactMap { $0 }.joined(separator: "\n")
+    }
+
     var skateFailure: PlanFailure?
     /// A failed street request must not disappear behind an otherwise empty handoff to Maps.
     var streetProblem: String? {
@@ -618,6 +626,10 @@ extension TransitRide {
 
 /// Gathers routes, weather and schedules for one trip.
 struct TripPlanner: Sendable {
+    var skatingRule: @Sendable (Spot, Spot) -> RegionPack.Skating? = { start, end in
+        let rules = [start, end].compactMap { RegionPack.covering($0)?.skating }
+        return rules.first { !$0.allowed } ?? rules.first
+    }
     var routes: any RouteSource = AppleRoutes()
     var forecast: any ForecastSource = BestForecast.shared
     var live: any LiveSource = RegionalTransit()
@@ -652,13 +664,15 @@ struct TripPlanner: Sendable {
 
     func plan(from start: Spot, to end: Spot, rider: PlanRider, mode: Int? = nil, data: PlanData, at now: Date) async throws -> TripPlan {
         let straight = start.miles(to: end), apple = AppleAsk(maps: maps, now: now)
+        let rule = skatingRule(start, end)
+        let canSkate = rule?.allowed != false
         async let weatherResult = try? forecast.hours(at: start, around: now)
         async let skateResult: Result<[PlannedRoute], PlanFailure> = straight > Self.farthestSkate
-            ? .failure(.noRoute) : result { try await route(start, end, walking: false, apple) }
+            ? .failure(.noRoute) : result { try await route(start, end, walking: !canSkate, apple) }
         let speed = rider.pace.mph(mode: mode ?? rider.mode ?? 2)
         // Transit is worth a search past 0.4 straight miles. Apple's row is offered on every plan.
         let transitTrip = straight > Self.nearestTransit
-        async let found = transitTrip ? Self.search(data.transit, from: start, to: end, at: now, mph: speed) : TransitOptions.Found()
+        async let found = transitTrip ? Self.search(data.transit, from: start, to: end, at: now, mph: speed, skating: canSkate) : TransitOptions.Found()
 
         let search = await found
         var drafts = search.options
@@ -674,7 +688,7 @@ struct TripPlanner: Sendable {
         if let map = data.transit, let lines = TransitOptions.extraBan(drafts.map { $0.timed(rider, mode: mode, live: times, at: now) },
                                                                       after: search.bans) {
             banned = lines
-            let extra = await Self.banning(lines, map, from: start, to: end, at: now, mph: speed)
+            let extra = await Self.banning(lines, map, from: start, to: end, at: now, mph: speed, skating: canSkate)
             drafts += extra.filter { option in !drafts.contains { $0.id == option.id } }
         }
         let (hours, credit) = await weatherResult ?? ([], nil)
@@ -686,7 +700,7 @@ struct TripPlanner: Sendable {
         var detailed: [TripOption] = []
         let skate = await skateResult
         let answers = (try? skate.get()) ?? []
-        let routed = answers.filter { !$0.onFoot }
+        let routed = answers.filter { canSkate && !$0.onFoot }
         let skates = routed.map { skating($0, id: "skate", from: start, to: end, data: data, weather: weather) }
         // Real streets for the leading options only.
         let leading = TripScore.ranked(drafts.map { $0.timed(rider, mode: mode, live: times, at: now) }, context)
@@ -719,7 +733,7 @@ struct TripPlanner: Sendable {
                 detailed.append(await walking(routed[pick], from: start, to: end, apple))
             }
         } else if let foot = answers.first(where: \.onFoot) {
-            detailed.append(await walking(foot, from: start, to: end, apple))
+            detailed.append(await walking(foot, from: start, to: end, apple, fallback: canSkate))
         }
         detailed += streets
         try Task.checkCancellation()
@@ -729,9 +743,10 @@ struct TripPlanner: Sendable {
         var plan = TripPlan(detailed: detailed, compared: drafts.filter { draft in !chosen.contains { $0.id == draft.id } }, window: window,
                             credit: credit, created: now, subwayExpired: data.subwayExpired, busExpired: data.busExpired,
                             mapsBusy: await apple.busy, dataNotes: data.transit?.notes ?? [], banned: banned)
+        plan.skating = rule
         if straight <= Self.farthestSkate {
             if case .failure(let failure) = skate { plan.skateFailure = failure }
-            else if routed.isEmpty { plan.skateFailure = .noRoute }
+            else if canSkate && routed.isEmpty { plan.skateFailure = .noRoute }
         }
         plan.update(rider, mode: mode, live: times, at: now)
         return plan
@@ -740,13 +755,13 @@ struct TripPlanner: Sendable {
     /// Straight miles. Closer than this, Coastal searches no transit of its own. Apple's card is still offered.
     static let nearestTransit = 0.4
 
-    @concurrent private static func search(_ map: TransitMap?, from start: Spot, to end: Spot, at now: Date, mph: Double) async -> TransitOptions.Found {
-        map.map { TransitOptions.search($0, from: start, to: end, at: now, skateMPH: mph) } ?? TransitOptions.Found()
+    @concurrent private static func search(_ map: TransitMap?, from start: Spot, to end: Spot, at now: Date, mph: Double, skating: Bool) async -> TransitOptions.Found {
+        map.map { TransitOptions.search($0, from: start, to: end, at: now, skateMPH: mph, skating: skating) } ?? TransitOptions.Found()
     }
 
     @concurrent private static func banning(_ lines: Set<String>, _ map: TransitMap, from start: Spot, to end: Spot, at now: Date,
-                                            mph: Double) async -> [TripOption] {
-        TransitOptions.banning(lines, map, from: start, to: end, at: now, skateMPH: mph)
+                                            mph: Double, skating: Bool) async -> [TripOption] {
+        TransitOptions.banning(lines, map, from: start, to: end, at: now, skateMPH: mph, skating: skating)
     }
 
     /// One plan's Apple Maps requests: refused during the app's Maps pause, which they start when Apple throttles
@@ -845,7 +860,7 @@ struct TripPlanner: Sendable {
 
     /// Walk on Apple's walking route. The skate's route is reused only when it already was Apple's walking
     /// answer; otherwise one walking request. Without one, the time is an estimate and there are no turns.
-    private func walking(_ skate: PlannedRoute, from start: Spot, to end: Spot, _ apple: AppleAsk) async -> TripOption {
+    private func walking(_ skate: PlannedRoute, from start: Spot, to end: Spot, _ apple: AppleAsk, fallback: Bool = true) async -> TripOption {
         let answer = skate.onFoot ? skate : (try? await route(start, end, walking: true, apple))?.first
         let foot = answer?.frozen?.walked
         var move = TransitMove(from: start, to: end, toward: "", miles: foot?.miles ?? answer?.miles ?? start.miles(to: end) * Self.streetDetour,
@@ -856,7 +871,7 @@ struct TripPlanner: Sendable {
         if let answer {
             option.paths = [TripPath(spots: answer.path, style: .walk)]
             option.notices = answer.notices
-            if skate.onFoot { option.routeNote = Self.walkingPath }
+            if fallback && skate.onFoot { option.routeNote = Self.walkingPath }
         } else {
             option.paths = [TripPath(spots: [start, end], style: .walk, approximate: true)]
             option.routeNote = Self.walkEstimate
@@ -1287,7 +1302,7 @@ final class PlanModel {
                                                     at: planner.now())
                 guard !Task.isCancelled, isCurrent(oldStart, oldEnd) else { return }
                 if pendingHere != nil {
-                    let lostSkate = plan?.options.contains { $0.kind == .skate } == true
+                    let lostSkate = result.skating?.allowed != false && plan?.options.contains { $0.kind == .skate } == true
                         && !result.options.contains { $0.kind == .skate } && result.skateFailure != .noRoute
                     guard !lostSkate, result.options.contains(where: { $0.kind != .apple && $0.running }) else {
                         routeFailed(PlanFailure.noRoute.message)
