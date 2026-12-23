@@ -1,0 +1,26 @@
+# Coastal source terms
+
+These terms cover the original code, documentation and artwork in this repository to the extent the copyright holders control those rights. The copyright holders reserve all rights they have not expressly granted.
+
+## What you can do
+
+You may read, download, build and modify Coastal and Coastal Check to test them or use them yourself, on devices you own, for personal and noncommercial purposes. You may open issues and pull requests here, and fork the repository on GitHub to prepare them.
+
+## What needs written permission
+
+Get written permission from the copyright holders before you do any of the following, with the original or a modified or renamed version.
+
+- Publish or share the source outside a GitHub fork of this repository.
+- Distribute compiled apps, binaries or installation packages, even for free. Builds published by this project are the exception: anyone may install those.
+- Publish an app based on this source in any app store.
+- Sell, license, sponsor, advertise in or otherwise earn money from the software or a service that uses it.
+
+By opening a pull request you confirm that you wrote the change or have the right to contribute it, and you let the copyright holders use, change and distribute it as part of Coastal under any terms.
+
+These terms cover this repository. They don't change the terms of earlier projects, grant rights in third-party material or trademarks, or limit rights you have by law or under GitHub's own terms.
+
+## Hardware and liability
+
+The software is provided as is, without warranties of any kind, including warranties of merchantability, fitness for a particular purpose and noninfringement. Bluetooth compatibility, ride and range estimates, trip plans and the effects of settings changes have not been verified on physical boards or real trips. Do not rely on the app to determine whether a board or battery is safe to ride or whether a trip is safe to take.
+
+To the extent permitted by applicable law, the authors and copyright holders are not liable for claims, damages or losses arising from use, modification or distribution of the software. These terms do not exclude any liability that the law does not allow them to exclude.

@@ -1,0 +1,41 @@
+.DS_Store
+__pycache__/
+
+# Xcode. Projects are generated: run `xcodegen generate` in ios/.
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+.build/
+*.xcarchive
+*.xcresult
+*.dSYM
+
+# Android
+.gradle/
+.kotlin/
+android/**/build/
+local.properties
+*.apk
+*.aab
+
+# Never commit signing material, secrets or recorded routes
+*.ipa
+*.mobileprovision
+*.provisionprofile
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.jks
+*.keystore
+*.xcconfig
+ExportOptions*.plist
+google-services.json
+GoogleService-Info.plist
+.env
+.env.*
+.dev.vars
+*.gpx
+*.fit

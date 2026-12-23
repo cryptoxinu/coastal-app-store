@@ -1,0 +1,40 @@
+# Quick checks on every push: nothing private in the tree, and the data and server tools still work.
+name: Checks
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  public-safety:
+    name: Public safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: No private data, signing files or picture metadata
+        run: python3 tools/ci/public_check.py
+      - name: No secrets in any commit
+        env: { VERSION: 8.30.1 }
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v$VERSION"
+          file="gitleaks_${VERSION}_linux_x64.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$base/$file"
+          curl -fsSL "$base/gitleaks_${VERSION}_checksums.txt" | grep " $file\$" | sha256sum -c -
+          tar xzf "$file" gitleaks
+          ./gitleaks git "$GITHUB_WORKSPACE" --config "$GITHUB_WORKSPACE/.gitleaks.toml" --redact --no-banner
+  tools:
+    name: Schedule tools and relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: python3 tools/timetable/test_compile.py
+      - run: python3 tools/plandata/test_build.py
+      - run: node --test server/relay/worker.test.mjs
