@@ -12,3 +12,7 @@ dependencies {
     testImplementation(libs.junit)
 }
 sourceSets.test { resources.srcDir("../../shared/vectors") }
+
+kotlin.compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+}
