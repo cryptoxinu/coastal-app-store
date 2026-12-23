@@ -17,7 +17,7 @@ final class FakePromises: TripPromising {
     private(set) var reroutes = 0
     /// Each reroute's skate leg and new way, nil for a walk.
     private(set) var ways: [(leg: Int, way: LegReroute)?] = []
-    func bind(ride: UUID, option: String, leg: Int, trip: UUID) {}
+    func bind(ride: UUID, option: String, leg: Int, trip: UUID, baseline: TripPromise.Baseline) {}
     func switched(trip: UUID) {}
     func closed(trip: UUID, arrived: Bool) { closed.append(arrived) }
     func rerouted(trip: UUID, skating: (leg: Int, way: LegReroute)?) {

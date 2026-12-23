@@ -9,6 +9,7 @@ import XCTest
 @MainActor @Observable
 final class FollowRides: TripRideControl {
     var connected = true
+    var rideAtBinding: Ride?
     var recording: (id: UUID, trip: UUID?)?
     var awaitingMileage = false
     var link: UUID? = UUID()

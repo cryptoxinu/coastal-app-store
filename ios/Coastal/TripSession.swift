@@ -29,7 +29,7 @@ protocol TripWorkoutStarting: AnyObject {
 @MainActor
 protocol TripPromising: AnyObject {
     /// A ride recording skate leg `leg` (counting skate legs from 0) of `option`.
-    func bind(ride: UUID, option: String, leg: Int, trip: UUID)
+    func bind(ride: UUID, option: String, leg: Int, trip: UUID, baseline: TripPromise.Baseline)
     /// The rider took another way: the promised one no longer describes the trip.
     func switched(trip: UUID)
     /// The trip closed. Only an arrived trip is compared.
@@ -288,7 +288,9 @@ final class TripSession {
         // Numbered from the trip's own start, so a resumed trip's packets follow the ones the Watch already has.
         sequence = tenths
         let trip = guide.id
-        guide.claimed = { [weak self] ride, option, leg in self?.promises?.bind(ride: ride, option: option, leg: leg, trip: trip) }
+        guide.claimed = { [weak self] ride, option, leg, baseline in
+            self?.promises?.bind(ride: ride, option: option, leg: leg, trip: trip, baseline: baseline)
+        }
         guide.foreground = foreground
         guide.begin()
         // A start can land before anything else runs. From here on the board session is followed by the model.

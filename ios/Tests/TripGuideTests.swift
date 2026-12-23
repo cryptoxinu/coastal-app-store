@@ -8,6 +8,7 @@ import XCTest
 private final class FakeRides: TripRideControl {
     enum Start { case atOnce, waits, fails }
     var connected = true
+    var rideAtBinding: Ride?
     var recording: (id: UUID, trip: UUID?)?
     var awaitingMileage = false
     var start = Start.atOnce
@@ -2214,7 +2215,7 @@ extension TripGuideTests {
         let rides = FakeRides()
         let trip = guide(rides: rides)
         var bound: [(ride: UUID, option: String, leg: Int)] = []
-        trip.claimed = { bound.append(($0, $1, $2)) }
+        trip.claimed = { ride, option, leg, _ in bound.append((ride, option, leg)) }
         trip.begin()
         trip.next()
         trip.next()
@@ -2231,7 +2232,7 @@ extension TripGuideTests {
         let other = mixed(id: "skate/L2")
         let trip = guide(rides: rides, alternatives: [other])
         var bound: [(ride: UUID, option: String, leg: Int)] = []
-        trip.claimed = { bound.append(($0, $1, $2)) }
+        trip.claimed = { ride, option, leg, _ in bound.append((ride, option, leg)) }
         trip.begin()
         trip.choose(other)
         XCTAssertEqual(bound.map(\.option), ["skate/L", "skate/L2"])
