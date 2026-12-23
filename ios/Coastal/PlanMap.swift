@@ -55,7 +55,8 @@ struct PlanMap: UIViewRepresentable {
     let option: TripOption?
     let origin: PlanPlace?
     let destination: PlanPlace?
-    /// Space covered by the panel.
+    /// Space covered by the place rows and the results panel.
+    let top: CGFloat
     let bottom: CGFloat
     /// Changes when the rider asks to see the whole route again.
     let recenter: Int
@@ -72,6 +73,7 @@ struct PlanMap: UIViewRepresentable {
         var hasStreets = false
         var paths: [TripPath] = []
         var places: [PlanPlace?] = []
+        var top: CGFloat = 0
         var bottom: CGFloat = 0
         var recenter = 0
         var area = MKMapRect.null
@@ -198,6 +200,8 @@ struct PlanMap: UIViewRepresentable {
                 }
             }
         }
+        let resized = top != state.top || bottom != state.bottom
+        state.top = top
         if bottom != state.bottom {
             state.bottom = bottom
             // Keeps Apple's logo and legal link above the panel.
@@ -206,7 +210,7 @@ struct PlanMap: UIViewRepresentable {
         // New train times alone shouldn't redraw or move the map.
         let paths = option?.paths ?? []
         guard paths != state.paths || [origin, destination] != state.places else {
-            if recenter != state.recenter { show(map, state) }
+            if resized || recenter != state.recenter { show(map, state) }
             return
         }
         state.paths = paths
@@ -244,7 +248,7 @@ struct PlanMap: UIViewRepresentable {
         }
         if let destination { pin(destination.name, destination.spot, .white, end: true) }
         let spots = [origin?.spot, destination?.spot].compactMap { $0 } + paths.flatMap(\.spots)
-        guard !spots.isEmpty else { return }
+        guard !spots.isEmpty else { state.area = .null; return }
         let area = spots.reduce(MKMapRect.null) { $0.union(MKMapRect(origin: MKMapPoint($1.coordinate), size: .init(width: 1, height: 1))) }
         let padded = area.insetBy(dx: min(0, area.width - 8000) / 2, dy: min(0, area.height - 8000) / 2)
         state.area = padded
@@ -254,7 +258,7 @@ struct PlanMap: UIViewRepresentable {
     private func show(_ map: MKMapView, _ state: Coordinator) {
         state.recenter = recenter
         guard !state.area.isNull else { return }
-        map.setVisibleMapRect(state.area, edgePadding: .init(top: 90, left: 44, bottom: 24, right: 60),
+        map.setVisibleMapRect(state.area, edgePadding: .init(top: top + 24, left: 44, bottom: 24, right: 72),
                               animated: !UIAccessibility.isReduceMotionEnabled)
     }
 }

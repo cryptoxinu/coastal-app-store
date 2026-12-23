@@ -62,7 +62,8 @@ struct PlanView: View {
         GeometryReader { space in
             ZStack(alignment: .bottom) {
                 PlanMap(region: model.search.region, streets: model.data?.streets, showStreets: showStreets, option: model.option,
-                        origin: model.origin, destination: model.destination, bottom: restingHeight(space.size.height),
+                        origin: model.origin, destination: model.destination,
+                        top: headerHeight, bottom: restingHeight(space.size.height),
                         recenter: recenter)
                     .ignoresSafeArea()
                 // Pinned to the screen, so nothing in the panel can widen the overlay and push the search field's
@@ -346,7 +347,11 @@ struct PlanView: View {
 
     // MARK: Panel
 
-    private func restingHeight(_ height: CGFloat) -> CGFloat { model.plan == nil ? 190 : min(height * 0.6, 470) }
+    private func restingHeight(_ height: CGFloat) -> CGFloat {
+        // Leave room for both map controls when the two place rows grow with Dynamic Type.
+        let available = max(0, height - headerHeight - 108)
+        return min(available, model.plan == nil ? 190 : min(height * 0.6, 470))
+    }
 
     private func panel(_ height: CGFloat, inset: CGFloat) -> some View {
         let high = max(0, height - headerHeight)
@@ -373,10 +378,13 @@ struct PlanView: View {
                     VStack(alignment: .leading, spacing: 18) { content }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).id("top")
                 }
-                .contentMargins(.bottom, max(24, 112 - inset), for: .scrollContent)
+                .contentMargins(.bottom, 16, for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .onChange(of: expanded) { _, open in if !open { withAnimation(motion) { scroll.scrollTo("top", anchor: .top) } } }
             }
+            // Scroll content otherwise extends through the safe area behind the floating tabs.
+            .clipped()
+            .padding(.bottom, max(0, 96 - inset))
         }
         .frame(height: model.plan == nil ? base : min(high, max(low * 0.8, base - drag)))
         .background {
