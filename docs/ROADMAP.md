@@ -16,7 +16,7 @@ A companion for Boosted boards: charge, speed, miles left, rides, and trips that
 | ✅ | Design system for both apps | [DESIGN.md](DESIGN.md) |
 | 🔨 | iPhone and Watch builds and tests on GitHub's free Macs | Unit, screen and trip tests all pass on `main` |
 | 🔨 | Android builds, tests and an installable APK on GitHub | Every push produces an APK |
-| 🔨 | New York schedules rebuilt and hosted daily on GitHub Pages | The app picks up a new schedule without an app update |
+| ✅ | New York schedules rebuilt and hosted daily on GitHub Pages | The app picks up a new schedule without an app update |
 | 🔨 | Shared test cases | Both apps give the same distance, range and mode for the same board |
 
 ## Phase 1: Boards, setups and looks
