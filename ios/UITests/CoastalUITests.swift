@@ -615,9 +615,10 @@ extension CoastalUITests {
         app.alerts.buttons["Cancel"].tap()
         XCTAssertEqual(lights.value as? String, "On")
         app.buttons["beamsSettings"].tap()
-        let power = app.switches["Beams"].firstMatch
-        XCTAssertTrue(power.waitForExistence(timeout: 20))
-        XCTAssertFalse(power.isEnabled)
+        // The power switch gives way to a dash once the simulated reading expires, and the tile behind has the same name.
+        let startup = app.switches["Lights at startup"].firstMatch
+        XCTAssertTrue(startup.waitForExistence(timeout: 20))
+        XCTAssertFalse(startup.isEnabled)
         XCTAssertTrue(app.buttons["Unlock"].exists)
     }
 
