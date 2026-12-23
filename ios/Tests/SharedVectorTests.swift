@@ -7,13 +7,27 @@ final class SharedVectorTests: XCTestCase {
             let code: UInt8
             let name: String
             let count: Int
-            let miles, eco: Double
+            let miles, eco, mph, sr, xr: Double
+            let topMPH: [Double]
         }
         struct Wheels: Decodable {
             let model, mm, teeth: Int
             let factor: Double
         }
-        let tolerance, ecoTolerance, mph: Double
+        struct Pack: Decodable {
+            let model, firmware: [UInt8]
+            let code: Int?
+        }
+        struct Advertisement: Decodable {
+            let name, kind: String
+            let services: Set<String>
+            let manufacturer: [UInt8]?
+            let pairing: Bool?
+            let version: String?
+        }
+        let packs: [Pack]
+        let advertisements: [Advertisement]
+        let tolerance, ecoTolerance: Double
         let speed, odometer, unknown: [UInt8]
         let modes: [String]
         let boards: [Board]
@@ -30,8 +44,11 @@ final class SharedVectorTests: XCTestCase {
             board.ingest(.model, [row.code])
             let model = try XCTUnwrap(board.model)
             XCTAssertEqual(model.name, row.name)
+            XCTAssertEqual(Array(model.topMPH.prefix(row.count)), row.topMPH)
+            XCTAssertEqual(model.ratedMiles(pack: 1), row.sr)
+            XCTAssertEqual(model.ratedMiles(pack: 2), row.xr)
             XCTAssertEqual(model.modeNames, Array(v.modes.prefix(row.count)))
-            XCTAssertEqual(try XCTUnwrap(board.stockMPH), v.mph, accuracy: v.tolerance)
+            XCTAssertEqual(try XCTUnwrap(board.stockMPH), row.mph, accuracy: v.tolerance)
             XCTAssertEqual(try XCTUnwrap(board.stockMiles), row.miles, accuracy: v.tolerance)
             let range = RangeModel(history: [], source: "", setup: Setup(model: model), modes: row.count, model: model)
             XCTAssertEqual(range.rates[1].miles, row.eco, accuracy: v.ecoTolerance)
@@ -41,6 +58,17 @@ final class SharedVectorTests: XCTestCase {
             XCTAssertNil(board.model)
             XCTAssertNil(board.stockMPH)
             XCTAssertNil(board.stockMiles)
+        }
+        for row in v.packs {
+            board.ingest(.packModel, row.model)
+            board.ingest(.packFirmware, row.firmware)
+            XCTAssertEqual(board.packCode, row.code)
+        }
+        for row in v.advertisements {
+            let ad = BoardAdvertisement(name: row.name, services: row.services, manufacturer: row.manufacturer ?? [])
+            XCTAssertEqual(ad != nil, row.kind == "board", row.name)
+            XCTAssertEqual(ad?.versionHint, row.version)
+            XCTAssertEqual(ad?.pairingHint, row.pairing)
         }
         for row in v.parts {
             let model = try XCTUnwrap(BoardModel(rawValue: row.model))
