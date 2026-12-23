@@ -45,7 +45,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | 🔨 | Open older iPhone files | The version 1 fixtures open and a damaged board or setup leaves the others intact |
 | 🔨 | Rides in their own file | Changing a setting never rewrites ride history |
 | 🔨 | Cleaner Board, Your board and Garage screens | Reviewed on the smallest phone and at the largest text |
-| 🔨 | Riders choose their Board cards, the order and an accent color | The default is today's screen. Charge, warnings, Start and Finish can't be hidden |
+| 🔨 | iPhone riders can hide and reorder nine Board details and choose from four accents | The default is today's screen. Charge, warnings, Start and Finish can't be hidden |
 | 🔨 | Warn about braking downhill on a full battery, on both apps | Shown at 95% and above, from one shared set of cases |
 | ⏳ | More finishes, chosen by riders | A finish is a picture and one entry, not new code |
 
@@ -95,7 +95,7 @@ A first connection to any untested board only reads. Riders can choose to share 
 
 - **Accounts and sync, for now.** Nothing here needs one. The iPhone app exports a file today, and importing it on a new phone is being built. Android doesn't back up its data yet.
 - **Firebase, analytics, ads and paid services.**
-- **A free-form dashboard editor.** Riders pick and order cards. A blank canvas would hide what matters.
+- **A blank canvas for Board.** Riders can arrange optional cards. Charge, connection, notices and ride controls have fixed places.
 - **Presets for popular wheels.** Riders know their parts. Sharing a setup by link can come later.
 
 ## Known limits

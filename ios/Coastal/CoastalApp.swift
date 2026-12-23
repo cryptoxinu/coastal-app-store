@@ -111,6 +111,7 @@ private struct CoastalRoot: View {
     let state: CoastalState
     let reset: () -> Void
     @State private var tab = 0
+    @AppStorage(DashboardLayout.key) private var dashboardData = Data()
     @State private var link: CoastalRoute?
     @State private var trial: BoardSession?
     private var session: BoardSession { state.session }
@@ -145,7 +146,7 @@ private struct CoastalRoot: View {
         updatingWatch(reviewSize)
             .environment(access)
             .disabled(access.erasing)
-            .preferredColorScheme(.dark).tint(.ember)
+            .preferredColorScheme(.dark).tint(DashboardLayout.read(dashboardData).accent.color)
             .background(Color.road.ignoresSafeArea())
             .sheet(isPresented: $access.reviewing) { NavigationStack { TermsView() }.environment(access) }
             .task { launched() }
@@ -190,7 +191,7 @@ private struct CoastalRoot: View {
         return TabView(selection: $tab) {
             NavigationStack {
                 if access.permits(.pairing) || shown.demo || shown.active != nil {
-                    Dashboard(session: shown, link: $link)
+                    Dashboard(session: shown, plan: plan, layoutData: $dashboardData, link: $link)
                 } else { LimitedBoard(demo: tryDemo) }
             }
                 .tabItem { Label("Board", systemImage: "gauge.with.dots.needle.50percent") }.tag(0)
@@ -202,7 +203,7 @@ private struct CoastalRoot: View {
                 .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
         }
         .preferredColorScheme(.dark)
-        .tint(.ember)
+        .tint(DashboardLayout.read(dashboardData).accent.color)
         .environment(trips)
         .fullScreenCover(isPresented: tripCover) {
             if let guide = trips.guide {
@@ -360,8 +361,8 @@ extension View {
     }
 
     func primaryAction() -> some View {
-        self.font(.headline).foregroundStyle(Color.onEmber).frame(maxWidth: .infinity, minHeight: 56)
-            .background(Color.ember, in: RoundedRectangle(cornerRadius: 18))
+        self.font(.headline).foregroundStyle(BoardAccent.foreground).frame(maxWidth: .infinity, minHeight: 56)
+            .background(.tint, in: RoundedRectangle(cornerRadius: 18))
     }
 
     func eyebrow() -> some View {

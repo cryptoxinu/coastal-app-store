@@ -85,6 +85,7 @@ struct RiderArchive: Encodable {
     let recentPlaces: [PlanPlace]
     let batteryNotes: [Balance]
     let metric: Bool
+    let dashboard: DashboardLayout
     let watch: WatchDashboard?
     let gpsSpeed: Bool
     let saveRoutes: Bool
@@ -121,7 +122,9 @@ struct RiderArchive: Encodable {
         let notes = prefs.balanceNotes.map { Balance(board: boardID($0.source), date: $0.date, millivolts: $0.millivolts) }
         let archive = RiderArchive(selectedBoard: boards.first { $0.id == prefs.selected }?.id, termsDecision: decision,
                                    boards: boards, setups: prefs.setups, rides: rides, trips: prefs.trips ?? [],
-                                   recentPlaces: recent, batteryNotes: notes, metric: prefs.metric, watch: prefs.watchDashboard,
+                                   recentPlaces: recent, batteryNotes: notes, metric: prefs.metric,
+                                   dashboard: .read(UserDefaults.standard.data(forKey: DashboardLayout.key) ?? Data()),
+                                   watch: prefs.watchDashboard,
                                    gpsSpeed: prefs.useGPS, saveRoutes: prefs.keepRoutes, reserveAlerts: prefs.reserveAlerts)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]

@@ -117,6 +117,7 @@ final class ReadyTests: XCTestCase {
         let data = try RiderArchive.data(prefs: prefs, recent: [PlanPlace(name: "Pier", spot: Spot(lat: 1, lon: 2))], routes: routes)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(json["version"] as? Int, 1)
+        XCTAssertEqual((json["dashboard"] as? [String: Any])?["version"] as? Int, 1)
         let recording = try XCTUnwrap((json["rides"] as? [[String: Any]])?.first)
         XCTAssertEqual(recording["id"] as? String, ride.id.uuidString)
         XCTAssertEqual(recording["board"] as? String, prefs.profile.id.uuidString)
@@ -157,17 +158,19 @@ final class ReadyTests: XCTestCase {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data([1]).write(to: file)
         }
-        for key in ["inProgress", "garageBackup-old", "paired", "plan.checks"] { defaults.set(true, forKey: key) }
+        for key in [DashboardLayout.key, "inProgress", "garageBackup-old", "paired", "plan.checks"] { defaults.set(true, forKey: key) }
         try store.erase(everything: false)
         for name in history { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
         for name in other { XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
         XCTAssertNil(defaults.object(forKey: "inProgress"))
         XCTAssertNil(defaults.object(forKey: "garageBackup-old"))
         XCTAssertTrue(defaults.bool(forKey: "paired"))
+        XCTAssertTrue(defaults.bool(forKey: DashboardLayout.key))
         try store.erase(everything: true)
         for name in other { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
         XCTAssertNil(defaults.object(forKey: "garageBackup-old"))
         XCTAssertNil(defaults.object(forKey: "paired"))
+        XCTAssertNil(defaults.object(forKey: DashboardLayout.key))
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "unrelated").path))
     }
 }
