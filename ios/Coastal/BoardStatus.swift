@@ -121,7 +121,7 @@ extension BoardSession {
 /// The one reason a control is locked, in a line the rider can act on.
 enum ControlLock: Equatable {
     case offline, riding, checking, unlock, changed, missing, charging, moving, unavailable
-    case modes(Int), firmware(String)
+    case modes(Int), firmware(String), untested(Field)
     /// The board reports a mode at or above its own mode count.
     case modeOutside(Int)
 
@@ -131,6 +131,7 @@ enum ControlLock: Equatable {
         case .riding: "Finish your ride first"
         case .checking: "Checking…"
         case .unlock: "Tap to unlock"
+        case .untested(let field): field == .mode ? "Not tested on this board yet. Use the remote." : "Not tested on this board yet."
         case .changed: "Board changed"
         case .missing: "Some readings are missing"
         case .charging: "Unplug the charger first"

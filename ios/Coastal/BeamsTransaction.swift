@@ -171,26 +171,32 @@ struct ControlRefusal: Equatable {
     }
 }
 
-/// A light change waiting for the one-time confirmation, tied to the link it was tapped on.
+/// A light change waiting for confirmation, tied to the link it was tapped on.
 struct LightChange: Identifiable {
     let id = UUID()
     let field: Field
     let value: Int
     let link: UUID
 
-    var title: String { field == .lights ? "Turn Beams \(value == 1 ? "on" : "off")?" : "Change lights?" }
+    var title: String {
+        switch field {
+        case .lights: "Turn Beams \(value == 1 ? "on" : "off")?"
+        case .brightness: "Set brightness to \(value)%?"
+        default: "Turn \(field.label.lowercased()) \(value == 1 ? "on" : "off")?"
+        }
+    }
     var action: String { field == .lights ? "Turn \(value == 1 ? "On" : "Off")" : "Change" }
 }
 
 extension BoardSession {
-    /// Sends the tap, or returns it when this board still needs its first confirmation.
+    /// Sends the tap, or returns it when this change needs confirmation.
     /// A tap that can't go ahead says why at once, before asking for any confirmation.
     func lightTap(_ field: Field, to value: Int) -> LightChange? {
         if let refusal = beamsRefusal(field, to: value, on: linkID) {
             showRefusal(refusal)
             return nil
         }
-        if lightsNeedConfirmation { return LightChange(field: field, value: value, link: linkID) }
+        if needsLightConfirmation(field) { return LightChange(field: field, value: value, link: linkID) }
         change(field, to: value, on: linkID)
         return nil
     }

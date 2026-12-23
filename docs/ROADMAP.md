@@ -70,7 +70,11 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 
 ## Phase 5: Controls
 
-Changing modes or lights stays off until that exact board and firmware has been tested on real hardware. Each one needs a confirmed board, fresh readings, a parked board that isn't charging and a rider who asked. 🔒
+The iPhone list of physically tested controls is empty. Ride mode and lights are read-only on real boards. Each entry needs a named physical test of the exact reported model, ESC firmware and field, then independent review. The labelled demo still works. 🔒
+
+Every change also needs a matching identity on a later link, fresh readings, a parked board that isn't charging and a rider's request. Confirm every mode, startup, brightness and pattern change. The Beams power switch remembers its first confirmation per board.
+
+For a local physical test only, add `COASTAL_BOARD_TEST` to the iPhone app's Debug compilation conditions in Xcode and verify “Test build” on screen. All other checks still apply.
 
 A first connection to any untested board only reads. Riders can choose to share a report of what the board answered, with serial numbers removed, so support grows from evidence.
 

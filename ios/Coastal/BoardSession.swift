@@ -154,6 +154,7 @@ final class BoardSession: NSObject {
     var pending: Field? { command?.field }
     /// Counts settings the board confirmed, for a success haptic.
     private(set) var confirmations = 0
+    // Earlier builds counted any Beams change. Only a confirmed power tap qualifies now.
     private var confirmedLights: Set<String> = []
     private(set) var active: Ride? {
         didSet { syncClock() }
@@ -291,7 +292,7 @@ final class BoardSession: NSObject {
             autoConnectOff = defaults.string(forKey: "autoConnectOff") == saved
             if defaults.string(forKey: "pairingLost") == saved { hold = .pairing }
         }
-        confirmedLights = Set(defaults.stringArray(forKey: "confirmedLights") ?? [])
+        confirmedLights = Set(defaults.stringArray(forKey: "confirmedBeamsPower") ?? [])
         lastReading = defaults.data(forKey: "lastReading")
             .flatMap { try? JSONDecoder().decode(LastReading.self, from: $0) }
             .flatMap { $0.board == savedID && (0...100).contains($0.battery) ? $0 : nil }
@@ -807,12 +808,32 @@ final class BoardSession: NSObject {
     }
     var recordMatches: Bool { demo || trust != .inspection }
 
+    #if targetEnvironment(simulator)
+    /// Only the simulator can supply fixtures. A device always uses the reviewed list.
+    var simulatedControlTests: [BoardControlTest]?
+    #endif
+
+    private func tested(_ field: Field) -> Bool {
+        guard Field.settable.contains(field), discovered.contains(field),
+              board.model != nil, board.knownBeamsFirmware else { return false }
+        #if DEBUG && COASTAL_BOARD_TEST
+        return true
+        #else
+        #if targetEnvironment(simulator)
+        let tests = simulatedControlTests ?? BoardControlTest.reviewed
+        #else
+        let tests = BoardControlTest.reviewed
+        #endif
+        return tests.contains { $0.covers(board, field: field) }
+        #endif
+    }
+
     var writable: Set<Field> {
         guard demo || trust.settingsAllowed else { return [] }
         if demo { return discovered.filter(\.beams) }
         // A Beams setting may offer only a write without response. Its read-back is then the proof.
         return Set(access.filter { field, flags in
-            flags.readable && (field.beams || field == .mode) && (flags.acknowledgedWrite || field.beams && flags.unacknowledgedWrite)
+            tested(field) && flags.readable && (field.beams || field == .mode) && (flags.acknowledgedWrite || field.beams && flags.unacknowledgedWrite)
         }.keys)
     }
 
@@ -874,11 +895,12 @@ final class BoardSession: NSObject {
 
     private func forgetLightConfirmation(_ key: String) {
         guard confirmedLights.remove(key) != nil else { return }
-        defaults.set(Array(confirmedLights), forKey: "confirmedLights")
+        defaults.set(Array(confirmedLights), forKey: "confirmedBeamsPower")
     }
 
     var canUnlock: Bool {
-        trust == .recorded && active == nil && pending == nil && !awaitingMileage && !inactive && !background
+        trust == .recorded && active == nil && pending == nil && !awaitingMileage && !inactive && !background &&
+            Field.settable.contains { tested($0) }
     }
 
     /// Once per board: end the link that saved the record and come back on one that can be checked against it.
@@ -1952,6 +1974,8 @@ final class BoardSession: NSObject {
         if board.values[.firmware] != nil, !board.knownBeamsFirmware { return .firmware(board.display(.firmware)) }
         if inactive || background { return .checking }
         if missingReading != nil { return .missing }
+        if field.beams && board.isCharging == true { return .charging }
+        if board.values[.firmware] != nil && !tested(field) { return .untested(field) }
         switch trust {
         case .inspection: return .checking
         case .recorded: return .unlock
@@ -1986,8 +2010,12 @@ final class BoardSession: NSObject {
         return controlsAllowed(at: time) && lightChecksAvailable && board.canUseBeams(at: time) && board.permits(.lights, [0])
     }
 
-    /// The first change on each board needs one confirmation from the rider.
+    /// Only the power switch can remember a previous confirmation.
     var lightsNeedConfirmation: Bool { !demo && !(recordKey.map(confirmedLights.contains) ?? false) }
+
+    func needsLightConfirmation(_ field: Field) -> Bool {
+        !demo && (field != .lights || lightsNeedConfirmation)
+    }
 
     /// One tap, one change. `link` is the link the rider was looking at.
     func change(_ field: Field, to value: Int, on link: UUID, confirmed: Bool = false) {
@@ -1995,7 +2023,7 @@ final class BoardSession: NSObject {
         guard board.byte(field) != value, let byte = UInt8(exactly: value) else { return }
         notice = nil
         if demo { board.ingest(field, [byte]); confirmations += 1; return }
-        guard confirmed || !lightsNeedConfirmation else { return }
+        guard tested(field), confirmed || !needsLightConfirmation(field) else { return }
         let now = clock()
         guard let transaction = BeamsTransaction(field, target: byte, board: board, baseline: baseline, at: now) else {
             showRefusal(ControlRefusal(field, notice: "No change sent. Try again.", detail: "transaction refused"))
@@ -2015,7 +2043,7 @@ final class BoardSession: NSObject {
         if pending != nil { return refuse("Another change is still running.", "command pending") }
         let now = clock()
         if let lock = controlLock(for: field, at: now), ![.checking, .charging, .moving, .unavailable].contains(lock) {
-            return refuse(lock.text + ".", "locked: \(lock)")
+            return refuse(lock.text.hasSuffix(".") ? lock.text : lock.text + ".", "locked: \(lock)")
         }
         if demo {
             return board.permits(field, [target]) ? nil : refuse(BeamsBlocker.unsupportedValue(field).notice, "target \(value)")
@@ -2074,7 +2102,7 @@ final class BoardSession: NSObject {
             return
         }
         let now = clock()
-        guard controlsAllowed(at: now), radioReady, let request = ModeRequest(board, target: target, baseline: baseline, at: now) else {
+        guard tested(.mode), controlsAllowed(at: now), radioReady, let request = ModeRequest(board, target: target, baseline: baseline, at: now) else {
             notice = "No change sent. Check the mode and try again."
             return
         }
@@ -2177,10 +2205,10 @@ final class BoardSession: NSObject {
             if type == .withoutResponse, let deadline = command?.deadline {
                 command?.deadline = max(deadline, sentAt + BeamsTransaction.readBackWindow)
             }
-            if let recordKey, confirmedLights.insert(recordKey).inserted {
-                defaults.set(Array(confirmedLights), forKey: "confirmedLights")
+            guard send(byte, to: field, c, device, type: type) else { return }
+            if field == .lights, let recordKey, confirmedLights.insert(recordKey).inserted {
+                defaults.set(Array(confirmedLights), forKey: "confirmedBeamsPower")
             }
-            send(byte, to: field, c, device, type: type)
             if type == .withoutResponse {
                 // No callback follows a write without response. Only the read-back can confirm it.
                 transaction.acknowledge()
@@ -2209,7 +2237,7 @@ final class BoardSession: NSObject {
                 return
             }
             command?.sent = true
-            send(target, to: .mode, c, device, type: .withResponse)
+            _ = send(target, to: .mode, c, device, type: .withResponse)
         case .confirmed: commandConfirmed()
         }
     }
@@ -2224,12 +2252,18 @@ final class BoardSession: NSObject {
 
     /// The only place Coastal writes to a board. Everything outside the allowlist stays read-only.
     private func send(_ byte: UInt8, to field: Field, _ c: CBCharacteristic, _ device: CBPeripheral,
-                      type: CBCharacteristicWriteType) {
+                      type: CBCharacteristicWriteType) -> Bool {
         guard Field.settable.contains(field), c.uuid.uuidString == field.uuid, type == .withResponse || field.beams else {
             assertionFailure("Blocked a write to \(field.label)")
-            return
+            return false
+        }
+        guard tested(field) else {
+            command = nil
+            notice = ControlLock.untested(field).text
+            return false
         }
         device.writeValue(Data([byte]), for: c, type: type)
+        return true
     }
 
     private func commandConfirmed() {

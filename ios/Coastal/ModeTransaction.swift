@@ -29,7 +29,7 @@ extension Snapshot {
             return "Waiting for the board…"
         }
         guard count >= 3 else { return "Only \(count) modes found. Controls are off." }
-        guard [3, 4, 6].contains(model) else { return "Modes can’t be changed on this board." }
+        guard [3, 4, 6].contains(model) else { return "Not tested on this board yet. Use the remote." }
         guard knownBeamsFirmware else { return "Not supported on this board’s firmware." }
         if let count = modeOutsideCount { return ControlLock.modeOutside(count).text + "." }
         guard selection != nil, fresh(.mode, at: time, seconds: 12),

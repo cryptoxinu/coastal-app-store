@@ -559,9 +559,28 @@ extension CoastalUITests {
 
 extension CoastalUITests {
     @MainActor
-    func testFirstLinkOffersOneUnlockAndChangesNothing() {
+    func testUnlistedBoardShowsReadingsAndNoUnlock() {
         let app = XCUIApplication()
         app.launchArguments = ["-read-only-board"]
+        app.launch()
+        let tile = app.descendants(matching: .any)["beamsToggle"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 60))
+        XCTAssertEqual(tile.value as? String, "On")
+        tile.tap()
+        XCTAssertTrue(app.navigationBars["Beams"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Not tested on this board yet."].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Unlock"].exists)
+        XCTAssertFalse(app.sliders["Brightness"].exists)
+        app.buttons["Done"].tap()
+        app.buttons["rideMode"].tap()
+        XCTAssertTrue(app.staticTexts["Not tested on this board yet. Use the remote."].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Unlock"].exists)
+    }
+
+    @MainActor
+    func testFirstLinkOffersOneUnlockAndChangesNothing() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-read-only-board", "-listed-fixture"]
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
         XCTAssertTrue(lights.waitForExistence(timeout: 60))
@@ -582,7 +601,7 @@ extension CoastalUITests {
     @MainActor
     func testFirstLinkKeepsModesLocked() {
         let app = XCUIApplication()
-        app.launchArguments = ["-read-only-board"]
+        app.launchArguments = ["-read-only-board", "-listed-fixture"]
         app.launch()
         let modes = app.buttons["rideMode"]
         XCTAssertTrue(modes.waitForExistence(timeout: 60))
@@ -595,7 +614,7 @@ extension CoastalUITests {
     @MainActor
     func testChangedBoardIsReviewedOnceAndStaysLocked() {
         let app = XCUIApplication()
-        app.launchArguments = ["-changed-board"]
+        app.launchArguments = ["-changed-board", "-listed-fixture"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Board changed"].firstMatch.waitForExistence(timeout: 60))
         app.buttons["Review"].tap()

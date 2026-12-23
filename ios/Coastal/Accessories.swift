@@ -8,8 +8,9 @@ extension View {
         ), presenting: change.wrappedValue) { item in
             Button(item.action) { session.change(item.field, to: item.value, on: item.link, confirmed: true) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Coastal hasn’t changed lights on this board before. Check them before riding.")
+        } message: { item in
+            Text(item.field == .lights ? "Confirm this switch once. Check your lights before riding." :
+                    "Check your lights before riding.")
         }
         .clearsWithLink(change, session: session)
     }
@@ -55,6 +56,9 @@ struct BeamsView: View {
         TimelineView(.periodic(from: .now, by: 1)) { clock in
             let lock = session.controlLock(for: .lights, at: max(clock.date, Date.now))
             Form {
+                #if DEBUG && COASTAL_BOARD_TEST
+                Text("Test build").foregroundStyle(Color.caution)
+                #endif
                 if !session.connected && !session.unlocking {
                     ContentUnavailableView("Beams unavailable", systemImage: "headlight.low.beam",
                                            description: Text("Connect your board to use Beams."))
@@ -82,11 +86,17 @@ struct BeamsView: View {
     @ViewBuilder private func controls(_ lock: ControlLock?, at now: Date) -> some View {
         Section {
             toggle(.lights, at: now)
-            if session.discovered.contains(.brightness) { brightness(at: now) }
+            if session.discovered.contains(.brightness) {
+                if lock == .untested(.lights) || session.controlLock(for: .brightness, at: now) == .untested(.brightness) {
+                    LabeledContent("Brightness", value: board.display(.brightness))
+                    if lock != .untested(.lights) { Text(ControlLock.untested(.brightness).text).font(.caption) }
+                } else { brightness(at: now) }
+            }
             toggle(.startup, at: now)
             toggle(.pattern, at: now)
         } footer: {
             if session.pending != nil { Text("Updating…") }
+            else if lock == .untested(.lights) || lock == .charging { Text(lock?.text ?? "") }
             else if let notice = session.notice { Text(notice) }
             else if let lock, lock != .unlock { Text(lock.text) }
             else { Text("Check your lights before riding.") }
@@ -143,7 +153,12 @@ struct BeamsView: View {
 
     @ViewBuilder private func toggle(_ field: Field, at now: Date) -> some View {
         if session.discovered.contains(field) {
-            if board.byte(field) == nil {
+            if field != .lights, session.controlLock(for: field, at: now) == .untested(field) {
+                LabeledContent(field.label, value: board.display(field))
+                if session.controlLock(for: .lights, at: now) != .untested(.lights) {
+                    Text(ControlLock.untested(field).text).font(.caption)
+                }
+            } else if board.byte(field) == nil {
                 // Unknown is not off. Coastal reads it when this sheet opens.
                 LabeledContent(field.label, value: "—")
                     .accessibilityValue("Unknown")

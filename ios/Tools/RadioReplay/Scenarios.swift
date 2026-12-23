@@ -12,11 +12,12 @@ import Foundation
 
     private let folder: URL
 
-    init(routes: URL? = nil) {
+    init(routes: URL? = nil, listed: Bool = true) {
         defaults = UserDefaults(suiteName: key)!
         folder = FileManager.default.temporaryDirectory.appending(path: "coast-replay-" + key)
         let store = RouteStore(directory: routes ?? folder.appending(path: "Routes"), thumbnails: folder.appending(path: "Thumbs"))
         session = BoardSession(defaults: defaults, routes: RouteRecorder(store: store))
+        if listed { session.simulatedControlTests = Self.fixture }
         UIApplication.shared.applicationState = .active
         // The session asks for the manager when it first needs the radio.
         session.clock = { .distantPast }
@@ -30,6 +31,10 @@ import Foundation
         advertise(peer)
         session.pair(peer.identifier)
         precondition(!central.isScanning && peer.state == .connecting)
+    }
+
+    static let fixture = Field.settable.map {
+        BoardControlTest(model: .miniX, firmware: "2.7.2", field: $0, evidence: "Radio replay fixture")
     }
 
     var connects: Int { central.attempts.count }
@@ -213,10 +218,10 @@ extension BoardSession {
     static func att(_ code: CBATTError.Code) -> NSError { NSError(domain: CBATTErrorDomain, code: code.rawValue) }
 
     /// Every scenario must end without a single write, unless it taps a control itself.
-    static func run(_ name: String, writes expected: Int = 0, routes: URL? = nil, _ body: (Scenario) -> Void) {
+    static func run(_ name: String, writes expected: Int = 0, routes: URL? = nil, listed: Bool = true, _ body: (Scenario) -> Void) {
         if let only, !name.contains(only) { return }
         FileHandle.standardError.write(Data("RUN  \(name)\n".utf8))
-        let r = Scenario(routes: routes)
+        let r = Scenario(routes: routes, listed: listed)
         defer { r.finish() }
         body(r)
         precondition(r.peer.writes.count == expected, "\(r.peer.writes.count) writes")
@@ -278,6 +283,7 @@ extension BoardSession {
             r.firstLink()
             r.rest()
             let again = BoardSession(defaults: r.defaults)
+            again.simulatedControlTests = Scenario.fixture
             again.clock = { [unowned r] in r.now }
             again.becameActive()
             let central = CBCentralManager.current!
@@ -311,7 +317,14 @@ extension BoardSession {
         }
         run("unsupported firmware names its version") { r in
             r.set(.firmware, Array("v2.3.3".utf8))
-            r.verified()
+            r.firstLink()
+            precondition(!r.s.canUnlock)
+            r.s.disconnect()
+            r.closed()
+            r.s.connect()
+            r.discover()
+            r.respond()
+            precondition(r.s.trust == .verified && r.peer.writes.isEmpty)
             r.advance(5)
             precondition(r.s.controlLock(for: .lights, at: r.now) == .firmware("v2.3.3"))
             r.s.change(.lights, to: 0, on: r.s.linkID, confirmed: true)
@@ -1421,6 +1434,77 @@ extension BoardSession {
     // MARK: Controls
 
     static func controls() {
+        for model in BoardModel.allCases {
+            for version in ["2.7.0", "2.7.1", "2.7.2"] {
+                run("shipping controls never write on \(model) \(version)", listed: false) { r in
+                    r.set(.model, [UInt8(model.rawValue)])
+                    r.set(.firmware, Array(version.utf8))
+                    r.firstLink()
+                    let old = r.s.linkID
+                    @MainActor func attempt(_ link: UUID) {
+                        r.s.lightingScreen = true
+                        r.respond()
+                        for field in Field.settable {
+                            if field == .mode {
+                                r.s.selectMode(0, on: link, from: 2, count: 3, confirmed: true)
+                            } else {
+                                let target = field == .brightness ? 50 : (field == .startup ? 1 : 0)
+                                r.s.change(field, to: target, on: link, confirmed: true)
+                            }
+                            r.respond()
+                            precondition(r.peer.writes.isEmpty && r.s.pending == nil)
+                        }
+                    }
+                    precondition(!r.s.canUnlock)
+                    attempt(old)
+                    r.s.disconnect()
+                    r.closed()
+                    r.s.connect()
+                    r.discover()
+                    r.advance(5)
+                    precondition(r.s.trust == .verified && r.s.writable.isEmpty)
+                    attempt(old)
+                    attempt(r.s.linkID)
+                    r.s.disconnect()
+                    r.closed()
+                    r.set(.modeCount, [5])
+                    r.s.connect()
+                    r.discover()
+                    r.advance(5)
+                    precondition(r.s.boardChanged)
+                    attempt(r.s.linkID)
+                }
+            }
+        }
+        run("each brightness, startup and pattern change asks again", writes: 1) { r in
+            r.parked()
+            r.s.lightingScreen = true
+            r.respond()
+            lights(r, to: 0, confirmed: true)
+            r.advance(4)
+            for (field, target) in [(Field.brightness, 50), (.startup, 1), (.pattern, 0)] {
+                precondition(r.s.lightTap(field, to: target)?.field == field)
+                r.s.change(field, to: target, on: r.s.linkID)
+                precondition(r.s.pending == nil && r.peer.writes.count == 1)
+            }
+        }
+        run("a listed switch cannot enable the other four fields") { r in
+            r.s.simulatedControlTests = Scenario.fixture.filter { $0.field == .lights }
+            r.verified()
+            r.advance(5)
+            precondition(r.s.writable == [.lights] && r.s.canChangeLights(at: r.now))
+            for field in Field.settable where field != .lights {
+                precondition(r.s.controlLock(for: field, at: r.now) == .untested(field))
+            }
+        }
+        run("removing the listed field during a tap blocks the final send") { r in
+            r.parked()
+            r.s.change(.lights, to: 0, on: r.s.linkID, confirmed: true)
+            precondition(r.s.pending == .lights)
+            r.s.simulatedControlTests = []
+            r.respond()
+            precondition(r.s.pending == nil && r.peer.writes.isEmpty)
+        }
         run("the first Beams tap needs confirmation, later taps don't", writes: 2) { r in
             r.parked()
             precondition(r.s.lightsNeedConfirmation)
@@ -1448,6 +1532,8 @@ extension BoardSession {
             lights(r, to: 1, confirmed: true)
             r.advance(4)
             r.s.change(.brightness, to: 50, on: r.s.linkID)
+            precondition(r.s.pending == nil && r.s.lightTap(.brightness, to: 50) != nil)
+            r.s.change(.brightness, to: 50, on: r.s.linkID, confirmed: true)
             finishWrite(r, .brightness, [50])
             precondition(r.s.board.byte(.brightness) == 50)
         }

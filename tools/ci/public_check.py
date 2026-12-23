@@ -43,6 +43,10 @@ def stripped(data):
 
 
 def problems(name, data):
+    if (name.endswith(('project.yml', 'project.yaml', '.xcconfig')) or name.startswith('.github/workflows/')) and (
+        b'COASTAL_BOARD_TEST' in data
+    ):
+        yield 'the physical board test build flag must stay local'
     if BANNED_FILE.search(name):
         yield 'signing material, a secret or a recorded route'
     if data.startswith(PNG):
