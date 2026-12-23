@@ -269,7 +269,10 @@ final class PassiveCalibrationTests: XCTestCase {
     }
 
     func testBuildingFromFiveHundredSamplesIsFast() throws {
-        let rides = try (0..<350).map { try ride(range: 6 + Double($0 % 5) * 0.2, spent: 20 + $0 % 15, mode: [2, 3, 4][$0 % 3], daysAgo: Double($0) / 2) }
+        let rides: [Ride] = try (0..<350).map { (index: Int) throws -> Ride in
+            let range = 6 + Double(index % 5) * 0.2, mode = 2 + index % 3
+            return try ride(range: range, spent: 20 + index % 15, mode: mode, daysAgo: Double(index) / 2)
+        }
         let trips = (0..<150).map { trip(range: 6.5, spent: 15 + $0 % 10, mode: 2, daysAgo: Double($0) / 2 + 0.25, hidden: Double($0 % 4)) }
         XCTAssertEqual(RangeModel.samples(rides, trips: trips).count, 500)
         _ = model(rides: rides, trips: trips)

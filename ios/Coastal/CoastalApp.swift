@@ -93,98 +93,44 @@ struct CoastalApp: App {
 
     var body: some Scene {
         WindowGroup {
-            TabView(selection: $tab) {
-                NavigationStack { Dashboard(session: session, link: $link) }
-                    .tabItem { Label("Board", systemImage: "gauge.with.dots.needle.50percent") }.tag(0)
-                NavigationStack { RideList(session: session) }
-                    .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
-                NavigationStack { PlanView(session: session, model: plan) }
-                    .tabItem { Label("Plan", systemImage: "map") }.tag(3)
-                NavigationStack { Garage(session: session) { tab = 0 } }
-                    .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
+            updatingWatch(tabs)
+                .task { launched() }
+                .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
+                .onOpenURL(perform: open)
+                .sessionAlerts(session)
+        }
+    }
+
+    // The screen is built in pieces because older Xcode versions give up on one long chain.
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            NavigationStack { Dashboard(session: session, link: $link) }
+                .tabItem { Label("Board", systemImage: "gauge.with.dots.needle.50percent") }.tag(0)
+            NavigationStack { RideList(session: session) }
+                .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
+            NavigationStack { PlanView(session: session, model: plan) }
+                .tabItem { Label("Plan", systemImage: "map") }.tag(3)
+            NavigationStack { Garage(session: session) { tab = 0 } }
+                .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
+        }
+        .preferredColorScheme(.dark)
+        .tint(.ember)
+        .environment(trips)
+        .fullScreenCover(isPresented: tripCover) {
+            if let guide = trips.guide {
+                TripGuideView(guide: guide, session: session) { trips.close() }.environment(trips)
             }
-            .preferredColorScheme(.dark)
-            .tint(.ember)
-            .environment(trips)
-            .fullScreenCover(isPresented: tripCover) {
-                if let guide = trips.guide {
-                    TripGuideView(guide: guide, session: session) { trips.close() }.environment(trips)
-                }
-            }
-            .alert(trips.resumable.map { "Resume your trip to \($0.destination)?" } ?? "",
-                   isPresented: Binding(get: { trips.resumable != nil && trips.guide == nil }, set: { _ in })) {
-                Button("Resume") { trips.resume(control: session, source: TripPlanner.forLaunch.live) }
-                Button("End trip", role: .destructive) { trips.dropResumable() }
-            }
-            .task {
-                publishWatch()
-                trips.loadResumable()
-                promises.start()
-                #if DEBUG
-                let args = ProcessInfo.processInfo.arguments
-                #if targetEnvironment(simulator)
-                if args.contains("-read-only-board"), session.state == .offline {
-                    var board = Snapshot.demo
-                    board.ingest(.modeCount, [5])
-                    session.simulateConnection(board: board, id: UUID())
-                }
-                if args.contains("-changed-board"), session.state == .offline {
-                    let id = UUID()
-                    session.prefs.controllerRecords[id.uuidString] = ControllerRecord(.demo)
-                    var board = Snapshot.demo
-                    board.ingest(.modeCount, [5])
-                    session.simulateConnection(board: board, id: id)
-                }
-                if args.contains("-charging-board"), session.state == .offline {
-                    let id = UUID()
-                    session.prefs.controllerRecords[id.uuidString] = ControllerRecord(.demo)
-                    var board = Snapshot.demo
-                    board.ingest(.charging, [1])
-                    session.simulateConnection(board: board, id: id)
-                }
-                if args.contains("-lost-pairing") { session.simulateSavedBoard(UUID(), lostPairing: true) }
-                if args.contains("-remembered-board") { session.simulateLooking() }
-                if args.contains("-expired-board") { session.simulateFoundBoard() }
-                #endif
-                // `-demo-model 5` previews a Mini S, and so on for each model code.
-                if let flag = args.firstIndex(of: "-demo-model"), args.indices.contains(flag + 1),
-                   let model = Int(args[flag + 1]).flatMap(BoardModel.init(rawValue:)) {
-                    session.preview(model: model)
-                } else if args.contains("-demo") { session.preview() }
-                if session.demo, args.contains("-long-board-name") {
-                    session.prefs.profile.name = "The early morning waterfront run"
-                }
-                if args.contains("-garage") { tab = 2 }
-                if args.contains("-rides") { tab = 1 }
-                if args.contains("-plan") { tab = 3 }
-                if args.contains("-trip-sample") { TripSample.start(trips, control: session) }
-                #endif
-            }
-            .onChange(of: scene, initial: true) { _, phase in
-                switch phase {
-                case .active:
-                    session.becameActive()
-                    trips.becameActive()
-                    Task {
-                        #if DEBUG
-                        // Shows the warning without waiting for a schedule to get old.
-                        if ProcessInfo.processInfo.arguments.contains("-schedule-late") {
-                            await ScheduleStatus.shared.check(now: ScheduleWarning.day("20261230")!)
-                            return
-                        }
-                        #endif
-                        await ScheduleStatus.shared.check()
-                    }
-                    watch.start()
-                    session.receiveHeartRate(nil)
-                case .background:
-                    session.enteredBackground()
-                    trips.resignedActive()
-                default:
-                    session.resignedActive()
-                    trips.resignedActive()
-                }
-            }
+        }
+        .alert(trips.resumable.map { "Resume your trip to \($0.destination)?" } ?? "",
+               isPresented: Binding(get: { trips.resumable != nil && trips.guide == nil }, set: { _ in })) {
+            Button("Resume") { trips.resume(control: session, source: TripPlanner.forLaunch.live) }
+            Button("End trip", role: .destructive) { trips.dropResumable() }
+        }
+    }
+
+    /// Sends the Watch and widgets a new packet whenever something they show changes.
+    private func updatingWatch(_ content: some View) -> some View {
+        content
             .onChange(of: session.prefs.useGPS) { publishWatch() }
             .onChange(of: session.state) { publishWatch() }
             .onChange(of: session.needsClock) { publishWatch() }
@@ -205,15 +151,85 @@ struct CoastalApp: App {
                 if !shown { session.forgetHeartRate() }
             }
             .onChange(of: session.prefs.boardName) { publishWatch() }
-            .onOpenURL { url in
-                guard let route = CoastalRoute(url) else { return }
-                // The trip activity opens the trip, which shows over any tab.
-                guard route != .trip else { return }
-                link = route
-                tab = route == .rides ? 1 : 0
-            }
-            .sessionAlerts(session)
+    }
+
+    private func launched() {
+        publishWatch()
+        trips.loadResumable()
+        promises.start()
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        #if targetEnvironment(simulator)
+        if args.contains("-read-only-board"), session.state == .offline {
+            var board = Snapshot.demo
+            board.ingest(.modeCount, [5])
+            session.simulateConnection(board: board, id: UUID())
         }
+        if args.contains("-changed-board"), session.state == .offline {
+            let id = UUID()
+            session.prefs.controllerRecords[id.uuidString] = ControllerRecord(.demo)
+            var board = Snapshot.demo
+            board.ingest(.modeCount, [5])
+            session.simulateConnection(board: board, id: id)
+        }
+        if args.contains("-charging-board"), session.state == .offline {
+            let id = UUID()
+            session.prefs.controllerRecords[id.uuidString] = ControllerRecord(.demo)
+            var board = Snapshot.demo
+            board.ingest(.charging, [1])
+            session.simulateConnection(board: board, id: id)
+        }
+        if args.contains("-lost-pairing") { session.simulateSavedBoard(UUID(), lostPairing: true) }
+        if args.contains("-remembered-board") { session.simulateLooking() }
+        if args.contains("-expired-board") { session.simulateFoundBoard() }
+        #endif
+        // `-demo-model 5` previews a Mini S, and so on for each model code.
+        if let flag = args.firstIndex(of: "-demo-model"), args.indices.contains(flag + 1),
+           let model = Int(args[flag + 1]).flatMap(BoardModel.init(rawValue:)) {
+            session.preview(model: model)
+        } else if args.contains("-demo") { session.preview() }
+        if session.demo, args.contains("-long-board-name") {
+            session.prefs.profile.name = "The early morning waterfront run"
+        }
+        if args.contains("-garage") { tab = 2 }
+        if args.contains("-rides") { tab = 1 }
+        if args.contains("-plan") { tab = 3 }
+        if args.contains("-trip-sample") { TripSample.start(trips, control: session) }
+        #endif
+    }
+
+    private func sceneChanged(_ phase: ScenePhase) {
+        switch phase {
+        case .active:
+            session.becameActive()
+            trips.becameActive()
+            Task {
+                #if DEBUG
+                // Shows the warning without waiting for a schedule to get old.
+                if ProcessInfo.processInfo.arguments.contains("-schedule-late") {
+                    await ScheduleStatus.shared.check(now: ScheduleWarning.day("20261230")!)
+                    return
+                }
+                #endif
+                await ScheduleStatus.shared.check()
+            }
+            watch.start()
+            session.receiveHeartRate(nil)
+        case .background:
+            session.enteredBackground()
+            trips.resignedActive()
+        default:
+            session.resignedActive()
+            trips.resignedActive()
+        }
+    }
+
+    private func open(_ url: URL) {
+        guard let route = CoastalRoute(url) else { return }
+        // The trip activity opens the trip, which shows over any tab.
+        guard route != .trip else { return }
+        link = route
+        tab = route == .rides ? 1 : 0
     }
 }
 
