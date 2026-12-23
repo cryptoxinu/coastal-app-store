@@ -312,7 +312,8 @@ struct OptionCard: View {
                     .accessibilityLabel(arrival.spoken + (mode.map { ", \($0.name)" } ?? ""))
             }
             if let comparison { Text(comparison).font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
-            if let routeNote = option.routeNote?.components(separatedBy: " · ").last {
+            // A skate route's measured traffic is already in the traffic line.
+            if option.kind != .skate, let routeNote = option.routeNote {
                 Label(routeNote, systemImage: "arrow.triangle.branch").font(.footnote).foregroundStyle(Color.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -324,7 +325,7 @@ struct OptionCard: View {
                     Text("Pavement unknown").font(.footnote).foregroundStyle(Color.quiet)
                 }
             }
-            if let note {
+            if let note, option.traffic?.localizedCaseInsensitiveContains(note) != true {
                 Text(note).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet).lineLimit(2)
             }
             if selected, option.kind == .transit { steps.transition(.opacity) }

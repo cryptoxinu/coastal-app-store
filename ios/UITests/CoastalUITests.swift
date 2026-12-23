@@ -962,7 +962,7 @@ extension CoastalUITests {
             XCTAssertFalse(card.label.contains("quicker") && card.label.contains("slower"), card.label)
         }
         XCTAssertTrue(other.label.contains("Traffic"), other.label)
-        XCTAssertTrue(labelled(app, "protected lanes most of the way").exists, "The calmer route says what it gains")
+        XCTAssertTrue(labelled(app, "Traffic: mostly protected lanes").exists, "The route names the measured protection")
         // A route ruled out by the battery opens Maps instead, so it can't start a ride, and says why.
         for id in ["skate", "skate/alternate"] {
             let quick = app.buttons["quick-" + id]
