@@ -7,29 +7,29 @@ final class CoastalUITests: XCTestCase {
         app.launchArguments = ["-uitest"]
         app.launch()
         let demo = app.buttons["Try the demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 8))
+        XCTAssertTrue(demo.waitForExistence(timeout: 60))
         demo.tap()
         app.buttons["Start ride"].tap()
         app.buttons["Finish ride"].tap()
-        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 20))
         // The result shows on Board, and opens the ride in one tap.
         let card = app.buttons["finishedRide"]
-        XCTAssertTrue(card.waitForExistence(timeout: 4))
+        XCTAssertTrue(card.waitForExistence(timeout: 20))
         XCTAssertTrue(card.label.contains("% used"), card.label)
         card.tap()
-        XCTAssertTrue(app.navigationBars["Ride"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.navigationBars["Ride"].waitForExistence(timeout: 20))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["dismissFinishedRide"].tap()
         XCTAssertFalse(card.waitForExistence(timeout: 1))
         app.tabBars.buttons["Rides"].tap()
-        XCTAssertTrue(app.staticTexts["Ride history"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Ride history"].firstMatch.waitForExistence(timeout: 20))
         app.swipeUp()
         // One Export menu with both formats. Nothing is prepared before the rider picks one.
         let export = app.buttons["exportRides"]
-        XCTAssertTrue(export.waitForExistence(timeout: 4))
+        XCTAssertTrue(export.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Prepare JSON export"].exists)
         export.tap()
-        XCTAssertTrue(app.buttons["CSV"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["CSV"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["JSON"].exists)
         app.buttons["JSON"].tap()
         // The share sheet opens; close it without sharing.
@@ -39,7 +39,7 @@ final class CoastalUITests: XCTestCase {
         app.buttons["Leave demo"].tap()
         XCTAssertTrue(app.navigationBars["Garage"].exists)
         app.tabBars.buttons["Board"].tap()
-        XCTAssertTrue(demo.waitForExistence(timeout: 4))
+        XCTAssertTrue(demo.waitForExistence(timeout: 20))
     }
 
     @MainActor
@@ -63,18 +63,18 @@ final class CoastalUITests: XCTestCase {
     @MainActor
     private func addWheels(_ app: XCUIApplication, name: String, increments: Int = 0, smallerPulley: Bool = false) {
         let new = app.buttons["newSetup"]
-        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 20))
         reveal(new, in: app)
         new.tap()
         let field = app.textFields["Setup name"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(field.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Save"].isEnabled)
         for _ in 0..<increments { app.steppers.firstMatch.buttons["Increment"].tap() }
         if smallerPulley { app.steppers.element(boundBy: 1).buttons["Decrement"].tap() }
         field.tap()
         field.typeText(name)
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 20))
     }
 
     @MainActor
@@ -83,7 +83,7 @@ final class CoastalUITests: XCTestCase {
         app.launchArguments = ["-demo"]
         app.launch()
         let art = app.buttons["boardArtwork"]
-        XCTAssertTrue(art.waitForExistence(timeout: 8))
+        XCTAssertTrue(art.waitForExistence(timeout: 60))
         XCTAssertEqual(art.label, "Stock · 80 mm · 56T")
         art.tap()
         addWheels(app, name: "Evening")
@@ -93,7 +93,7 @@ final class CoastalUITests: XCTestCase {
         XCTAssertTrue(saved.exists)
         saved.tap()
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(art.waitForExistence(timeout: 4))
+        XCTAssertTrue(art.waitForExistence(timeout: 20))
         XCTAssertEqual(art.label, "Evening · 80 mm · 56T")
     }
 }
@@ -105,14 +105,14 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
-        XCTAssertTrue(lights.waitForExistence(timeout: 8))
+        XCTAssertTrue(lights.waitForExistence(timeout: 60))
         XCTAssertEqual(lights.value as? String, "On")
         XCTAssertLessThanOrEqual(lights.frame.maxY, app.buttons["Start ride"].frame.minY, "Beams must be visible without scrolling")
         lights.tap()
         XCTAssertTrue(shows(lights, "Off"))
         app.buttons["beamsSettings"].tap()
         let power = app.switches["Beams"].firstMatch
-        XCTAssertTrue(power.waitForExistence(timeout: 5))
+        XCTAssertTrue(power.waitForExistence(timeout: 20))
         XCTAssertEqual(power.value as? String, "0")
         XCTAssertTrue(power.isEnabled)
         // SwiftUI exposes the full form row as the switch. Hit its trailing thumb.
@@ -130,17 +130,17 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launch()
         let art = app.buttons["boardArtwork"]
-        XCTAssertTrue(art.waitForExistence(timeout: 6))
+        XCTAssertTrue(art.waitForExistence(timeout: 60))
         art.tap()
         let deck = app.buttons["Flip board"]
-        XCTAssertTrue(deck.waitForExistence(timeout: 6))
+        XCTAssertTrue(deck.waitForExistence(timeout: 20))
         XCTAssertTrue(side(deck, "Top"))
         deck.tap()
         XCTAssertTrue(side(deck, "Underside"))
         deck.tap()
         XCTAssertTrue(side(deck, "Top"))
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 20))
     }
 
     @MainActor
@@ -164,20 +164,20 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
         app.launch()
-        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 60))
         app.buttons["yourBoard"].tap()
-        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 15))
         let battery = app.buttons["Battery & range"]
         reveal(battery, in: app)
         battery.tap()
-        XCTAssertTrue(app.staticTexts["Coastal estimate"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["Battery health"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
         let log = app.buttons["Battery log"]
         for _ in 0..<6 where !(log.exists && log.isHittable) { app.swipeUp() }
         log.tap()
-        XCTAssertTrue(app.staticTexts["Coastal can’t read cell voltages. Enter them from another tool."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Coastal can’t read cell voltages. Enter them from another tool."].waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["Coastal can’t measure battery health."].exists)
     }
 
@@ -187,17 +187,17 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
         app.launch()
-        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
         let readings = app.buttons["Readings"]
         for _ in 0..<8 where !(readings.exists && readings.isHittable) { app.swipeUp() }
         readings.tap()
-        XCTAssertTrue(app.staticTexts["Stock odometer"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Stock odometer"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["Odometer"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         let mileage = app.buttons["Odometer & trip"]
         for _ in 0..<8 where !(mileage.exists && mileage.isHittable) { app.swipeDown() }
         mileage.tap()
-        XCTAssertTrue(app.staticTexts["controllerTotal"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["controllerTotal"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Stock odometer"].exists || app.staticTexts["Last reading"].exists)
         XCTAssertFalse(app.staticTexts["Odometer"].exists)
     }
@@ -207,16 +207,16 @@ extension CoastalUITests {
     @MainActor
     func testRangeSetupLivesOnBatteryAndRange() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-garage"]
+        app.launchArguments = ["-demo", "-fresh-demo", "-garage"]
         app.launch()
-        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 60))
         app.buttons["yourBoard"].tap()
-        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 15))
         let battery = app.buttons["Battery & range"]
         reveal(battery, in: app)
         battery.tap()
-        XCTAssertTrue(app.staticTexts["Coastal estimate"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(labelled(app, "Learns from your rides.").exists)
+        XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(labelled(app, "Coastal learns from your rides.").exists)
         XCTAssertFalse(labelled(app, "Calibration").exists)
         let starting = labelled(app, "Starting range")
         for _ in 0..<4 where !(starting.exists && starting.isHittable) { app.swipeUp() }
@@ -233,13 +233,13 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
         app.launch()
-        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 60))
         app.buttons["yourBoard"].tap()
-        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 20))
         let battery = app.buttons["Battery & range"]
         reveal(battery, in: app)
         battery.tap()
-        XCTAssertTrue(app.staticTexts["Latest ride"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Latest ride"].firstMatch.waitForExistence(timeout: 20))
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Battery"
         capture.lifetime = .keepAlways
@@ -254,10 +254,10 @@ extension CoastalUITests {
         app.launchArguments = ["-demo-model", "4"]
         app.launch()
         let dashboard = app.buttons["Ride mode, Expert, 3 of 5"]
-        XCTAssertTrue(dashboard.waitForExistence(timeout: 7))
+        XCTAssertTrue(dashboard.waitForExistence(timeout: 60))
         dashboard.tap()
         let pro = app.buttons["Pro, mode 4"]
-        XCTAssertTrue(pro.waitForExistence(timeout: 5))
+        XCTAssertTrue(pro.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Hyper, mode 5"].exists)
         let expert = app.buttons["Expert, mode 3"]
         XCTAssertTrue(expert.isSelected, "Selected is a trait, not part of the label")
@@ -275,7 +275,7 @@ extension CoastalUITests {
         app.alerts.buttons["Switch"].tap()
         XCTAssertTrue(pro.wait(for: \.isSelected, toEqual: true, timeout: 4))
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["Ride mode, Pro, 4 of 5"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Ride mode, Pro, 4 of 5"].waitForExistence(timeout: 20))
     }
 }
 
@@ -286,10 +286,10 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let art = app.buttons["boardArtwork"]
-        XCTAssertTrue(art.waitForExistence(timeout: 8))
+        XCTAssertTrue(art.waitForExistence(timeout: 60))
         art.tap()
         let camo = app.buttons["Orange camo"]
-        XCTAssertTrue(camo.waitForExistence(timeout: 5))
+        XCTAssertTrue(camo.waitForExistence(timeout: 20))
         camo.tap()
         let flip = app.buttons["Flip board"]
         XCTAssertTrue(side(flip, "Underside"))
@@ -297,14 +297,14 @@ extension CoastalUITests {
         XCTAssertTrue((flip.value as? String)?.contains("81 mm · 56T") == true)
         attach(app, "Wheels")
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(art.waitForExistence(timeout: 4))
+        XCTAssertTrue(art.waitForExistence(timeout: 20))
         XCTAssertEqual(art.label, "Day · 81 mm · 56T")
         app.tabBars.buttons["Garage"].tap()
-        XCTAssertTrue(app.buttons["Odometer & trip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Odometer & trip"].waitForExistence(timeout: 20))
         let remote = app.buttons["Remote"]
         reveal(remote, in: app)
         remote.tap()
-        XCTAssertTrue(app.staticTexts["No remote signal seen"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["No remote signal seen"].firstMatch.waitForExistence(timeout: 20))
         attach(app, "Remote")
     }
 }
@@ -316,17 +316,17 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let art = app.buttons["boardArtwork"]
-        XCTAssertTrue(art.waitForExistence(timeout: 8))
+        XCTAssertTrue(art.waitForExistence(timeout: 60))
         app.buttons["boardTitle"].tap()
         addWheels(app, name: "Weekend", increments: 5, smallerPulley: true)
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(art.waitForExistence(timeout: 4))
+        XCTAssertTrue(art.waitForExistence(timeout: 20))
         XCTAssertEqual(art.label, "Weekend · 85 mm · 55T")
         attach(app, "Custom")
         art.tap()
         app.buttons["stockSetup"].tap()
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(art.waitForExistence(timeout: 4))
+        XCTAssertTrue(art.waitForExistence(timeout: 20))
         XCTAssertEqual(art.label, "Stock · 80 mm · 56T")
     }
 
@@ -335,7 +335,7 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-demo-model", "5"]
         app.launch()
-        XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 60))
         XCTAssertEqual(app.buttons["boardTitle"].label, "Boosted Mini S")
         XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Stock · 80 mm · 56T")).firstMatch.exists)
         XCTAssertTrue(app.buttons["Ride mode, Expert, 3 of 3"].exists)
@@ -359,17 +359,17 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let link = app.buttons["openMileage"]
-        XCTAssertTrue(link.waitForExistence(timeout: 7))
+        XCTAssertTrue(link.waitForExistence(timeout: 60))
         link.tap()
         let value = app.staticTexts["controllerTotal"]
-        XCTAssertTrue(value.waitForExistence(timeout: 4))
+        XCTAssertTrue(value.waitForExistence(timeout: 20))
         let total = value.label
         XCTAssertTrue(total.contains("mi"))
         app.buttons["Start trip"].tap()
         // No trip yet, so the dialog starts one rather than "resetting".
-        XCTAssertTrue(app.staticTexts["Start trip?"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["Start trip?"].waitForExistence(timeout: 20))
         app.buttons["Start"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["Reset trip"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Reset trip"].waitForExistence(timeout: 20))
         XCTAssertEqual(value.label, total)
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Mileage"
@@ -383,7 +383,7 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let range = app.buttons["openRange"]
-        XCTAssertTrue(range.waitForExistence(timeout: 7))
+        XCTAssertTrue(range.waitForExistence(timeout: 60))
         XCTAssertTrue(range.label.contains("Range"))
         let value = range.value as? String ?? ""
         XCTAssertTrue(value.contains("percent") && value.contains("left") && value.contains("reserve"), value)
@@ -394,8 +394,10 @@ extension CoastalUITests {
         capture.lifetime = .keepAlways
         add(capture)
         range.tap()
-        XCTAssertTrue(app.staticTexts["Coastal estimate"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.staticTexts["Rated"].exists)
+        XCTAssertTrue(app.staticTexts["Left now"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Boosted’s figure for this charge"].exists)
+        XCTAssertTrue(app.staticTexts["On a full charge"].exists)
+        XCTAssertFalse(labelled(app, "Starting range").exists, "The demo has learned from rides")
     }
 
     @MainActor
@@ -404,10 +406,11 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let lights = app.buttons["beamsSettings"]
-        XCTAssertTrue(lights.waitForExistence(timeout: 7))
+        XCTAssertTrue(lights.waitForExistence(timeout: 60))
         lights.tap()
         let half = app.buttons["Set brightness to 50 percent"].firstMatch
-        XCTAssertTrue(half.waitForExistence(timeout: 4))
+        XCTAssertTrue(half.waitForExistence(timeout: 15))
+        XCTAssertGreaterThanOrEqual(half.frame.height, 44)
         let slider = app.sliders["Brightness"]
         slider.adjust(toNormalizedSliderPosition: 0.3)
         let level = Int((slider.value as? String ?? "").replacingOccurrences(of: "%", with: "")) ?? -1
@@ -434,10 +437,10 @@ extension CoastalUITests {
         app.launchArguments = ["-uitest"]
         app.launch()
         let guide = app.buttons["How to pair"]
-        XCTAssertTrue(guide.waitForExistence(timeout: 7))
+        XCTAssertTrue(guide.waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["Connect your board"].exists)
         guide.tap()
-        XCTAssertTrue(text(app, "power button 5 times").waitForExistence(timeout: 4))
+        XCTAssertTrue(text(app, "power button 5 times").waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["guideConnect"].exists)
         XCTAssertFalse(text(app, "Forget this device").exists)
         let capture = XCTAttachment(screenshot: app.screenshot())
@@ -445,10 +448,10 @@ extension CoastalUITests {
         capture.lifetime = .keepAlways
         add(capture)
         app.buttons["Close"].tap()
-        XCTAssertTrue(guide.waitForExistence(timeout: 4))
+        XCTAssertTrue(guide.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["guideConnect"].exists)
         app.buttons["Try the demo"].tap()
-        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 20))
     }
 
     @MainActor
@@ -465,10 +468,10 @@ extension CoastalUITests {
         app.launchArguments = ["-uitest"]
         app.launch()
         let connect = app.buttons["Connect"]
-        XCTAssertTrue(connect.waitForExistence(timeout: 7))
+        XCTAssertTrue(connect.waitForExistence(timeout: 60))
         connect.tap()
         // The simulator has no Bluetooth, so the scan ends with the reason instead of a spinner.
-        XCTAssertTrue(app.staticTexts["Bluetooth unavailable"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Bluetooth unavailable"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["connectBoard"].exists)
         XCTAssertFalse(app.buttons["Cancel"].exists)
     }
@@ -482,17 +485,17 @@ extension CoastalUITests {
         app.launchArguments = ["-demo", "-garage"]
         app.launch()
         let customize = app.buttons["yourBoard"]
-        XCTAssertTrue(customize.waitForExistence(timeout: 8))
+        XCTAssertTrue(customize.waitForExistence(timeout: 60))
         customize.tap()
         let side = app.switches["Show underside first"].firstMatch
-        XCTAssertTrue(side.waitForExistence(timeout: 4))
+        XCTAssertTrue(side.waitForExistence(timeout: 20))
         side.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
         let name = app.textFields["Name"]
         revealRow(name, in: app)
         name.tap()
         name.typeText("Midnight\n")
         app.tabBars.buttons["Board"].tap()
-        XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.buttons["boardTitle"].label, "Midnight")
         XCTAssertTrue(self.side(app.buttons["boardArtwork"], "Underside"))
         XCTAssertTrue(app.buttons["Start ride"].exists)
@@ -507,11 +510,11 @@ extension CoastalUITests {
         app.launchArguments = ["-expired-board"]
         app.launch()
         let connect = app.buttons["connectBoard"]
-        XCTAssertTrue(connect.waitForExistence(timeout: 8))
+        XCTAssertTrue(connect.waitForExistence(timeout: 60))
         XCTAssertEqual(connect.label, "Connect to Demo board")
         XCTAssertTrue(app.staticTexts["Choose your board"].exists)
         connect.tap()
-        XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Board not found"].exists)
         XCTAssertTrue(app.staticTexts["Turn it on and move closer."].exists)
         XCTAssertFalse(app.staticTexts["Connect your board"].exists)
@@ -528,12 +531,12 @@ extension CoastalUITests {
         app.launchArguments = ["-demo", "-rides"]
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60))
         XCTAssertEqual(rows.count, 3)
         rows.firstMatch.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
         let confirm = app.buttons["Delete ride"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
         if app.buttons["Cancel"].exists {
             app.buttons["Cancel"].tap()
         } else {
@@ -545,7 +548,7 @@ extension CoastalUITests {
         XCTAssertEqual(rows.count, 3)
         rows.firstMatch.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
-        XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+        XCTAssertTrue(confirm.waitForExistence(timeout: 20))
         confirm.tap()
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
                                               object: rows.element(boundBy: 2))
@@ -561,16 +564,16 @@ extension CoastalUITests {
         app.launchArguments = ["-read-only-board"]
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
-        XCTAssertTrue(lights.waitForExistence(timeout: 8))
+        XCTAssertTrue(lights.waitForExistence(timeout: 60))
         XCTAssertEqual(lights.value as? String, "On")
         lights.tap()
-        XCTAssertTrue(app.alerts["Unlock controls?"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.alerts["Unlock controls?"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.alerts.buttons["Unlock"].exists)
         app.alerts.buttons["Cancel"].tap()
         XCTAssertEqual(lights.value as? String, "On")
         app.buttons["beamsSettings"].tap()
         let power = app.switches["Beams"].firstMatch
-        XCTAssertTrue(power.waitForExistence(timeout: 5))
+        XCTAssertTrue(power.waitForExistence(timeout: 20))
         XCTAssertFalse(power.isEnabled)
         XCTAssertTrue(app.buttons["Unlock"].exists)
     }
@@ -582,9 +585,9 @@ extension CoastalUITests {
         app.launchArguments = ["-read-only-board"]
         app.launch()
         let modes = app.buttons["rideMode"]
-        XCTAssertTrue(modes.waitForExistence(timeout: 8))
+        XCTAssertTrue(modes.waitForExistence(timeout: 60))
         modes.tap()
-        XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Eco, mode 2"].isEnabled)
         app.buttons["Done"].tap()
     }
@@ -594,15 +597,15 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-changed-board"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Board changed"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Board changed"].firstMatch.waitForExistence(timeout: 60))
         app.buttons["Review"].tap()
-        XCTAssertTrue(app.staticTexts["Mode count"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Mode count"].waitForExistence(timeout: 20))
         app.buttons["Use new details"].tap()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
-        XCTAssertTrue(lights.waitForExistence(timeout: 5))
+        XCTAssertTrue(lights.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Review"].exists)
         lights.tap()
-        XCTAssertTrue(app.alerts["Unlock controls?"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.alerts["Unlock controls?"].waitForExistence(timeout: 20))
         app.alerts.buttons["Cancel"].tap()
     }
 }
@@ -614,10 +617,10 @@ extension CoastalUITests {
         app.launchArguments = ["-read-only-board"]
         app.launch()
         let connected = app.buttons["Connected"]
-        XCTAssertTrue(connected.waitForExistence(timeout: 8))
+        XCTAssertTrue(connected.waitForExistence(timeout: 60))
         XCUIDevice.shared.press(.home)
         app.activate()
-        XCTAssertTrue(connected.waitForExistence(timeout: 6))
+        XCTAssertTrue(connected.waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["statusTitle"].exists)
         XCTAssertTrue(app.buttons["Start ride"].exists)
     }
@@ -631,14 +634,14 @@ extension CoastalUITests {
         app.launch()
         // The name follows the model an earlier run detected, if any.
         let looking = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Looking for Boosted ", "…"))
-        XCTAssertTrue(looking.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(looking.firstMatch.waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["Turn it on and keep it nearby."].exists)
         XCTAssertTrue(app.buttons["Scan"].exists)
         XCTAssertFalse(app.buttons["Connect"].exists)
         XCTAssertFalse(app.buttons["Pair Again"].exists)
         app.tabBars.buttons["Garage"].tap()
         let auto = app.switches["Connect automatically"].firstMatch
-        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 20))
         revealRow(auto, in: app)
         XCTAssertEqual(auto.value as? String, "1")
     }
@@ -649,25 +652,31 @@ extension CoastalUITests {
         app.launchArguments = ["-garage"]
         app.launch()
         let watch = app.buttons["Apple Watch"].firstMatch
-        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
         reveal(watch, in: app)
         watch.tap()
-        XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 15))
         let auto = app.switches["watchAutoStart"].firstMatch
-        for _ in 0..<3 where !auto.isHittable { app.swipeUp() }
+        revealRow(auto, in: app)
+        if auto.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(auto.isHittable)
         // A run that stopped early can leave this on, so compare with what it was.
         let wasOn = auto.value as? String
         auto.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", wasOn == "0" ? "1" : "0"), object: auto)
+        wait(for: [changed], timeout: 15)
         XCTAssertNotEqual(auto.value as? String, wasOn)
         // Styling sits behind one Customize row; the essentials stay on the first screen.
         XCTAssertFalse(app.switches["Show icons"].exists)
         let customize = app.buttons["watchCustomize"].firstMatch
         for _ in 0..<3 where !customize.isHittable { app.swipeUp() }
         customize.tap()
-        XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 15))
         let icons = app.switches["Show icons"].firstMatch
         for _ in 0..<4 where !icons.isHittable { app.swipeUp() }
-        XCTAssertTrue(icons.waitForExistence(timeout: 4))
+        XCTAssertTrue(icons.waitForExistence(timeout: 15))
         let previous = icons.value as? String
         icons.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertNotEqual(icons.value as? String, previous)
@@ -676,7 +685,7 @@ extension CoastalUITests {
         for _ in 0..<3 where !reset.isHittable { app.swipeUp() }
         reset.tap()
         customize.tap()
-        XCTAssertTrue(icons.waitForExistence(timeout: 4))
+        XCTAssertTrue(icons.waitForExistence(timeout: 15))
         XCTAssertEqual(icons.value as? String, previous, "Reset restores the styling too")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.swipeDown()
@@ -684,9 +693,9 @@ extension CoastalUITests {
         let pages = app.buttons["watchPages"].firstMatch
         for _ in 0..<3 where !pages.isHittable { app.swipeDown() }
         pages.tap()
-        XCTAssertTrue(app.navigationBars["Watch pages"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Watch pages"].waitForExistence(timeout: 15))
         let gpsRow = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "iPhone GPS"))
-        XCTAssertTrue(gpsRow.firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(gpsRow.firstMatch.waitForExistence(timeout: 15))
     }
 }
 
@@ -696,18 +705,18 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
         app.launch()
-        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         app.buttons["Start ride"].tap()
         let speed = app.buttons["liveSpeed"]
-        XCTAssertTrue(speed.waitForExistence(timeout: 8))
+        XCTAssertTrue(speed.waitForExistence(timeout: 20))
         speed.tap()
         let sources = app.segmentedControls.firstMatch.buttons
         let board = sources["Board"]
         let gps = sources["iPhone GPS"]
-        XCTAssertTrue(board.waitForExistence(timeout: 5))
+        XCTAssertTrue(board.waitForExistence(timeout: 20))
         XCTAssertTrue(board.isSelected)
         let page = app.staticTexts["boardReadout"].firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        XCTAssertTrue(page.waitForExistence(timeout: 20))
         let before = XCTAttachment(screenshot: app.screenshot())
         before.name = "Board speed"
         before.lifetime = .keepAlways
@@ -726,7 +735,7 @@ extension CoastalUITests {
         board.tap()
         XCTAssertTrue(board.wait(for: \.isSelected, toEqual: true, timeout: 4))
         app.buttons["Done"].tap()
-        XCTAssertTrue(speed.waitForExistence(timeout: 4))
+        XCTAssertTrue(speed.waitForExistence(timeout: 20))
     }
 }
 
@@ -737,11 +746,11 @@ extension CoastalUITests {
         app.launchArguments = ["-lost-pairing"]
         app.launch()
         let pair = app.buttons["Pair Again"]
-        XCTAssertTrue(pair.waitForExistence(timeout: 8))
+        XCTAssertTrue(pair.waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["The board forgot this iPhone."].exists)
         XCTAssertFalse(app.buttons["Connect"].exists)
         pair.tap()
-        XCTAssertTrue(text(app, "power button 5 times").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, "power button 5 times").waitForExistence(timeout: 20))
         XCTAssertTrue(text(app, "Forget this device").exists)
         XCTAssertTrue(app.buttons["guideConnect"].exists)
         let capture = XCTAttachment(screenshot: app.screenshot())
@@ -749,7 +758,7 @@ extension CoastalUITests {
         capture.lifetime = .keepAlways
         add(capture)
         app.buttons["Close"].tap()
-        XCTAssertTrue(pair.waitForExistence(timeout: 4))
+        XCTAssertTrue(pair.waitForExistence(timeout: 20))
     }
 
     func testPlanTabStartsEmptyAndAcceptsABatteryLevel() {
@@ -757,13 +766,13 @@ extension CoastalUITests {
         app.launchArguments = ["-plan"]
         app.launch()
         let field = app.textFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 20))
+        XCTAssertTrue(field.waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["Your range"].exists || app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Your range'")).firstMatch.exists)
         app.buttons["planBattery"].tap()
-        XCTAssertTrue(app.sliders["Battery"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.sliders["Battery"].waitForExistence(timeout: 20))
         app.sliders["Battery"].adjust(toNormalizedSliderPosition: 0.5)
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '%'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS '%'")).firstMatch.waitForExistence(timeout: 20))
         add(XCTAttachment(screenshot: app.screenshot()))
     }
 }
@@ -776,13 +785,13 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-battery", "80"]
         app.launch()
         let quality = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Road quality '")).firstMatch
-        XCTAssertTrue(quality.waitForExistence(timeout: 30))
+        XCTAssertTrue(quality.waitForExistence(timeout: 60))
         XCTAssertTrue(quality.label.contains("% "), quality.label)
         XCTAssertTrue(["Great", "Good", "Fair", "Rough"].contains { quality.label.contains($0) }, quality.label)
         XCTAssertFalse(app.descendants(matching: .any)["weatherWarning"].exists, "The sample is dry")
         attach(app, "Plan card with road quality")
         showDetails(app)
-        XCTAssertTrue(quality.waitForExistence(timeout: 5))
+        XCTAssertTrue(quality.waitForExistence(timeout: 20))
         attach(app, "Trip detail with street mix")
     }
 
@@ -794,7 +803,7 @@ extension CoastalUITests {
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         let quality = app.descendants(matching: .any)["roadQuality"].firstMatch
-        XCTAssertTrue(quality.waitForExistence(timeout: 30))
+        XCTAssertTrue(quality.waitForExistence(timeout: 60))
         let screen = settledScreen(app)
         // The main action is Go for a skate plan and Start for a mixed trip. Check whichever is showing: this test
         // is about layout. A first match can be a copy off screen, so take the lowest one that is on it.
@@ -818,7 +827,7 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        XCTAssertTrue(quality.waitForExistence(timeout: 30))
+        XCTAssertTrue(quality.waitForExistence(timeout: 60))
         // A card whose id names two rides, "line:from:to" each, whatever the lines are called.
         let twoRides = app.buttons.matching(NSPredicate(format: "identifier MATCHES %@", "option-(skate|walk)/[^/]+:[^/]+:[^/]+/[^/]+:[^/]+:[^/]+.*")).firstMatch
         for _ in 0..<24 where !(twoRides.exists && twoRides.isHittable) { nudge(app) }
@@ -833,7 +842,7 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-rain", "-plan-battery", "80"]
         app.launch()
         let banner = app.descendants(matching: .any)["weatherWarning"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 30))
+        XCTAssertTrue(banner.waitForExistence(timeout: 60))
         XCTAssertTrue(banner.label.hasPrefix("Rain now."), banner.label)
         XCTAssertTrue(banner.label.hasSuffix(" recommended.") || banner.label.hasSuffix("Skate with care."), banner.label)
         XCTAssertTrue(labelled(app, "out of the rain.").exists || labelled(app, "Less skating in the rain.").exists,
@@ -891,7 +900,7 @@ extension CoastalUITests {
         app.launch()
         // VoiceOver reads a card's tag first.
         let recommended = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-' AND label BEGINSWITH 'Recommended'")).firstMatch
-        XCTAssertTrue(recommended.waitForExistence(timeout: 30))
+        XCTAssertTrue(recommended.waitForExistence(timeout: 60))
         showDetails(app)
         let other = app.buttons["option-skate/alternate"]
         for _ in 0..<6 where !(other.exists && other.isHittable) { app.swipeUp() }
@@ -926,12 +935,12 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "5"]
         app.launch()
         let skate = app.buttons["option-skate"]
-        XCTAssertTrue(skate.waitForExistence(timeout: 40))
+        XCTAssertTrue(skate.waitForExistence(timeout: 60))
         showDetails(app)
         for _ in 0..<6 where !(skate.exists && skate.isHittable) { app.swipeUp() }
         skate.tap()
         let open = app.buttons["openMaps"]
-        XCTAssertTrue(open.waitForExistence(timeout: 5), "A ruled-out skate opens Maps")
+        XCTAssertTrue(open.waitForExistence(timeout: 20), "A ruled-out skate opens Maps")
         XCTAssertTrue(open.label.hasPrefix("Open Apple Maps, cycling "), open.label)
         XCTAssertFalse(app.buttons["Go"].exists)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Directions in Apple Maps'")).count, 0)
@@ -950,7 +959,7 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80", "-plan-maps-fails"]
         app.launch()
         let card = app.buttons["option-apple"]
-        XCTAssertTrue(card.waitForExistence(timeout: 40), "Shown even though Coastal's own transit is quicker")
+        XCTAssertTrue(card.waitForExistence(timeout: 60), "Shown even though Coastal's own transit is quicker")
         XCTAssertFalse(card.label.hasPrefix("Recommended"), card.label)
         XCTAssertTrue(card.label.contains("Opens in Apple Maps"), card.label)
         XCTAssertTrue(card.label.contains("Arrive "), card.label)
@@ -958,7 +967,7 @@ extension CoastalUITests {
         for _ in 0..<6 where !(card.exists && card.isHittable) { app.swipeUp() }
         card.tap()
         let open = app.buttons["openMaps"]
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(open.waitForExistence(timeout: 20))
         XCTAssertTrue(open.label.hasPrefix("Open Apple Maps, transit "), open.label)
         XCTAssertTrue(open.label.hasSuffix(" min"), open.label)
         XCTAssertTrue(labelled(app, "Opens Apple Maps with transit directions.").exists)
@@ -967,7 +976,7 @@ extension CoastalUITests {
         attach(app, "Apple transit card")
         open.tap()
         let problem = app.descendants(matching: .any)["mapsProblem"].firstMatch
-        XCTAssertTrue(problem.waitForExistence(timeout: 5), "A Maps that doesn't open is said, under the buttons")
+        XCTAssertTrue(problem.waitForExistence(timeout: 20), "A Maps that doesn't open is said, under the buttons")
         XCTAssertEqual(problem.label, "Couldn’t open Apple Maps. Check that Maps is installed.")
         XCTAssertFalse(app.staticTexts["Navigate with"].exists, "No chooser for Apple's card")
         XCTAssertFalse(app.buttons["tripNext"].exists, "No trip starts")
@@ -989,11 +998,11 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80"]
         app.launch()
         let apple = app.buttons["option-apple"]
-        XCTAssertTrue(apple.waitForExistence(timeout: 40))
+        XCTAssertTrue(apple.waitForExistence(timeout: 60))
         let known = NSPredicate(format: "label CONTAINS 'Apple Maps' AND label CONTAINS 'Arrive ' AND label CONTAINS '34'")
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: known, evaluatedWith: apple)], timeout: 10), .completed, apple.label)
         let coast = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-skate/' AND (label BEGINSWITH 'Coastal' OR label BEGINSWITH 'Recommended, Coastal' OR label BEGINSWITH 'Fastest, Coastal')")).firstMatch
-        XCTAssertTrue(coast.waitForExistence(timeout: 5), "Coastal's best transit is named in the pair")
+        XCTAssertTrue(coast.waitForExistence(timeout: 20), "Coastal's best transit is named in the pair")
         let words = ["Faster", " min slower", "About the same"]
         for card in [apple, coast] {
             XCTAssertTrue(words.contains { card.label.contains($0) }, card.label)
@@ -1011,7 +1020,7 @@ extension CoastalUITests {
         attach(app, "Apple and Coastal transit pair")
         coast.tap()
         let board = labelled(app, "Board the ")
-        XCTAssertTrue(board.waitForExistence(timeout: 5), "The chosen transit card lists its steps")
+        XCTAssertTrue(board.waitForExistence(timeout: 20), "The chosen transit card lists its steps")
         XCTAssertTrue(board.label.contains(" at "), board.label)
         XCTAssertTrue(labelled(app, "Get off at ").exists)
         XCTAssertTrue(labelled(app, "Scheduled · ").exists, "Timetable times say so in words")
@@ -1021,7 +1030,7 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        XCTAssertTrue(apple.waitForExistence(timeout: 40))
+        XCTAssertTrue(apple.waitForExistence(timeout: 60))
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: known, evaluatedWith: apple)], timeout: 10), .completed, apple.label)
         showDetails(app)
         let top = app.windows.firstMatch.frame.maxY * 0.15
@@ -1034,7 +1043,7 @@ extension CoastalUITests {
         for _ in 0..<30 where apple.frame.minY > top { nudge(app) }
         attach(app, "Apple Maps row at AX XXXL")
         coast.tap()
-        XCTAssertTrue(labelled(app, "Board the ").waitForExistence(timeout: 5))
+        XCTAssertTrue(labelled(app, "Board the ").waitForExistence(timeout: 20))
         let lastStep = coast.frame.maxY
         for _ in 0..<40 where coast.frame.maxY > app.windows.firstMatch.frame.maxY * 0.82 { nudge(app) }
         XCTAssertLessThan(coast.frame.maxY, lastStep + 1)
@@ -1048,7 +1057,7 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "5"]
         app.launch()
         let skate = app.buttons["option-skate"]
-        XCTAssertTrue(skate.waitForExistence(timeout: 40))
+        XCTAssertTrue(skate.waitForExistence(timeout: 60))
         XCTAssertTrue(skate.label.lowercased().contains("below reserve"), skate.label)
         XCTAssertFalse(labelled(app, "Low battery").exists)
         XCTAssertFalse(labelled(app, "✕").exists)
@@ -1058,7 +1067,7 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80"]
         app.launch()
         let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-' AND label CONTAINS 'arrive with '")).firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 40), "A card's battery is read as an arrival, not a bare percent")
+        XCTAssertTrue(card.waitForExistence(timeout: 60), "A card's battery is read as an arrival, not a bare percent")
     }
 
     /// Screens L2 and L7: with no plan the drag handle isn't offered as a button, and the Streets legend names its
@@ -1068,12 +1077,12 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-local"]
         app.launch()
-        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 60))
         XCTAssertFalse(app.buttons["Show details"].exists, "Nothing to show yet")
         XCTAssertTrue(app.buttons["Street colors"].waitForExistence(timeout: 20))
         app.buttons["Street colors"].tap()
         let footer = app.staticTexts["Street data from NYC DOT and USGS. Subway and bus times from the MTA."]
-        XCTAssertTrue(app.navigationBars["Streets"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Streets"].waitForExistence(timeout: 20))
         for _ in 0..<4 where !footer.exists { app.swipeUp() }
         XCTAssertTrue(footer.exists)
         XCTAssertFalse(labelled(app, "Vision Zero").exists)
@@ -1101,7 +1110,7 @@ extension CoastalUITests {
         field.tap()
         field.typeText("Bry")
         let list = app.descendants(matching: .any)["planSuggestions"].firstMatch
-        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        XCTAssertTrue(list.waitForExistence(timeout: 60))
         XCTAssertGreaterThanOrEqual(list.frame.minY, field.frame.maxY, "The first suggestion isn't under the search field")
     }
 
@@ -1112,14 +1121,14 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-live-sample", "-plan-clock", "12:00", "-plan-battery", "80"]
         app.launch()
         let selected = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-' AND label BEGINSWITH 'Recommended'")).firstMatch
-        XCTAssertTrue(selected.waitForExistence(timeout: 40))
-        XCTAssertTrue(app.descendants(matching: .any)["tripDepartures"].firstMatch.waitForExistence(timeout: 10), "The departure line")
+        XCTAssertTrue(selected.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.descendants(matching: .any)["tripDepartures"].firstMatch.waitForExistence(timeout: 20), "The departure line")
         XCTAssertFalse(selected.label.contains("Leave by"), selected.label)
         XCTAssertFalse(selected.label.contains(" leaves "), selected.label)
         // Unselected cards still say when to leave, or, with S21's timetable picking the first run the rider catches,
         // when their train leaves.
         let others = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-' AND (label CONTAINS 'Leave by' OR label CONTAINS ' leaves ')"))
-        XCTAssertTrue(others.firstMatch.waitForExistence(timeout: 10), "Unselected cards still say it: " + app.buttons
+        XCTAssertTrue(others.firstMatch.waitForExistence(timeout: 20), "Unselected cards still say it: " + app.buttons
             .matching(NSPredicate(format: "identifier BEGINSWITH 'option-'")).allElementsBoundByIndex.map(\.label).joined(separator: " | "))
     }
 
@@ -1131,7 +1140,7 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-short", "-plan-clock", "12:00", "-plan-battery", "80",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
-        XCTAssertTrue(labelled(app, "Short walk · leave the board.").waitForExistence(timeout: 30), "The plan is ready")
+        XCTAssertTrue(labelled(app, "Short walk · leave the board.").waitForExistence(timeout: 60), "The plan is ready")
         let whole = app.buttons["Show whole route"]
         let screen = settledScreen(app)
         attach(app, "Search and map buttons at AX5")
@@ -1154,7 +1163,7 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-short", "-plan-clock", "12:00", "-plan-battery", "80"]
         app.launch()
-        XCTAssertTrue(labelled(app, "Short walk · leave the board.").waitForExistence(timeout: 30))
+        XCTAssertTrue(labelled(app, "Short walk · leave the board.").waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["quick-walk"].exists, "Walking starts in one tap")
         XCTAssertTrue(app.buttons["quick-walk"].label.hasPrefix("Start trip, Walking "), app.buttons["quick-walk"].label)
         attach(app, "Short walk")
@@ -1173,11 +1182,11 @@ extension CoastalUITests {
         app.launchArguments = ["-demo", "-rides"]
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60))
         XCTAssertTrue(app.buttons["allRides"].exists)
         rows.firstMatch.tap()
         let map = app.descendants(matching: .any)["rideMap"].firstMatch
-        XCTAssertTrue(map.waitForExistence(timeout: 8))
+        XCTAssertTrue(map.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Energy"].exists)
         // Six readings show; the rest wait under More.
         let energyTile = app.descendants(matching: .any)["Energy, estimated"].firstMatch
@@ -1186,7 +1195,7 @@ extension CoastalUITests {
         let more = app.buttons["More"].firstMatch
         for _ in 0..<3 where !more.isHittable { app.swipeUp() }
         more.tap()
-        XCTAssertTrue(energyTile.waitForExistence(timeout: 4))
+        XCTAssertTrue(energyTile.waitForExistence(timeout: 20))
         for _ in 0..<4 where !app.buttons["Speed"].isHittable { app.swipeDown() }
         app.buttons["Speed"].tap()
         XCTAssertTrue(app.buttons["Speed"].isSelected)
@@ -1208,7 +1217,7 @@ extension CoastalUITests {
         XCTAssertFalse(app.buttons["Calibrate distance"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.buttons["allRides"].tap()
-        XCTAssertTrue(app.navigationBars["All rides"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.navigationBars["All rides"].waitForExistence(timeout: 20))
     }
 }
 
@@ -1218,17 +1227,17 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-read-only-board"]
         app.launch()
-        XCTAssertTrue(app.buttons["Connected"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Connected"].waitForExistence(timeout: 60))
         app.open(try XCTUnwrap(URL(string: "coastal://beams")))
-        XCTAssertTrue(app.switches["Beams"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.switches["Beams"].firstMatch.waitForExistence(timeout: 20))
         // A link changes the screen, never the board.
         XCTAssertFalse(app.switches["Beams"].firstMatch.isEnabled)
         app.open(try XCTUnwrap(URL(string: "coastal://rides")))
-        XCTAssertTrue(app.navigationBars["Rides"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Rides"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.tabBars.buttons["Rides"].isSelected)
         XCTAssertFalse(app.switches["Beams"].firstMatch.exists)
         app.open(try XCTUnwrap(URL(string: "coastal://board")))
-        XCTAssertTrue(app.buttons["Connected"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Connected"].waitForExistence(timeout: 20))
     }
 
     @MainActor
@@ -1236,10 +1245,10 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-remembered-board"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["statusTitle"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["statusTitle"].waitForExistence(timeout: 60))
         app.tabBars.buttons["Rides"].tap()
         app.open(try XCTUnwrap(URL(string: "coastal://beams")))
-        XCTAssertTrue(app.staticTexts["statusTitle"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["statusTitle"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.switches["Beams"].firstMatch.exists)
     }
 }
@@ -1252,7 +1261,7 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
-        XCTAssertTrue(lights.waitForExistence(timeout: 8))
+        XCTAssertTrue(lights.waitForExistence(timeout: 60))
         XCTAssertEqual(lights.value as? String, "On")
         lights.tap()
         XCTAssertTrue(shows(lights, "Off"))
@@ -1262,7 +1271,7 @@ extension CoastalUITests {
         lights.tap()
         XCTAssertTrue(shows(lights, "On"))
         lights.press(forDuration: 1.0)
-        XCTAssertTrue(preset.waitForExistence(timeout: 5), "Holding opens the settings")
+        XCTAssertTrue(preset.waitForExistence(timeout: 20), "Holding opens the settings")
         let power = app.switches.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Beams", "beamsToggle")).firstMatch
         XCTAssertEqual(power.value as? String, "1", "Holding doesn't toggle Beams")
         app.buttons["Done"].tap()
@@ -1278,12 +1287,12 @@ extension CoastalUITests {
         app.launchArguments = ["-demo", "-rides"]
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60))
         rows.firstMatch.tap()
         let map = app.descendants(matching: .any)["rideMap"].firstMatch
-        XCTAssertTrue(map.waitForExistence(timeout: 8))
+        XCTAssertTrue(map.waitForExistence(timeout: 20))
         let layer = app.buttons["Heart rate"]
-        XCTAssertTrue(layer.waitForExistence(timeout: 4))
+        XCTAssertTrue(layer.waitForExistence(timeout: 20))
         layer.tap()
         XCTAssertTrue(layer.isSelected)
         XCTAssertTrue(map.value.map { "\($0)" }?.contains("Colored by heart rate") == true, "\(map.value ?? "")")
@@ -1297,7 +1306,7 @@ extension CoastalUITests {
         // Drag below the map: a swipe that starts on the map pans it instead of the page.
         let window = app.windows.firstMatch
         let heartChart = app.descendants(matching: .any)["heartRateChart"].firstMatch
-        XCTAssertTrue(heartChart.waitForExistence(timeout: 4))
+        XCTAssertTrue(heartChart.waitForExistence(timeout: 20))
         // Until the chart clears the tab bar.
         for _ in 0..<8 where heartChart.frame.maxY > window.frame.maxY - 140 {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))

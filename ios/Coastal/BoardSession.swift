@@ -267,6 +267,23 @@ final class BoardSession: NSObject {
             self.routes.ingest(fixes, board: self.board, setup: self.prefs.setup, at: self.clock())
             self.publishReadings()
         }
+        openGarage()
+    }
+
+    var historyUnavailable: Bool { !demo && garage.blocked }
+
+    private static let historyAlert = SessionAlert(title: "Ride history unavailable",
+        text: "Coastal will try again when you unlock this iPhone or reopen the app.")
+    private static let recoveryAlert = SessionAlert(title: "Couldn’t open all saved data",
+        text: "The original data was kept for recovery.")
+
+    private func openGarage() {
+        garageOpened = false
+        prefs = garage.load(fallback: garage.settingsUnavailable ? prefs : nil)
+        guard !garage.settingsUnavailable else {
+            message = Self.historyAlert
+            return
+        }
         savedID = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
         if let saved = savedID?.uuidString {
             autoConnectOff = defaults.string(forKey: "autoConnectOff") == saved
@@ -276,13 +293,10 @@ final class BoardSession: NSObject {
         lastReading = defaults.data(forKey: "lastReading")
             .flatMap { try? JSONDecoder().decode(LastReading.self, from: $0) }
             .flatMap { $0.board == savedID && (0...100).contains($0.battery) ? $0 : nil }
-        prefs = garage.load()
         if prefs.profile.peripheral != savedID { GarageStore.scope(&prefs, to: savedID) }
-        if garage.blocked {
-            message = SessionAlert(title: "Ride history unavailable", text: "Coastal will try again when you unlock this iPhone or reopen the app.")
-        } else if garage.recoveryNeeded {
-            message = SessionAlert(title: "Couldn’t open all saved data", text: "The original data was kept for recovery.")
-        }
+        if garage.blocked { message = Self.historyAlert }
+        else if garage.recoveryNeeded { message = Self.recoveryAlert }
+        else if message == Self.historyAlert { message = nil }
         garageOpened = true
         // A ride killed mid-recording left a journal of checkpoints. Its route and log are rebuilt before anything shows.
         routes.recoverInterrupted()
@@ -607,9 +621,14 @@ final class BoardSession: NSObject {
 
     func retryRideStorage() {
         guard !demo else { return }
-        if garage.blocked {
+        if garage.settingsUnavailable {
+            openGarage()
+        } else if garage.blocked {
             garage.retryHistory(in: &prefs)
-        } else if archivePending {
+            guard !garage.blocked else { return }
+            if message == Self.historyAlert { message = nil }
+            if garage.recoveryNeeded { message = Self.recoveryAlert }
+        } else if archivePending || garage.historyPending {
             save()
         }
     }
@@ -661,7 +680,10 @@ final class BoardSession: NSObject {
     func resignedActive() {
         guard !inactive else { return }
         // The last packet while the readings still count as live.
-        if !background, state == .live { publishReadings() }
+        if !background, state == .live {
+            rememberReading()
+            publishReadings()
+        }
         inactive = true
         guard !demo else { return }
         inactiveSince = clock()
@@ -887,7 +909,9 @@ final class BoardSession: NSObject {
             return true
         } catch {
             logger.error("Ride storage failed: \(error.localizedDescription)")
-            if archivePending {
+            if garage.blocked {
+                message = Self.historyAlert
+            } else if archivePending || garage.historyPending {
                 message = SessionAlert(title: "Ride not saved", text: "Reopen Coastal to retry before starting another ride.")
             } else {
                 message = SessionAlert(title: "Changes not saved", text: "Couldn’t save your changes on this iPhone.")
@@ -991,6 +1015,10 @@ final class BoardSession: NSObject {
     }
 
     func beginRide() {
+        guard demo || garageOpened else {
+            message = Self.historyAlert
+            return
+        }
         guard demo || !archivePending else {
             message = SessionAlert(title: "Last ride isn’t saved", text: "Check storage before starting another ride.")
             rideNotStarted(nil, watch: "No ride. Check iPhone")
@@ -1220,8 +1248,9 @@ final class BoardSession: NSObject {
                 ride.end = start.addingTimeInterval(Double(1260 + day * 56))
                 ride.ticks += UInt32(60000 + day * 4000)
                 ride.remaining -= 36 + day * 2
-                ride.peak = 18.6
-                ride.gpsCheck = GPSCalibration.check(DemoRoute.log(for: ride), ride: ride)
+                let log = DemoRoute.log(for: ride)
+                ride.peak = (log.board.compactMap(\.stockMPH).max() ?? 0) * ride.setup.factor
+                ride.gpsCheck = GPSCalibration.check(log, ride: ride)
                 prefs.rides.append(ride)
             }
         }

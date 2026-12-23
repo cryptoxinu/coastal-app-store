@@ -126,7 +126,7 @@ struct BehaviorPanel: View {
     let prefs: Preferences
     let select: (RideEvent) -> Void
     @State private var expanded = false
-    @ScaledMetric(relativeTo: .caption) private var rowHeight: CGFloat = 24
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -159,16 +159,23 @@ struct BehaviorPanel: View {
 
     private var bands: some View {
         let total = max(1, behavior.bands.reduce(0) { $0 + $1.seconds })
-        return Chart(behavior.bands) { band in
-            BarMark(x: .value("Time", band.seconds / 60), y: .value("Speed", label(band)))
-                .foregroundStyle(band.upper == RideBehavior.stoppedMPH ? Color.gray : Color.ember)
-                .annotation(position: .trailing) {
-                    Text("\(Int((band.seconds / total * 100).rounded()))%").font(.caption2).foregroundStyle(Color.quiet)
+        return Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+            ForEach(behavior.bands) { band in
+                let share = band.seconds / total
+                GridRow {
+                    Text(label(band))
+                    if !typeSize.isAccessibilitySize {
+                        ProgressView(value: share)
+                            .tint(band.upper == RideBehavior.stoppedMPH ? Color.quiet : Color.ember)
+                    }
+                    Text("\(Int((share * 100).rounded()))%")
+                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
+                        .gridColumnAlignment(.trailing)
                 }
+            }
         }
-        .chartXAxisLabel("Minutes")
-        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
-        .frame(height: CGFloat(behavior.bands.count) * rowHeight)
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(Color.quiet)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Time at speed")
         .accessibilityValue(behavior.bands.filter { $0.seconds >= 1 }.map {

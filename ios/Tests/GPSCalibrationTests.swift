@@ -82,6 +82,12 @@ final class GPSCalibrationTests: XCTestCase {
         XCTAssertNil(GPSCalibration.check(log(seconds: 15, factor: ride.setup.factor), ride: ride), "Too few samples")
     }
 
+    @MainActor
+    func testCalibrationEvidenceUsesSingularAndPluralRideCounts() {
+        XCTAssertEqual(CalibrationCard.rideCount(1), "1 ride")
+        XCTAssertEqual(CalibrationCard.rideCount(3), "3 rides")
+    }
+
     func testDemoLogShowsItsRatio() throws {
         var ride = RouteFixture.ride(seconds: 1300, initial: 82, remaining: 44, miles: 3)
         ride.mode = 2

@@ -1,0 +1,11 @@
+{
+  "name": "San Francisco",
+  "zone": "America/Los_Angeles",
+  "bounds": [-122.56, 37.33, -121.74, 38.04],
+  "path": "sf/v1/timetable",
+  "archive": "sf-sources.tar",
+  "parts": {"subway": ["bart"]},
+  "feeds": {
+    "bart": {"url": "https://www.bart.gov/dev/schedules/google_transit.zip", "calendarSpan": true}
+  }
+}

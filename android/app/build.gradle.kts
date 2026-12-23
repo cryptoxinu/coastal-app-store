@@ -12,8 +12,11 @@ android {
         applicationId = "app.coastal.android"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
         versionName = "0.1.0"
+    }
+    buildTypes {
+        release { isMinifyEnabled = false }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -22,7 +25,11 @@ android {
     buildFeatures { compose = true }
     testOptions.unitTests {
         isIncludeAndroidResources = true
-        all { it.systemProperty("roborazzi.test.record", "true") }
+        all {
+            it.systemProperty("roborazzi.test.record", "true")
+            it.maxHeapSize = "2g"
+            it.testLogging.events("started", "failed", "passed")
+        }
     }
 }
 
@@ -31,6 +38,7 @@ dependencies {
     implementation(project(":board"))
     implementation(platform(libs.bom))
     implementation(libs.activity)
+    implementation(libs.exif)
     implementation(libs.ui)
     implementation(libs.foundation)
     implementation(libs.material)

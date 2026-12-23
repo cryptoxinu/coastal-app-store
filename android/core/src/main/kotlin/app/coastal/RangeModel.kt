@@ -9,13 +9,19 @@ class RangeModel(
     private val setup: Setup, history: List<Ride> = emptyList(), capacity: Long? = null,
     pack: Int? = null, private val now: Long? = null
 ) {
-    private val ratio = when {
-        capacity != null && capacity in 1500000L..8000000L ->
-            capacity / if (capacity >= 3000000) 2000000.0 else 2400000.0
-        else -> setup.model.rated(pack)?.div(7)
+    companion object {
+        fun ratio(capacity: Long?, model: BoardModel, pack: Int? = null) = when {
+            capacity != null && capacity in 1500000L..8000000L ->
+                capacity / if (capacity >= 3000000) 2000000.0 else 2400000.0
+            else -> model.rated(pack)?.div(7)
+        }
+
+        fun ratedMiles(mode: Int, ratio: Double, pounds: Double = 170.0) =
+            ratio * (9.307 - 1.0949 * (mode + 1) - 0.007478 * pounds / 10)
     }
 
-    private fun rated(mode: Int) = (ratio ?: 1.0) * (9.307 - 1.0949 * (mode + 1) - 0.007478 * 17)
+    private val ratio = ratio(capacity, setup.model, pack)
+    private fun rated(mode: Int) = ratedMiles(mode, ratio ?: 1.0)
     private fun prior(mode: Int, wheels: Setup): Double {
         val cruise = setup.model.topMph(mode) * 0.75 * 0.44704
         fun force(factor: Double) = 0.015 * 88 * 9.81 + 6 + 0.33 * (cruise * factor).pow(2)

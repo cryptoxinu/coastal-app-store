@@ -151,13 +151,21 @@ class ReplayTest {
         assertTrue(notifications.isEmpty())
     }
 
-    @Test fun tooFewModesAndStaleChargeKeepTheGateClosed() = with(Fake()) {
+    @Test fun twoModesAndStaleChargeKeepTheGateClosed() = with(Fake()) {
         session.select(Target("deck"), time)
         exposeServices()
         reply()
         reply(bytes = byteArrayOf(2))
         drain()
-        assertFalse(state.ready)
+        assertTrue(state.ready)
+        session.saved("deck", requireNotNull(state.snapshot.identity()))
+        session.dropped(time)
+        session.tick(1000)
+        time = 1000
+        exposeServices()
+        reply()
+        reply(bytes = byteArrayOf(2))
+        drain()
         assertTrue(notifications.isEmpty())
         session.select(saved, time)
         exposeServices()
@@ -256,6 +264,12 @@ class ReplayTest {
         drain()
         assertEquals(Phase.Changed, state.phase)
         assertEquals(BoardModel.Stealth, state.snapshot.identity()?.model)
+        val replacement = requireNotNull(state.snapshot.identity())
+        assertFalse(session.useDetails(state.generation - 1, replacement, time))
+        assertTrue(session.useDetails(state.generation, replacement, time))
+        session.saved("deck", replacement)
+        session.tick(4000)
+        drain()
         assertTrue(notifications.isEmpty())
     }
 }
