@@ -58,23 +58,23 @@ class DemoTest {
         compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Try the demo").performClick()
         compose.onNodeWithText("Garage").performClick()
-        compose.onNodeWithContentDescription("Forget Mini X").performClick()
+        compose.onNodeWithContentDescription("Options for Mini X").performClick()
+        compose.onNodeWithText("Remove board").performClick()
         compose.onNodeWithText("Forget board").performClick()
         compose.onNodeWithText("Try the demo").assertExists()
     }
 
 
     @Test fun noConsentIsAssumedAndNotNowKeepsPrivacyAndDemo() {
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Connect a board").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Connect a board").performClick()
         compose.onNodeWithText("I agree").assertIsNotEnabled()
         compose.onNodeWithText("I am 18", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("I agree").assertIsNotEnabled()
         compose.onNodeWithText("I have read", substring = true).performScrollTo().performClick()
         compose.onNodeWithText("I agree").assertIsEnabled()
         compose.onNodeWithText("Not now").performScrollTo().performClick()
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Review terms").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Garage and privacy").performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Review terms to connect a board and record rides.").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Settings and privacy").performClick()
         compose.onNodeWithText("Export data").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()

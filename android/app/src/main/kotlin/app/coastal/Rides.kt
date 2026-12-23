@@ -26,20 +26,22 @@ import kotlin.math.cos
 private fun date(ride: Ride) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ride.start))
 
 @Composable
-private fun Route(points: List<Point>) {
+private fun Route(points: List<Point>, compact: Boolean = false) {
     if (points.size < 2) {
         Label("No route recorded")
         return
     }
-    Text("Route", style = heading)
+    if (!compact) Text("Route", style = heading)
     val projected = remember(points) {
         val scale = cos(Math.toRadians(points.first().latitude))
         val min = points.minOf { it.longitude }
         val top = points.maxOf { it.latitude }
         points.map { Offset(((it.longitude - min) * scale).toFloat(), (top - it.latitude).toFloat()) }
     }
-    Canvas(Modifier.fillMaxWidth().height(156.dp).background(road, RoundedCornerShape(16.dp))
-        .semantics { contentDescription = "Recorded route, ${points.size} locations" }.padding(16.dp)) {
+    val bounds = if (compact) Modifier.size(if (windowWidth < 360.dp || largeText) 64.dp else 96.dp)
+        else Modifier.fillMaxWidth().height(156.dp)
+    Canvas(bounds.background(road, RoundedCornerShape(16.dp))
+        .semantics { contentDescription = "Recorded route, ${points.size} locations" }.padding(if (compact) 10.dp else 16.dp)) {
         val width = projected.maxOf { it.x }.coerceAtLeast(1e-8f)
         val height = projected.maxOf { it.y }.coerceAtLeast(1e-8f)
         val scale = minOf(size.width / width, size.height / height)
@@ -47,12 +49,15 @@ private fun Route(points: List<Point>) {
         fun location(index: Int) = origin + projected[index] * scale
         for (i in 1..points.lastIndex) {
             if (points[i].segment == points[i - 1].segment)
-                drawLine(ember, location(i - 1), location(i), 4.dp.toPx(), StrokeCap.Round)
+                drawLine(ember, location(i - 1), location(i), (if (compact) 2.dp else 4.dp).toPx(), StrokeCap.Round)
         }
-        drawCircle(ink, 5.dp.toPx(), location(0))
-        drawCircle(ember, 6.dp.toPx(), location(points.lastIndex))
-        drawCircle(road, 3.dp.toPx(), location(points.lastIndex))
+        if (!compact) {
+            drawCircle(ink, 5.dp.toPx(), location(0))
+            drawCircle(ember, 6.dp.toPx(), location(points.lastIndex))
+            drawCircle(road, 3.dp.toPx(), location(points.lastIndex))
+        }
     }
+    if (compact) return
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).background(ink, CircleShape))
         Label("Start")
@@ -63,10 +68,9 @@ private fun Route(points: List<Point>) {
 }
 
 @Composable
-private fun RideSummary(ride: Ride, metric: Boolean?, points: List<Point>, latest: Boolean) {
-    Route(points)
+private fun RideSummary(ride: Ride, metric: Boolean?, detail: Boolean = false) {
     Label(date(ride) + if (ride.board == DEMO) " · Demo" else "")
-    Text(formatDistance(ride.miles, metric), style = if (latest && !largeText && ride.miles < 10 &&
+    Text(formatDistance(ride.miles, metric), style = if (detail && !largeText && ride.miles < 10 &&
         windowWidth >= 390.dp) lead else title)
     Text("${elapsed(ride.seconds)}  ·  ${ride.setup.model.label}", style = heading)
     if (ride.interrupted) Label("Partial ride · Readings were interrupted", caution)
@@ -88,7 +92,13 @@ fun Rides(rides: List<Ride>, metric: Boolean?, route: @Composable (String) -> Li
         items(rides, key = { it.id }) { ride ->
             Panel(Modifier.clip(RoundedCornerShape(22.dp)).semantics { contentDescription = "Ride details" }
                 .clickable(role = Role.Button, onClickLabel = "Open ride") { open(ride) }) {
-                RideSummary(ride, metric, route(ride.id), ride == rides.first())
+                val points = route(ride.id)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RideSummary(ride, metric)
+                    }
+                    if (points.size >= 2) Route(points, compact = true)
+                }
             }
         }
     }
@@ -99,7 +109,8 @@ fun RideDetail(ride: Ride, metric: Boolean?, points: List<Point>, share: () -> U
     var confirm by remember { mutableStateOf(false) }
     Page {
         Panel {
-            RideSummary(ride, metric, points, true)
+            Route(points)
+            RideSummary(ride, metric, detail = true)
             HorizontalDivider(color = line)
             Detail("Peak speed", if (ride.peak > 0) number(ride.peak, metric) + if (metric(metric)) " km/h" else " mph" else "—")
             Detail("Charge", "${ride.initial}% → ${ride.remaining}%")

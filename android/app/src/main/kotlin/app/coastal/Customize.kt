@@ -18,6 +18,7 @@ import app.coastal.core.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -38,7 +39,7 @@ private fun Preview(board: Profile, kit: Kit?, flip: () -> Unit) {
 private fun LookPicker(board: Profile, kit: Kit?, update: (Profile) -> Unit, photo: () -> Unit) {
     val looks = buildList {
         add(Finish.Stock to "Stock")
-        if (board.model?.mini == true) add(Finish.Camo to "Orange camo")
+        if (board.shownModel?.mini == true) add(Finish.Camo to "Orange camo")
         add(Finish.Photo to "Your photo")
     }
     Panel {
@@ -56,7 +57,9 @@ private fun LookPicker(board: Profile, kit: Kit?, update: (Profile) -> Unit, pho
                     if (look == Finish.Photo && board.photo == null) {
                         Icon(painterResource(R.drawable.photo), null, Modifier.height(60.dp).width(28.dp), tint = quiet)
                     } else BoardArt(board.copy(finish = look, underside = look == Finish.Camo), 60, kit = kit)
-                    Text(name, style = label, color = if (chosen) ember else ink)
+                    Text(name, Modifier.fillMaxWidth(), style = label, textAlign = TextAlign.Center,
+                        minLines = if (!largeText && (windowWidth < 390.dp || LocalDensity.current.fontScale > 1f)) 2 else 1,
+                        color = if (chosen) ember else ink)
                 }
             }
         }
@@ -109,6 +112,7 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
     val kit = garage.kits.find { it.id == board.kit }
     val setup = board.setup(kit?.parts)
     var remove by remember { mutableStateOf<Kit?>(null) }
+    var pickModel by rememberSaveable { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(false) }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize()) {
@@ -146,7 +150,20 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                     OutlinedTextField(board.name, { update(board.copy(name = it.take(32))) },
                         modifier = Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true, shape = inputShape)
                     Label("Only on this phone")
-                    Detail("Model", board.model?.label ?: "Unknown")
+                    Detail("Model", board.shownModel?.label ?: "Unknown")
+                    if (garage.board?.model != null) {
+                        Action(if (pickModel) "Close model choices" else "Choose model") { pickModel = !pickModel }
+                        if (pickModel) {
+                            Label("The controller reports ${board.model?.label}. Your choice changes the picture, speed, distance and range on this phone.")
+                            val options = listOf<BoardModel?>(null) + BoardModel.entries
+                            Choices(options.map { it?.title ?: "Automatic" }, options.indexOf(board.modelOverride)) { index ->
+                                val chosen = options[index]
+                                val mini = (chosen ?: board.model)?.mini == true
+                                update(board.copy(modelOverride = chosen,
+                                    finish = if (!mini && board.finish == Finish.Camo) Finish.Stock else board.finish))
+                            }
+                        }
+                    }
                     Label("Reserve · ${board.reserve}%")
                     Adjustment("Battery reserve", board.reserve.toFloat(), 0f..50f) { update(board.copy(reserve = it.roundToInt())) }
                 }
@@ -199,7 +216,7 @@ private fun NumberInput(name: String, value: String, bounds: IntRange, update: (
 
 @Composable
 fun SetupEditor(board: Profile, original: Kit?, save: (Kit) -> Unit) {
-    val model = board.model ?: return
+    val model = board.shownModel ?: return
     var name by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
     var mm by rememberSaveable { mutableStateOf((original?.parts?.mm ?: model.wheel).toString()) }
     var teeth by rememberSaveable { mutableStateOf((original?.parts?.teeth ?: 56).toString()) }

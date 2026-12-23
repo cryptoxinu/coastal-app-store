@@ -47,7 +47,7 @@ class ScreenTest {
     private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
         "camo", "custom", "setup", "empty", "full", "garage", "detail", "find",
         "camo-kit", "setup-color", "last", "changed", "long", "agreement", "accept", "declined",
-        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall")
+        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall", "model")
 
     private fun record(size: String, scale: Float) {
         RuntimeEnvironment.setFontScale(scale)
@@ -77,8 +77,22 @@ class ScreenTest {
                 when (name) {
                     "accept" -> compose.onNodeWithText("Not now").performScrollTo()
                     "settings" -> compose.onNodeWithText("Delete all Coastal data").performScrollTo()
-                    "recall" -> compose.onNodeWithText("Open CPSC recall").performScrollTo()
-                    "full-battery" -> compose.onNodeWithText("Dismiss").performScrollTo()
+                    "recall" -> compose.onNodeWithText("Battery recall").assertIsDisplayed()
+                    "full-battery" -> compose.onNodeWithText(fullBatteryNotice.detail).assertIsDisplayed()
+                    "model" -> {
+                        compose.onNodeWithText("Choose model").performScrollTo().performClick()
+                        compose.onNodeWithText("Boosted Mini X").performScrollTo()
+                    }
+                    "last" -> {
+                        compose.onNodeWithText("Last charge").assertExists()
+                        compose.onNodeWithText("Last range").assertExists()
+                    }
+                    "riding" -> {
+                        compose.onNodeWithText("Trip").assertDoesNotExist()
+                        compose.onNodeWithText("Ride mode").assertIsDisplayed()
+                    }
+                    "full" -> compose.onNodeWithText("Start").assertDoesNotExist()
+                    "changed" -> compose.onNodeWithText("Yes, keep using it").assertExists()
                     "remote" -> {
                         compose.onNodeWithText("Remote guide").performScrollTo().performClick()
                         compose.onNodeWithText("Change mode").performScrollTo()
@@ -100,6 +114,7 @@ class ScreenTest {
     private fun Example(scene: String, photo: String) {
         val kit = Kit("Sunrise", Parts(105, 68), Wheel.Orange)
         val board = when (scene) {
+            "model" -> Profile("deck", "Mini X", BoardModel.Stealth, modelOverride = BoardModel.MiniX)
             "recall" -> Profile("deck", "Dual+", BoardModel.DualPlus)
             "unknown" -> Profile("unknown", "My board", null)
             "camo" -> demoBoard.copy(finish = Finish.Camo, underside = true)
@@ -137,7 +152,7 @@ class ScreenTest {
             Point(ride.id, i.toLong(), y * 0.001, i * 0.002, 0)
         }
         val tab = when (scene) {
-            "stock", "camo", "custom", "camo-kit" -> Screen.Customize
+            "stock", "camo", "custom", "camo-kit", "model" -> Screen.Customize
             "setup", "setup-color" -> Screen.Setup
             "empty", "full" -> Screen.Rides
             "garage", "remote" -> Screen.Garage
@@ -150,7 +165,7 @@ class ScreenTest {
         }
         if (scene == "first" || scene == "declined") {
             Box(Modifier.fillMaxSize().background(road)) {
-                Welcome({}, {}, if (scene == "declined") "Review terms" else "Continue", scene == "declined")
+                Welcome({}, {}, declined = scene == "declined")
             }
             return
         }
