@@ -800,12 +800,13 @@ struct TripPlanner: Sendable {
         do { return .success(try await work()) } catch { return .failure(PlanFailure(error)) }
     }
 
-    private func conditions(_ path: [Spot], data: PlanData, weather: RideWeather?) -> TripConditions {
+    private func conditions(_ path: [Spot], data: PlanData, weather: RideWeather?) -> (TripConditions, Bool) {
         let hills = data.terrain?.climb(along: path)
         let bearing = path.first.flatMap { a in path.last.map { a.bearing(to: $0) } } ?? 0
-        return TripConditions(climb: hills?.up ?? 0, descent: hills?.down ?? 0, celsius: weather?.celsius,
-                              headwindMPH: weather?.headwind(bearing: bearing) ?? 0,
-                              hillsKnown: (hills?.covered ?? 0) >= Self.knownHills)
+        let conditions = TripConditions(climb: hills?.up ?? 0, descent: hills?.down ?? 0, celsius: weather?.celsius,
+                                        headwindMPH: weather?.headwind(bearing: bearing) ?? 0,
+                                        hillsKnown: (hills?.covered ?? 0) >= Self.knownHills)
+        return (conditions, hills?.earlyDescent == true)
     }
 
     /// Below this share of the route with known height, a hill may be missing.
@@ -825,7 +826,8 @@ struct TripPlanner: Sendable {
     }
 
     private func skating(_ route: PlannedRoute, id: String, from start: Spot, to end: Spot, data: PlanData, weather: RideWeather?) -> TripOption {
-        let streets = profile(route, data), conditions = conditions(route.path, data: data, weather: weather)
+        let streets = profile(route, data)
+        let (conditions, earlyDescent) = conditions(route.path, data: data, weather: weather)
         var move = TransitMove(from: start, to: end, toward: "", miles: route.miles, minutes: 0, quality: streets?.quality, safety: streets?.safety,
                                timing: Self.timing(streets, conditions))
         move.route = route.frozen
@@ -833,6 +835,7 @@ struct TripPlanner: Sendable {
         option.paths = [TripPath(spots: route.path, style: .skate)]
         option.notices = route.notices
         option.conditions = conditions
+        option.earlyDescent = earlyDescent
         return option
     }
 
@@ -884,6 +887,7 @@ struct TripPlanner: Sendable {
     private func detail(_ option: TripOption, data: PlanData, weather: RideWeather?, mph: Double, quota: Int, _ apple: AppleAsk) async -> TripOption {
         var draft = option.draft, paths: [TripPath] = [], notices: [String] = [], walkingPath = false, quota = quota
         var total = TripConditions(celsius: weather?.celsius), wind = 0.0
+        var firstDescent: Bool?
         for index in draft.steps.indices {
             switch draft.steps[index] {
             case .ride(let ride): paths.append(TripPath(spots: ride.path, style: .ride(ride.line), approximate: ride.approximatePath))
@@ -910,7 +914,8 @@ struct TripPlanner: Sendable {
                     notices += route.notices
                 }
                 if !move.walking {
-                    let leg = conditions(path, data: data, weather: weather)
+                    let (leg, descent) = conditions(path, data: data, weather: weather)
+                    if firstDescent == nil, move.miles > 0 { firstDescent = routed && descent }
                     move.timing = Self.timing(streets, leg)
                     total.climb += leg.climb
                     total.descent += leg.descent
@@ -925,6 +930,7 @@ struct TripPlanner: Sendable {
         var result = TripOption(id: option.id, kind: .transit, draft: draft)
         if result.skateMiles > 0 { total.headwindMPH = wind / result.skateMiles }
         result.conditions = total
+        result.earlyDescent = firstDescent == true
         result.paths = paths
         result.notices = Array(Set(notices)).sorted()
         if walkingPath { result.routeNote = Self.walkingPath }

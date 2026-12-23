@@ -112,6 +112,10 @@ struct TripGuideView: View {
                     if let exit = leg.exit { Text(exit).font(.subheadline).foregroundStyle(Color.quiet) }
                 }
             }.accessibilityElement(children: .combine)
+            if let firstSkate = guide.legs.firstIndex(where: { $0.kind == .skate }), guide.index <= firstSkate,
+               let notice = guide.option.fullBatteryNotice(at: guide.started) {
+                TripBatteryNotice(title: notice)
+            }
             if trips.restInMaps {
                 // Coastal's own train times stopped with the handoff: none shown as if current.
                 Text(trips.state.text).font(.headline).foregroundStyle(Color.quiet)

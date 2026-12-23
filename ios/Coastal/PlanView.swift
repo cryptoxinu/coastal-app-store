@@ -488,6 +488,9 @@ struct PlanView: View {
             Text(notice).font(.footnote).foregroundStyle(Color.ink)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("planRidingNotice")
         }
+        if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {
+            TripBatteryNotice(title: title)
+        }
         hero(plan, option)
         if option.kind == .transit { TripDepartureLine(option: option, live: plan.live, clock: model.clock) }
         if !option.modes.isEmpty { modePicker(option) }
@@ -923,7 +926,9 @@ struct PlanView: View {
     static func tripStart(_ option: TripOption, model: PlanModel, control: any TripRideControl, board: String?) -> TripStart? {
         guard let plan = model.plan, let destination = model.destination else { return nil }
         let others = plan.options.filter { $0.kind == .transit && $0.running && $0.id != option.id }
-        let guide = TripGuide(option: option, alternatives: others, destination: destination.name, live: plan.live,
+        var selected = option
+        selected.startingCharge = model.rider.charge
+        let guide = TripGuide(option: selected, alternatives: others, destination: destination.name, live: plan.live,
                               control: control, source: model.liveSource, clock: model.clock)
         return TripStart(guide: guide, routes: option.followRoutes) { [model] in model.guided(guide.id, board: board, started: option) }
     }

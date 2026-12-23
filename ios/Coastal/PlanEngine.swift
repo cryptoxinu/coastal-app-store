@@ -18,6 +18,15 @@ struct TripOption: Identifiable, Equatable, Sendable {
     var paths: [TripPath] = []
     var notices: [String] = []
     var conditions = TripConditions()
+    var earlyDescent = false
+    var startingCharge: ChargeReading?
+
+    func fullBatteryNotice(at start: Date, charge: ChargeReading? = nil) -> String? {
+        guard skateMiles > 0, let reading = charge ?? startingCharge, reading.isCurrent(at: start),
+              reading.date <= start + 5, reading.percent >= FullBatteryWarning.threshold else { return nil }
+        return FullBatteryWarning.title + (earlyDescent ? ". This route goes downhill soon after the start." : "")
+    }
+
     /// Why this street route, or that Apple had only a walking path. Shown on the card.
     var routeNote: String?
     /// Apple's total, for the option without steps.
@@ -129,6 +138,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
             guard skateMiles > 0, let charge = rider.charge, let energy = rider.energy else { return [] }
             return ModePlan.all(energy, miles: skateMiles, conditions: conditions, charge: charge.percent, reserve: rider.reserve, modes: rider.modes)
         }
+        result.startingCharge = skateMiles > 0 ? rider.charge : nil
         result.modes = plans(result.conditions)
         result.battery = result.modes.first { $0.mode == mode } ?? ModePlan.pick(result.modes, current: rider.mode)
         let speed = result.battery?.mode ?? mode ?? rider.mode ?? 2

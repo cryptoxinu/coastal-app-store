@@ -161,6 +161,26 @@ struct StreetMixBar: View {
     }
 }
 
+/// Plan and the first part of Guide use the same warning and detail as Board.
+struct TripBatteryNotice: View {
+    let title: String
+    @State private var details = false
+
+    var body: some View {
+        Button { details = true } label: {
+            Label(title, systemImage: "exclamationmark.triangle")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.caution)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44)
+        }
+        .accessibilityHint("Read about braking downhill.")
+        .accessibilityIdentifier("tripBatteryNotice")
+        .alert(FullBatteryWarning.title, isPresented: $details) {
+            Button("Close", role: .cancel) {}
+        } message: { Text(FullBatteryWarning.detail) }
+    }
+}
+
 /// Surface quality, with the share of each surface in the legend.
 struct RoadBadge: View {
     let road: RoadScore

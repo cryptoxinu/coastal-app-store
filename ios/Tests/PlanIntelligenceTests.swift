@@ -141,6 +141,36 @@ final class PlanIntelligenceTests: XCTestCase {
 
     // MARK: Traffic from street data
 
+    func testDownhillNoticeRequiresTwoMeasuredDropsNearTheStart() {
+        XCTAssertTrue(Terrain.earlyDescent([40, 37, 34]))
+        XCTAssertTrue(Terrain.earlyDescent([40, 40, 40, 40, 36, 33]))
+        XCTAssertFalse(Terrain.earlyDescent([40, 25]))
+        XCTAssertFalse(Terrain.earlyDescent([40, nil, 25]))
+        XCTAssertFalse(Terrain.earlyDescent([40, 40, 25]))
+        XCTAssertFalse(Terrain.earlyDescent([40, 39, 38]))
+        XCTAssertFalse(Terrain.earlyDescent([40, 40, 40, 40, 40, 36, 33]))
+    }
+
+    func testFullBatteryNoticeUsesFreshStartingChargeAndOnlyTheFirstSkate() throws {
+        let now = try date(16, 12)
+        func timed(_ percent: Int, descent: Bool = false) -> TripOption {
+            var route = skate("street", miles: 1)
+            route.earlyDescent = descent
+            var person = rider(percent)
+            person.charge = ChargeReading(percent: percent, date: now)
+            return route.timed(person, mode: nil, live: LiveTransit(), at: now)
+        }
+        let threshold = FullBatteryWarning.threshold
+        XCTAssertNil(timed(threshold - 1, descent: true).fullBatteryNotice(at: now))
+        let plain = timed(threshold)
+        XCTAssertEqual(plain.fullBatteryNotice(at: now), FullBatteryWarning.title)
+        XCTAssertNil(plain.fullBatteryNotice(at: now + 36))
+        XCTAssertNil(TripOption(id: "walk", kind: .walk).fullBatteryNotice(at: now, charge: plain.startingCharge))
+        let hill = timed(100, descent: true)
+        XCTAssertEqual(hill.fullBatteryNotice(at: now), FullBatteryWarning.title + ". This route goes downhill soon after the start.")
+        XCTAssertEqual(plain.fullBatteryNotice(at: now + 50, charge: ChargeReading(percent: 100, date: now + 50)), FullBatteryWarning.title)
+    }
+
     func testRegionalRuleCoversStreetAndTransitLegsAndKeepsTheNotice() async throws {
         let city = try XCTUnwrap(RegionPack.covering(bedford))
         let west = try XCTUnwrap(RegionPack.covering(Spot(lat: 37.78, lon: -122.42)))

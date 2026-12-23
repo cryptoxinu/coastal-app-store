@@ -422,12 +422,34 @@ struct Terrain: Sendable {
         return weight > 0.3 ? total / weight : nil
     }
 
+    /// At least 6 m down across two full 60 m intervals in the first 300 m.
+    /// Ignore single drops, grid noise and gaps. A false result makes no claim about the slope.
+    static func earlyDescent(_ heights: [Double?]) -> Bool {
+        var previous: Double?
+        var falling = false
+        for height in heights.prefix(6) {
+            defer { previous = height }
+            guard let previous, let height, previous - height >= 3 else {
+                falling = false
+                continue
+            }
+            if falling { return true }
+            falling = true
+        }
+        return false
+    }
+
     /// Total climb and descent in metres, and the share of the route with known height. Off the grid or on
     /// water away from a known bridge, height is unknown.
-    func climb(along path: [Spot]) -> (up: Double, down: Double, covered: Double)? {
+    func climb(along path: [Spot]) -> (up: Double, down: Double, covered: Double, earlyDescent: Bool)? {
         guard path.count > 1 else { return nil }
         let points = Spot.sample(path, every: 60)
+        guard points.count > 1 else { return nil }
         var heights = points.map(elevation)
+        // The last sample can be only a few metres from the previous one.
+        let last = points.count - 1
+        let full = min(6, points[last - 1].meters(to: points[last]) < 59.9 ? last : points.count)
+        let start = Array(heights.prefix(full))
         var known = heights.map { $0 != nil }
         for bridge in bridges {
             // Each pass within 200 m of midspan is one crossing, so a leg over the bridge and back has two.
@@ -471,6 +493,8 @@ struct Terrain: Sendable {
             if height > last { up += height - last } else { down += last - height }
             anchor = height
         }
-        return (up, down, Double(known.filter { $0 }.count) / Double(points.count))
+        // An inferred deck height can introduce a step. Do not treat it as a measured descent.
+        let measured = start.indices.map { start[$0] == heights[$0] ? heights[$0] : nil }
+        return (up, down, Double(known.filter { $0 }.count) / Double(points.count), Self.earlyDescent(measured))
     }
 }
