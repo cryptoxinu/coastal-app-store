@@ -1,4 +1,5 @@
-import DeclaredAgeRange
+// Xcode 26 doesn't mark this framework safe to call from the main actor. Xcode 27 does.
+@preconcurrency import DeclaredAgeRange
 import SwiftUI
 
 /// Collapse the system response immediately. Neither bounds nor a birth date enter storage.
@@ -36,20 +37,16 @@ enum AgeCheck: Equatable {
     }
 }
 
-/// Outside the main actor because Xcode 26 doesn't let Apple's age service cross into it. Only the answer does.
-@available(iOS 26.2, *)
-private func ageRulesApply() async throws -> Bool {
-    if #available(iOS 26.4, *) {
-        return try await AgeRangeService.shared.requiredRegulatoryFeatures.contains(.declaredAgeRangeRequired)
-    }
-    return try await AgeRangeService.shared.isEligibleForAgeFeatures
-}
-
 @available(iOS 26.2, *)
 private struct StoreAgeSignal: AgeSignal {
     let action: DeclaredAgeRangeAction
 
-    func needsAgeRange() async throws -> Bool { try await ageRulesApply() }
+    func needsAgeRange() async throws -> Bool {
+        if #available(iOS 26.4, *) {
+            return try await AgeRangeService.shared.requiredRegulatoryFeatures.contains(.declaredAgeRangeRequired)
+        }
+        return try await AgeRangeService.shared.isEligibleForAgeFeatures
+    }
 
     func request() async throws -> AgeAnswer {
         switch try await action(ageGates: 18) {

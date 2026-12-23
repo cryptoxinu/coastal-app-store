@@ -7,7 +7,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 output=(-o "$scratch/replay")
-if [[ "$device" == --check ]]; then output=(-typecheck); fi
+# Type checking alone misses unset values and data races, so go one step further.
+if [[ "$device" == --check ]]; then output=(-wmo -emit-sil -o /dev/null); fi
 xcrun --sdk iphonesimulator swiftc -swift-version 6 -sdk "$sdk" -target "$(uname -m)-apple-ios17.0-simulator" \
     -module-cache-path "$scratch/modules" -module-name CoastalReplay "${output[@]}" \
     Coastal/{BoardModel,BoardPhoto,Colors,SavedRecords,GarageStore,BoardTransfer,BoardSession,PassiveCalibration,BoardStatus,LinkPhase,ConnectionDiagnostics,ConnectionPolicy,RemoteScanner,Protocol,BeamsTransaction,ModeTransaction,Mileage,RideExtras,Rides,RideGPS,RouteRecorder,RouteModel,RideLog,GPSCalibration,DemoRide,RideEnergy,RideEvents,RangeModel,PlanStreets,WatchRide,Telemetry,WatchPacket,HeartRate,RideHeartRateAnalysis,TripCheckStore,FullBatteryWarning}.swift \

@@ -41,7 +41,10 @@ protocol CBPeripheralDelegate {}
         restorationID = options?[CBCentralManagerOptionRestoreIdentifierKey] as? String
         Self.current = self
     }
-    init(delegate: RemoteScanner, queue: DispatchQueue) { Self.remote = self }
+    init(delegate: RemoteScanner, queue: DispatchQueue) {
+        restorationID = nil
+        Self.remote = self
+    }
     func stopScan() { isScanning = false }
     func scanForPeripherals(withServices: [CBUUID]?) { scanServices = withServices; isScanning = true }
     func retrievePeripherals(withIdentifiers ids: [UUID]) -> [CBPeripheral] {
