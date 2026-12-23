@@ -52,7 +52,8 @@ final class RouteFollowUITests: XCTestCase {
     @MainActor
     func testAPlanTripFollowsThePickedRouteWithItsTurns() {
         let app = XCUIApplication()
-        app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "100", "-trip-replay"]
+        // The unknown pack arrives below reserve even from full. Use a known XR for the followable route.
+        app.launchArguments = ["-plan", "-plan-sample", "-plan-xr", "-plan-clock", "12:00", "-plan-battery", "100", "-trip-replay"]
         app.launch()
         XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 40))
         let details = app.buttons["Show details"]

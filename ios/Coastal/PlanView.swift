@@ -31,7 +31,17 @@ struct PlanView: View {
     private var checkBoard: String? { PlanModel.checkBoard(session) }
     /// Without a saved board, a typed battery level still works.
     private var current: PlanRider {
-        PlanRider(session, saved: model.savedCharge(boardKey ?? "none"), timing: model.timing(for: checkBoard))
+        let rider = PlanRider(session, saved: model.savedCharge(boardKey ?? "none"), timing: model.timing(for: checkBoard))
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-plan-sample"), args.contains("-plan-xr") {
+            // A disconnected Mini X with stock wheels. Keep the test's manual charge and no live board.
+            let setup = Setup(model: .miniX)
+            let energy = RangeModel(history: [], source: "sample", setup: setup, modes: setup.model.modeCount, model: setup.model)
+            return PlanRider(charge: rider.charge, energy: energy, setup: setup)
+        }
+        #endif
+        return rider
     }
     private var motion: Animation? { reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84) }
     private var isSearching: Bool { searching || !query.isEmpty }
