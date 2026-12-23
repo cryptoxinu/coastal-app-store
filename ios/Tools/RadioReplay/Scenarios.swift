@@ -257,6 +257,21 @@ extension BoardSession {
             r.s.selectMode(0, on: r.s.linkID, from: 2, count: 3, confirmed: true)
             precondition(r.peer.subscriptions.isEmpty && r.s.pending == nil && r.connects == 1)
         }
+        run("moving a saved board to a verified replacement revokes all writes") { r in
+            r.parked()
+            let old = UUID()
+            let profile = BoardProfile(id: UUID(), peripheral: old, reported: .miniX, name: "Harbor")
+            r.s.prefs.profiles.append(profile)
+            r.s.prefs.controllerRecords[old.uuidString] = ControllerRecord(.demo)
+            precondition(r.s.trust == .verified)
+            let link = r.s.linkID
+            precondition(r.s.transferBoard(profile.id, on: link))
+            r.s.change(.lights, to: 0, on: link, confirmed: true)
+            r.s.selectMode(0, on: link, from: 2, count: 3, confirmed: true)
+            r.advance(5)
+            precondition(r.s.writable.isEmpty && r.s.lightsNeedConfirmation)
+            r.assertNothingReplayed()
+        }
         run("unlock verifies the board on the next link") { r in
             r.firstLink()
             let old = r.s.linkID

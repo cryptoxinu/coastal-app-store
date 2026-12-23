@@ -164,6 +164,7 @@ private struct CoastalRoot: View {
             }
             .onOpenURL(perform: open)
             .sessionAlerts(session)
+            .modifier(BoardMatchPrompt(session: session))
     }
 
     @ViewBuilder private var content: some View {

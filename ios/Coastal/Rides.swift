@@ -244,7 +244,7 @@ struct BalanceNote: Identifiable, Codable {
     var id = UUID()
     let date: Date
     let millivolts: Int
-    let source: String
+    var source: String
 }
 
 extension Setup {

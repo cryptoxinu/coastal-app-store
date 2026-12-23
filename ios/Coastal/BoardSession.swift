@@ -1646,6 +1646,39 @@ final class BoardSession: NSObject {
         }
     }
 
+    /// Both restore and transfer write the history before publishing new settings.
+    func installGarage(_ candidate: Preferences) throws {
+        guard garageOpened, !demo, !garage.blocked, !archivePending, canSwitchBoard else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try garage.save(candidate, requireHistory: true)
+        garageOpened = false
+        prefs = candidate
+        garageOpened = true
+    }
+
+    @discardableResult
+    func transferBoard(_ id: UUID, on link: UUID) -> Bool {
+        guard link == linkID, canTransfer, let address = savedID, linkBoard == address,
+              let previous = transferCandidates.first(where: { $0.id == id }) else { return false }
+        var moved = prefs
+        moved.moveHistory(from: previous, to: address)
+        do { try installGarage(moved) }
+        catch {
+            logger.error("Board transfer failed, code \((error as NSError).code)")
+            message = SessionAlert(title: "Couldn’t move this board", text: "Your boards are unchanged. Try again.")
+            return false
+        }
+        linkRecord = nil
+        identityConfirmed = false
+        forgetLightConfirmation(previous.historyKey)
+        forgetLightConfirmation(address.uuidString)
+        TripCheckStore.move(from: previous.historyKey, to: address.uuidString, in: defaults)
+        updateSubscriptions()
+        publishReadings()
+        return true
+    }
+
     var canSwitchBoard: Bool { active == nil && !awaitingMileage && pending == nil && rideRequest == nil }
 
     /// Close the old link before displaying a different saved board. Connection still goes through ensureConnection.

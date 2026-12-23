@@ -103,6 +103,7 @@ struct Garage: View {
                     session.scan()
                 } label: { Label("Add board", systemImage: "plus") }
                 .disabled(!session.canSwitchBoard)
+                TransferBoardButton(session: session)
                 if session.savedID != nil {
                     Toggle("Connect automatically", isOn: $session.autoConnect)
                     if session.connected {

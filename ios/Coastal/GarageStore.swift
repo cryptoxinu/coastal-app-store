@@ -38,6 +38,7 @@ enum BoardLook: Codable, Equatable, Sendable {
 struct BoardProfile: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     var peripheral: UUID?
+    var restored = false
     var reported: BoardModel?
     var override: BoardModel?
     var name = ""
@@ -187,17 +188,17 @@ final class GarageStore {
 
     /// Selecting a peripheral only moves the display and calibration scope. Trust stays in BoardSession.
     static func scope(_ prefs: inout Preferences, to id: UUID?) {
-        if let existing = prefs.profiles.first(where: { $0.peripheral == id }) {
+        if let existing = prefs.profiles.first(where: { $0.peripheral == id && (id != nil || $0.isDraft) }) {
             // An unpaired draft belongs only to the next new board. Choosing a saved board discards it.
             if id != nil {
-                let drafts = prefs.profiles.filter { $0.peripheral == nil }
-                prefs.profiles.removeAll { $0.peripheral == nil }
+                let drafts = prefs.profiles.filter(\.isDraft)
+                prefs.profiles.removeAll { $0.isDraft }
                 for draft in drafts {
                     if let photo = draft.look.photoID { BoardPhoto.remove(photo) }
                 }
             }
             prefs.selected = existing.id
-        } else if let id, prefs.profile.peripheral == nil {
+        } else if let id, prefs.profile.isDraft {
             prefs.profile.peripheral = id
         } else {
             prefs.selected = UUID()
@@ -359,16 +360,19 @@ final class GarageStore {
         historyPending = false
     }
 
-    func save(_ prefs: Preferences) throws {
+    func save(_ prefs: Preferences, requireHistory: Bool = false) throws {
         guard !settingsUnavailable, prefs.valid else { throw CocoaError(.fileWriteUnknown) }
         let settings = try JSONEncoder().encode(prefs)
         // Settings remain writable even if a ride must stay in its recovery checkpoint.
-        defer { defaults.set(settings, forKey: "garage") }
+        // A transfer, unlike a normal edit, cannot commit one side of a board/history change.
+        var complete = false
+        defer { if complete || !requireHistory { defaults.set(settings, forKey: "garage") } }
         if savedRevision != prefs.rideRevision {
             guard !blocked, prefs.rides.allSatisfy(\.validSnapshot) else { throw CocoaError(.fileWriteUnknown) }
             try writeHistory(prefs.rides)
             savedRevision = prefs.rideRevision
         }
+        complete = true
     }
 }
 
@@ -395,6 +399,7 @@ extension BoardProfile {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         peripheral = try c.decodeIfPresent(UUID.self, forKey: .peripheral)
+        restored = try c.saved(.restored, default: false) && peripheral == nil
         reported = try c.decodeIfPresent(BoardModel.self, forKey: .reported)
         override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
         name = try c.saved(.name, default: "")
