@@ -13,7 +13,7 @@ struct FrozenStep: Codable, Equatable, Sendable {
 }
 
 struct FrozenRoute: Codable, Equatable, Sendable {
-    /// What Apple was asked for. A skate leg with no cycling data falls back to walking directions.
+    /// Walking fallbacks are for planning a walk only. A skate reroute must stay on cycling routes.
     enum Mode: String, Codable, Sendable { case cycling, walking, walkingFallback }
 
     let path: [Spot]
@@ -59,6 +59,27 @@ extension MKPolyline {
 }
 
 extension TripOption {
+    /// Older snapshots can contain a footpath accepted as a skate, including a mid-trip replacement.
+    func restoringRoutes(_ routes: [Int: FrozenRoute]) -> TripOption {
+        var restored = itinerary, leg = 0, changed = false
+        for index in restored.steps.indices {
+            switch restored.steps[index] {
+            case .ride: leg += 1
+            case .move(var move):
+                guard !move.inStation else { continue }
+                defer { leg += 1 }
+                guard !move.walking, let route = routes[leg], route.walking else { continue }
+                move.walking = true
+                move.miles = route.miles
+                move.minutes = move.miles / TransitOptions.walkingMPH * 60
+                restored.steps[index] = .move(move)
+                changed = true
+            }
+        }
+        guard changed else { return self }
+        return TripOption(id: id, kind: kind == .skate ? .walk : kind, draft: restored)
+    }
+
     /// The accepted street route of each skate or walk leg, numbered as `TripLeg.build` numbers legs.
     var followRoutes: [Int: FrozenRoute] {
         var result: [Int: FrozenRoute] = [:], leg = 0
@@ -67,7 +88,7 @@ extension TripOption {
             case .ride: leg += 1
             case .move(let move):
                 guard !move.inStation else { continue }
-                if let route = move.route { result[leg] = route }
+                if let route = move.route, route.walking == move.walking { result[leg] = route }
                 leg += 1
             }
         }
@@ -82,16 +103,11 @@ protocol FollowRouteSource: Sendable {
 
 struct AppleFollowRoutes: FollowRouteSource {
     func routes(from: Spot, to: Spot, walking: Bool) async throws -> [FrozenRoute] {
-        if !walking {
-            do { return try await calculate(from, to, .cycling) } catch {
-                guard PlanFailure(error) == .noRoute else { throw error }
-            }
-        }
-        return try await calculate(from, to, .walking, fallback: !walking)
+        try await calculate(from, to, walking ? .walking : .cycling)
     }
 
-    private func calculate(_ from: Spot, _ to: Spot, _ type: MKDirectionsTransportType, fallback: Bool = false) async throws -> [FrozenRoute] {
-        let mode: FrozenRoute.Mode = type == .cycling ? .cycling : fallback ? .walkingFallback : .walking
+    private func calculate(_ from: Spot, _ to: Spot, _ type: MKDirectionsTransportType) async throws -> [FrozenRoute] {
+        let mode: FrozenRoute.Mode = type == .cycling ? .cycling : .walking
         // The planner's 15-second budget, which stops waiting even though MapKit ignores cancellation.
         return try await AppleRoutes.limited {
             try await MKDirections(request: Self.request(from, to, type)).calculate().routes.map { FrozenRoute($0, mode: mode) }

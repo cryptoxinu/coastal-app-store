@@ -521,6 +521,24 @@ final class PlanEnergyTests: XCTestCase {
                 try XCTUnwrap(rider.energy))
     }
 
+    func testPlanScreensUseTheSameBatteryAfterAnEarlierBoardTest() throws {
+        let charge = ChargeReading(percent: 80, date: .now, manual: true)
+        let clean = PlanRider(charge: charge, energy: RangeModel(history: [], source: "none", setup: Setup(), modes: 3))
+        let board = Setup(model: .miniX)
+        let remembered = PlanRider(charge: charge, energy: RangeModel(history: [], source: "known", setup: board, modes: 3, model: .miniX))
+        let args = ["-plan-sample", "-plan-battery", "80"]
+        func arrival(_ rider: PlanRider) throws -> ModePlan {
+            let energy = try XCTUnwrap(rider.forSample(args).energy)
+            return try XCTUnwrap(ModePlan.all(energy, miles: 2.1, conditions: TripConditions(celsius: 4),
+                                               charge: 80, reserve: 15).first { $0.mode == 2 })
+        }
+        XCTAssertNotEqual(clean.energy?.rated, remembered.energy?.rated)
+        let card = try arrival(clean)
+        XCTAssertEqual(card, try arrival(remembered))
+        XCTAssertEqual(card.arrivalLabel, "\(card.oneWay.middle)% on arrival, Expert")
+        XCTAssertEqual(clean.forSample([]), clean)
+    }
+
     /// With no board, Coastal can't know the pack, so it plans the small one (a Mini S, half a Mini X) and only Beginner to
     /// Expert. On stock wheels the sample uses about 17.3 points per mile.
     func testTheSampleWithNoBoardPlansTheSmallPack() async throws {

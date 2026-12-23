@@ -1,5 +1,18 @@
 import Foundation
 
+#if DEBUG
+extension PlanRider {
+    /// Fixed screenshots use a disconnected Mini X, regardless of boards remembered by earlier UI tests.
+    func forSample(_ arguments: [String]) -> PlanRider {
+        guard arguments.contains("-plan-sample"), arguments.contains("-plan-battery") else { return self }
+        let model = BoardModel.miniX
+        let setup = Setup(model: model)
+        let energy = RangeModel(history: [], source: "sample", setup: setup, modes: model.modeCount, model: model)
+        return PlanRider(charge: charge, energy: energy, setup: setup)
+    }
+}
+#endif
+
 extension TripPlanner {
     /// The planner the Plan tab starts with. Debug launch arguments keep UI tests and screenshots off the network:
     /// `-plan-sample` uses fixed routes and weather and plans the sample trip (`-plan-rain` adds rain, `-plan-short` plans

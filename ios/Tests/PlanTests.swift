@@ -1077,7 +1077,7 @@ final class PlanExposureTests: XCTestCase {
         let caught = option("transit", [skate(1), timetabled(departs: leaves)], at: now)
         XCTAssertEqual(caught.minutes, skated + 6 + 10, accuracy: 0.01, "The run's own wait, not the router's guess")
         XCTAssertEqual(PlanView.arrival(caught, at: now), "Arrive \(time(leaves + 10 * 60))")
-        XCTAssertEqual(OptionCard.firstRide(caught, selected: false, updated: now), "L leaves Stop A at \(time(leaves)), timetable")
+        XCTAssertEqual(OptionCard.firstRide(caught, selected: false, updated: now), "L leaves Stop A at \(time(leaves)), scheduled")
 
         let missed = option("transit", [skate(1), timetabled(departs: now + (skated - 1) * 60)], at: now)
         XCTAssertNil(PlanView.arrival(missed, at: now), "The planned run is gone: no exact arrival")

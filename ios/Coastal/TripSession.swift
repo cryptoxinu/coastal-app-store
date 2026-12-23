@@ -377,7 +377,7 @@ final class TripSession {
             armWake()
             return
         }
-        let guide = TripGuide(option: snapshot.option, alternatives: [], destination: snapshot.destination, live: LiveTransit(),
+        let guide = TripGuide(option: snapshot.option.restoringRoutes(snapshot.routes), alternatives: [], destination: snapshot.destination, live: LiveTransit(),
                               control: control, source: source, clock: clock, id: snapshot.id)
         guide.resume(at: snapshot.leg, started: snapshot.started, legStarted: snapshot.legStarted, platform: snapshot.platform,
                      exclusions: snapshot.exclusions ?? [])
@@ -743,7 +743,7 @@ final class TripSession {
         }
         let now = clock()
         let found = (try? result.get()) ?? []
-        guard let best = pick(found, walking: followed?.walking ?? false) else {
+        guard let best = pick(found, walking: guide.leg.kind == .walk) else {
             let failure: PlanFailure = if case .failure(let failure) = result { failure } else { .noRoute }
             gate.failed(failure, at: now, maps: maps)
             // Only a resume asks before the follower ever joined. Its reroute is owed again, after the backoff.
@@ -784,9 +784,10 @@ final class TripSession {
     /// traffic and rough surface, from map data already loaded. No traffic requests, so no new traffic budget. A walk
     /// takes Apple's first.
     private func pick(_ found: [FrozenRoute], walking: Bool) -> FrozenRoute? {
-        guard !walking else { return found.first }
+        let compatible = found.filter { $0.walking == walking }
+        guard !walking else { return compatible.first }
         let ranking = ranking(), now = clock()
-        return found.map { ($0, ranking.seconds($0, start: now)) }.min { $0.1 < $1.1 }?.0
+        return compatible.map { ($0, ranking.seconds($0, start: now)) }.min { $0.1 < $1.1 }?.0
     }
 
     /// Meters per second on this leg as planned.

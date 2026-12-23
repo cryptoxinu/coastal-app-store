@@ -374,6 +374,11 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(plan.best, "skate")
         let faster = try XCTUnwrap(plan.options.first { $0.id == TripOption.alternateSkate })
         XCTAssertEqual(plan.fastest, faster.id, "Two or more minutes quicker")
+        let best = try XCTUnwrap(plan.recommended)
+        XCTAssertEqual(plan.skateName(best), "Skate, calmer")
+        XCTAssertEqual(plan.skateName(faster), "Skate, fastest")
+        XCTAssertEqual(plan.comparison(faster), "\(Int(best.minutes.rounded()) - Int(faster.minutes.rounded())) min faster than recommended")
+        XCTAssertNil(plan.comparison(best))
         XCTAssertTrue(faster.routeNote?.hasSuffix(" min quicker · mostly busy roads without bike lanes") ?? false, faster.routeNote ?? "")
         XCTAssertNil(plan.notes[faster.id])
         assertEachCardSaysItOnce(plan)
@@ -437,10 +442,12 @@ final class PlanIntelligenceTests: XCTestCase {
         var path = PlannedRoute(path: laneAvenue, miles: 2, notices: [])
         path.walking = true
         let plan = try await plan(from: laneAvenue[0], to: laneAvenue[1], routes: CountedRoutes(cycling: [path]), data: try await choiceData())
-        let skate = try XCTUnwrap(plan.options.first { $0.kind == .skate })
-        XCTAssertEqual(skate.routeNote, "No bike route here; using a walking path.")
-        XCTAssertNil(skate.quality, "The protected lane beside the path isn't the rider's")
-        XCTAssertNil(skate.safety)
+        XCTAssertFalse(plan.options.contains { $0.kind == .skate })
+        let walk = try XCTUnwrap(plan.options.first { $0.kind == .walk })
+        XCTAssertEqual(walk.routeNote, TripPlanner.walkingPath)
+        XCTAssertEqual(walk.walkMiles, 2)
+        XCTAssertNil(walk.quality, "The protected lane beside the path isn't the rider's")
+        XCTAssertNil(walk.safety)
     }
 
     // MARK: Walking
@@ -575,6 +582,8 @@ final class PlanIntelligenceTests: XCTestCase {
         ], extraFares: 0)).timed(PlanRider(mode: 2), mode: nil, live: LiveTransit(), at: now)
         let subway = TripOption(id: "L", kind: .transit, draft: Itinerary(steps: [ride("L", "L08", "L03", minutes: 9)], extraFares: 0))
             .timed(PlanRider(mode: 2), mode: nil, live: LiveTransit(), at: now)
+        let warning = TripScore.headline(mixed, .init(), fastest: board, .init(penalties: [.batteryTight: 12]), now: now)
+        XCTAssertEqual(warning, "Skating all the way would be tight on battery. Take the L.")
         XCTAssertEqual(TripScore.reason(mixed, among: [mixed, board], rain), "Less skating in the rain.")
         XCTAssertEqual(TripScore.reason(subway, among: [subway, board], rain), "Keeps you out of the rain.")
     }
