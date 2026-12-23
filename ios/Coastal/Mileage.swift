@@ -88,6 +88,43 @@ extension Snapshot {
     }
 }
 
+/// A saved ride is only a candidate until a new link proves the same controller,
+/// battery and a continuous odometer. Never infer a match from a missing pack ID.
+struct RideRecovery {
+    let ride: Ride
+    let boardID: UUID
+    let record: ControllerRecord
+    let deadline: Date
+    private let gapLimit: TimeInterval
+
+    init?(ride: Ride, boardID: UUID, record: ControllerRecord, now: Date, gapLimit: TimeInterval) {
+        guard ride.validSnapshot, !ride.interrupted, ride.start <= ride.end,
+              (0...gapLimit).contains(now.timeIntervalSince(ride.end)),
+              ride.source.hasPrefix(boardID.uuidString + "/"), !ride.source.hasSuffix("/—") else { return nil }
+        self.ride = ride
+        self.boardID = boardID
+        self.record = record
+        self.gapLimit = gapLimit
+        deadline = now + 25
+    }
+
+    func resume(on board: Snapshot, at now: Date) -> Ride? {
+        let gap = now.timeIntervalSince(ride.end)
+        guard now < deadline, (0...gapLimit).contains(gap),
+              ControllerRecord(board) == record, board.trainingPackID != "—",
+              ride.source == boardID.uuidString + "/" + board.trainingPackID,
+              board.fresh(.charging, at: now, seconds: 25), board.isCharging == false,
+              board.hasLiveCharge(at: now), let charge = board.byte(.battery), charge <= ride.remaining + 2,
+              board.fresh(.odometer, at: now, seconds: 10), let ticks = board.ticks, ticks >= ride.ticks,
+              ride.setup.miles(ticks: Double(ticks - ride.ticks)) <= 0.03 + gap * 50 / 3600 else { return nil }
+        var resumed = ride
+        guard resumed.observe(board, at: now) else { return nil }
+        resumed.clean = false
+        resumed.gpsReliable = false
+        return resumed
+    }
+}
+
 enum MileageBoundary { case start, finish, restartTrip }
 
 struct BoundaryRequest {

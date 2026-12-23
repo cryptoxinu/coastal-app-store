@@ -11,6 +11,7 @@ import Foundation
     var now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private let folder: URL
+    var history: URL { folder.appending(path: "Rides.json") }
 
     init(routes: URL? = nil, listed: Bool = true) {
         defaults = UserDefaults(suiteName: key)!
@@ -237,6 +238,7 @@ extension BoardSession {
         readings()
         background()
         rides()
+        restoration()
         controls()
         beams()
         lapses()
@@ -1581,6 +1583,105 @@ extension BoardSession {
             r.s.requestBoundary(.start)
             precondition(r.s.watchPacket(at: r.now).rideNotice == nil, "A new start clears an old reason")
             r.assertNothingReplayed()
+        }
+    }
+
+    static func restoration() {
+        run("a parked restoration discards its scan, peripheral and any old request") { r in
+            r.firstLink()
+            r.s.disconnect()
+            r.closed()
+            let s = BoardSession(defaults: r.defaults, routes: r.s.routes, restoresRides: true, ridesURL: r.history)
+            s.ensureConnection()
+            let manager = CBCentralManager.current!
+            precondition(manager !== r.central)
+            s.enteredBackground()
+            manager.isScanning = true
+            r.peer.state = .connected
+            s.centralManager(manager, willRestoreState: [CBCentralManagerRestoredStatePeripheralsKey: [r.peer]])
+            s.centralManagerDidUpdateState(manager)
+            precondition(!manager.isScanning && manager.cancellations == [r.peer.identifier])
+            precondition(manager.attempts.isEmpty && s.active == nil && s.pending == nil && s.trust == .inspection)
+            s.disconnect()
+        }
+
+        for event in ["match", "background", "missing", "different board", "old", "pack", "no pack",
+                      "charging", "charge rose", "mileage", "jump", "model", "timeout", "late proof"] {
+            run("restoration checks the checkpoint before resuming, " + event) { r in
+                r.now = Date.now
+                r.firstLink()
+                r.s.disconnect()
+                r.closed()
+                let id = r.peer.identifier
+                var board = Snapshot.demo
+                let pack: [UInt8] = [7, 3, 1, 5]
+                board.ingest(.packID, pack, at: r.now)
+                let start = r.now - (event == "old" ? 601 : (event == "late proof" ? 595 : 10))
+                let ride = Ride(board: board, source: id.uuidString + "/" + board.trainingPackID,
+                                setup: r.s.prefs.setup, at: start)!
+                r.defaults.set(try! JSONEncoder().encode(ride), forKey: "inProgress")
+                let service = r.handle(.battery).service!
+                let c = CBCharacteristic(.packID, event == "pack" ? [8, 2, 6, 4] : pack)
+                c.service = service
+                if event != "no pack" { service.characteristics!.append(c) }
+                if event == "charging" { r.set(.charging, [1]) }
+                if event == "mileage" { r.set(.odometer, [0, 0, 0, 0]) }
+                if event == "jump" { r.set(.odometer, [0, 0, 0xff, 0]) }
+                if event == "charge rose" { r.set(.battery, [90]) }
+                if event == "model" { r.set(.model, [4]) }
+
+                if event == "background" { UIApplication.shared.applicationState = .inactive }
+                let s = BoardSession(defaults: r.defaults, routes: r.s.routes, restoresRides: true, ridesURL: r.history)
+                defer { UIApplication.shared.applicationState = .active }
+                s.runsClock = false
+                s.clock = { [unowned r] in r.now }
+                defer { s.disconnect() }
+                let manager = CBCentralManager.current!
+                if event != "old" {
+                    precondition(manager.restorationID != nil && s.prefs.rides.isEmpty)
+                    precondition(!s.canSwitchBoard && !s.canConnectForRide && s.active == nil && !s.gps.tracking)
+                    if event != "missing" {
+                        let peer = event == "different board" ? CBPeripheral() : r.peer
+                        peer.state = .connected
+                        s.centralManager(manager, willRestoreState: [CBCentralManagerRestoredStatePeripheralsKey: [peer]])
+                    }
+                    s.centralManagerDidUpdateState(manager)
+                    if event != "missing", event != "different board" {
+                        precondition(r.peer.state == .disconnecting && s.active == nil)
+                        r.peer.state = .disconnected
+                        s.centralManager(manager, didDisconnectPeripheral: r.peer, error: nil)
+                        precondition(r.peer.state == .connecting)
+                        r.peer.state = .connected
+                        s.centralManager(manager, didConnect: r.peer)
+                        if event == "late proof" { r.now += 6 }
+                        if event == "timeout" {
+                            r.now += 31
+                            s.tick()
+                        } else {
+                            s.peripheral(r.peer, didDiscoverServices: nil)
+                            for service in r.peer.queries {
+                                s.peripheral(r.peer, didDiscoverCharacteristicsFor: service, error: nil)
+                            }
+                            var budget = 60
+                            while !r.peer.reads.isEmpty && s.active == nil {
+                                budget -= 1
+                                precondition(budget > 0)
+                                let field = r.peer.reads.removeFirst()
+                                s.peripheral(r.peer, didUpdateValueFor: field, error: nil)
+                            }
+                        }
+                    }
+                }
+                precondition(s.pending == nil && s.writable.isEmpty && r.peer.writes.isEmpty && r.peer.subscriptions.isEmpty)
+                if event == "match" || event == "background" {
+                    precondition(s.active?.id == ride.id && s.active?.clean == false && s.trust == .inspection)
+                    precondition(s.prefs.rides.isEmpty && s.routes.recording && s.prefs.controllerRecords.count == 1)
+                } else {
+                    if event == "no pack" { r.now += 31; s.tick() }
+                    precondition(s.active == nil && !s.gps.tracking && s.prefs.rides.first?.id == ride.id)
+                    precondition(s.prefs.rides.first?.interrupted == true && s.prefs.rides.first?.ticks == ride.ticks)
+                }
+            }
         }
     }
 

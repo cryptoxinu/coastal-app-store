@@ -192,6 +192,30 @@ final class RouteTests: XCTestCase {
     }
 
     @MainActor
+    func testResumePreservesTheRecoveredJournalAndRefusesFinishedFiles() throws {
+        let store = store()
+        let ride = RouteFixture.ride()
+        let first = RouteRecorder(store: store)
+        first.begin(ride.id, at: ride.start, mapping: true)
+        let before = ride.start + 35
+        first.ingest([RouteFixture.fix(10, at: before)], board: .demo, setup: ride.setup, at: before)
+        let next = RouteRecorder(store: store)
+        next.recoverInterrupted()
+        var wrongStart = ride
+        wrongStart.start += 2
+        XCTAssertFalse(next.resume(wrongStart, mapping: true))
+        XCTAssertTrue(next.resume(ride, mapping: true))
+        XCTAssertEqual(next.route?.points.count, 1)
+        let after = before + 35
+        next.ingest([RouteFixture.fix(60, at: after)], board: .demo, setup: ride.setup, at: after)
+        next.finish(ride)
+        XCTAssertEqual(try store.load(ride.id)?.points.count, 2)
+        XCTAssertEqual(try store.loadLog(ride.id)?.gps.count, 2)
+        XCTAssertFalse(next.resume(ride, mapping: true))
+        XCTAssertFalse(next.recording)
+    }
+
+    @MainActor
     func testRecorderWithoutRouteSavingKeepsNoCoordinates() throws {
         let store = store()
         let recorder = RouteRecorder(store: store)
