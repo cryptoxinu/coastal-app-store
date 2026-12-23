@@ -255,6 +255,35 @@ final class TripAutoTests: XCTestCase {
         XCTAssertEqual(reroutes.requests.count, 2)
     }
 
+    func testTunnelExitOnParallelBlockUsesNormalRecovery() async throws {
+        startCorner()
+        feed(line(from: (0, 0), to: (300, 0), t: 0, steps: 30))
+        clock.now += 10
+        trips.wakeUp()
+        XCTAssertEqual(trips.follower?.phase, .uncertain)
+        feed(line(from: (400, 80), to: (470, 80), t: 41, steps: 7))
+        XCTAssertEqual(trips.state.phase, .paused)
+        XCTAssertEqual(trips.recovery.state, .idle)
+        feed([at(480, 80, 49)])
+        XCTAssertEqual(trips.follower?.phase, .offRoute)
+        await settle()
+        XCTAssertEqual(reroutes.requests.count, 1)
+        XCTAssertLessThan(try XCTUnwrap(reroutes.requests.first).meters(to: Grid.spot(480, 80)), 1)
+    }
+
+    func testTunnelExitDriftThenARealRejoinNeedsNoRequest() {
+        startCorner()
+        feed([at(0, 0, 0), at(10, 0, 1)])
+        clock.now += 10
+        trips.wakeUp()
+        feed((0...18).map { at($0.isMultiple(of: 2) ? 110 : 114, 80, 12 + Double($0)) })
+        XCTAssertEqual(trips.follower?.phase, .uncertain)
+        feed([at(120, 0, 31), at(130, 0, 32)])
+        XCTAssertEqual(trips.follower?.phase, .following)
+        XCTAssertEqual(trips.recovery.state, .idle)
+        XCTAssertTrue(reroutes.requests.isEmpty)
+    }
+
     /// 2. Drift beside the route with 80 m accuracy says nothing about the street. Good fixes on the same detour do.
     func testDriftAtEightyMetersAccuracyIsNotOffRoute() async {
         startCorner()

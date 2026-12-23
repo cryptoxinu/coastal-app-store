@@ -156,6 +156,8 @@ struct RouteFollower: Sendable {
         lastTime = fix.time
         guard (0...Self.worstAccuracy).contains(fix.accuracy) else {
             confident = false
+            strays = []
+            joining = nil
             return check(now: now)
         }
         let elapsed = lastGood.map { fix.time.timeIntervalSince($0) } ?? 0
@@ -184,7 +186,17 @@ struct RouteFollower: Sendable {
         let local = phase == .uncertain
         let window = local ? (along - 50, along + reach(elapsed, fix)) : (0, index.length)
         guard let best = pick(index.matches(fix.spot, from: window.0, to: window.1), near: local ? along : nil),
-              best.offset <= max(Self.joinMeters, fix.accuracy) else { joining = nil; return [] }
+              best.offset <= max(Self.joinMeters, fix.accuracy) else {
+            joining = nil
+            // After a gap the rider may be on a different street. Check against the whole line
+            // before declaring a detour, without moving the last matched search window.
+            if local, let nearest = index.matches(fix.spot).first, nearest.offset > max(Self.strayMeters, 2 * fix.accuracy) {
+                return stray(fix, offset: nearest.offset)
+            }
+            strays = []
+            return []
+        }
+        strays = []
         // Two in a row, moving forward along the line, so one lucky fix near a crossing doesn't count.
         guard let first = joining, best.along >= first.along - Self.passMeters, best.along - first.along <= reach(elapsed, fix) else {
             speedSamples = [(fix.time, best.along)]
@@ -205,22 +217,29 @@ struct RouteFollower: Sendable {
         let found = index.matches(fix.spot, from: max(0, along - 30), to: along + reach(elapsed, fix))
         guard let best = pick(found, near: along) else { return [] }
         if best.offset > max(Self.strayMeters, 2 * fix.accuracy) {
-            speedSamples = []
-            let previous = strays.last
-            // Heading back to the line: not a detour yet.
-            if let previous, best.offset < previous.offset - Self.passMeters { strays = [] }
-            strays.append((fix.time, best.offset, fix.spot))
             lastGood = fix.time
-            let speed = fix.speed >= 0 ? fix.speed
-                : previous.map { fix.spot.meters(to: $0.spot) / max(1, fix.time.timeIntervalSince($0.time)) } ?? 0
-            guard strays.count >= 2, fix.time.timeIntervalSince(strays[0].time) >= Self.strayFor, speed > Self.movingSpeed else { return [] }
-            return leave()
+            return stray(fix, offset: best.offset)
         }
         strays = []
         settle(best, fix)
         if along < furthest - Self.strayMeters { return leave() }
         furthest = max(furthest, along)
         return cueEvents() + arrival(fix)
+    }
+
+    /// Require displacement as well as speed. Jitter at a light can look fast between individual fixes.
+    private mutating func stray(_ fix: TripFix, offset: Double) -> [FollowEvent] {
+        speedSamples = []
+        if let previous = strays.last, offset < previous.offset - Self.passMeters ||
+            fix.time.timeIntervalSince(previous.time) > Self.silence { strays = [] }
+        strays.append((fix.time, offset, fix.spot))
+        while strays.count > 1, fix.time.timeIntervalSince(strays[1].time) >= Self.strayFor { strays.removeFirst() }
+        guard let first = strays.first else { return [] }
+        let duration = fix.time.timeIntervalSince(first.time)
+        guard duration >= Self.strayFor, fix.speed < 0 || fix.speed > Self.movingSpeed,
+              fix.spot.meters(to: first.spot) > Self.movingSpeed * duration,
+              offset >= first.offset - Self.passMeters else { return [] }
+        return leave()
     }
 
     private mutating func leave() -> [FollowEvent] {
