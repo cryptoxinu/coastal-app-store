@@ -238,9 +238,10 @@ fun Dashboard(
                         if (replacement != null) {
                             Detail("Modes", replacement.count.toString())
                             if (replacement.motorId != profile.identity?.motorId) Label("Motor identifier changed", caution)
-                            if (replacement.firmware != profile.identity?.firmware || replacement.motor != profile.identity?.motor)
+                            if (replacement.firmware != profile.identity?.firmware || replacement.motor != profile.identity.motor)
                                 Label("Firmware changed", caution)
                         }
+                        Label("Use the new details only if you changed this board yourself.")
                         if (replacement != null && state.snapshot.battery != null)
                             Action("Use new details", true, click = useDetails)
                         else Action("Reconnect", click = reconnect)

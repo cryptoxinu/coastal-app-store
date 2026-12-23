@@ -103,7 +103,9 @@ fun RideDetail(ride: Ride, metric: Boolean?, points: List<Point>, share: () -> U
             HorizontalDivider(color = line)
             Detail("Peak speed", if (ride.peak > 0) number(ride.peak, metric) + if (metric(metric)) " km/h" else " mph" else "—")
             Detail("Charge", "${ride.initial}% → ${ride.remaining}%")
-            Detail("Wheels", ride.setup.fitted.detail)
+            Label("Setup")
+            Text("${ride.setupName ?: if (ride.setup.parts == null) "Stock" else "Custom"} · ${ride.setup.fitted.detail}", style = heading)
+            ride.wheelColor?.let { Detail("Wheel color", it) }
             Detail("Ride mode", ride.segments.joinToString(" → ") { modes[it.mode] })
         }
         if (points.size >= 2) Action("Share GPX", true, click = share)

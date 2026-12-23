@@ -121,7 +121,10 @@ private fun Home(app: Coastal) {
         if (uri != null) scope.launch {
             try {
                 val photo = app.copyPhoto(uri)
-                draft = draft?.copy(photo = photo, finish = Finish.Photo, underside = false)
+                if (tab == Screen.Customize && draft != null) {
+                    app.discardDraftPhoto(draft?.photo)
+                    draft = draft?.copy(photo = photo, finish = Finish.Photo, underside = false)
+                } else app.discardDraftPhoto(photo)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { app.storage.report("Couldn’t open this photo. Choose another.", e) }
         }
@@ -134,6 +137,10 @@ private fun Home(app: Coastal) {
     }
     fun back() {
         if (tab == Screen.Find) app.cancelSearch()
+        if (tab == Screen.Customize) {
+            app.discardDraftPhoto(draft?.photo)
+            draft = null
+        }
         tab = when (tab) {
             Screen.Detail -> Screen.Rides
             Screen.Setup -> Screen.Customize

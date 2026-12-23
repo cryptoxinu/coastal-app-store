@@ -41,18 +41,31 @@ class RecordingTest {
     }
 
     @Test fun serviceHoldsCpuOnlyDuringRecording() {
-        open()
         val controller = Robolectric.buildService(RideService::class.java).create()
         val service = controller.get()
         try {
+            // Service creation drains pending startup work, including the initial garage load.
+            open()
             service.onStartCommand(Intent(), 0, 1)
-            assertNotNull(app.active.value)
+            assertNotNull(app.storage.error.value ?: "Service did not start recording", app.active.value)
             val lock = ShadowPowerManager.getLatestWakeLock()
             assertTrue(lock?.isHeld == true)
             service.onStartCommand(Intent(RideService.STOP), 0, 2)
             assertFalse(lock.isHeld)
             assertNull(app.active.value)
         } finally { controller.destroy() }
+    }
+
+    @Test fun destroyingServiceEndsRecordingAndReleasesLock() {
+        val controller = Robolectric.buildService(RideService::class.java).create()
+        val lock = try {
+            open()
+            controller.get().onStartCommand(Intent(), 0, 1)
+            assertNotNull(app.storage.error.value, app.active.value)
+            requireNotNull(ShadowPowerManager.getLatestWakeLock()).also { assertTrue(it.isHeld) }
+        } finally { controller.destroy() }
+        assertFalse(lock.isHeld)
+        assertNull(app.active.value)
     }
 
     @Test fun staleOdometerCannotStartARide() {
@@ -107,5 +120,32 @@ class RecordingTest {
         app.scan()
         assertTrue(app.search.value.locationOff)
         assertFalse(app.search.value.scanning)
+    }
+
+    @Test fun missingChargeStateStillCountsDistanceWithoutTrainingRange() {
+        open()
+        assertTrue(app.begin())
+        val state = board()
+        val now = SystemClock.elapsedRealtime()
+        app.received(state.copy(snapshot = state.snapshot.ingest(Field.Charging, byteArrayOf(), now)
+            .ingest(Field.Odometer, byteArrayOf(12,0,0,0), now)))
+        assertNotNull(app.sample())
+        assertFalse(app.paused.value)
+        assertFalse(app.active.value!!.clean)
+        assertEquals(12L, app.active.value!!.ticks)
+        app.finish(false)
+    }
+
+    @Test fun rideKeepsSetupAfterEditingAndDeletion() {
+        open()
+        val kit = Kit("Sunrise", Parts(105, 68), Wheel.Orange)
+        app.garage.value = Garage().save(kit).save(profile.copy(kit = kit.id))
+        assertTrue(app.begin())
+        app.garage.value = app.garage.value!!.save(kit.copy(name = "Lime", wheel = Wheel.Lime)).remove(kit)
+        val ride = requireNotNull(app.active.value)
+        assertEquals("Sunrise", ride.setupName)
+        assertEquals("Orange", ride.wheelColor)
+        assertEquals(kit.parts, ride.setup.parts)
+        app.finish(false)
     }
 }

@@ -42,7 +42,7 @@ class ScreenTest {
         val app = RuntimeEnvironment.getApplication()
         // Exercise the private photo path with a bundled image instead of a rider's photo.
         val photo = File(app.noBackupFilesDir, "fixture.webp")
-        app.resources.openRawResource(R.drawable.look_orange_camo_under).use { input ->
+        app.resources.openRawResource(R.drawable.board_mini_x_under).use { input ->
             photo.outputStream().use { input.copyTo(it) }
         }
         try {

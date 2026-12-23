@@ -36,4 +36,21 @@ class DemoTest {
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Finish ride").assertExists()
     }
+
+    @Test fun unsavedSetupSurvivesRotation() {
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Try the demo").performClick()
+        compose.onNodeWithText("Stock · 80 mm · 56T").performClick()
+        compose.onNodeWithText("Orange camo").performClick()
+        compose.onNodeWithText("New setup").performScrollTo().performClick()
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("Sunrise")
+        compose.onNodeWithContentDescription("Increase Wheel size (mm)").performScrollTo().performClick()
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Sunrise").assertExists()
+        compose.onNodeWithText("81").assertExists()
+        compose.onNodeWithText("Save setup").performClick()
+        compose.onNodeWithContentDescription("Show top").assertExists()
+        compose.onNodeWithText("Save board").performClick()
+        compose.onNodeWithText("Sunrise · 81 mm · 56T").assertExists()
+    }
 }

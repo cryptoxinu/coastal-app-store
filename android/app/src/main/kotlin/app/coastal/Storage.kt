@@ -96,13 +96,13 @@ class Storage(private val context: Context) {
             replaced = prior?.boards.orEmpty().mapNotNull { it.photo } - value.boards.mapNotNull { it.photo }.toSet()
             prefs[key] = codec.encodeToString(value)
         }
-        withContext(Dispatchers.IO) {
-            for (name in replaced) {
-                if (name != File(name).name || !name.endsWith(".jpg")) continue
-                val photo = File(context.noBackupFilesDir, name)
-                if (photo.exists() && !photo.delete()) error.value = "Couldn’t remove the old board photo."
-            }
-        }
+        for (name in replaced) removePhoto(name)
+    }
+
+    internal suspend fun removePhoto(name: String) = withContext(Dispatchers.IO) {
+        if (name != File(name).name || !name.endsWith(".jpg")) return@withContext
+        val photo = File(context.noBackupFilesDir, name)
+        if (photo.exists() && !photo.delete()) error.value = "Couldn’t remove the old board photo."
     }
 
     suspend fun checkpoint(ride: Ride, recording: Boolean) {

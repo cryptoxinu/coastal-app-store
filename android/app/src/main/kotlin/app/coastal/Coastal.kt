@@ -103,6 +103,11 @@ class Coastal : Application(), RideHost {
         }
     }
 
+    fun discardDraftPhoto(name: String?) {
+        if (name == null || garage.value?.boards?.none { it.photo == name } != true) return
+        writes.trySend { storage.removePhoto(name) }
+    }
+
     fun choose(board: Profile) {
         if (active.value != null) return
         connecting = null
@@ -276,12 +281,13 @@ class Coastal : Application(), RideHost {
             problem("Wait for fresh readings and unplug the charger.")
             return false
         }
-        active.value = ride
+        val started = ride.copy(setupName = settings.kit?.name, wheelColor = settings.kit?.wheel?.name)
+        active.value = started
         session.recording = id != DEMO
         gap = null
         segment = 0
         lastPoint = 0
-        checkpoint(ride, true)
+        checkpoint(started, true)
         return true
     }
 
