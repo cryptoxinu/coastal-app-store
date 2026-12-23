@@ -11,14 +11,14 @@ final class AccessibilityScreens: XCTestCase {
         blocking += try issues(app, screen, [.sufficientElementDescription, .trait])
         // These only feed the review. Resizing a map's text over and over can outlast even the second try.
         do { notes += try issues(app, screen, [.contrast, .hitRegion, .dynamicType, .textClipped]) }
-        catch where (error as NSError).code == Self.auditTimedOut { notes.append("\(screen): not reviewed, the audit timed out") }
+        catch where Self.timedOut(error) { notes.append("\(screen): not reviewed, the audit timed out") }
     }
 
     /// Everything one audit finds. On a slow Mac an audit of a map can run out of time, which says nothing about the
     /// screen, so it gets a second try. A second timeout fails the test.
     @MainActor private func issues(_ app: XCUIApplication, _ screen: String, _ types: XCUIAccessibilityAuditType) throws -> [String] {
         do { return try audited(app, screen, types) }
-        catch where (error as NSError).code == Self.auditTimedOut { return try audited(app, screen, types) }
+        catch where Self.timedOut(error) { return try audited(app, screen, types) }
     }
 
     @MainActor private func audited(_ app: XCUIApplication, _ screen: String, _ types: XCUIAccessibilityAuditType) throws -> [String] {
@@ -31,8 +31,11 @@ final class AccessibilityScreens: XCTestCase {
         return found
     }
 
-    /// "Audit failed to complete in time", in com.apple.xcode.xctest.accessibilityAudit.
-    private static let auditTimedOut = -56
+    /// A slow audit ends in one of two ways: the audit gives up, or XCTest stops waiting for it.
+    private static func timedOut(_ error: Error) -> Bool {
+        let error = error as NSError
+        return error.code == -56 || (error.domain == "com.apple.dt.XCTest.XCTFuture" && error.code == 1000)
+    }
 
     @MainActor private func open(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
