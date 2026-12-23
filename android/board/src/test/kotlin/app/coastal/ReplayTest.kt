@@ -24,7 +24,7 @@ class ReplayTest {
             return true
         }
         override fun close() { pending = null }
-        fun discover(fields: Set<Field> = Field.entries.toSet()) {
+        fun exposeServices(fields: Set<Field> = Field.entries.toSet()) {
             session.connected(time)
             session.discovered(fields, fields, time)
             assertEquals(Field.Model, pending?.field)
@@ -62,7 +62,7 @@ class ReplayTest {
 
     @Test fun firstLinkPollsEvenAfterSavingAndNextLinkVerifies() = with(Fake()) {
         session.select(Target("deck"), time)
-        discover()
+        exposeServices()
         drain()
         assertTrue(state.ready)
         session.saved("deck", identity)
@@ -73,7 +73,7 @@ class ReplayTest {
         session.dropped(time)
         time += 1000
         session.tick(time)
-        discover()
+        exposeServices()
         drain()
         assertEquals(listOf(Field.Battery, Field.Odometer), notifications)
         assertEquals(listOf("deck", "deck"), connections)
@@ -81,7 +81,7 @@ class ReplayTest {
 
     @Test fun staleRepliesStallsAndBackoff() = with(Fake()) {
         session.select(saved, time)
-        discover()
+        exposeServices()
         val old = session.generation
         reply(133)
         assertNull(pending)
@@ -89,7 +89,7 @@ class ReplayTest {
         session.tick(time)
         assertEquals(1, connections.size)
         session.tick(++time)
-        discover()
+        exposeServices()
         session.complete(old, Operation(Field.Model), 0, byteArrayOf(7), time)
         assertEquals(Phase.Fields, session.phase)
         time += 12001
@@ -103,17 +103,17 @@ class ReplayTest {
 
     @Test fun pairingAndChangedControllersStopRetries() = with(Fake()) {
         session.select(saved, time)
-        discover()
+        exposeServices()
         reply(5)
         assertEquals(Phase.Pairing, state.phase)
         session.tick(60000)
         assertEquals(1, connections.size)
         session.select(saved, time)
-        discover()
+        exposeServices()
         reply(bytes = byteArrayOf(4))
         assertEquals(Phase.Changed, state.phase)
         session.select(Target("other"), time)
-        discover()
+        exposeServices()
         reply(bytes = byteArrayOf(7))
         assertEquals(Phase.Unsupported, state.phase)
         assertTrue(notifications.isEmpty())
@@ -121,7 +121,7 @@ class ReplayTest {
 
     @Test fun partialIdentityAndBackgroundRelease() = with(Fake()) {
         session.select(saved, time)
-        discover(Field.entries.toSet() - Field.MotorId)
+        exposeServices(Field.entries.toSet() - Field.MotorId)
         drain()
         assertEquals(80, state.snapshot.battery)
         assertFalse(state.ready)
