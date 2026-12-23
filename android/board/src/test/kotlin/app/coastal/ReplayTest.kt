@@ -134,4 +134,64 @@ class ReplayTest {
         session.resume(40000)
         assertEquals(2, connections.size)
     }
+
+    @Test fun missingServicesTwiceSuggestsPairingAndNeverSubscribes() = with(Fake()) {
+        session.select(saved, time)
+        repeat(2) {
+            session.connected(time)
+            session.discovered(emptySet(), emptySet(), time)
+            time += 1000
+            session.tick(time)
+        }
+        assertEquals(Phase.Pairing, state.phase)
+        assertTrue(notifications.isEmpty())
+    }
+
+    @Test fun tooFewModesAndStaleChargeKeepTheGateClosed() = with(Fake()) {
+        session.select(Target("deck"), time)
+        exposeServices()
+        reply()
+        reply(bytes = byteArrayOf(2))
+        drain()
+        assertFalse(state.ready)
+        assertTrue(notifications.isEmpty())
+        session.select(saved, time)
+        exposeServices()
+        drain()
+        val old = session.generation
+        time += 35001
+        session.tick(time)
+        assertNull(state.snapshot.battery)
+        session.dropped(time)
+        session.notification(old, Field.Battery, byteArrayOf(100), time)
+        assertNull(state.snapshot.battery)
+    }
+
+    @Test fun backgroundRideKeepsOnlyTheSavedLinkAndDropsChangedIdentity() = with(Fake()) {
+        session.select(saved, time)
+        exposeServices()
+        drain()
+        session.recording = true
+        session.foreground = false
+        session.suspendLink()
+        assertEquals(Phase.Live, session.phase)
+        session.dropped(time)
+        time += 1000
+        session.tick(time)
+        exposeServices()
+        reply()
+        reply()
+        reply(bytes = byteArrayOf(9))
+        assertEquals(Phase.Changed, state.phase)
+        assertEquals(listOf("deck", "deck"), connections)
+        assertEquals(2, notifications.size)
+    }
+
+    @Test fun unsavedBoardDoesNotRetryOnTimeoutOrDrop() = with(Fake()) {
+        session.select(Target("candidate"), time)
+        session.tick(20000)
+        session.tick(60000)
+        assertEquals(Phase.Idle, state.phase)
+        assertEquals(listOf("candidate"), connections)
+    }
 }

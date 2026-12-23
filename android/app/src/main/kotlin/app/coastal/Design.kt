@@ -139,7 +139,7 @@ fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier) {
         val image = photo
         val description = "${model.title}, " + if (underside) "underside" else "top"
         if (!underside && profile.finish == Finish.Photo && image != null)
-            Image(image, description, Modifier.fillMaxSize())
+            Image(image, "My board photo", Modifier.fillMaxSize())
         else Image(painterResource(if (underside) art.second else art.first), description, Modifier.fillMaxSize())
     }
 }

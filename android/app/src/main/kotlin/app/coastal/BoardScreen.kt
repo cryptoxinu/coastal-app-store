@@ -41,7 +41,7 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
     Page {
         Text("Find my board", style = title)
         Panel {
-            Text("1   Turn on your board.", style = heading)
+            Text("1   Turn on your board. Leave the remote off.", style = heading)
             Text("2   Press its power button 5 times quickly. Look for a flashing blue light.")
             Text("3   Choose your board and accept the pairing request.")
         }

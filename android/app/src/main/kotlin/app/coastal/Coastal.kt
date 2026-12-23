@@ -27,6 +27,7 @@ class Coastal : Application(), RideHost {
     val active = MutableStateFlow<Ride?>(null)
     val paused = MutableStateFlow(false)
     private var foreground = false
+    private var finding = false
     private var gap: Long? = null
     private var segment = 0
     private var lastPoint = 0L
@@ -52,7 +53,7 @@ class Coastal : Application(), RideHost {
         scope.launch {
             while (isActive) {
                 if (foreground || active.value != null) {
-                    if (garage.value?.selected == DEMO && session.address == null) {
+                    if (!finding && garage.value?.selected == DEMO && session.address == null) {
                         demo()
                         if (active.value != null) sample()
                     } else session.tick(elapsedRealtime())
@@ -76,7 +77,7 @@ class Coastal : Application(), RideHost {
 
     private fun restore() {
         val board = garage.value?.board ?: return
-        if (!foreground || active.value != null || search.value.scanning) return
+        if (!foreground || active.value != null || finding) return
         if (session.phase == Phase.Pairing || session.phase == Phase.Changed) return
         if (board.id == DEMO) demo()
         else if (scanPermissions.all(::allowed)) {
@@ -101,6 +102,7 @@ class Coastal : Application(), RideHost {
     }
 
     fun prepareSearch() {
+        finding = true
         session.select(null, elapsedRealtime())
         search.value = Search()
     }
@@ -122,6 +124,7 @@ class Coastal : Application(), RideHost {
     }
 
     fun cancelSearch() {
+        finding = false
         stopSearch()
         if (active.value == null) {
             session.select(null, elapsedRealtime())
@@ -149,6 +152,7 @@ class Coastal : Application(), RideHost {
         val snapshot = state.snapshot
         val model = snapshot.model ?: return
         if (state.phase != Phase.Live) return
+        finding = false
         val existing = current.boards.find { it.id == id }
         val board = existing ?: Profile(id, model.label, model)
         val identity = snapshot.identity().takeIf { state.ready }

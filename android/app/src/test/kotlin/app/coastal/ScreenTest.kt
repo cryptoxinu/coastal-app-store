@@ -1,0 +1,119 @@
+package app.coastal.android
+
+import android.app.Application
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.Density
+import app.coastal.board.BoardState
+import app.coastal.core.*
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h892dp-mdpi")
+class ScreenTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun phone() = record("phone", 1f)
+    @Test fun accessible() = record("large", 2f)
+    @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun narrow() = record("small", 1f)
+
+    private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
+        "camo", "custom", "setup", "empty", "full", "garage", "detail", "find")
+
+    private fun record(size: String, scale: Float) {
+        val app = RuntimeEnvironment.getApplication()
+        // Exercise the private photo path with a bundled image instead of a rider's photo.
+        val photo = File(app.noBackupFilesDir, "fixture.webp")
+        app.resources.openRawResource(R.drawable.look_orange_camo_under).use { input ->
+            photo.outputStream().use { input.copyTo(it) }
+        }
+        try {
+            var scene by mutableStateOf(scenes.first())
+            compose.setContent {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                    CoastalTheme { key(scene) { Example(scene, photo.name) } }
+                }
+            }
+            for (name in scenes) {
+                compose.runOnIdle { scene = name }
+                compose.waitForIdle()
+                if (name == "custom") compose.waitUntil(8000) {
+                    compose.onAllNodesWithContentDescription("My board photo").fetchSemanticsNodes().isNotEmpty()
+                }
+                val file = File("build/outputs/roborazzi/$size-$name.png")
+                compose.onRoot().captureRoboImage(file)
+                assertTrue("No capture for $name", file.length() > 1000)
+            }
+        } finally { photo.delete() }
+    }
+
+    @Composable
+    private fun Example(scene: String, photo: String) {
+        val board = when (scene) {
+            "unknown" -> Profile("unknown", "My board", null)
+            "camo" -> demoBoard.copy(finish = Finish.Camo)
+            "custom" -> demoBoard.copy(finish = Finish.Photo, photo = photo)
+            "disconnected" -> demoBoard.copy(id = "deck", name = "The board for the long way home.")
+            "riding" -> demoBoard.copy(id = "deck")
+            else -> demoBoard
+        }
+        val garage = Garage(metric = false).save(Profile("second", "Sunset", BoardModel.Stealth)).save(board)
+        val riding = scene == "riding"
+        val snapshot = Snapshot().ingest(Field.Model, byteArrayOf(6), 0)
+            .ingest(Field.Count, byteArrayOf(3), 0).ingest(Field.Mode, byteArrayOf(2), 0)
+            .ingest(Field.Speed, if (riding) byteArrayOf(0, 17) else byteArrayOf(0, 0), 0)
+            .ingest(Field.Lights, byteArrayOf(1), 0).ingest(Field.Charging, byteArrayOf(0), 0)
+            .ingest(Field.Battery, byteArrayOf(82), 0).ingest(Field.Odometer, byteArrayOf(0, 64, -100, 0), 0)
+        val state = when (scene) {
+            "disconnected", "unknown" -> BoardState()
+            else -> BoardState(if (riding) Phase.Live else Phase.Demo, snapshot, address = board.id, ready = true)
+        }
+        val ride = Ride("deck", Setup(BoardModel.MiniX), 1700000000000L, 0, 96, null,
+            listOf(Segment(2, 0, 96)), end = 1700000780000L, ticks = 72800, remaining = 72, peak = 17.8)
+        val points = listOf(1, 3, 3, 4, 7, 5, 5, 7, 8, 8, 10).mapIndexed { i, y ->
+            Point(ride.id, i.toLong(), y * 0.001, i * 0.002, 0)
+        }
+        val tab = when (scene) {
+            "stock", "camo", "custom" -> Screen.Customize
+            "setup" -> Screen.Setup
+            "empty", "full" -> Screen.Rides
+            "garage" -> Screen.Garage
+            "detail" -> Screen.Detail
+            "find" -> Screen.Find
+            else -> Screen.Board
+        }
+        if (scene == "first") {
+            Box(Modifier.fillMaxSize().background(road)) { Welcome({}, {}) }
+            return
+        }
+        Frame(tab, {}, {}) {
+            when (tab) {
+                Screen.Board -> Dashboard(garage, state, emptyList(), ride.takeIf { riding }, false, {}, {}, {}, {}, {}, {})
+                Screen.Customize -> YourBoard(garage, board, {}, {}, {}, {})
+                Screen.Setup -> SetupEditor(BoardModel.MiniX, null) {}
+                Screen.Rides -> Rides(if (scene == "empty") emptyList() else listOf(ride, ride.copy(id = "older")),
+                    false, { points }, {}, {})
+                Screen.Detail -> RideDetail(ride, false, points, {}, {})
+                Screen.Garage -> GarageScreen(garage, false, {}, {}, {}, {}, {})
+                Screen.Find -> Finder(Search(), BoardState(), {}, {}, {})
+            }
+        }
+    }
+}
