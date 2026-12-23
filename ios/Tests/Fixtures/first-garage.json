@@ -1,0 +1,199 @@
+{
+ "dashboard": {
+  "title": " Weekend ",
+  "underneath": true,
+  "distance": "trip"
+ },
+ "mileage": {
+  "11111111-2222-4333-8444-555555555501": {
+   "model": 6,
+   "ticks": 1100000,
+   "date": 819000000,
+   "origin": 1000000,
+   "originSetup": {
+    "model": 6,
+    "calibration": 1.02,
+    "parts": {
+     "mm": 90,
+     "teeth": 66
+    }
+   },
+   "discontinuity": false
+  },
+  "11111111-2222-4333-8444-555555555502": {
+   "model": 3,
+   "ticks": 1040000,
+   "date": 818000000,
+   "discontinuity": false
+  }
+ },
+ "controllerRecords": {},
+ "board": 6,
+ "parts": {
+  "mm": 90,
+  "teeth": 66
+ },
+ "partsName": "City 90s",
+ "tuning": {
+  "90mm-66T": 1.02
+ },
+ "boardTuning": {
+  "11111111-2222-4333-8444-555555555501": {
+   "90mm-66T": 1.02,
+   "stock-6": 0.98
+  },
+  "11111111-2222-4333-8444-555555555502": {
+   "stock-3": 1.01
+  }
+ },
+ "tuningBoard": "11111111-2222-4333-8444-555555555501",
+ "baselines": {
+  "90mm-66T": 7.5,
+  "stock-6": 9
+ },
+ "baselineModes": {
+  "90mm-66T": 3
+ },
+ "reserve": 25,
+ "metric": true,
+ "useGPS": true,
+ "saveRoutes": false,
+ "calibrationHistory": [
+  {
+   "date": 817000000,
+   "key": "90mm-66T",
+   "from": 1,
+   "to": 1.02
+  },
+  {
+   "date": 817000000,
+   "key": "90mm-66T",
+   "from": 1,
+   "to": 1.02,
+   "board": "11111111-2222-4333-8444-555555555501"
+  }
+ ],
+ "calibrationDismissals": {
+  "11111111-2222-4333-8444-555555555501": 817500000
+ },
+ "rides": [
+  {
+   "id": "11111111-2222-4333-8444-555555555510",
+   "start": 819000000,
+   "end": 819001200,
+   "setup": {
+    "model": 6,
+    "calibration": 1.02,
+    "parts": {
+     "mm": 90,
+     "teeth": 66
+    }
+   },
+   "source": "11111111-2222-4333-8444-555555555501",
+   "mode": 2,
+   "startTicks": 1000000,
+   "ticks": 1100000,
+   "initial": 90,
+   "remaining": 60,
+   "peak": 17.5,
+   "interrupted": false,
+   "gpsReliable": false,
+   "clean": true,
+   "tripID": "11111111-2222-4333-8444-555555555590",
+   "celsius": 12.5
+  },
+  {
+   "id": "11111111-2222-4333-8444-555555555511",
+   "start": 818500000,
+   "end": 818501200,
+   "setup": {
+    "model": 6,
+    "calibration": 1
+   },
+   "source": "11111111-2222-4333-8444-555555555501/pack-a",
+   "mode": 2,
+   "startTicks": 1000000,
+   "ticks": 1050000,
+   "initial": 80,
+   "remaining": 65,
+   "peak": 17.5,
+   "interrupted": false,
+   "gpsReliable": false,
+   "clean": true,
+   "pack": 2
+  },
+  {
+   "id": "11111111-2222-4333-8444-555555555512",
+   "start": 818000000,
+   "end": 818001200,
+   "setup": {
+    "model": 3,
+    "calibration": 1,
+    "parts": {
+     "mm": 90,
+     "teeth": 66
+    }
+   },
+   "source": "11111111-2222-4333-8444-555555555502",
+   "mode": 2,
+   "startTicks": 1000000,
+   "ticks": 1040000,
+   "initial": 70,
+   "remaining": 55,
+   "peak": 17.5,
+   "interrupted": false,
+   "gpsReliable": false,
+   "clean": true
+  }
+ ],
+ "trips": [
+  {
+   "id": "11111111-2222-4333-8444-555555555590",
+   "destination": "Harbor Cafe",
+   "start": 819000000,
+   "end": 819002000
+  }
+ ],
+ "calibration": {
+  "chains": {},
+  "trips": [
+   {
+    "source": "11111111-2222-4333-8444-555555555501",
+    "setup": {
+     "model": 6,
+     "calibration": 1.02,
+     "parts": {
+      "mm": 90,
+      "teeth": 66
+     }
+    },
+    "mode": 2,
+    "miles": 3.5,
+    "initial": 90,
+    "remaining": 60,
+    "start": 816000000,
+    "end": 816001200,
+    "hidden": 0
+   }
+  ],
+  "charges": [],
+  "chargeRate": {
+   "points": [
+    0,
+    0
+   ],
+   "minutes": [
+    0,
+    0
+   ]
+  }
+ },
+ "balanceNotes": [
+  {
+   "id": "11111111-2222-4333-8444-555555555595",
+   "date": 817000000,
+   "millivolts": 12,
+   "source": "11111111-2222-4333-8444-555555555501"
+  }
+ ]
+}

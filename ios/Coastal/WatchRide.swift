@@ -109,6 +109,17 @@ enum WatchCommandPolicy {
     }
 }
 
+/// What the Ride page offers while no workout runs on the Watch.
+enum WatchRideAction: Equatable, Sendable {
+    case start, join, end
+
+    /// A ride recording on iPhone can always be ended from the wrist, even when Health keeps refusing the workout.
+    static func offered(phoneRecording: Bool, healthAllowed: Bool) -> [WatchRideAction] {
+        guard phoneRecording else { return [.start] }
+        return healthAllowed ? [.join, .end] : [.end]
+    }
+}
+
 /// Keeps the watch workout and the iPhone ride together. Pure state so both sides can test it.
 struct WatchRideLink: Equatable, Sendable {
     enum Action: Equatable, Sendable {
@@ -124,6 +135,20 @@ struct WatchRideLink: Equatable, Sendable {
 
     /// Phone rides older than this are not auto-joined when the watch app opens later.
     static let joinWindow: TimeInterval = 600
+    /// The iPhone went silent this long, killed or out of battery: the workout ends rather than run on. Longer than the
+    /// 10 minutes a ride waits for its board.
+    static let quiet: TimeInterval = 900
+
+    /// When the link ends if no packet of the ride comes before.
+    var expires: Date? { linkedRide == nil ? nil : linkedAt?.addingTimeInterval(Self.quiet) }
+
+    /// True once, when the ride's last packet is too old. The ride stays handled, so it isn't joined again by itself.
+    mutating func expire(at now: Date) -> Bool {
+        guard let expires, now >= expires else { return false }
+        linkedRide = nil
+        linkedAt = nil
+        return true
+    }
 
     mutating func observe(_ packet: WatchPacket, at now: Date, workoutRunning: Bool,
                           foreground: Bool) -> Action {

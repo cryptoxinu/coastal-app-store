@@ -2,10 +2,23 @@ import SwiftUI
 import Charts
 import UniformTypeIdentifiers
 
+extension BoardSession {
+    enum RideDeletion { case done, notSaved, filesLeft }
+
+    /// The history goes first: a ride still in the list keeps its route, log and heart rate.
+    func deleteRide(_ id: UUID, files: RouteStore) -> RideDeletion {
+        guard deleteRide(id) else { return .notSaved }
+        return files.delete(id) ? .done : .filesLeft
+    }
+}
+
 struct RideList: View {
     let session: BoardSession
     private var p: Preferences { session.prefs }
     @State private var deletion: UUID?
+    @State private var notDeleted = false
+    /// A deleted ride whose route, log or heart rate is still on this iPhone.
+    @State private var leftover: UUID?
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         List {
@@ -87,17 +100,37 @@ struct RideList: View {
             get: { deletion != nil }, set: { if !$0 { deletion = nil } }
         ), titleVisibility: .visible, presenting: deletion) { id in
             Button("Delete ride", role: .destructive) {
-                guard !session.historyUnavailable else { return }
-                session.deleteRide(id)
-                RouteStore.shared.delete(id)
-                RideAnalysisCache.invalidate(id)
+                Task { delete(id) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("This can’t be undone.")
         }
+        .alert("Couldn’t delete this ride", isPresented: $notDeleted) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("The ride and its route are still here. Unlock your iPhone and try again.") }
+        .alert("Some of this ride is still here", isPresented: Binding(
+            get: { leftover != nil }, set: { if !$0 { leftover = nil } }
+        ), presenting: leftover) { id in
+            Button("Try again") {
+                // After this alert closes, so a second failure can show it again.
+                Task { leftover = RouteStore.shared.delete(id) ? nil : id }
+            }
+            Button("Not now", role: .cancel) {}
+        } message: { _ in
+            Text("Coastal deleted the ride but not its saved route or heart rate. Unlock your iPhone and try again.")
+        }
         .onDisappear { deletion = nil }
     }
+    private func delete(_ id: UUID) {
+        switch session.deleteRide(id, files: .shared) {
+        case .done: break
+        case .notSaved: notDeleted = true
+        case .filesLeft: leftover = id
+        }
+        RideAnalysisCache.invalidate(id)
+    }
+
     private func summary(_ ride: Ride) -> String {
         var parts = [Duration.seconds(ride.duration).formatted(.time(pattern: ride.duration >= 3600 ? .hourMinute : .minuteSecond))]
         if ride.interrupted { parts.append("Partial") } else { parts.append("\(ride.spent)% used") }

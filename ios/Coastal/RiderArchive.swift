@@ -55,6 +55,8 @@ struct RiderArchive: Encodable {
         let ticks: UInt32
         let clean: Bool
         let pack: Int?
+        /// Worked out from the battery's capacity when the board didn't report its pack.
+        let inferredPack: Int?
         let gpsCheck: GPSCheck?
         let segments: [ModeSegment]?
         let board: UUID?
@@ -116,13 +118,11 @@ struct RiderArchive: Encodable {
     let saveRoutes: Bool
     let reserveAlerts: Bool?
 
-    struct Output {
-        let data: Data
-        /// Photos, routes, logs and heart rate files that couldn't be read. One of them never stops the export.
-        let leftOut: Int
-    }
-
-    static func data(prefs: Preferences, recent: [PlanPlace], decision: RiderAccess.Decision? = nil, routes: RouteStore = .shared) throws -> Output {
+    /// Saves one file, or several when the rides don't fit in one that Coastal can import. Each imports alone: it has
+    /// every setup and trip, and the boards its rides belong to.
+    /// Returns how many photos, routes, logs and heart rate files couldn't be read. One of them never stops the export.
+    static func export(_ prefs: Preferences, recent: [PlanPlace], decision: RiderAccess.Decision? = nil, routes: RouteStore = .shared,
+                       limit: Int = BackupImport.byteLimit, save: (Data) throws -> Void) throws -> Int {
         var leftOut = 0
         func read<T>(_ load: () throws -> T?) -> T? {
             do { return try load() } catch {
@@ -149,13 +149,12 @@ struct RiderArchive: Encodable {
                          startingRange: profile.startingRange, look: look, undersideFirst: profile.underneath,
                          photoPNG: photo, mileage: prefs.mileage?[profile.peripheral?.uuidString ?? "profile:" + profile.id.uuidString])
         }
-        let rides = try prefs.rides.map { ride in
-            try Task.checkCancellation()
+        func recording(_ ride: Ride) -> Recording {
             let route = read { try routes.load(ride.id) }
             let log = read { try routes.loadLog(ride.id) }
             let heart = read { try routes.loadHeartRate(ride.id) } ?? ride.heartRate
             return Recording(id: ride.id, start: ride.start, end: ride.end, startTicks: ride.startTicks, ticks: ride.ticks,
-                             clean: ride.clean, pack: ride.pack, gpsCheck: ride.gpsCheck, segments: ride.segments,
+                             clean: ride.clean, pack: ride.pack, inferredPack: ride.inferredPack, gpsCheck: ride.gpsCheck, segments: ride.segments,
                              board: boardID(ride.source), trip: ride.tripID, setup: ride.setup, setupName: ride.setupName,
                              model: ride.setup.model?.name, summary: RideExport(ride), route: route?.points.map(Point.init),
                              partialRoute: route?.partial, log: log,
@@ -173,28 +172,68 @@ struct RiderArchive: Encodable {
             }
             return PassiveHistory(trips: trips, charges: charges)
         }
-        let archive = RiderArchive(passiveHistory: history, selectedBoard: boards.first { $0.id == prefs.selected }?.id,
-                                   termsDecision: decision,
-                                   boards: boards, setups: prefs.setups, rides: rides, trips: prefs.trips ?? [],
-                                   recentPlaces: recent, batteryNotes: notes, metric: prefs.metric,
-                                   dashboard: .read(UserDefaults.standard.data(forKey: DashboardLayout.key) ?? Data()),
-                                   watch: prefs.watchDashboard,
-                                   gpsSpeed: prefs.useGPS, saveRoutes: prefs.keepRoutes, reserveAlerts: prefs.reserveAlerts)
+        let dashboard = DashboardLayout.read(UserDefaults.standard.data(forKey: DashboardLayout.key) ?? Data())
+        func archive(_ boards: [Board], _ rides: [Recording]) -> RiderArchive {
+            RiderArchive(passiveHistory: history, selectedBoard: boards.first { $0.id == prefs.selected }?.id,
+                         termsDecision: decision,
+                         boards: boards, setups: prefs.setups, rides: rides, trips: prefs.trips ?? [],
+                         recentPlaces: recent, batteryNotes: notes, metric: prefs.metric, dashboard: dashboard,
+                         watch: prefs.watchDashboard,
+                         gpsSpeed: prefs.useGPS, saveRoutes: prefs.keepRoutes, reserveAlerts: prefs.reserveAlerts)
+        }
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        // Compact, so a file is exactly as long as its pieces and the commas between them.
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
-        return Output(data: try encoder.encode(archive), leftOut: leftOut)
+        let empty = try encoder.encode(archive([], [])).count
+        var partBoards: [Board] = [], partRides: [Recording] = [], size = empty
+
+        /// Starts another file first when these don't fit in this one.
+        func add(_ board: Board?, _ ride: Recording?) throws {
+            let rideSize = try ride.map { try encoder.encode($0).count + 1 } ?? 0
+            let boardSize = try board.map { try encoder.encode($0).count + 1 } ?? 0
+            func missing() -> Board? { board.flatMap { board in partBoards.contains { $0.id == board.id } ? nil : board } }
+            let full = size + rideSize + (missing() == nil ? 0 : boardSize) > limit
+                || partBoards.count == BackupImport.boardLimit && missing() != nil || partRides.count == BackupImport.rideLimit
+            if full, !(partBoards.isEmpty && partRides.isEmpty) { try finish() }
+            if let board = missing() {
+                partBoards.append(board)
+                size += boardSize
+            }
+            if let ride {
+                partRides.append(ride)
+                size += rideSize
+            }
+        }
+        func finish() throws {
+            try save(encoder.encode(archive(partBoards, partRides)))
+            partBoards = []
+            partRides = []
+            size = empty
+        }
+        for board in boards { try add(board, nil) }
+        for ride in prefs.rides {
+            try Task.checkCancellation()
+            let item = recording(ride)
+            try add(boards.first { $0.id == item.board }, item)
+        }
+        try finish()
+        return leftOut
     }
 
     private static let folder = FileManager.default.temporaryDirectory.appending(path: "CoastalExport")
 
-    static func write(_ prefs: Preferences, decision: RiderAccess.Decision?) async throws -> (url: URL, leftOut: Int) {
-        let output = try data(prefs: prefs, recent: RecentPlaces.local.read(), decision: decision)
-        try Task.checkCancellation()
+    static func write(_ prefs: Preferences, decision: RiderAccess.Decision?) async throws -> (urls: [URL], leftOut: Int) {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appending(path: "Coastal-\(UUID()).json")
-        try output.data.write(to: url, options: [.atomic, .completeFileProtection])
-        return (url, output.leftOut)
+        let name = "Coastal-\(UUID())"
+        var urls: [URL] = []
+        let leftOut = try export(prefs, recent: RecentPlaces.local.read(), decision: decision) { data in
+            try Task.checkCancellation()
+            let url = folder.appending(path: "\(name)-\(urls.count + 1).json")
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            urls.append(url)
+        }
+        return (urls, leftOut)
     }
 
     static func cleanUp() {

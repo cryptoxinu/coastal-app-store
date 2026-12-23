@@ -17,7 +17,7 @@ final class WatchRideController {
     private static let ownerKey = "coastal.watch.workoutOwner"
     /// A phone start waiting for the last workout to end, saved so a kill in those seconds doesn't lose it.
     private static let nextKey = "coastal.watch.workoutNext"
-    /// Wakes for the desk's next check: a start nobody claimed, or a trip gone quiet. Re-armed only when the check comes
+    /// Wakes for the next check: a start nobody claimed, or a trip or ride gone quiet. Re-armed only when the check comes
     /// sooner; a wake before it is due finds nothing and arms again.
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var armedFor: Date?
@@ -207,8 +207,10 @@ final class WatchRideController {
         perform(running ? desk.recovered(now: .now, rideLinked: rideLinked) : desk.nothingRecovered(now: .now))
     }
 
-    /// Ends a start nobody claimed, or a trip workout the phone went quiet on.
+    /// Ends a start nobody claimed, or a trip or ride workout the phone went quiet on.
     private func reconcile() {
+        // A workout still starting has its own check once it runs.
+        if phase != .starting, link.expire(at: .now), phase == .running { perform(desk.rideEnded()) }
         perform(desk.check(now: .now, phase: phase, rideLinked: rideLinked))
     }
 
@@ -246,7 +248,7 @@ final class WatchRideController {
     }
 
     private func arm() {
-        guard let due = desk.nextCheck else {
+        guard let due = [desk.nextCheck, link.expires].compactMap({ $0 }).min() else {
             timer?.cancel()
             timer = nil
             armedFor = nil

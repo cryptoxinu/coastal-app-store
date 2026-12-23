@@ -202,6 +202,37 @@ final class WatchTests: XCTestCase {
                        "A ride the rider ended on the watch is not rejoined")
     }
 
+    func testASilentPhoneEndsTheLinkButAShortGapDoesNot() {
+        let now = Date.now
+        let ride = now.addingTimeInterval(-60)
+        var link = WatchRideLink()
+        XCTAssertNil(link.expires)
+        XCTAssertFalse(link.expire(at: now))
+        _ = link.observe(packet(at: now, rideStart: ride), at: now, workoutRunning: true, foreground: false)
+        let gap = now.addingTimeInterval(610)
+        XCTAssertFalse(link.expire(at: gap), "Longer than a ride waits for its board")
+        XCTAssertEqual(link.linkedRide, ride)
+        _ = link.observe(packet(at: gap, connected: false, rideStart: ride), at: gap, workoutRunning: true, foreground: false)
+        XCTAssertEqual(link.expires, gap.addingTimeInterval(WatchRideLink.quiet), "Counted from the last packet of the ride")
+        XCTAssertFalse(link.expire(at: now.addingTimeInterval(WatchRideLink.quiet + 1)))
+        let end = gap.addingTimeInterval(WatchRideLink.quiet)
+        XCTAssertTrue(link.expire(at: end))
+        XCTAssertNil(link.linkedRide)
+        XCTAssertNil(link.expires)
+        XCTAssertFalse(link.expire(at: end), "Once")
+        var settings = WatchDashboard()
+        settings.startsWithPhoneRide = true
+        XCTAssertEqual(link.observe(packet(at: end, rideStart: ride, dashboard: settings), at: end,
+                                    workoutRunning: false, foreground: true), .none, "Not joined again by itself")
+    }
+
+    func testARideOnThePhoneCanAlwaysBeEndedFromTheWatch() {
+        XCTAssertEqual(WatchRideAction.offered(phoneRecording: true, healthAllowed: true), [.join, .end])
+        XCTAssertEqual(WatchRideAction.offered(phoneRecording: true, healthAllowed: false), [.end])
+        XCTAssertEqual(WatchRideAction.offered(phoneRecording: false, healthAllowed: true), [.start])
+        XCTAssertEqual(WatchRideAction.offered(phoneRecording: false, healthAllowed: false), [.start])
+    }
+
     func testPhoneLaunchesWatchWorkoutOncePerPhoneStartedRide() {
         let now = Date.now
         var auto = WatchAutoStart()

@@ -270,6 +270,16 @@ final class GarageStore {
         let copies = RecoveryCopies(history: ridesURL, now: now)
         do { try copies.prune(in: defaults) }
         catch { log.error("Could not expire recovery copies, code \((error as NSError).code)") }
+        do {
+            try finishStep(copies)
+            try migrate(copies)
+        } catch {
+            // Nothing opens or saves over the original until both copies can be written. Reopening tries again.
+            log.error("Saved data still needs moving, code \((error as NSError).code)")
+            settingsUnavailable = true
+            blocked = true
+            return Preferences()
+        }
         var prefs = fallback ?? Preferences()
         let data = defaults.data(forKey: "garage")
         if let data {
@@ -299,6 +309,82 @@ final class GarageStore {
         if !blocked, !recoveryNeeded { markOpened() }
         savedRevision = historyPending ? nil : prefs.rideRevision
         return prefs
+    }
+
+    /// The first version's settings also held the rides. They stay in place, with a recovery copy beside them, until the
+    /// history file and today's settings are both written and read back.
+    private func migrate(_ copies: RecoveryCopies) throws {
+        guard let data = defaults.data(forKey: "garage"), let first = FirstGarage(data) else { return }
+        copies.keep(data, in: defaults)
+        let moved: (prefs: Preferences, damaged: Bool)
+        do { moved = try first.converted(paired: defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))) }
+        catch {
+            recoveryNeeded = true
+            log.error("First garage unreadable, code \((error as NSError).code)")
+            return
+        }
+        guard let stored = readHistory(at: copies.now) else { throw CocoaError(.fileReadUnknown) }
+        var prefs = moved.prefs
+        let ids = Set(prefs.rides.map(\.id))
+        prefs.rides = (prefs.rides + stored.filter { !ids.contains($0.id) }).sorted { $0.start > $1.start }
+        try commit(JSONEncoder().encode(prefs), rides: prefs.rides)
+        if moved.damaged { recoveryNeeded = true }
+    }
+
+    /// History and settings that must change together: moving a board, an import and the first version's format.
+    private struct Step: Codable {
+        let settings, rides: Data
+    }
+    private var stepURL: URL { ridesURL.appendingPathExtension("next") }
+
+    /// Both halves go into one file first. If Coastal is killed before both are in place, the next launch finishes from it.
+    private func commit(_ settings: Data, rides: [Ride]) throws {
+        let step = Step(settings: settings, rides: try JSONEncoder().encode(rides))
+        try FileManager.default.createDirectory(at: ridesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        try writeFile(encoder.encode(step), stepURL)
+        do { try apply(step) }
+        catch {
+            // Called off. The next save writes the history in memory again.
+            historyPending = true
+            savedRevision = nil
+            try clearStep()
+            throw error
+        }
+    }
+
+    private func apply(_ step: Step) throws {
+        try writeFile(step.rides, ridesURL)
+        guard try Data(contentsOf: ridesURL) == step.rides else { throw CocoaError(.fileWriteUnknown) }
+        defaults.set(step.settings, forKey: "garage")
+        // The step's file may go only once the settings have left this process.
+        defaults.synchronize()
+        guard defaults.data(forKey: "garage") == step.settings else { throw CocoaError(.fileWriteUnknown) }
+        historyPending = false
+        do { try clearStep() }
+        catch { log.error("Finished step not cleared, code \((error as NSError).code)") }
+    }
+
+    private func finishStep(_ copies: RecoveryCopies) throws {
+        let data: Data
+        do { data = try Data(contentsOf: stepURL) }
+        catch CocoaError.fileReadNoSuchFile { return }
+        let step: Step
+        do { step = try PropertyListDecoder().decode(Step.self, from: data) }
+        catch is DecodingError {
+            try FileManager.default.moveItem(at: stepURL, to: copies.historyCopy)
+            recoveryNeeded = true
+            log.error("Unreadable step set aside")
+            return
+        }
+        try apply(step)
+        log.notice("Finished an interrupted change")
+    }
+
+    private func clearStep() throws {
+        do { try FileManager.default.removeItem(at: stepURL) }
+        catch CocoaError.fileNoSuchFile { return }
     }
 
     /// A checkpoint may have been restored while the file was locked. A completed ride on disk wins a tie.
@@ -370,17 +456,23 @@ final class GarageStore {
 
     func save(_ prefs: Preferences, requireHistory: Bool = false) throws {
         guard !settingsUnavailable, prefs.valid else { throw CocoaError(.fileWriteUnknown) }
+        // An earlier step's file must never be applied over newer changes.
+        try clearStep()
         let settings = try JSONEncoder().encode(prefs)
+        if requireHistory, savedRevision != prefs.rideRevision {
+            // A transfer, unlike a normal edit, cannot commit one side of a board/history change.
+            guard !blocked, prefs.rides.allSatisfy(\.validSnapshot) else { throw CocoaError(.fileWriteUnknown) }
+            try commit(settings, rides: prefs.rides)
+            savedRevision = prefs.rideRevision
+            return
+        }
         // Settings remain writable even if a ride must stay in its recovery checkpoint.
-        // A transfer, unlike a normal edit, cannot commit one side of a board/history change.
-        var complete = false
-        defer { if complete || !requireHistory { defaults.set(settings, forKey: "garage") } }
+        defer { defaults.set(settings, forKey: "garage") }
         if savedRevision != prefs.rideRevision {
             guard !blocked, prefs.rides.allSatisfy(\.validSnapshot) else { throw CocoaError(.fileWriteUnknown) }
             try writeHistory(prefs.rides)
             savedRevision = prefs.rideRevision
         }
-        complete = true
     }
 }
 

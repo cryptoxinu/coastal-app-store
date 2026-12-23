@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 
 /// Deliberately decode only portable rider data. No pairing, controls, consent or phone settings.
 struct BackupImport: Sendable {
-    static let byteLimit = 64 * 1024 * 1024
+    /// What one file may hold. An export too big for one is split to fit.
+    static let byteLimit = 64 * 1024 * 1024, boardLimit = 256, rideLimit = 50_000
     enum Problem: Error { case invalid, changed }
 
     private struct File: Decodable {
@@ -31,8 +32,8 @@ struct BackupImport: Sendable {
         decoder.dateDecodingStrategy = .iso8601
         let file = try decoder.decode(File.self, from: data)
         let trips = file.trips ?? []
-        guard file.version == 1, file.boards.count <= 256, file.setups.count <= 1024,
-              file.rides.count <= 50_000, trips.count <= 50_000,
+        guard file.version == 1, file.boards.count <= Self.boardLimit, file.setups.count <= 1024,
+              file.rides.count <= Self.rideLimit, trips.count <= 50_000,
               Set(file.rides.map(\.id)).count == file.rides.count,
               Set(trips.map(\.id)).count == trips.count,
               trips.allSatisfy({ $0.destination.count <= 512 && ($0.end ?? $0.start) >= $0.start }) else { throw Problem.invalid }
@@ -40,7 +41,6 @@ struct BackupImport: Sendable {
         prefs.setups = file.setups
         prefs.trips = trips
         var photos: [UUID: Data] = [:]
-        var decodedBytes = 0
         for board in file.boards {
             var profile = BoardProfile(id: board.id, restored: true, reported: board.reportedModel,
                                        override: board.modelOverride, name: board.name, look: board.look,
@@ -49,7 +49,7 @@ struct BackupImport: Sendable {
             if let data = board.photoPNG {
                 guard profile.look.photoID != nil else { throw Problem.invalid }
                 let photo = UUID()
-                photos[photo] = try Self.photo(data, decodedBytes: &decodedBytes)
+                photos[photo] = try Self.photo(data)
                 profile.look = .photo(photo)
             } else if profile.look.photoID != nil { throw Problem.invalid }
             if let mileage = board.mileage {
@@ -84,15 +84,14 @@ struct BackupImport: Sendable {
         self.photos = photos
     }
 
-    private static func photo(_ data: Data, decodedBytes: inout Int) throws -> Data {
+    private static func photo(_ data: Data) throws -> Data {
         guard data.count <= 12 * 1024 * 1024,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetType(source) as String? == UTType.png.identifier, CGImageSourceGetCount(source) == 1,
               let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int,
               (1...Int(BoardPhoto.maxSide)).contains(width), (1...Int(BoardPhoto.maxSide)).contains(height) else { throw Problem.invalid }
-        decodedBytes += width * height * 4
-        guard decodedBytes <= byteLimit, CGImageSourceGetStatus(source) == .statusComplete,
+        guard CGImageSourceGetStatus(source) == .statusComplete,
               CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil
         else { throw Problem.invalid }
         return data

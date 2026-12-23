@@ -33,7 +33,9 @@ struct CoastalApp: App {
             } else if #available(iOS 26.2, *) {
                 AgeCheckView {
                     resetSender = nil
-                    state = CoastalState()
+                    let checked = CoastalState()
+                    checked.access.ageChecked()
+                    state = checked
                 }
             }
         }

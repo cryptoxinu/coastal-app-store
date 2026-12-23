@@ -516,22 +516,40 @@ struct RidePage: View {
         if let summary = workout.summary, workout.phase == .idle {
             RideSummary(summary: summary, accent: accent)
         }
-        if ride.phoneRideWaiting && !bridge.healthAllowed {
-            RoundAction(title: "End ride", icon: "xmark", tint: .red, disabled: false, prominent: true,
-                        scale: compact ? 0.8 : 1) { ride.endRide() }
+        let actions = WatchRideAction.offered(phoneRecording: ride.phoneRideWaiting, healthAllowed: bridge.healthAllowed)
+        if actions == [.end] {
+            endButton("End Ride", scale: compact ? 0.8 : 1)
             status("Riding on iPhone")
         } else {
-            startButton(compact: compact, at: time)
+            startButton(compact: compact, at: time, ends: actions.contains(.end))
         }
     }
 
-    @ViewBuilder private func startButton(compact: Bool, at time: Date) -> some View {
+    private func endButton(_ title: String, scale: CGFloat) -> some View {
+        RoundAction(title: title, icon: "xmark", tint: .red, disabled: workout.phase == .starting, prominent: true,
+                    scale: scale) { ride.endRide() }
+            .accessibilityHint("Ends the ride on iPhone.")
+    }
+
+    /// `ends`: End sits beside Join, so a ride is never stuck when the workout can't start.
+    @ViewBuilder private func startButton(compact: Bool, at time: Date, ends: Bool) -> some View {
         let charging = bridge.setupComplete && !ride.phoneRideWaiting && packet.isCharging(at: time)
-        RoundAction(title: ride.phoneRideWaiting ? "Join Ride" : "Start Ride", icon: "figure.skateboarding",
-                    tint: accent, disabled: !bridge.setupComplete || charging || workout.phase == .starting, prominent: true, scale: compact ? 0.8 : 1) {
-            ride.startRide()
+        let disabled = !bridge.setupComplete || charging || workout.phase == .starting
+        if ends {
+            let scale: CGFloat = compact ? 0.65 : 0.8
+            let join = RoundAction(title: "Join", icon: "figure.skateboarding", tint: accent, disabled: disabled,
+                                   prominent: true, scale: scale) { ride.startRide() }
+                .accessibilityHint("Starts a workout on your watch for the ride on iPhone.")
+            // One above the other at large text sizes.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 14) { join; endButton("End", scale: scale) }
+                VStack(spacing: 8) { join; endButton("End", scale: scale) }
+            }
+        } else {
+            RoundAction(title: "Start Ride", icon: "figure.skateboarding", tint: accent, disabled: disabled,
+                        prominent: true, scale: compact ? 0.8 : 1) { ride.startRide() }
+                .accessibilityHint(bridge.healthAllowed ? "Starts a workout on your watch and records the ride on iPhone." : "Records the ride on iPhone.")
         }
-        .accessibilityHint(bridge.healthAllowed ? "Starts a workout on your watch and records the ride on iPhone." : "Records the ride on iPhone.")
         if workout.phase == .starting { ProgressView().frame(height: 20) }
         if let problem = workout.problem { status(problem) }
         if !bridge.setupComplete { status(SetupGate.instruction) }

@@ -31,6 +31,22 @@ final class NavigationOutputTests: XCTestCase {
         XCTAssertNotNil(inbox.receive(nav(3, sent: now + 3, tap: "1.1.now"), now: now + 3))
     }
 
+    func testALiveTurnReplacesTheContextThatCameFirst() throws {
+        var inbox = WatchNavInbox()
+        let now = Grid.start
+        let live = try JSONDecoder().decode(WatchNav.self, from: nav(3, sent: now, tap: "1.1.approach"))
+        let context = try live.contextEntry.encoded()
+        XCTAssertNil(inbox.receive(context, now: now))
+        XCTAssertNil(inbox.current?.distance)
+        XCTAssertEqual(inbox.receive(try live.encoded(), now: now + 1), .turn)
+        XCTAssertEqual(inbox.current?.text, "Turn left onto North St")
+        XCTAssertEqual(inbox.current?.distance, "200 ft")
+        XCTAssertEqual(inbox.latest, inbox.current)
+        XCTAssertNil(inbox.receive(try live.encoded(), now: now + 2), "One tap")
+        XCTAssertNil(inbox.receive(context, now: now + 2))
+        XCTAssertEqual(inbox.current?.text, "Turn left onto North St")
+    }
+
     func testStaleOrOutOfOrderPacketsNeverTap() {
         var inbox = WatchNavInbox()
         let now = Grid.start

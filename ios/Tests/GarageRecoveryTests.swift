@@ -342,6 +342,80 @@ final class GarageRecoveryTests: XCTestCase {
         XCTAssertEqual(BoardSession(defaults: defaults, ridesURL: url).prefs.rides, [complete])
     }
 
+    // MARK: History and settings together (a transfer or an import)
+
+    /// What a relaunch finds after a kill as soon as `file` was written: the disk and the settings at that moment.
+    private func afterKill(onceWritten suffix: String, change: (inout Preferences) -> Void) throws -> (before: Preferences, wanted: Preferences, found: Preferences, url: URL) {
+        let (defaults, url) = try storage(), (laterDefaults, laterURL) = try storage()
+        var armed = false
+        let store = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }) { data, file in
+            try data.write(to: file, options: .atomic)
+            guard armed, file.lastPathComponent == suffix else { return }
+            armed = false
+            for name in ["Rides.json", "Rides.json.next"] {
+                let from = url.deletingLastPathComponent().appending(path: name)
+                guard FileManager.default.fileExists(atPath: from.path) else { continue }
+                try FileManager.default.copyItem(at: from, to: laterURL.deletingLastPathComponent().appending(path: name))
+            }
+            laterDefaults.set(defaults.data(forKey: "garage"), forKey: "garage")
+        }
+        var before = store.load()
+        before.profile.name = "Before"
+        before.rides = [try ride()]
+        try store.save(before)
+        var wanted = before
+        change(&wanted)
+        armed = true
+        try store.save(wanted, requireHistory: true)
+        XCTAssertFalse(armed, "The kill came during the save")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.appendingPathExtension("next").path))
+        let found = GarageStore(defaults: laterDefaults, ridesURL: laterURL, protectedDataAvailable: { true }).load()
+        return (before, wanted, found, laterURL)
+    }
+
+    func testAKillBetweenHistoryAndSettingsFinishesBothOnTheNextLaunch() throws {
+        let added = try ride()
+        for moment in ["Rides.json.next", "Rides.json"] {
+            let result = try afterKill(onceWritten: moment) {
+                $0.rides = [added] + $0.rides.map { var ride = $0; ride.source = "moved"; return ride }
+                $0.profile.name = "After"
+            }
+            XCTAssertEqual(result.found.rides, result.wanted.rides, moment)
+            XCTAssertEqual(result.found.profiles, result.wanted.profiles, moment)
+            XCTAssertNotEqual(result.found.rides, result.before.rides)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: result.url.appendingPathExtension("next").path), moment)
+        }
+    }
+
+    func testAFailedStepChangesNeitherHistoryNorSettings() throws {
+        let (defaults, url) = try storage()
+        var failing: String?
+        let store = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }) { data, file in
+            if file.lastPathComponent == failing { throw CocoaError(.fileWriteOutOfSpace) }
+            try data.write(to: file, options: .atomic)
+        }
+        var before = store.load()
+        before.profile.name = "Before"
+        before.rides = [try ride()]
+        try store.save(before)
+        var after = before
+        after.profile.name = "After"
+        after.rides = []
+        for name in ["Rides.json.next", "Rides.json"] {
+            failing = name
+            XCTAssertThrowsError(try store.save(after, requireHistory: true), name)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.appendingPathExtension("next").path), name)
+            let found = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
+            XCTAssertEqual(found.rides, before.rides, name)
+            XCTAssertEqual(found.boardName, "Before", name)
+        }
+        failing = nil
+        try store.save(after, requireHistory: true)
+        let found = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
+        XCTAssertTrue(found.rides.isEmpty)
+        XCTAssertEqual(found.boardName, "After")
+    }
+
     func testDamagedEntryDoesNotHideOtherRidesOrLoseTheOriginal() throws {
         let (defaults, url) = try storage()
         let first = try ride(), last = try ride()

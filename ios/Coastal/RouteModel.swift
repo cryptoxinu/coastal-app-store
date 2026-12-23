@@ -335,33 +335,38 @@ final class RouteStore: Sendable {
     }
 
     /// Removes the route (location) only. Board telemetry, heart rate and ride stats stay.
-    func deleteRoute(_ id: UUID) {
-        queue.sync {
-            Self.remove(url(for: id))
-            Self.remove(thumbnailURL(for: id))
-            Self.remove(journalURL(for: id))
-        }
+    /// Returns false when any of it is still there.
+    @discardableResult
+    func deleteRoute(_ id: UUID) -> Bool {
+        remove([url(for: id), thumbnailURL(for: id), journalURL(for: id)])
     }
 
-    /// Removes everything saved for a deleted ride, heart rate included.
-    func delete(_ id: UUID) {
-        deleteRoute(id)
-        queue.sync {
-            Self.remove(logURL(for: id))
-            Self.remove(heartRateURL(for: id))
-        }
+    /// Removes everything saved for a deleted ride, heart rate included. Returns false when any of it is still there.
+    @discardableResult
+    func delete(_ id: UUID) -> Bool {
+        remove([url(for: id), thumbnailURL(for: id), journalURL(for: id), logURL(for: id), heartRateURL(for: id)])
     }
 
     /// Removes every saved route and thumbnail. Board telemetry and heart rate stay.
-    func deleteAllRoutes() {
-        let ids = savedIDs()
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        queue.sync {
-            for id in ids { Self.remove(url(for: id)) }
-            // A journal holds coordinates too.
-            for name in names where name.hasSuffix(Self.journalSuffix) { Self.remove(directory.appending(path: name)) }
-            Self.remove(thumbnails)
+    /// Returns false when any of them is still there, or the folder can't be read to know.
+    @discardableResult
+    func deleteAllRoutes() -> Bool {
+        let names: [String]
+        // On the queue, after any write still pending.
+        do { names = try queue.sync { try FileManager.default.contentsOfDirectory(atPath: directory.path) } }
+        catch CocoaError.fileReadNoSuchFile { names = [] }
+        catch {
+            Self.logger.error("Could not list routes, code \((error as NSError).code).")
+            return false
         }
+        // A journal holds coordinates too.
+        let routes = names.filter { Self.routeID($0) != nil || $0.hasSuffix(Self.journalSuffix) }
+        return remove(routes.map { directory.appending(path: $0) } + [thumbnails])
+    }
+
+    /// Tries every file, even after one fails.
+    private func remove(_ files: [URL]) -> Bool {
+        queue.sync { files.filter { !Self.remove($0) }.isEmpty }
     }
 
     /// A file that is already gone is fine. Any other failure is logged, never silently ignored.
@@ -382,10 +387,11 @@ final class RouteStore: Sendable {
 
     func savedIDs() -> [UUID] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        return names.compactMap { name in
-            guard name.hasSuffix(".json") else { return nil }
-            return UUID(uuidString: String(name.dropLast(5)))
-        }
+        return names.compactMap(Self.routeID)
+    }
+
+    private static func routeID(_ name: String) -> UUID? {
+        name.hasSuffix(".json") ? UUID(uuidString: String(name.dropLast(5))) : nil
     }
 
     /// Drain queued checkpoint writes before the privacy screen removes the store.
