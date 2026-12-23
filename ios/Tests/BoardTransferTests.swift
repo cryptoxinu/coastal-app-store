@@ -25,7 +25,7 @@ final class BoardTransferTests: XCTestCase {
     func testMatchMovesHistoryOnlyAfterConfirmationAndLeavesControlsLocked() throws {
         let (defaults, url) = try storage()
         let old = UUID(), new = UUID()
-        defaults.set([old.uuidString], forKey: "confirmedLights")
+        defaults.set([old.uuidString], forKey: "confirmedBeamsPower")
         defaults.set(old.uuidString, forKey: "paired")
         var original = Preferences()
         GarageStore.scope(&original, to: old)
@@ -62,7 +62,7 @@ final class BoardTransferTests: XCTestCase {
         XCTAssertTrue(session.writable.isEmpty)
         XCTAssertFalse(session.trust.settingsAllowed)
         XCTAssertFalse(session.canConnectForRide)
-        XCTAssertEqual(defaults.stringArray(forKey: "confirmedLights"), [])
+        XCTAssertEqual(defaults.stringArray(forKey: "confirmedBeamsPower"), [])
         defaults.set(new.uuidString, forKey: "paired")
         let again = BoardSession(defaults: defaults, ridesURL: url)
         XCTAssertEqual(again.ownRides.map(\.id), [ride.id])

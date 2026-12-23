@@ -1,10 +1,10 @@
 import CoreBluetooth
 import Foundation
 
-/// Read requests per scripted link. Passive calibration must not add a single one.
+/// Read requests per scripted link. A change here means the radio works harder, so it has to be on purpose.
 extension Replay {
-    /// Measured before passive calibration existed.
-    static let readBudget = ["parked visit": 44, "foreground ride": 477, "recorded ride": 244]
+    /// Passive calibration adds none. Ride mode is read every 5 s while the app is open, so the phone follows the remote.
+    static let readBudget = ["parked visit": 44, "foreground ride": 574, "recorded ride": 244]
 
     static func odometer(_ ticks: UInt32) -> [UInt8] { withUnsafeBytes(of: ticks.littleEndian) { Array($0) } }
 
@@ -42,7 +42,9 @@ extension Replay {
         }
         for (name, count) in measured.sorted(by: { $0.key < $1.key }) {
             FileHandle.standardOutput.write(Data("READS \(name) = \(count)\n".utf8))
-            if let expected = readBudget[name], expected >= 0 { precondition(count == expected, "\(name): \(count) reads, budget \(expected)") }
+        }
+        for (name, expected) in readBudget {
+            if let count = measured[name] { precondition(count == expected, "\(name): \(count) reads, budget \(expected)") }
         }
     }
 }

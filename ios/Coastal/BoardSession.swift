@@ -1506,14 +1506,15 @@ final class BoardSession: NSObject {
     }
 
     /// `saved` uses a record from an earlier link, if there is one, exactly like a real connection.
-    func simulateConnection(board: Snapshot, id: UUID) {
+    /// `silent` fields are offered by the controller but never answer.
+    func simulateConnection(board: Snapshot, id: UUID, silent: Set<Field> = []) {
         precondition(state == .offline && manager == nil)
         firstConnection = isNewBoard(id)
         savedID = id
         linkBoard = id
         linkRecord = prefs.controllerRecords[id.uuidString]
         self.board = board
-        discovered = Set(board.values.keys)
+        discovered = silent.union(board.values.keys)
         phase = .live(since: clock())
         evaluateLink(at: clock())
     }

@@ -702,6 +702,13 @@ extension PairingTests {
 extension PairingTests {
     @MainActor
     func testControlsWaitForFirmwareAndSayWhatIsMissing() throws {
+        // A controller that offers firmware but never answers is missing a reading. One that never offers it
+        // can still show charge and speed. Neither may be controlled.
+        try firmwareNeverArrives(silent: [.firmware], shown: .missing)
+        try firmwareNeverArrives(silent: [], shown: .live)
+    }
+
+    @MainActor private func firmwareNeverArrives(silent: Set<Field>, shown: BoardStatus) throws {
         let key = UUID().uuidString
         let store = try XCTUnwrap(UserDefaults(suiteName: key))
         defer { store.removePersistentDomain(forName: key) }
@@ -714,7 +721,7 @@ extension PairingTests {
         let id = UUID()
         session.prefs.controllerRecords[id.uuidString] = ControllerRecord(.demo)
         XCTAssertTrue(partial.canShowDashboard)
-        session.simulateConnection(board: partial, id: id)
+        session.simulateConnection(board: partial, id: id, silent: silent)
         XCTAssertEqual(session.trust, .inspection)
         XCTAssertFalse(session.recordMatches)
         XCTAssertFalse(session.boardChanged)
@@ -726,7 +733,7 @@ extension PairingTests {
             XCTAssertEqual(session.missingReading, missing)
         }
         XCTAssertEqual(session.state, .live)
-        XCTAssertEqual(session.status, .missing)
+        XCTAssertEqual(session.status, shown)
         XCTAssertEqual(session.controlLock(for: .lights, at: time), .missing)
         XCTAssertTrue(session.writable.isEmpty)
         session.disconnect()
