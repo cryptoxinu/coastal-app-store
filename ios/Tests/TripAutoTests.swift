@@ -33,6 +33,11 @@ final class FakeReroutes: FollowRouteSource, @unchecked Sendable {
     private let lock = NSLock()
     private var asked: [Spot] = []
     private var failing: PlanFailure?
+    private var footpathOnly = false
+    var walkingOnly: Bool {
+        get { lock.withLock { footpathOnly } }
+        set { lock.withLock { footpathOnly = newValue } }
+    }
     private var longer = 0.0
     private var drawn: (@Sendable (Spot, Spot) -> [[Spot]])?
     /// Apple's alternates from here, when a test draws them: each a path, first is Apple's first.
@@ -65,6 +70,7 @@ final class FakeReroutes: FollowRouteSource, @unchecked Sendable {
                                    mode: walking ? .walking : .cycling, meters: meters, notices: [])
             }
         }
+        if walkingOnly { return [FrozenRoute(path: [from, to], steps: [], mode: .walkingFallback, meters: from.meters(to: to), notices: [])] }
         let corner = Spot(lat: to.lat, lon: from.lon)
         return [FrozenRoute(
             path: [from, corner, to],
@@ -221,6 +227,17 @@ final class TripAutoTests: XCTestCase {
     }
 
     // MARK: 1–5, 15 · Reroute
+
+    func testWalkingOnlyRerouteDoesNotReplaceSkateGuidance() async throws {
+        reroutes.walkingOnly = true
+        _ = startCorner()
+        XCTAssertNotNil(missTheLeft())
+        await settle()
+        XCTAssertEqual(reroutes.requests.count, 1)
+        XCTAssertEqual(trips.routes[0], corner)
+        XCTAssertEqual(promises.reroutes, 0)
+        XCTAssertFalse(speech.said.contains { $0.hasPrefix("Next,") })
+    }
 
     /// 1. A wrong turn fetches a new route on its own and follows it. A second wrong turn 10 s later waits for 20 s.
     func testAWrongTurnReroutesOnceAndASecondWaitsTwentySeconds() async throws {
