@@ -102,7 +102,7 @@ struct Snapshot {
     }
 
     func stopped(at time: Date) -> Bool {
-        guard let stillSince, fresh(.speed, at: time), stockMPH == 0 else { return false }
+        guard let stillSince, fresh(.speed, at: time), rawSpeed == 0 else { return false }
         return (dates[.speed] ?? .distantPast).timeIntervalSince(stillSince) >= 1.5
     }
 
@@ -126,9 +126,17 @@ struct Snapshot {
         guard let ticks, let code = byte(.model), model != nil else { return nil }
         return Mileage.miles(ticks: ticks, model: code)
     }
-    var stockMPH: Double? {
+    var rawSpeed: Int16? {
         guard let b = values[.speed], model != nil else { return nil }
-        return Double(Int16(bitPattern: UInt16(b[0]) | UInt16(b[1]) << 8)) / 352
+        return Int16(bitPattern: UInt16(b[0]) | UInt16(b[1]) << 8)
+    }
+
+    var stockMPH: Double? { stockMPH(for: model) }
+
+    /// Use the same stock wheel scale as distance, before applying fitted parts and calibration.
+    func stockMPH(for chosen: BoardModel?) -> Double? {
+        guard let rawSpeed, let chosen = chosen ?? model else { return nil }
+        return Double(rawSpeed) / 352 * (chosen.milesPerTick / 0.000036128)
     }
 
     func display(_ field: Field) -> String {

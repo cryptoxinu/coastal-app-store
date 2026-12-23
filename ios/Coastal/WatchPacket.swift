@@ -305,7 +305,7 @@ extension BoardSession {
         if !demo {
             guard let date = board.dates[.speed], (0..<3).contains(time.timeIntervalSince(date)) else { return nil }
         }
-        return board.stockMPH.map { abs($0) * ridingSetup.factor }
+        return board.stockMPH(for: ridingSetup.model).map { abs($0) * ridingSetup.factor }
     }
 
     func watchPacket(at now: Date) -> WatchPacket {

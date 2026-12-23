@@ -548,6 +548,31 @@ extension BoardSession {
             r.open()
             precondition(r.connects == n + 1 && r.s.savedID == nil && r.s.status == .newRider)
         }
+        for disconnect in [false, true] {
+            run("remote scan leaves a pending link or deliberate disconnect alone: \(disconnect)") { r in
+                r.firstLink()
+                r.rest()
+                r.open()
+                if disconnect { r.s.disconnect(); r.closed() }
+                let attempts = r.connects
+                let cancellations = r.central.cancellations
+                let hold = r.s.hold
+                let scanner = RemoteScanner()
+                scanner.start()
+                let radio = CBCentralManager.remote!
+                scanner.centralManagerDidUpdateState(radio)
+                precondition(radio.scanServices == [CBUUID(string: BoardAdvertisement.handheld)])
+                scanner.centralManager(radio, didDiscover: r.peer, advertisementData: [
+                    CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: Field.vehicle)]
+                ], rssi: -55)
+                precondition(scanner.state == .scanning)
+                scanner.stop(.ended)
+                r.advance(15)
+                precondition(radio.attempts.isEmpty && !radio.isScanning && r.s.nearby.isEmpty)
+                precondition(r.connects == attempts && r.central.cancellations == cancellations && r.s.hold == hold)
+                precondition(r.peer.state == (disconnect ? .disconnected : .connecting))
+            }
+        }
         run("the remote turns on mid-session") { r in
             r.parked()
             let n = r.connects

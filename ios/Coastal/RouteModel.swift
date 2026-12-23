@@ -419,6 +419,8 @@ extension Snapshot {
         }
     }
 
+    var estimatedPack: Int? { packCode ?? RangeModel.Boosted.inferredPack(capacity: capacityCount) }
+
     /// Battery pack: 1 = SR, 2 = XR. Field.packModel reports 1 or 2, or text such as "B3SR".
     /// Pack firmware 1.x is SR and 2.x is XR. Unknown when the two disagree.
     var packCode: Int? {
