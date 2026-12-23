@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "selectedBoard": "10000000-0000-4000-8000-000000000001",
+  "boards": [{
+    "id": "10000000-0000-4000-8000-000000000001",
+    "name": "Harbor",
+    "model": "Boosted Mini X",
+    "reportedModel": 6,
+    "activeSetup": "20000000-0000-4000-8000-000000000002",
+    "reservePercent": 20,
+    "calibration": {"20000000-0000-4000-8000-000000000002": 1},
+    "startingRange": {"stock-6": {"miles": 8, "mode": 1}},
+    "look": {"stock": {}},
+    "undersideFirst": false
+  }],
+  "setups": [{
+    "id": "20000000-0000-4000-8000-000000000002",
+    "name": "City", "mm": 90, "teeth": 63, "color": "orange"
+  }],
+  "rides": [{
+    "id": "30000000-0000-4000-8000-000000000003",
+    "board": "10000000-0000-4000-8000-000000000001",
+    "start": "2026-01-01T12:00:00Z", "end": "2026-01-01T12:15:00Z",
+    "startTicks": 20000, "ticks": 70000, "clean": true,
+    "setup": {
+      "model": 6, "id": "20000000-0000-4000-8000-000000000002",
+      "parts": {"mm": 90, "teeth": 63}, "calibration": 1
+    },
+    "setupName": "City", "model": "Boosted Mini X",
+    "summary": {
+      "startUTC": "2026-01-01T12:00:00Z", "durationSeconds": 900, "miles": 1.8064,
+      "gpsReliable": false, "peakMPH": 12, "batteryStart": 80, "batteryEnd": 60,
+      "wheelMM": 90, "pulleyTeeth": 63, "calibration": 1, "modeSlot": 2, "interrupted": false
+    }
+  }],
+  "trips": [], "recentPlaces": [], "batteryNotes": [],
+  "metric": false, "gpsSpeed": false, "saveRoutes": true
+}

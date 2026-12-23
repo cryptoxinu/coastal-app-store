@@ -1,0 +1,177 @@
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Deliberately decode only portable rider data. No pairing, controls, consent or phone settings.
+struct BackupImport: Sendable {
+    static let byteLimit = 64 * 1024 * 1024
+    enum Problem: Error { case invalid, changed, occupied }
+
+    private struct File: Decodable {
+        let version: Int
+        let boards: [RiderArchive.Board]
+        let setups: [WheelSetup]
+        let rides: [RiderArchive.Recording]
+        let trips: [TripRecord]?
+    }
+
+    struct Preview: Equatable {
+        let boards, setups, rides, trips, skipped: Int
+        var empty: Bool { boards + setups + rides + trips == 0 }
+    }
+
+    private let imported: Preferences
+    private let photos: [UUID: Data]
+    private let routes: [RideRoute]
+    private let logs: [RideLog]
+
+    init(data: Data) throws {
+        guard data.count <= Self.byteLimit else { throw Problem.invalid }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let file = try decoder.decode(File.self, from: data)
+        let trips = file.trips ?? []
+        guard file.version == 1, file.boards.count <= 256, file.setups.count <= 1024,
+              file.rides.count <= 50_000, trips.count <= 50_000,
+              Set(file.rides.map(\.id)).count == file.rides.count,
+              Set(trips.map(\.id)).count == trips.count,
+              trips.allSatisfy({ $0.destination.count <= 512 && ($0.end ?? $0.start) >= $0.start }) else { throw Problem.invalid }
+        var prefs = Preferences()
+        prefs.setups = file.setups
+        prefs.trips = trips
+        var photos: [UUID: Data] = [:]
+        var decodedBytes = 0
+        for board in file.boards {
+            var profile = BoardProfile(id: board.id, restored: true, reported: board.reportedModel,
+                                       override: board.modelOverride, name: board.name, look: board.look,
+                                       underneath: board.undersideFirst, activeSetup: board.activeSetup,
+                                       reserve: board.reservePercent, tuning: board.calibration, startingRange: board.startingRange)
+            if let data = board.photoPNG {
+                guard profile.look.photoID != nil else { throw Problem.invalid }
+                let photo = UUID()
+                photos[photo] = try Self.photo(data, decodedBytes: &decodedBytes)
+                profile.look = .photo(photo)
+            } else if profile.look.photoID != nil { throw Problem.invalid }
+            if let mileage = board.mileage {
+                guard BoardModel(rawValue: mileage.model) != nil, mileage.originSetup?.valid != false,
+                      (0.2...5).contains(mileage.originFactor ?? 1) else { throw Problem.invalid }
+                if prefs.mileage == nil { prefs.mileage = [:] }
+                prefs.mileage?[profile.historyKey] = mileage
+            }
+            prefs.profiles.append(profile)
+        }
+        guard prefs.valid else { throw Problem.invalid }
+        let boards = Set(prefs.profiles.map(\.id))
+        var routes: [RideRoute] = []
+        var logs: [RideLog] = []
+        for item in file.rides {
+            guard item.board.map(boards.contains) ?? true else { throw Problem.invalid }
+            prefs.rides.append(try Ride(importing: item))
+            if let points = item.route {
+                guard points.count <= RouteSampler.maximumPoints else { throw Problem.invalid }
+                let route = RideRoute(rideID: item.id, start: item.start, points: try points.map(RoutePoint.init(importing:)),
+                                      finished: item.partialRoute == false, interrupted: item.partialRoute ?? true)
+                routes.append(route)
+            }
+            if let log = item.log {
+                guard log.rideID == item.id, log.validForImport else { throw Problem.invalid }
+                logs.append(log)
+            }
+        }
+        self.imported = prefs
+        self.routes = routes
+        self.logs = logs
+        self.photos = photos
+    }
+
+    private static func photo(_ data: Data, decodedBytes: inout Int) throws -> Data {
+        guard data.count <= 12 * 1024 * 1024,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(source) as String? == UTType.png.identifier, CGImageSourceGetCount(source) == 1,
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int,
+              (1...Int(BoardPhoto.maxSide)).contains(width), (1...Int(BoardPhoto.maxSide)).contains(height) else { throw Problem.invalid }
+        decodedBytes += width * height * 4
+        guard decodedBytes <= byteLimit, CGImageSourceGetStatus(source) == .statusComplete,
+              CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil
+        else { throw Problem.invalid }
+        return data
+    }
+
+    private func additions<T: Identifiable>(_ incoming: [T], to existing: [T]) -> [T] {
+        let ids = Set(existing.map(\.id))
+        return incoming.filter { !ids.contains($0.id) }
+    }
+
+    func preview(in prefs: Preferences) -> Preview {
+        let boards = additions(imported.profiles, to: prefs.profiles).count
+        let setups = additions(imported.setups, to: prefs.setups).count
+        let rides = additions(imported.rides, to: prefs.rides).count
+        let trips = additions(imported.trips ?? [], to: prefs.trips ?? []).count
+        let total = imported.profiles.count + imported.setups.count + imported.rides.count + (imported.trips?.count ?? 0)
+        return Preview(boards: boards, setups: setups, rides: rides, trips: trips, skipped: total - boards - setups - rides - trips)
+    }
+
+    @MainActor
+    func apply(to session: BoardSession, preview expected: Preview, store: RouteStore) throws {
+        var prefs = session.prefs
+        guard session.canSwitchBoard, !session.demo, !session.historyUnavailable,
+              expected == preview(in: prefs) else { throw Problem.changed }
+        guard !expected.empty else { return }
+        let profiles = additions(imported.profiles, to: prefs.profiles)
+        prefs.profiles += profiles
+        prefs.setups += additions(imported.setups, to: prefs.setups)
+        prefs.trips = (prefs.trips ?? []) + additions(imported.trips ?? [], to: prefs.trips ?? [])
+        let keys = Dictionary(uniqueKeysWithValues: prefs.profiles.map { ("profile:" + $0.id.uuidString, $0.historyKey) })
+        let rides = additions(imported.rides, to: prefs.rides).map { ride in
+            var copy = ride
+            if let key = keys[ride.source] { copy.source = key }
+            return copy
+        }
+        let ids = Set(rides.map(\.id))
+        prefs.rides = (prefs.rides + rides).sorted { $0.start > $1.start }
+        for profile in profiles {
+            if let mileage = imported.mileage?[profile.historyKey] {
+                if prefs.mileage == nil { prefs.mileage = [:] }
+                prefs.mileage?[profile.historyKey] = mileage
+            }
+        }
+        guard prefs.valid else { throw Problem.invalid }
+
+        // No existing attachment can be overwritten, including an orphan after a crash.
+        var created: [URL] = []
+        func save(_ url: URL, write: () throws -> Void) throws {
+            guard !FileManager.default.fileExists(atPath: url.path) else { throw Problem.occupied }
+            created.append(url)
+            try write()
+        }
+        do {
+            for photo in profiles.compactMap({ $0.look.photoID }) {
+                guard let data = photos[photo] else { throw Problem.invalid }
+                var url = BoardPhoto.file(photo)
+                try save(url) {
+                    try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                    var values = URLResourceValues()
+                    values.isExcludedFromBackup = true
+                    try url.setResourceValues(values)
+                }
+            }
+            for route in routes where ids.contains(route.rideID) {
+                try save(store.url(for: route.rideID)) { try store.save(route) }
+            }
+            for log in logs where ids.contains(log.rideID) {
+                try save(store.logURL(for: log.rideID)) { try store.save(log) }
+            }
+            try session.installGarage(prefs)
+        } catch {
+            for url in created { RouteStore.remove(url) }
+            throw error
+        }
+    }
+}
+
+extension BoardSession {
+    func restore(_ backup: BackupImport, preview: BackupImport.Preview, store: RouteStore = .shared) throws {
+        try backup.apply(to: self, preview: preview, store: store)
+    }
+}
