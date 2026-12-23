@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -47,7 +48,7 @@ private fun DocumentBody(markdown: String) {
 fun DocumentLinks(policies: Policies, ids: List<String>) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     for (doc in policies.documents.filter { it.id in ids }) {
-        TextButton({ open = doc.id }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
+        TextButton({ open = doc.id }, modifier = Modifier.heightIn(min = 48.dp), shape = RectangleShape, contentPadding = PaddingValues(0.dp)) {
             Text(doc.title, color = ember, style = body, textDecoration = TextDecoration.Underline)
         }
         if (open == doc.id) {

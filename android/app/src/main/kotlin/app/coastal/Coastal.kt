@@ -232,6 +232,13 @@ class Coastal : Application(), RideHost {
         restore()
     }
 
+    fun acknowledgeRecall(shown: Profile) {
+        val current = garage.value ?: return
+        val board = current.board ?: return
+        if (shown.id != board.id || shown.last?.packId != board.last?.packId) return
+        save(current.save(board.copy(seenNotices = board.seenNotices + BATTERY_RECALL)))
+    }
+
     fun deferChange() {
         if (active.value == null && session.phase == Phase.Changed) session.select(null, elapsedRealtime())
     }
@@ -329,16 +336,21 @@ class Coastal : Application(), RideHost {
         val identity = snapshot.identity().takeIf { state.ready }
         val ticks = snapshot.ticks
         val now = elapsedRealtime()
-        val observed = if (snapshot.battery != null && (board.last?.charge != snapshot.battery ||
+        // A missing reply doesn't identify a new pack. Keep the last known ID until a real one arrives.
+        val packChanged = snapshot.packId != null && snapshot.packId != board.last?.packId
+        val observed = if (snapshot.battery != null && (packChanged || board.last?.charge != snapshot.battery ||
             now - lastChargeSave > 30000 || board.last?.mode != snapshot.mode)) {
             lastChargeSave = now
             LastReading(System.currentTimeMillis(), requireNotNull(snapshot.battery), snapshot.mode,
-                snapshot.capacity, snapshot.pack, snapshot.packId)
-        } else board.last
+                snapshot.capacity, snapshot.pack, snapshot.packId ?: board.last?.packId)
+        } else if (packChanged) null else board.last
         val updated = if (board.model == model) board.copy(identity = identity ?: board.identity, last = observed)
             else board.copy(model = model, modelOverride = null, identity = identity, mileage = null, finish = Finish.Stock, kit = null, last = observed)
-        val remembered = if (snapshot.charging == true || (snapshot.battery ?: 100) < FULL_BATTERY)
-            updated.copy(seenNotices = updated.seenNotices - fullBatteryNotice.id) else updated
+        var notices = updated.seenNotices
+        if (packChanged) notices = notices - BATTERY_RECALL
+        if (snapshot.charging == true || (snapshot.battery ?: 100) < FULL_BATTERY)
+            notices = notices - fullBatteryNotice.id
+        val remembered = updated.copy(seenNotices = notices)
         val next = if (ticks != null && (updated.mileage == null || now - lastMileage >= 5000 ||
                 ticks < updated.mileage.ticks)) {
             lastMileage = now

@@ -286,7 +286,7 @@ private fun Home(app: Coastal) {
                     }, useDetails = { app.useDetails(live) }, forget = {
                         live.address?.let(app::forget)
                         tab = Screen.Board
-                    }, deferChange = app::deferChange, dismissBattery = {
+                    }, deferChange = app::deferChange, acknowledgeRecall = app::acknowledgeRecall, dismissBattery = {
                         profile?.let { app.save(garage.save(it.copy(seenNotices = it.seenNotices + fullBatteryNotice.id))) }
                     })
                 Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards)
@@ -319,7 +319,8 @@ private fun Home(app: Coastal) {
                         { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                         { originalId = it?.id; tab = Screen.Setup }, {
                             app.save(garage.save(board.copy(name = board.name.trim(),
-                                mileage = profile?.mileage, last = profile?.last, identity = profile?.identity)))
+                                mileage = profile?.mileage, last = profile?.last, identity = profile?.identity,
+                                seenNotices = profile?.seenNotices ?: board.seenNotices)))
                             back()
                         }, library = app::save)
                 }

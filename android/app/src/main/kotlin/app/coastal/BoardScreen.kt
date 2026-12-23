@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
@@ -64,6 +65,11 @@ private fun Pairing(state: BoardState, pair: () -> Unit) {
     if (state.forgetPairing) SettingsButton(false) else Action("Pair in Android", click = pair)
 }
 
+val pairingSteps = listOf(
+    "Turn on your board. Leave the remote off.",
+    "Press the board's power button 5 times quickly. The light flashes blue."
+)
+
 @Composable
 fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String) -> Unit, pair: () -> Unit,
            saved: List<Profile> = emptyList()) {
@@ -72,9 +78,7 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
         Box(Modifier.weight(1f)) {
             Page {
                 Panel {
-                    listOf("Turn on your board. Leave the remote off.",
-                        "Press the board's power button 5 times quickly.",
-                        "Tap Search, then pick your board.").forEachIndexed { i, step ->
+                    (pairingSteps + "Tap Search, then pick your board.").forEachIndexed { i, step ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text((i + 1).toString(), style = heading, color = quiet)
                             Text(step, style = if (i == 0) heading else body)
@@ -187,18 +191,24 @@ val fullBatteryNotice = Notice("full-battery", "Battery nearly full",
         "braking can weaken or stop, or the board can shut off. If you aren't sure, walk down.")
 
 @Composable
-private fun BatteryRecall() {
+private fun RecallLink(label: String) {
     val context = LocalContext.current
     var missing by remember { mutableStateOf(false) }
     val url = "https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards"
+    TextButton(shape = RectangleShape, contentPadding = PaddingValues(0.dp), onClick = {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        catch (_: android.content.ActivityNotFoundException) { missing = true }
+    }) { Text(label, style = body, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
+    if (missing) Label("No browser found. Visit $url")
+}
+
+@Composable
+private fun BatteryRecall(acknowledge: () -> Unit) {
     Panel {
         Text("Battery recall", style = heading, color = caution)
         Text("Some of these batteries were recalled in 2017 because they can catch fire. Check yours before you ride or charge it.")
-        TextButton(contentPadding = PaddingValues(0.dp), onClick = {
-            try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-            catch (_: android.content.ActivityNotFoundException) { missing = true }
-        }) { Text("Open CPSC recall", style = body, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
-        if (missing) Text("No browser found. Visit $url", style = label)
+        RecallLink("Open CPSC recall")
+        Action("I checked my battery", click = acknowledge)
     }
 }
 
@@ -216,7 +226,7 @@ fun Dashboard(
     garage: Garage, state: BoardState, rides: List<Ride>, active: Ride?, paused: Boolean,
     edit: () -> Unit, find: () -> Unit, reconnect: () -> Unit, pair: () -> Unit,
     ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {},
-    dismissBattery: () -> Unit = {}, deferChange: () -> Unit = {}
+    dismissBattery: () -> Unit = {}, deferChange: () -> Unit = {}, acknowledgeRecall: (Profile) -> Unit = {}
 ) {
     val profile = garage.board ?: return
     val connected = state.phase in setOf(Phase.Live, Phase.Demo) && state.address == profile.id
@@ -245,6 +255,8 @@ fun Dashboard(
         else -> state.message ?: "Disconnected"
     }
     var confirm by remember { mutableStateOf(false) }
+    val recall = (profile.model == BoardModel.DualPlus || profile.shownModel == BoardModel.DualPlus) &&
+        (board.pack ?: last?.pack) != 2
     val warn = connected && board.fullBatteryRisk && fullBatteryNotice.id !in profile.seenNotices && active == null
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -254,8 +266,7 @@ fun Dashboard(
                     Label(status, if (connected && !paused) charge else caution)
                 }
                 if (warn) RiskNotice(fullBatteryNotice, dismissBattery)
-                if ((profile.model == BoardModel.DualPlus || profile.shownModel == BoardModel.DualPlus) &&
-                    (board.pack ?: last?.pack) != 2) BatteryRecall()
+                if (recall && !profile.recallAcknowledged) BatteryRecall { acknowledgeRecall(profile) }
                 if (active != null || (speed ?: 0.0) > 0.1) {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -307,7 +318,7 @@ fun Dashboard(
                                 Action("Yes, keep using it", true, click = useDetails)
                             else Action("Reconnect", click = reconnect)
                             Action("Not now", click = deferChange)
-                            TextButton({ confirm = true }, contentPadding = PaddingValues(0.dp)) {
+                            TextButton({ confirm = true }, shape = RectangleShape, contentPadding = PaddingValues(0.dp)) {
                                 Text("Forget board", style = body, color = quiet)
                             }
                         }
@@ -315,10 +326,11 @@ fun Dashboard(
                 } else {
                     if (battery != null) ChargeCard(battery, profile.reserve, board.charging == true, estimate, metric, active != null, last)
                     else if (active == null) Panel { Text(if (connected) "Waiting for charge" else "Connect to see charge and range") }
+                    if (recall && profile.recallAcknowledged) RecallLink("Battery recall")
                     if (!connected && active == null) {
                         if (state.phase == Phase.Pairing) Pairing(state, pair)
                         Action("Reconnect", primary = true, click = reconnect)
-                        Action("Connect a board", click = find)
+                        Action(if (profile.id == DEMO) "Connect a board" else "Connect a different board", click = find)
                     }
                     if (connected) Panel {
                         if (active == null) Detail("Ride mode", mode?.let { modes[it] } ?: "—")

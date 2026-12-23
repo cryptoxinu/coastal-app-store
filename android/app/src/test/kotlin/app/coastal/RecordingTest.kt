@@ -228,4 +228,34 @@ class RecordingTest {
         app.finish(false)
     }
 
+
+    @Test fun recallAcknowledgementIsLocalToOneBoardAndResetsOnPackChange() {
+        open()
+        val dual = profile.copy(model = BoardModel.DualPlus, identity = null)
+        val other = dual.copy(id = "other")
+        app.garage.value = requireNotNull(app.garage.value).save(other).save(dual)
+        fun current() = requireNotNull(app.garage.value?.board)
+        fun report(id: Int?) {
+            val now = SystemClock.elapsedRealtime()
+            val state = board()
+            val data = state.snapshot.ingest(Field.Model, byteArrayOf(2), now)
+                .ingest(Field.PackId, id?.let { byteArrayOf(it.toByte(), 0, 0, 0) } ?: byteArrayOf(), now)
+            app.received(state.copy(snapshot = data))
+        }
+        report(2)
+        app.acknowledgeRecall(current())
+        assertTrue(current().recallAcknowledged)
+        assertFalse(requireNotNull(app.garage.value).boards.single { it.id == other.id }.recallAcknowledged)
+        val original = current()
+        report(null)
+        report(2)
+        assertTrue(current().recallAcknowledged)
+        report(3)
+        assertFalse(current().recallAcknowledged)
+        app.acknowledgeRecall(original)
+        assertFalse(current().recallAcknowledged)
+        app.acknowledgeRecall(current())
+        assertTrue(current().recallAcknowledged)
+    }
+
 }

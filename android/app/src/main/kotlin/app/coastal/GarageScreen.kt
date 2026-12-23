@@ -83,7 +83,7 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
         }
         Panel {
             Text("Help", style = heading)
-            Text("To pair, turn on the board and press its power button 5 times quickly. Look for a flashing blue light.")
+            for (step in pairingSteps) Text(step)
             Text("Coastal reads your board. Use the remote to change ride mode.", color = quiet)
             var guide by remember { mutableStateOf(false) }
             Action(if (guide) "Close remote guide" else "Remote guide") { guide = !guide }
