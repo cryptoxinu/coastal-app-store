@@ -205,6 +205,7 @@ final class GarageStore {
         }
     }
 
+    private var needsMarker = false
     private var marker: URL? {
         if let customURL { return customURL.deletingLastPathComponent().appending(path: "Garage.open") }
         guard defaults === UserDefaults.standard else { return nil }
@@ -216,15 +217,17 @@ final class GarageStore {
     private func canOpen() -> Bool {
         guard let marker else { return protectedDataAvailable() }
         do {
-            return try Data(contentsOf: marker) == Data([1])
+            needsMarker = try Data(contentsOf: marker) != Data([1])
+            return true
         } catch CocoaError.fileReadNoSuchFile {
+            needsMarker = true
             // Upgrades have no marker yet. A previous history file is protected the same way.
             do {
                 let history = try FileHandle(forReadingFrom: ridesURL)
                 defer { try? history.close() }
                 _ = try history.read(upToCount: 1)
                 return true
-            } catch CocoaError.fileReadNoSuchFile {
+            } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
                 return protectedDataAvailable() || defaults.data(forKey: "garage") != nil
             } catch {
                 // An unlocked phone can still have a damaged file. Let readHistory report it.
@@ -232,12 +235,12 @@ final class GarageStore {
             }
         } catch {
             log.error("First unlock marker unavailable, code \((error as NSError).code)")
-            return false
+            return protectedDataAvailable()
         }
     }
 
     private func markOpened() {
-        guard let marker, !FileManager.default.fileExists(atPath: marker.path) else { return }
+        guard needsMarker, let marker else { return }
         do {
             try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data([1]).write(to: marker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

@@ -263,10 +263,10 @@ final class GarageRecoveryTests: XCTestCase {
         let data = try JSONEncoder().encode([good, good])
         try data.write(to: url)
         var fail = true
-        let store = GarageStore(defaults: defaults, ridesURL: url) { data, url in
+        let store = GarageStore(defaults: defaults, ridesURL: url, writeFile: { data, url in
             if fail { throw CocoaError(.fileWriteOutOfSpace) }
             try data.write(to: url, options: .atomic)
-        }
+        })
         let prefs = store.load()
         XCTAssertEqual(prefs.rides, [good])
         XCTAssertThrowsError(try store.save(prefs))
