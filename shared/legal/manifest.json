@@ -1,0 +1,44 @@
+{
+  "documents": [
+    {
+      "id": "terms",
+      "title": "Terms of use",
+      "version": "draft-1",
+      "effectiveDate": "2026-12-22",
+      "sha256": "42a619626e5790711660ae82d1d1c383baa99ca99b9dcff41b4c45ca094741ec",
+      "requiresAgreement": true
+    },
+    {
+      "id": "safety",
+      "title": "Riding risks",
+      "version": "draft-1",
+      "effectiveDate": "2026-12-22",
+      "sha256": "b2afda1b8b36d8d7a12d42583cb26719af62c935ecba095d82c5ae442bb05869",
+      "requiresAgreement": true
+    },
+    {
+      "id": "privacy",
+      "title": "Privacy policy",
+      "version": "draft-1",
+      "effectiveDate": "2026-12-22",
+      "sha256": "58f4b0ab845ad4e21a958134ba06fee266ea535ed7bcae1aacad398606353ca0",
+      "requiresAgreement": true
+    },
+    {
+      "id": "health-data",
+      "title": "Health data",
+      "version": "draft-1",
+      "effectiveDate": "2026-12-22",
+      "sha256": "2a0617ba9d759ce43c72937743a25a610fba459a15f7a9c2385b3d5a915dc92a",
+      "requiresAgreement": false
+    },
+    {
+      "id": "notices",
+      "title": "Notices",
+      "version": "draft-1",
+      "effectiveDate": "2026-12-22",
+      "sha256": "61b7ae114c10938848340b77fd01eaabba1f7153c2d63df66e76d6c5c09f850e",
+      "requiresAgreement": false
+    }
+  ]
+}
