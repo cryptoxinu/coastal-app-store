@@ -51,17 +51,21 @@ struct HeartRateInbox {
     }
 
     /// Drops what can only belong to a deleted ride. Attaches nothing, so it needs no health choice.
-    mutating func purge(rides: [Ride], deleted: [DeletedRides.Entry]) {
+    /// False when that couldn't be saved.
+    mutating func purge(rides: [Ride], deleted: [DeletedRides.Entry]) -> Bool {
         update(pending.filter { Self.match($0, in: rides, deleted: deleted) != .drop })
     }
 
-    private mutating func update(_ kept: [WatchHeartRate]) {
-        guard kept != pending else { return }
+    @discardableResult
+    private mutating func update(_ kept: [WatchHeartRate]) -> Bool {
+        guard kept != pending else { return true }
         do {
             try store.saveHeartRateInbox(kept)
             pending = kept
+            return true
         } catch {
             Logger(subsystem: "Coastal", category: "Watch").error("Heart rate inbox not saved, code \((error as NSError).code).")
+            return false
         }
     }
 
@@ -132,11 +136,13 @@ extension BoardSession {
         if inbox.receive(payload, rides: &rides, deleted: deletions.entries, at: .now), !demo { prefs.rides = rides }
     }
 
-    /// A ride was deleted: heart rate waiting for it goes too.
-    func forgetWaitingHeartRate(store: RouteStore) {
-        guard !demo else { return }
+    /// Drops heart rate still waiting for a deleted ride: with the deletion, and at launch in case a kill came between.
+    /// Returns false when some is left.
+    @discardableResult
+    func forgetWaitingHeartRate(store: RouteStore = .shared) -> Bool {
+        guard !demo else { return true }
         var inbox = HeartRateInbox(store: store)
-        inbox.purge(rides: prefs.rides, deleted: deletions.entries)
+        return inbox.purge(rides: prefs.rides, deleted: deletions.entries)
     }
 
     /// Moves heart rate that early lane builds kept in defaults into files: readings saved inside

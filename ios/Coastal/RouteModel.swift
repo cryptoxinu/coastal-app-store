@@ -184,7 +184,10 @@ final class RouteStore: Sendable {
 
     func saveHeartRateInbox(_ pending: [WatchHeartRate]) throws {
         try queue.sync {
-            if pending.isEmpty { Self.remove(heartRateInboxURL); return }
+            if pending.isEmpty {
+                guard Self.remove(heartRateInboxURL) else { throw CocoaError(.fileWriteNoPermission) }
+                return
+            }
             try write(pending, to: heartRateInboxURL)
             try Self.excludeFromBackup(heartRateInboxURL)
         }

@@ -73,6 +73,9 @@ final class RideWorkout: NSObject {
     @ObservationIgnored private var riderEnding = false
     /// This workout ends without saving to Health: nothing claimed it.
     @ObservationIgnored private var discarding = false
+    /// An end that came while the workout was still starting, and whether to discard it. Health's question can take
+    /// minutes, and the ride may be over by then.
+    @ObservationIgnored private var endWhenStarted: Bool?
     @ObservationIgnored private var recoveryChecked = false
     /// The readings the workout already delivers for the live display, kept in 5 s slots.
     /// No extra sensor or query runs for this.
@@ -98,6 +101,7 @@ final class RideWorkout: NSObject {
         guard healthAllowed, phase == .idle else { return }
         let attempt = generation
         phase = .starting
+        endWhenStarted = nil
         problem = nil
         summary = nil
         let authorized = await authorize()
@@ -124,6 +128,7 @@ final class RideWorkout: NSObject {
             recorder = HeartRateRecorder(start: date)
             phase = .running
             onRunning?()
+            if let discard = endWhenStarted { end(discard: discard) }
         } catch {
             guard attempt == generation else { return }
             logger.error("Workout start failed, code \((error as NSError).code).")
@@ -137,6 +142,7 @@ final class RideWorkout: NSObject {
 
     /// `discard`: end without saving to Health, as for a start nothing claimed.
     func end(discard: Bool = false) {
+        if phase == .starting { endWhenStarted = discard }
         guard phase == .running, let session else { return }
         discarding = discard
         riderEnding = true

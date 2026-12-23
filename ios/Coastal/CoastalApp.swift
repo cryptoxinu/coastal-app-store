@@ -96,6 +96,7 @@ final class CoastalState {
             session?.receiveHeartRate(payload)
         }
         health.onDisable = { [weak session] in session?.forgetHeartRate() }
+        session.forgetWaitingHeartRate()
         if health.deletionDue {
             session.forgetHeartRate()
         } else if health.enabled {

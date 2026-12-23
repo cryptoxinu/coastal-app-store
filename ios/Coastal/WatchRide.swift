@@ -209,7 +209,8 @@ struct WatchRideLink: Equatable, Sendable {
         // A ride whose trip said no workout is never joined.
         guard let ride, ride != handledRide, packet.dashboard.startsWithPhoneRide, packet.rideWorkout != false, foreground,
               (0..<Self.joinWindow).contains(now.timeIntervalSince(ride)) else { return .none }
-        handledRide = ride
+        // Linked from the start: the next packet may already be the end of it.
+        join(packet)
         return .startWorkout
     }
 

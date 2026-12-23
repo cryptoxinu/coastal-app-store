@@ -227,6 +227,15 @@ final class WatchTests: XCTestCase {
         XCTAssertNotNil(link.expires, "A phone that then goes quiet ends it too")
         XCTAssertEqual(link.observe(packet(at: now.addingTimeInterval(1)), at: now.addingTimeInterval(1),
                                     workoutRunning: true, foreground: true), .endWorkout)
+        // The same when the Watch joined on its own.
+        var settings = WatchDashboard()
+        settings.startsWithPhoneRide = true
+        var own = WatchRideLink()
+        XCTAssertEqual(own.observe(packet(at: now, rideStart: ride, dashboard: settings), at: now,
+                                   workoutRunning: false, foreground: true), .startWorkout)
+        XCTAssertNotNil(own.expires)
+        XCTAssertEqual(own.observe(packet(at: now.addingTimeInterval(1), dashboard: settings), at: now.addingTimeInterval(1),
+                                   workoutRunning: true, foreground: true), .endWorkout)
         var none = WatchRideLink()
         none.join(packet(at: now))
         XCTAssertNil(none.linkedRide)

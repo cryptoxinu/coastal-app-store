@@ -8,8 +8,13 @@ extension BoardSession {
     /// The history goes first: a ride still in the list keeps its route, log and heart rate.
     func deleteRide(_ id: UUID, files: RouteStore) -> RideDeletion {
         guard deleteRide(id) else { return .notSaved }
-        forgetWaitingHeartRate(store: files)
-        return files.delete(id) ? .done : .filesLeft
+        return deleteFiles(of: id, in: files) ? .done : .filesLeft
+    }
+
+    /// Everything kept outside the history for a ride that's already deleted. False when some of it is still here.
+    func deleteFiles(of id: UUID, in files: RouteStore) -> Bool {
+        let forgotten = forgetWaitingHeartRate(store: files)
+        return files.delete(id) && forgotten
     }
 }
 
@@ -115,7 +120,7 @@ struct RideList: View {
         ), presenting: leftover) { id in
             Button("Try again") {
                 // After this alert closes, so a second failure can show it again.
-                Task { leftover = RouteStore.shared.delete(id) ? nil : id }
+                Task { leftover = session.deleteFiles(of: id, in: .shared) ? nil : id }
             }
             Button("Not now", role: .cancel) {}
         } message: { _ in

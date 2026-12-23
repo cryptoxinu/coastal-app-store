@@ -190,6 +190,16 @@ final class DeletionTests: XCTestCase {
             try routes.saveHeartRateInbox([kept, payload])
             XCTAssertEqual(board.deleteRide(gone.id, files: routes), .done)
             XCTAssertEqual(routes.loadHeartRateInbox(), [kept], "named: \(named)")
+            // Killed before the waiting readings went: the next launch drops them, whatever the health choice.
+            try routes.saveHeartRateInbox([kept, payload])
+            XCTAssertTrue(reopen().forgetWaitingHeartRate(store: routes))
+            XCTAssertEqual(routes.loadHeartRateInbox(), [kept], "named: \(named)")
+            // A locked phone keeps them, and the rider hears so.
+            try routes.saveHeartRateInbox([kept, payload])
+            try lock("Routes", true)
+            XCTAssertFalse(board.deleteFiles(of: gone.id, in: routes), "named: \(named)")
+            try lock("Routes", false)
+            XCTAssertTrue(board.deleteFiles(of: gone.id, in: routes))
             try routes.saveHeartRateInbox([])
             // Arriving after it, and after a relaunch.
             board.receiveHeartRate(payload, store: routes)
