@@ -204,19 +204,15 @@ struct RoadScore: Equatable, Sendable {
         return "\(what) for \(distance(roughMiles))." + tail
     }
 
-    /// "Road quality 86, Great. 60% greenway, 25% protected lane, 15% shared street."
+    /// "Pavement: Great. 60% greenway, 25% protected lane, 15% shared street."
     func spoken(_ quality: RouteQuality) -> String {
         let mix = quality.percents(coverage: coverage)
         let parts = mix.known.map { "\($0.percent)% \($0.kind.title.lowercased())" } + (mix.unknown > 0 ? ["\(mix.unknown)% no street data"] : [])
-        return "Road quality \(value), \(grade.rawValue)." + (parts.isEmpty ? "" : " " + parts.joined(separator: ", ") + ".")
+        return "Pavement: \(grade.rawValue)." + (parts.isEmpty ? "" : " " + parts.joined(separator: ", ") + ".")
     }
 }
 
-/// Road safety, 0 to 100, for the skated part of a trip: how much of it runs beside traffic without a lane.
-/// An exposure measure from street data, not crash risk. A project choice.
-///
-///     score = 100·separated + 88·painted lane on a quiet street + 80·quiet street + 50·painted lane on a busy street
-///             + 15·busy street without a lane
+/// Traffic and bike lanes along the measured part of the route.
 struct RoadSafety: Equatable, Sendable {
     /// Greenway or protected lane, beside busy traffic or not.
     var separated = 0.0
@@ -240,42 +236,26 @@ struct RoadSafety: Equatable, Sendable {
     }
 }
 
-struct SafetyScore: Equatable, Sendable {
-    enum Grade: String, Sendable { case calm = "Calm", mixed = "Mixed", busy = "Busy" }
-
-    let value: Int
-    let safety: RoadSafety
-    /// The share of the skated distance with street data, as for `RoadScore`.
-    let coverage: Double
-
-    init(_ safety: RoadSafety, coverage: Double = 1) {
-        self.safety = safety
-        self.coverage = min(1, max(0, coverage))
-        let score = 100 * safety.separated + 88 * safety.quietLane + 80 * safety.quiet + 50 * safety.busyLane + 15 * safety.busyNoLane
-        value = Int(min(100, max(0, score)).rounded())
+extension RoadSafety {
+    /// Shares here are of the whole route, including the parts we couldn't match.
+    var description: String {
+        guard coverage > 0 else { return "Traffic unknown." }
+        let summary: String
+        if coverage < TripOption.minimumCoverage { summary = "Traffic unknown." }
+        else if busyNoLane * coverage >= 0.5 { summary = "Traffic: mostly busy roads without bike lanes." }
+        else if separated * coverage >= 0.5 { summary = "Traffic: mostly protected lanes." }
+        else if busyLane * coverage >= 0.5 { summary = "Traffic: mostly busy roads with bike lanes." }
+        else if busyNoLane * coverage >= 0.25 { summary = "Traffic: some busy roads without bike lanes." }
+        else if busy > 0 { summary = "Traffic: some busy roads." }
+        else if separated > 0 { summary = "Traffic: some protected lanes." }
+        else { summary = "Traffic unknown." }
+        guard coverage < 0.99999 else { return summary }
+        let percent = min(99, max(1, Int((coverage * 100).rounded())))
+        return summary + " Data for \(percent)% of the route."
     }
-
-    var grade: Grade {
-        switch value {
-        case 80...: .calm
-        case 55..<80: .mixed
-        default: .busy
-        }
-    }
-
-    /// One short line when the mix is worth knowing. Nil for an ordinary mix.
-    var note: String? {
-        if safety.busyNoLane * coverage >= 0.5 { return "Mostly busy roads without bike lanes." }
-        if safety.busyNoLane * coverage >= 0.25 { return "Some busy roads without bike lanes." }
-        if safety.separated * coverage >= 0.6 { return "Mostly protected lanes." }
-        return nil
-    }
-
-    /// "Road safety 22, Busy. Mostly busy roads without bike lanes."
-    var spoken: String { "Road safety \(value), \(grade.rawValue)." + (note.map { " " + $0 } ?? "") }
 }
 
-/// About 40 m of a route: its surface for road quality, and its lane and traffic for road safety.
+/// About 40 m of a route, with its surface, lane and traffic.
 struct Stretch: Equatable, Sendable {
     enum Lane: Equatable, Sendable { case separated, painted, none }
     let meters: Double
@@ -289,7 +269,7 @@ struct Stretch: Equatable, Sendable {
 /// NYC DOT bike routes, pavement ratings and busy roads, packed by tools/plandata/build.py.
 struct StreetMap: Sendable {
     let lines: [StreetKind: [[Spot]]]
-    /// Not drawn: it only feeds road safety.
+    /// Not drawn: it only feeds the traffic description and ranking.
     let busy: [[Spot]]
     private struct Piece: Sendable { let kind: StreetKind?; let a: Spot; let b: Spot }
     private struct Cell: Hashable, Sendable { let x: Int; let y: Int }
@@ -335,7 +315,7 @@ struct StreetMap: Sendable {
         }
     }
 
-    /// Road quality and road safety in one pass over the stretches.
+    /// Surface and traffic in one pass over the stretches.
     func profile(of path: [Spot]) -> (quality: RouteQuality, safety: RoadSafety)? { Self.profile(stretches(of: path)) }
 
     static func profile(_ stretches: [Stretch]) -> (quality: RouteQuality, safety: RoadSafety)? {

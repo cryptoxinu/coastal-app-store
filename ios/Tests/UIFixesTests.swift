@@ -373,7 +373,7 @@ final class Release20ScreenTests: XCTestCase {
 
     func testPlanCopyNamesWhatItMeans() {
         let road = RoadScore(RouteQuality(painted: 1), miles: 2)
-        XCTAssertEqual(RoadBadge.text(road), "Pavement \(road.value) \(road.grade.rawValue)", "Named, beside “Safety 61 Mixed”")
+        XCTAssertEqual(RoadBadge.text(road), "Pavement: \(road.grade.rawValue)", "Name the surface without a numeric grade")
         XCTAssertEqual(PlanView.paused, "Arrival battery paused after a mode change or signal gap.")
         // Live times cover buses too.
         XCTAssertEqual(PlanView.liveCredit, "Subway and bus times from the MTA, via Coastal. May lag.")

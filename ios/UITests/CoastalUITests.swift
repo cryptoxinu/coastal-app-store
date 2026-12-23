@@ -784,9 +784,11 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-battery", "80"]
         app.launch()
-        let quality = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Road quality '")).firstMatch
+        let quality = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Pavement: '")).firstMatch
         XCTAssertTrue(quality.waitForExistence(timeout: 60))
         XCTAssertTrue(quality.label.contains("% "), quality.label)
+        let promise = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'safe'")).firstMatch
+        XCTAssertFalse(promise.exists, "Plan should report measured traffic only")
         XCTAssertTrue(["Great", "Good", "Fair", "Rough"].contains { quality.label.contains($0) }, quality.label)
         XCTAssertFalse(app.descendants(matching: .any)["weatherWarning"].exists, "The sample is dry")
         attach(app, "Plan card with road quality")
@@ -917,13 +919,13 @@ extension CoastalUITests {
         for _ in 0..<6 where !(other.exists && other.isHittable) { app.swipeUp() }
         XCTAssertTrue(other.isHittable, "Both skate routes are offered, whichever the battery favours")
         XCTAssertTrue(labelled(app, "Skate, fastest").exists)
-        XCTAssertTrue(labelled(app, "Skate, calmer").exists)
+        XCTAssertTrue(labelled(app, "Skate, protected lanes").exists)
         XCTAssertTrue(other.label.contains("recommended") || other.label.hasPrefix("Recommended"), other.label)
         for card in app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-'")).allElementsBoundByIndex {
             XCTAssertFalse(card.label.contains("Faster route") || card.label.contains("Busier route"), card.label)
             XCTAssertFalse(card.label.contains("quicker") && card.label.contains("slower"), card.label)
         }
-        XCTAssertTrue(other.label.contains("Road safety "), other.label)
+        XCTAssertTrue(other.label.contains("Traffic"), other.label)
         XCTAssertTrue(labelled(app, "protected lanes most of the way").exists, "The calmer route says what it gains")
         // A route ruled out by the battery opens Maps instead, so it can't start a ride, and says why.
         for id in ["skate", "skate/alternate"] {

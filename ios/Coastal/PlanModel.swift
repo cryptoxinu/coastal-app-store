@@ -476,12 +476,11 @@ struct TripPlan: Sendable {
         var timed = detailed.map { option in
             option.kind == .apple ? appleOption(option.id) : option.timed(rider, mode: mode, live: live, at: now)
         }
-        // Two skate routes: say which is calmer and which is quicker, in the minutes as timed now.
+        // Two skate routes: compare measured streets and times, in the minutes as timed now.
         if let a = timed.firstIndex(where: { $0.id == "skate" }), let b = timed.firstIndex(where: { $0.id == TripOption.alternateSkate }) {
             func streets(_ option: TripOption) -> Double { TripScore.streetWeight(option.quality, option.roads) }
             let (calm, busy) = streets(timed[b]) < streets(timed[a]) ? (b, a) : (a, b)
-            (timed[calm].routeNote, timed[busy].routeNote) = TripScore.routes(calm: timed[calm], busy: timed[busy],
-                                                                              window.context(for: timed[a], at: now), now: now)
+            (timed[calm].routeNote, timed[busy].routeNote) = TripScore.routes(calm: timed[calm], busy: timed[busy], now: now)
         }
         let others = compared.map { $0.timed(rider, mode: mode, live: live, at: now) }
         context = window.context(at: now, minutes: timed.filter(\.running).map(\.minutes).max() ?? 0)
@@ -537,9 +536,7 @@ struct TripPlan: Sendable {
     func skateName(_ option: TripOption) -> String {
         guard option.kind == .skate, let other = options.first(where: { $0.kind == .skate && $0.id != option.id }) else { return "Skate" }
         if option.minutes < other.minutes { return "Skate, fastest" }
-        if option.routeNote != nil, TripScore.streetWeight(option.quality, option.roads) < TripScore.streetWeight(other.quality, other.roads) {
-            return "Skate, calmer"
-        }
+        if (option.roads?.separated ?? 0) * option.trafficCoverage >= 0.5 { return "Skate, protected lanes" }
         return "Skate"
     }
 
@@ -827,7 +824,7 @@ struct TripPlanner: Sendable {
     static let walkingPath = "No cycling route for this stretch. Walk and carry your board."
 
     /// The quickest route by Coastal's own timing when Coastal picked another, whatever Apple's order, or
-    /// else a route with clearly calmer, smoother streets. When Coastal picked a route other than Apple's first and
+    /// else a route with a lower street penalty. When Coastal picked a route other than Apple's first and
     /// neither applies, Apple's first stays one tap away. A walking path says nothing about lanes, so it is never
     /// offered as the other route.
     static func alternate(to pick: Int, among candidates: [TripOption], routes: [PlannedRoute]) -> Int? {
