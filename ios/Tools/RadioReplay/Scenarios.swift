@@ -905,7 +905,7 @@ extension BoardSession {
             let a = r.peer.identifier
             let b = CBPeripheral()
             r.central.peers.append(b)
-            r.s.prefs.profiles.append(BoardProfile(id: UUID(), peripheral: b.identifier))
+            r.s.prefs.profiles.append(BoardProfile(id: UUID(), peripheral: b.identifier, checked: true))
             r.s.autoConnect = false
             r.drop(.peerRemovedPairingInformation)
             let before = r.connects
@@ -1588,6 +1588,51 @@ extension BoardSession {
             precondition(r.s.active == nil && r.s.prefs.rides.isEmpty)
             r.closed()
             precondition(UIApplication.shared.expirations.isEmpty)
+            r.assertNothingReplayed()
+        }
+        run("a board the rider hasn't checked connects only for a Watch ride") { r in
+            r.verified()
+            r.rest()
+            r.s.prefs.profile.checked = nil
+            let n = r.connects
+            r.open()
+            r.advance(3, answering: false)
+            precondition(r.s.needsBoardCheck && r.s.state == .offline && r.connects == n)
+            // Withdrawn while Coastal is open, the start takes its connection request with it.
+            precondition(r.s.startRideFromWatch() == .connecting && r.connects == n + 1)
+            precondition(r.s.cancelRideFromWatch() && r.peer.state == .disconnecting)
+            r.closed()
+            r.advance(3, answering: false)
+            precondition(r.s.needsBoardCheck && r.s.state == .offline && r.connects == n + 1)
+            // So does one that runs out.
+            precondition(r.s.startRideFromWatch() == .connecting && r.connects == n + 2)
+            r.advance(46, answering: false)
+            precondition(r.s.rideRequest == nil && r.peer.state == .disconnecting)
+            r.closed()
+            // A ride recorded in the background doesn't let the board connect afterwards.
+            r.leave()
+            precondition(r.s.startRideFromWatch() == .connecting)
+            r.discover()
+            r.respond()
+            precondition(r.s.active != nil)
+            r.s.requestBoundary(.finish)
+            r.respond()
+            precondition(r.s.active == nil && r.s.prefs.rides.count == 1)
+            r.now += 31
+            r.s.releaseLink()
+            if r.peer.state == .disconnecting { r.closed() }
+            let rides = r.connects
+            r.open()
+            r.advance(3, answering: false)
+            precondition(r.s.needsBoardCheck && r.s.state == .offline && r.connects == rides)
+            // Looking around first connects nothing. Connect brings the check back.
+            r.s.checkBoardLater()
+            r.advance(3, answering: false)
+            precondition(!r.s.needsBoardCheck && r.s.state == .offline && r.connects == rides)
+            r.s.connect()
+            precondition(r.s.needsBoardCheck && r.connects == rides)
+            r.s.boardChecked()
+            precondition(!r.s.needsBoardCheck && r.connects == rides + 1)
             r.assertNothingReplayed()
         }
         run("a Watch start that fails tells the Watch why") { r in

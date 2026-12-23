@@ -128,6 +128,24 @@ final class NamedWheelsTests: XCTestCase {
         XCTAssertEqual(session.phase, .idle)
     }
 
+    func testCheckingLaterConnectsNothing() throws {
+        let (defaults, url) = try storage()
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { true })
+        session.becameActive()
+        session.checkBoardLater()
+        XCTAssertFalse(session.needsBoardCheck)
+        session.becameActive()
+        XCTAssertEqual(session.phase, .idle)
+        XCTAssertEqual(session.status.action, .connect)
+        session.connect()
+        XCTAssertTrue(session.needsBoardCheck, "Connect shows the check first")
+        XCTAssertEqual(session.phase, .idle)
+        session.checkBoardLater()
+        try session.selectBoard(XCTUnwrap(UUID(uuidString: other)))
+        XCTAssertTrue(session.needsBoardCheck, "Each board has its own check")
+        XCTAssertEqual(session.phase, .idle)
+    }
+
     func testABoardPairedInCoastalIsntCheckedAgain() {
         var prefs = Preferences()
         GarageStore.scope(&prefs, to: UUID())

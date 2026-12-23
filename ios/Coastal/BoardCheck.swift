@@ -40,6 +40,11 @@ struct BoardCheck: View {
                         }
                     } label: { Text("Use another board").font(.headline).foregroundStyle(Color.ember).tapArea() }
                 }
+                Button {
+                    done()
+                    session.checkBoardLater()
+                } label: { Text("Not now").font(.headline).foregroundStyle(Color.quiet).tapArea() }
+                    .accessibilityHint("Opens Coastal without connecting.")
             }.fixedSize(horizontal: false, vertical: true).padding(20)
         }
         .coversStatusBar()

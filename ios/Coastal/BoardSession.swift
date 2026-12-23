@@ -266,8 +266,14 @@ final class BoardSession: NSObject {
     /// The saved board comes from an earlier version, which never asked which model it is. Coastal doesn't connect
     /// on its own until the rider has seen it. A ride started from the Watch comes first.
     var needsBoardCheck: Bool {
-        garageOpened && !demo && state != .live && canSwitchBoard && savedID != nil && prefs.profile.checked != true
+        garageOpened && !demo && !boardCheckLater && state != .live && canSwitchBoard && savedID != nil && !boardSeen
     }
+
+    private var boardSeen: Bool { prefs.profile.checked == true }
+    private var boardCheckLater = false
+
+    /// The rider wants to look around first. Nothing connects until they tap Connect, which shows the check again.
+    func checkBoardLater() { boardCheckLater = true }
 
     /// `pairing` is after the pairing steps, which a board that lost its pairing needs before it can connect.
     func boardChecked(pairing: Bool = false) {
@@ -521,8 +527,15 @@ final class BoardSession: NSObject {
     private var wantsLink: Bool {
         guard garageOpened, !demo, mayHoldLink else { return false }
         if chosen != nil { return true }
-        let onItsOwn = autoConnect && prefs.profile.checked == true
-        return savedID != nil && hold == .none && (onItsOwn || asked || rideNeedsLink)
+        return savedID != nil && hold == .none && (boardSeen && (autoConnect || asked) || rideNeedsLink)
+    }
+
+    /// A ride request that ends without a ride leaves no connection behind that nothing else wants.
+    private func dropUnwantedLink() {
+        if background { releaseLink(); return }
+        guard !wantsLink else { return }
+        if state == .connecting || lookingUpSavedBoard { closeLink() }
+        ensureConnection()
     }
 
     /// Safe to call from anywhere. It only ever issues a connection request.
@@ -634,6 +647,10 @@ final class BoardSession: NSObject {
     /// The rider's Connect, Reconnect or Try Again.
     func connect() {
         guard !demo, savedID != nil, hold != .pairing, active == nil else { return }
+        guard boardSeen || rideNeedsLink else {
+            boardCheckLater = false
+            return
+        }
         hold = .none
         asked = true
         failure = nil
@@ -754,7 +771,7 @@ final class BoardSession: NSObject {
         endRideRequest()
         if let reason { notice = reason }
         tellWatch(watch)
-        if background { releaseLink() }
+        dropUnwantedLink()
     }
 
     /// The Watch only sees the iPhone through packets, so a failed start must send one.
@@ -774,7 +791,7 @@ final class BoardSession: NSObject {
         rideNotice = nil
         notice = "Ride cancelled on Apple Watch."
         publishReadings()
-        if background { releaseLink() }
+        dropUnwantedLink()
         return true
     }
 
@@ -1973,6 +1990,7 @@ final class BoardSession: NSObject {
     func selectBoard(_ id: UUID) {
         guard garageOpened, !demo, canSwitchBoard, id != savedID, prefs.profiles.contains(where: { $0.peripheral == id }) else { return }
         disconnect()
+        boardCheckLater = false
         lastReading = nil
         finished = nil
         defaults.removeObject(forKey: "lastReading")

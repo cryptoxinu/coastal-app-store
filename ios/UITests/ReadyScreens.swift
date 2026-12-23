@@ -38,6 +38,16 @@ extension ReviewScreens {
         XCTAssertTrue(app.buttons["guideConnect"].waitForExistence(timeout: 15))
         app.buttons["Close"].tap()
         XCTAssertTrue(connect.waitForExistence(timeout: 15))
+        let later = app.buttons["Not now"]
+        for _ in 0..<6 where !later.isHittable || later.frame.maxY > connect.frame.minY { app.swipeUp(velocity: .slow) }
+        later.tap()
+        XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 20))
+        XCTAssertFalse(connect.exists)
+        capture(app, "Check-later" + size)
+        let again = app.buttons["Connect"].firstMatch
+        for _ in 0..<6 where !again.exists || !again.isHittable { app.swipeUp(velocity: .slow) }
+        again.tap()
+        XCTAssertTrue(connect.waitForExistence(timeout: 15), "Connect shows the check first")
         connect.tap()
         XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.buttons["boardTitle"].label, "Boosted Mini X")
@@ -73,6 +83,8 @@ extension ReviewScreens {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-first-run"]
+        // With a board from an earlier version too: declining the terms must not lead to its check.
+        if !large && !small { app.launchArguments.append("-check-board") }
         if large {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
@@ -112,6 +124,7 @@ extension ReviewScreens {
         decline.tap()
         XCTAssertTrue(app.buttons["Review terms"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["Connect"].exists)
+        XCTAssertFalse(app.buttons["checkConnect"].exists)
         XCTAssertFalse(app.tabBars.buttons["Plan"].exists)
         XCTAssertFalse(app.tabBars.buttons["Rides"].exists)
         XCTAssertFalse(app.buttons["Try the demo"].exists)

@@ -240,7 +240,7 @@ private struct CoastalRoot: View {
             else { Introduction(demo: tryDemo) }
         } else if !access.firstRun && !access.updates.isEmpty && session.active == nil && trips.guide == nil {
             PolicyNotice()
-        } else if session.needsBoardCheck && trial == nil && trips.guide == nil {
+        } else if access.permits(.pairing) && session.needsBoardCheck && trial == nil && trips.guide == nil {
             BoardCheck(session: session) { tab = 0 }
         } else { tabs }
     }
