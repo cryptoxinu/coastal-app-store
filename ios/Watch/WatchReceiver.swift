@@ -15,6 +15,8 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         #endif
         return SetupGate.watch(packet).permits(.watch)
     }
+    var healthAllowed: Bool { setupComplete && packet?.healthAllowed == true }
+
     /// The newest packet that carried board readings. Used for last known values and complications.
     private(set) var readings: WatchPacket?
     /// Result of the last ride request, for a short status line.
@@ -128,7 +130,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     /// Queues one ride's heart rate for iPhone. `transferUserInfo` delivers it in order, in the
     /// background, even when Coastal on iPhone isn't running or reachable now.
     func send(heartRate payload: WatchHeartRate) {
-        guard WCSession.isSupported() else { return }
+        guard healthAllowed, WCSession.isSupported() else { return }
         guard let data = try? payload.encoded(), data.count <= WatchHeartRate.maximumBytes else {
             logger.error("Heart rate not sent.")
             return
@@ -287,7 +289,16 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         guard let incoming = decode(data) else { return }
         // Background context can arrive after a live message. Preserve the phone timestamp.
         if let packet, packet.sentAt >= incoming.sentAt { return }
+        let wasAllowed = healthAllowed
         packet = incoming
+        if !healthAllowed {
+            pendingHeartRate = nil
+            if wasAllowed, WCSession.default.activationState == .activated {
+                for transfer in WCSession.default.outstandingUserInfoTransfers where transfer.userInfo[WatchHeartRate.key] != nil {
+                    transfer.cancel()
+                }
+            }
+        }
         if incoming.noBoard == true, !setupComplete || readings != nil || savedSummary != nil || shared?.data(forKey: WatchComplication.key) != nil {
             forgetBoard()
         }

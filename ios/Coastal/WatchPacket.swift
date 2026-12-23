@@ -93,7 +93,7 @@ struct WatchDashboard: Codable, Equatable, Sendable {
     var healthSaving: Bool?
     var heartRateShown: Bool?
     var complicationFocus: WatchComplicationFocus?
-    /// Added in build 20. Nil is On, so dashboards saved before it decode as On.
+    /// Older dashboards carry no opt-in.
     var tripWorkouts: Bool?
 
     static let defaultPages: [WatchPage] = [.ride, .board, .gps, .dashboard]
@@ -125,14 +125,14 @@ struct WatchDashboard: Codable, Equatable, Sendable {
     }
 
     var showsHeartRate: Bool {
-        get { heartRateShown ?? true }
-        set { heartRateShown = newValue ? nil : false }
+        get { heartRateShown == true }
+        set { heartRateShown = newValue ? true : nil }
     }
 
-    /// "Track trips as Watch workouts". On by default.
+    /// "Track trips as Watch workouts". Off until the rider opts in.
     var tracksTrips: Bool {
-        get { tripWorkouts ?? true }
-        set { tripWorkouts = newValue ? nil : false }
+        get { tripWorkouts == true }
+        set { tripWorkouts = newValue ? true : nil }
     }
 
     var complication: WatchComplicationFocus {
@@ -226,10 +226,17 @@ struct WatchPacket: Codable, Equatable, Sendable {
     /// off, in every packet for that ride. Nil for a ride the rider started.
     var rideWorkout: Bool?
     var setupRevision: String?
+    var healthAllowed: Bool?
     var chargingUntil: Date?
 
     func isCharging(at time: Date) -> Bool {
         connected && isRecent(at: time) && time < (chargingUntil ?? .distantPast)
+    }
+
+    func chargingStatus(at time: Date, last: Self?) -> String? {
+        guard noBoard != true else { return nil }
+        if isCharging(at: time) { return "Charging" }
+        return chargingUntil != nil || (!connected && last?.chargingUntil != nil) ? "Charging at last reading" : nil
     }
 
     /// Complication transfers and application context can arrive after a board switch.
@@ -256,7 +263,7 @@ struct WatchPacket: Codable, Equatable, Sendable {
 
     var expiresAt: Date { sentAt.addingTimeInterval(8) }
     var expirations: [Date] {
-        let dates = readings.values.map(\.validUntil) + [gpsSpeed?.validUntil].compactMap { $0 }
+        let dates = readings.values.map(\.validUntil) + [gpsSpeed?.validUntil, chargingUntil].compactMap { $0 }
         return Array(Set([expiresAt] + dates.filter { $0 > sentAt && $0 < expiresAt })).sorted()
     }
 

@@ -5,7 +5,7 @@ enum BoardStatus: Equatable {
     case bluetoothOff, noPermission, noBluetooth
     case newRider, searching, choosing, pairingPrompt, connecting
     case looking(String), disconnected(String)
-    case notFound, noReply, unsupported, pairAgain
+    case notFound, noReply, unsupported, pairAgain, pairingHelp
     case changed, missing, live, demo
 
     enum Action: Equatable {
@@ -40,6 +40,7 @@ enum BoardStatus: Equatable {
         case .noReply: "Couldn’t connect"
         case .unsupported: "Board not supported"
         case .pairAgain: "Pair again"
+        case .pairingHelp: "Pair your board"
         case .changed: "Board changed"
         case .missing: "Some readings are missing"
         case .live, .demo: nil
@@ -57,6 +58,7 @@ enum BoardStatus: Equatable {
         case .notFound, .noReply: "Turn it on and move closer."
         case .unsupported: "Coastal doesn’t recognize it."
         case .pairAgain: "The board forgot this iPhone."
+        case .pairingHelp: "Couldn’t confirm the pairing."
         case .changed: "Controls are locked."
         default: nil
         }
@@ -68,7 +70,7 @@ enum BoardStatus: Equatable {
         case .newRider, .notFound, .noReply, .unsupported: .findBoard
         case .searching, .choosing, .pairingPrompt, .connecting: .cancel
         case .disconnected: .connect
-        case .pairAgain: .pairAgain
+        case .pairAgain, .pairingHelp: .pairAgain
         case .changed: .review
         case .missing: .refresh
         default: nil
@@ -78,6 +80,7 @@ enum BoardStatus: Equatable {
     var actionTitle: String? {
         switch self {
         case .notFound, .noReply, .unsupported: "Try Again"
+        case .pairingHelp: "How to pair"
         default: action?.title
         }
     }
@@ -91,7 +94,13 @@ extension BoardSession {
         if demo { return .demo }
         if state == .live {
             if boardChanged { return .changed }
-            return missingReading == nil ? .live : .missing
+            // Only the presentation changes. The missing identity still blocks every control.
+            guard let missingReading else { return .live }
+            if discoveryComplete, [.modeCount, .firmware].contains(missingReading),
+               !discovered.contains(missingReading), board.hasLiveCharge(at: clock()) {
+                return .live
+            }
+            return .missing
         }
         switch scanIssue {
         case .off: return .bluetoothOff
@@ -108,11 +117,11 @@ extension BoardSession {
         default: break
         }
         if !nearby.isEmpty { return .choosing }
-        if pairing || failure == .pairing { return .pairAgain }
+        if failure == .unsupported { return .unsupported }
+        if pairing || failure == .pairing { return pairingRemoved ? .pairAgain : .pairingHelp }
         switch failure {
         case .notFound: return .notFound
         case .noReply: return .noReply
-        case .unsupported: return .unsupported
         default: return savedID == nil ? .newRider : .disconnected(boardName)
         }
     }
@@ -121,7 +130,7 @@ extension BoardSession {
 /// The one reason a control is locked, in a line the rider can act on.
 enum ControlLock: Equatable {
     case offline, riding, checking, unlock, changed, missing, charging, moving, unavailable
-    case modes(Int), firmware(String)
+    case modes(Int), firmware(String), untested(Field)
     /// The board reports a mode at or above its own mode count.
     case modeOutside(Int)
 
@@ -131,6 +140,7 @@ enum ControlLock: Equatable {
         case .riding: "Finish your ride first"
         case .checking: "Checking…"
         case .unlock: "Tap to unlock"
+        case .untested(let field): field == .mode ? "Not tested on this board yet. Use the remote." : "Not tested on this board yet."
         case .changed: "Board changed"
         case .missing: "Some readings are missing"
         case .charging: "Unplug the charger first"
@@ -172,7 +182,7 @@ extension BoardSession {
     /// The pairing guide's steps. Pair Again always opens the recovery steps, for a saved board or one that never
     /// finished its first pairing, and a saved board that lost its pairing keeps them while Coastal scans for it.
     var pairingSteps: PairingSteps {
-        let again = status == .pairAgain || hold == .pairing
+        let again = status == .pairAgain || (hold == .pairing && pairingRemoved && status != .unsupported)
         return PairingSteps(again: again, forgetFirst: again && forgetDeviceFirst)
     }
 }

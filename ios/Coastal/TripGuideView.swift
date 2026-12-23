@@ -112,6 +112,10 @@ struct TripGuideView: View {
                     if let exit = leg.exit { Text(exit).font(.subheadline).foregroundStyle(Color.quiet) }
                 }
             }.accessibilityElement(children: .combine)
+            if let firstSkate = guide.legs.firstIndex(where: { $0.kind == .skate }), guide.index <= firstSkate,
+               let notice = guide.option.fullBatteryNotice(at: guide.started) {
+                TripBatteryNotice(title: notice)
+            }
             if trips.restInMaps {
                 // Coastal's own train times stopped with the handoff: none shown as if current.
                 Text(trips.state.text).font(.headline).foregroundStyle(Color.quiet)
@@ -173,7 +177,10 @@ struct TripGuideView: View {
     /// "Leaves 1:45 AM · scheduled" before the doors close, then "Arrive 2:15 AM · live, 2 min ago", or "Arrive about
     /// 2:15 AM · last seen 6 min ago" once the live time is too old to call live.
     static func rideTimes(_ run: RideDeparture, now: Date) -> (text: String, spoken: String) {
-        if now < run.departs { return ("Leaves " + TripTiming.line(run, now: now), TripTiming.spoken(run, now: now)) }
+        if now < run.departs {
+            let prefix = run.source.advisory == nil ? "Leaves " : ""
+            return (prefix + TripTiming.line(run, now: now), TripTiming.spoken(run, now: now))
+        }
         let time = run.arrives.formatted(date: .omitted, time: .shortened)
         if let age = TripTiming.age(run, now: now) {
             return ("Arrive about \(time) · last seen \(age) min ago", "Arrives about \(time), estimate last seen \(age) minutes ago")
@@ -184,6 +191,9 @@ struct TripGuideView: View {
             let aged = age >= TripTiming.showAgeAfter
             let words = aged ? "live · \(Int(age / 60)) min ago" : "live"
             return ("Arrive \(time) · \(words)", "Arrives \(time), live time" + (aged ? " from \(Int(age / 60)) minutes ago" : ""))
+        case .expected?, .delayed?:
+            let words = TripTiming.sourceWords(run, now: now)
+            return ("Arrive about \(time) · \(words)", "Arrives about \(time), \(words)")
         case .liveBoarding?: return ("Arrive \(time) · arrival scheduled", "Arrives \(time), scheduled time")
         case .scheduled?, nil: return ("Arrive \(time) · scheduled", "Arrives \(time), scheduled time")
         }
@@ -204,7 +214,7 @@ struct TripGuideView: View {
                 if board.mark(now: now) != .scheduled { SourceMark(source: board.mark(now: now)) }
             }
             if board.departures.count > 1 {
-                Text("Then " + board.departures.dropFirst().map { $0.departs.formatted(date: .omitted, time: .shortened) }.formatted(.list(type: .and)))
+                Text("Then " + board.departures.dropFirst().map { TripTiming.laterTime($0, now: now) }.formatted(.list(type: .and)))
                     .font(.footnote).monospacedDigit().foregroundStyle(Color.quiet)
             }
             Text("You’ll reach the \(ride.bus ? "stop" : "platform") about \(reaching.formatted(date: .omitted, time: .shortened)).")
@@ -300,7 +310,7 @@ struct TripGuideView: View {
 
     /// Everything the countdown card shows, for VoiceOver: the first time, the later runs and the platform time.
     static func spokenCountdown(_ board: TripTiming.Board, ride: TransitRide, reaching: Date, now: Date) -> String {
-        let later = board.departures.dropFirst().map { $0.departs.formatted(date: .omitted, time: .shortened) }
+        let later = board.departures.dropFirst().map { TripTiming.laterTime($0, now: now) }
         return [spokenDepartures(board, ride: ride, now: now),
                 later.isEmpty ? nil : "Then " + later.formatted(.list(type: .and)),
                 "You’ll reach the \(ride.bus ? "stop" : "platform") about \(reaching.formatted(date: .omitted, time: .shortened))."]
@@ -507,7 +517,7 @@ struct TripGuideView: View {
                         .frame(minHeight: 44)
                 }
             }
-            if let footer = Self.timesFooter(guide.legs.compactMap(\.ride), live: guide.hasLiveSource) { Text(footer) }
+            if let footer = Self.timesFooter(guide.legs.compactMap(\.ride), live: guide.hasCurrentPredictions(at: guide.now)) { Text(footer) }
         }
         .font(.footnote).foregroundStyle(Color.quiet)
     }
@@ -563,6 +573,7 @@ struct SourceMark: View {
     var body: some View {
         switch source {
         case .live?, .liveBoarding?: LiveMark()
+        case .expected?, .delayed?: EmptyView() // The time already includes the status.
         case .scheduled?: ScheduledMark()
         case nil: EmptyView()
         }

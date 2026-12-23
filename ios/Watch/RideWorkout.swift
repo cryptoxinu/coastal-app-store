@@ -39,6 +39,23 @@ final class RideWorkout: NSObject {
     }
     /// Read when the workout finishes: save it to Health, or discard it.
     var savesToHealth = true
+    private var healthAllowed = false
+    private var generation = 0
+
+    /// End the Watch collection only. The phone can keep recording distance without a workout.
+    func setHealthAllowed(_ allowed: Bool) {
+        guard healthAllowed != allowed else { return }
+        healthAllowed = allowed
+        generation += 1
+        guard !allowed else { return }
+        let previous = session
+        let collection = builder
+        detach()
+        summary = nil
+        phase = .idle
+        previous?.end()
+        collection?.discardWorkout()
+    }
     /// Called once each time a running workout ends.
     @ObservationIgnored var onEnd: ((Ending) -> Void)?
     /// Called once when a saved workout ends with enough heart rate readings to keep. A discarded one shares nothing.
@@ -78,13 +95,16 @@ final class RideWorkout: NSObject {
     }
 
     func start(_ configuration: HKWorkoutConfiguration = .coastalRide) async {
-        guard phase == .idle else { return }
+        guard healthAllowed, phase == .idle else { return }
+        let attempt = generation
         phase = .starting
         problem = nil
         summary = nil
-        guard await authorize() else {
+        let authorized = await authorize()
+        guard attempt == generation, healthAllowed else { return }
+        guard authorized else {
             healthDenied = true
-            problem = "Allow Health in Settings to keep Coastal open"
+            problem = "Allow workouts in Health to record fitness data"
             phase = .idle
             onStartFailed?()
             return
@@ -105,6 +125,7 @@ final class RideWorkout: NSObject {
             phase = .running
             onRunning?()
         } catch {
+            guard attempt == generation else { return }
             logger.error("Workout start failed, code \((error as NSError).code).")
             session?.end()
             detach()
@@ -128,7 +149,7 @@ final class RideWorkout: NSObject {
     /// recovery method, but Coastal also checks once at launch because that callback is unreliable
     /// in SwiftUI apps.
     func recover() {
-        guard !recoveryChecked, phase == .idle else { return }
+        guard healthAllowed, !recoveryChecked, phase == .idle else { return }
         recoveryChecked = true
         store.recoverActiveWorkoutSession { [weak self] session, error in
             Task { @MainActor [weak self] in
@@ -138,6 +159,7 @@ final class RideWorkout: NSObject {
                     if self.phase == .idle { self.onRecovered?(false) }
                     return
                 }
+                guard self.healthAllowed else { session.end(); return }
                 guard self.phase == .idle else { return }
                 self.attach(session, session.associatedWorkoutBuilder())
                 self.startDate = session.startDate ?? .now
@@ -192,6 +214,7 @@ final class RideWorkout: NSObject {
         var saved = false
         do {
             try await builder.endCollection(at: date)
+            guard healthAllowed, self.session === session else { return }
             if savesToHealth, !discarding {
                 _ = try await builder.finishWorkout()
                 saved = true
@@ -199,6 +222,7 @@ final class RideWorkout: NSObject {
         } catch {
             logger.error("Workout save failed, code \((error as NSError).code).")
         }
+        guard healthAllowed, self.session === session else { return }
         deliverHeartRate(saved: saved)
         if let startDate {
             summary = Summary(duration: date.timeIntervalSince(startDate), energy: energy, savedToHealth: saved)
@@ -264,10 +288,9 @@ extension RideWorkout: HKWorkoutSessionDelegate {
 extension RideWorkout: HKLiveWorkoutBuilderDelegate {
     nonisolated func workoutBuilder(_ workoutBuilder: HKLiveWorkoutBuilder, didCollectDataOf collectedTypes: Set<HKSampleType>) {
         let types = collectedTypes.compactMap { $0 as? HKQuantityType }
-        let statistics = types.map { workoutBuilder.statistics(for: $0) }
         Task { @MainActor [weak self] in
-            guard let self, workoutBuilder === self.builder else { return }
-            statistics.forEach(self.update)
+            guard let self, self.healthAllowed, workoutBuilder === self.builder else { return }
+            for type in types { self.update(workoutBuilder.statistics(for: type)) }
         }
     }
 

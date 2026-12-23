@@ -141,6 +141,59 @@ final class TimetableStoreTests: XCTestCase {
 
     private var bundledSubway: String { String(Self.sha(W.deflate(F.three().data())).prefix(12)) }
 
+    @MainActor private func checkBus(_ store: TimetableStore, at date: Date) async -> ScheduleStatus {
+        let base = server
+        let center = ReminderCenter(allowed: { false }, pending: { [] }, remove: { _ in }, add: { _ in })
+        let status = ScheduleStatus(ends: { await store.ends() },
+                                    refresh: { await store.refreshIfDue(base: base, at: date) }, center: center)
+        await status.check(now: date)
+        return status
+    }
+
+    @MainActor func testJanuaryBusHandoverOnForegroundAndOfflineRelaunch() async throws {
+        let second = F.at(20270102, "07:00"), third = F.at(20270103, "07:00")
+        try W.deflate(F.b46(validThrough: 20270102).data()).write(to: root.appending(path: "bundle/bus.ctt.z"))
+        var joined = W(part: .bus, firstDay: 20270102, dayCount: 30)
+        joined.stop("307026", "Utica", 40.668, -73.931, bus: true)
+        joined.stop("307027", "Linden", 40.656, -73.930, bus: true)
+        let line = joined.route("B46", bus: true)
+        let old = joined.service([20270102]), new = joined.service([20270103])
+        joined.patterns = [.init(route: line, stops: [0, 1], headsign: "Linden", trips: [
+            W.trip(W.seconds("08:00"), gaps: [300], headsign: "Linden", service: old),
+            W.trip(W.seconds("08:15"), gaps: [300], headsign: "Linden", service: new)
+        ])]
+        let sha = publish([(.bus, joined)])[0]
+        let phone = store(parts: [.bus])
+        let status = await checkBus(phone, at: second)
+        XCTAssertEqual(status.updates, 1)
+        XCTAssertNil(status.warning)
+        publish([(.bus, F.b46())], tamper: { $0[0] ^= 1 })
+        let changed = await phone.refreshIfDue(base: server, at: third)
+        XCTAssertFalse(changed)
+        TimetableRelayStub.reset()
+        for (date, time) in [(second, "08:00"), (third, "08:15")] {
+            let parts = await store(parts: [.bus]).timetables(at: date)
+            XCTAssertEqual(parts.first?.generation, String(sha.prefix(12)))
+            let map = try XCTUnwrap(TransitMap(parts: parts, at: date))
+            let run = try XCTUnwrap(map.network.runs(route: "B46", from: "307026", to: "307027", bus: true,
+                                                    after: date, limit: 1).first)
+            XCTAssertEqual(run.departs, F.at(ServiceDay(containing: date).value, time))
+        }
+    }
+
+    @MainActor func testJanuaryBusExpiryWithoutAnUpdate() async throws {
+        try W.deflate(F.b46(validThrough: 20270102).data()).write(to: root.appending(path: "bundle/bus.ctt.z"))
+        TimetableRelayStub.set("/v1/timetable/manifest.json", .init(error: .notConnectedToInternet))
+        let phone = store(parts: [.bus])
+        let second = F.at(20270102, "07:00"), third = F.at(20270103, "07:00")
+        let last = await checkBus(phone, at: second)
+        XCTAssertTrue(last.warning?.text.hasPrefix("Bus schedule ends Jan 2.") == true)
+        let expired = await checkBus(phone, at: third)
+        XCTAssertTrue(expired.warning?.text.hasPrefix("Bus schedule ended Jan 2.") == true)
+        let parts = await phone.timetables(at: third)
+        XCTAssertTrue(parts.isEmpty)
+    }
+
     // MARK: Success
 
     func testOnlyTheRegionsPartsAreLoadedAndUpdated() async {

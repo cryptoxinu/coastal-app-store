@@ -232,11 +232,11 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(layout.pages, WatchDashboard.defaultPages)
         XCTAssertFalse(layout.startsWithPhoneRide)
         XCTAssertTrue(layout.savesToHealth)
-        XCTAssertTrue(layout.showsHeartRate)
+        XCTAssertFalse(layout.showsHeartRate)
         XCTAssertEqual(layout.complication, .battery)
         layout.startsWithPhoneRide = true
         layout.savesToHealth = false
-        layout.showsHeartRate = false
+        layout.showsHeartRate = true
         layout.complication = .range
         layout.pages = [.dashboard, .ride]
         let round = try JSONDecoder().decode(WatchDashboard.self, from: JSONEncoder().encode(layout))
@@ -476,6 +476,27 @@ final class WatchTests: XCTestCase {
     }
 
     // MARK: Delivery
+
+    func testChargerTransitionsSendImmediatelyAndExpireAtTheEarlierDeadline() {
+        let now = Date.now
+        let start = ContinuousClock.now
+        var delivery = WatchLiveDelivery()
+        let off = packet(at: now)
+        var on = packet(at: now + 0.1)
+        on.chargingUntil = now + 3
+        XCTAssertTrue(on.isCharging(at: now + 1))
+        XCTAssertFalse(on.isCharging(at: now + 3))
+        XCTAssertTrue(on.expirations.contains(now + 3))
+        for (index, value) in [off, on, packet(at: now + 0.2)].enumerated() {
+            XCTAssertEqual(delivery.next(value, at: start + .milliseconds(index * 100), reachable: true,
+                                         requested: false, lowPower: true), .send)
+        }
+        on.chargingUntil = now + 25
+        XCTAssertFalse(on.isCharging(at: now + 9))
+        XCTAssertEqual(on.chargingStatus(at: now + 9, last: nil), "Charging at last reading")
+        XCTAssertEqual(packet(at: now + 1, connected: false).chargingStatus(at: now + 1, last: on), "Charging at last reading")
+        XCTAssertNil(packet(at: now + 1).chargingStatus(at: now + 1, last: on))
+    }
 
     func testLiveDeliveryResetsWhenUnreachableAndSendsRideChangesAtOnce() {
         let now = Date.now
@@ -762,17 +783,20 @@ extension WatchTests {
 extension WatchTests {
     // MARK: Trip workouts
 
-    func testTripWorkoutsAreOnByDefaultAndForOldSettings() throws {
-        XCTAssertTrue(WatchDashboard().tracksTrips)
+    func testTripWorkoutsAndHeartRateNeedAnExplicitChoice() throws {
+        XCTAssertFalse(WatchDashboard().tracksTrips)
+        XCTAssertFalse(WatchDashboard().showsHeartRate)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(WatchDashboard())) as? [String: Any])
         json["tripWorkouts"] = nil
         let old = try JSONDecoder().decode(WatchDashboard.self, from: JSONSerialization.data(withJSONObject: json))
-        XCTAssertTrue(old.tracksTrips, "A dashboard saved before the setting reads On")
+        XCTAssertFalse(old.tracksTrips, "No consent in an old dashboard")
         var off = WatchDashboard()
         off.tracksTrips = false
         XCTAssertFalse(try JSONDecoder().decode(WatchDashboard.self, from: JSONEncoder().encode(off)).tracksTrips)
         off.tracksTrips = true
-        XCTAssertEqual(off, WatchDashboard(), "On is stored as nil, so a reset dashboard still equals the default")
+        XCTAssertTrue(try JSONDecoder().decode(WatchDashboard.self, from: JSONEncoder().encode(off)).tracksTrips)
+        off.tracksTrips = false
+        XCTAssertEqual(off, WatchDashboard())
     }
 
     private func nav(_ trip: UUID, _ sequence: Int64, ended: Bool = false, workout: Bool? = true, tap: WatchNav.Tap? = nil,

@@ -38,7 +38,10 @@ enum BoardLook: Codable, Equatable, Sendable {
 struct BoardProfile: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     var peripheral: UUID?
+    var restored = false
+    var declinedMatches: Set<UUID> = []
     var reported: BoardModel?
+    var fullChargeDismissed: Bool?
     var override: BoardModel?
     var name = ""
     var look = BoardLook.stock
@@ -187,17 +190,17 @@ final class GarageStore {
 
     /// Selecting a peripheral only moves the display and calibration scope. Trust stays in BoardSession.
     static func scope(_ prefs: inout Preferences, to id: UUID?) {
-        if let existing = prefs.profiles.first(where: { $0.peripheral == id }) {
+        if let existing = prefs.profiles.first(where: { $0.peripheral == id && (id != nil || $0.isDraft) }) {
             // An unpaired draft belongs only to the next new board. Choosing a saved board discards it.
             if id != nil {
-                let drafts = prefs.profiles.filter { $0.peripheral == nil }
-                prefs.profiles.removeAll { $0.peripheral == nil }
+                let drafts = prefs.profiles.filter(\.isDraft)
+                prefs.profiles.removeAll { $0.isDraft }
                 for draft in drafts {
                     if let photo = draft.look.photoID { BoardPhoto.remove(photo) }
                 }
             }
             prefs.selected = existing.id
-        } else if let id, prefs.profile.peripheral == nil {
+        } else if let id, prefs.profile.isDraft {
             prefs.profile.peripheral = id
         } else {
             prefs.selected = UUID()
@@ -249,7 +252,7 @@ final class GarageStore {
         }
     }
 
-    func load(fallback: Preferences? = nil) -> Preferences {
+    func load(fallback: Preferences? = nil, at now: Date = .now) -> Preferences {
         // Only check when opening. After first authentication a recorded ride must still
         // checkpoint when the rider turns off the screen.
         guard canOpen() else {
@@ -258,6 +261,9 @@ final class GarageStore {
             return Preferences()
         }
         blocked = false
+        let copies = RecoveryCopies(history: ridesURL, now: now)
+        do { try copies.prune(in: defaults) }
+        catch { log.error("Could not expire recovery copies, code \((error as NSError).code)") }
         var prefs = fallback ?? Preferences()
         let data = defaults.data(forKey: "garage")
         if let data {
@@ -267,7 +273,7 @@ final class GarageStore {
                 prefs = decoded
                 if decoded.recovered {
                     recoveryNeeded = true
-                    defaults.set(data, forKey: "garageBackup-\(UUID())")
+                    copies.keep(data, in: defaults)
                     log.error("Damaged garage entries set aside")
                 }
             } catch Preferences.StorageError.newerVersion {
@@ -278,10 +284,10 @@ final class GarageStore {
             } catch {
                 recoveryNeeded = true
                 log.error("Unreadable garage, code \((error as NSError).code)")
-                defaults.set(data, forKey: "garageBackup-\(UUID())")
+                copies.keep(data, in: defaults)
             }
         }
-        if let rides = readHistory() { prefs.rides = rides }
+        if let rides = readHistory(at: now) { prefs.rides = rides }
         // Before first unlock both protected history and defaults may be inaccessible.
         settingsUnavailable = blocked && data == nil
         if !blocked, !recoveryNeeded { markOpened() }
@@ -299,7 +305,8 @@ final class GarageStore {
         if pending.isEmpty && !historyPending { savedRevision = prefs.rideRevision }
     }
 
-    private func readHistory() -> [Ride]? {
+    private func readHistory(at now: Date = .now) -> [Ride]? {
+        let backupURL = RecoveryCopies(history: ridesURL, now: now).historyCopy
         do {
             let data: Data
             do { data = try Data(contentsOf: ridesURL) }
@@ -336,8 +343,6 @@ final class GarageStore {
         }
     }
 
-    private var backupURL: URL { ridesURL.appendingPathExtension("unreadable-\(UUID())") }
-
     private struct History: Decodable {
         var rides: [Ride] = []
         var damaged = false
@@ -357,16 +362,19 @@ final class GarageStore {
         historyPending = false
     }
 
-    func save(_ prefs: Preferences) throws {
+    func save(_ prefs: Preferences, requireHistory: Bool = false) throws {
         guard !settingsUnavailable, prefs.valid else { throw CocoaError(.fileWriteUnknown) }
         let settings = try JSONEncoder().encode(prefs)
         // Settings remain writable even if a ride must stay in its recovery checkpoint.
-        defer { defaults.set(settings, forKey: "garage") }
+        // A transfer, unlike a normal edit, cannot commit one side of a board/history change.
+        var complete = false
+        defer { if complete || !requireHistory { defaults.set(settings, forKey: "garage") } }
         if savedRevision != prefs.rideRevision {
             guard !blocked, prefs.rides.allSatisfy(\.validSnapshot) else { throw CocoaError(.fileWriteUnknown) }
             try writeHistory(prefs.rides)
             savedRevision = prefs.rideRevision
         }
+        complete = true
     }
 }
 
@@ -393,7 +401,10 @@ extension BoardProfile {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         peripheral = try c.decodeIfPresent(UUID.self, forKey: .peripheral)
+        declinedMatches = try c.saved(.declinedMatches, default: [])
+        restored = try c.saved(.restored, default: false) && peripheral == nil
         reported = try c.decodeIfPresent(BoardModel.self, forKey: .reported)
+        fullChargeDismissed = try c.decodeIfPresent(Bool.self, forKey: .fullChargeDismissed)
         override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
         name = try c.saved(.name, default: "")
         look = try c.saved(.look, default: .stock)

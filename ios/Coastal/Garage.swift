@@ -3,18 +3,18 @@ import os
 
 struct Garage: View {
     /// Every time Coastal uses location, in the Info.plist purpose string's terms.
-    static let locationNote = "Location runs during rides, while you follow a trip and when you plan one. Routes stay on this iPhone. While you follow a trip, your Apple Watch gets your position and the route ahead."
+    static let locationNote = "Coastal uses your location to plan trips, give directions and record ride speed, distance and routes, including while the screen is locked. Trip start and end points go to Apple Maps. An approximate location goes to the National Weather Service for rain checks. Saved routes stay on this iPhone unless you share them. While you follow a trip, your Apple Watch gets your position and the route ahead."
 
     @discardableResult
-    static func deleteLocationHistory(routes: RouteStore = .shared, comparisons: TransitComparisons = .shared) async -> Bool {
+    static func deleteLocationHistory(routes: RouteStore = .shared, legacyFile: URL = LegacyTransitHistory.file) async -> Bool {
         routes.deleteAllRoutes()
         RideAnalysisCache.removeAll()
-        // Plan's Apple Maps comparisons hold start and end cells.
+        // Retry a legacy cleanup that may have failed while the phone was locked.
         do {
-            try comparisons.removeAll()
+            try LegacyTransitHistory.remove(legacyFile)
             return true
         } catch {
-            Logger(subsystem: "Coastal", category: "Garage").error("Apple Maps comparisons not deleted, code \((error as NSError).code).")
+            Logger(subsystem: "Coastal", category: "Garage").error("Legacy location history not deleted, code \((error as NSError).code).")
             return false
         }
     }
@@ -40,7 +40,7 @@ struct Garage: View {
             if state.access.permits(.pairing) || session.demo { settings }
             Section("Privacy & terms") {
                 NavigationLink { PrivacyView(state: state, shown: session, reset: reset) } label: {
-                    Label("Privacy & data", systemImage: "hand.raised")
+                    Label("Legal & privacy", systemImage: "hand.raised")
                 }.accessibilityIdentifier("privacy")
                 Button(state.access.allowed ? "Documents & agreement" : "Review terms") { state.access.reviewing = true }
             }
@@ -70,7 +70,7 @@ struct Garage: View {
                 guard session.active == nil else { return }
                 Task { deleteFailed = !(await Self.deleteLocationHistory()) }
             }
-        } message: { Text("Apple Maps comparisons are deleted too. Ride stats and heart rate stay.") }
+        } message: { Text("Ride stats and heart rate stay.") }
         .alert(Self.notDeleted, isPresented: $deleteFailed) { Button("OK", role: .cancel) {} }
         .toolbar {
             if session.demo {
@@ -93,6 +93,8 @@ struct Garage: View {
                         openBoard()
                     } label: { card(profile, selected: false) }
                     .disabled(!session.canSwitchBoard)
+                } else if profile.restored {
+                    card(profile, selected: false)
                 }
             }
             if !session.demo {
@@ -103,6 +105,7 @@ struct Garage: View {
                     session.scan()
                 } label: { Label("Add board", systemImage: "plus") }
                 .disabled(!session.canSwitchBoard)
+                TransferBoardButton(session: session)
                 if session.savedID != nil {
                     Toggle("Connect automatically", isOn: $session.autoConnect)
                     if session.connected {
@@ -165,7 +168,7 @@ struct Garage: View {
                     Label(session.demo ? "Demo" : (session.connected ? "Connected" : "Your board"), systemImage: "checkmark")
                         .font(.footnote.weight(.medium)).foregroundStyle(Color.charge)
                 } else {
-                    Text("Switch board").font(.footnote).foregroundStyle(Color.ember)
+                    Text(profile.restored ? "From backup · pair to connect" : "Switch board").font(.footnote).foregroundStyle(Color.ember)
                 }
             }
         }.padding(.vertical, 4).accessibilityElement(children: .combine)
@@ -242,6 +245,9 @@ struct Diagnostics: View {
                 LabeledContent("Model", value: board.display(.model))
                 LabeledContent("Firmware", value: board.display(.firmware))
                 LabeledContent("Modes", value: board.display(.modeCount))
+                if let note = board.fewerModes {
+                    Text(note).foregroundStyle(Color.caution)
+                }
                 if let count = board.byte(.modeCount), count < 3 {
                     Label(ControlLock.modes(count).text, systemImage: "exclamationmark.triangle").foregroundStyle(Color.caution)
                 }
@@ -288,9 +294,10 @@ struct Diagnostics: View {
                     LabeledContent("Found", value: "\(session.discovered.count)")
                     LabeledContent("Received", value: "\(board.values.count)")
                     if !session.demo {
-                        DisclosureGroup("Missing") {
+                        DisclosureGroup("Other readings") {
                             ForEach(Field.allCases.filter { board.values[$0] == nil }) { field in
-                                LabeledContent(field.label, value: session.access[field]?.status(field, on: board) ?? "Not discovered")
+                                LabeledContent(field.label, value: session.access[field]?.status(field, on: board)
+                                               ?? (session.discoveryComplete ? "Not offered" : "Not discovered"))
                             }
                         }
                     }
@@ -315,7 +322,7 @@ struct Diagnostics: View {
                         .accessibilityIdentifier("beamsAccess-" + field.rawValue)
                 }
             } header: { Text("Beams access") } footer: {
-                Text("What this board offers for each setting. Coastal sends a change only where the board offers a write. The change is confirmed once Coastal reads back the new value. Until then it was only sent.")
+                Text("What this board offers for each setting. Coastal can change a setting only if the board allows it and that setting has been tested on this model and firmware. The change is confirmed once Coastal reads back the new value. Until then it was only sent.")
             }
         }
     }
@@ -329,7 +336,7 @@ struct Diagnostics: View {
     private var report: String {
         let context = session.demo ? "demo" : "board"
         return "Coastal • \(context) • \(session.prefs.shownModel?.name ?? "No model") • \(session.prefs.setup.detail)\n" +
-            board.report(access: session.access, simulated: session.demo) +
+            board.report(access: session.access, simulated: session.demo, discoveryComplete: session.discoveryComplete) +
             (session.failureDetail.map { "\nLast problem · " + $0 } ?? "")
     }
 }

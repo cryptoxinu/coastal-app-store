@@ -7,7 +7,8 @@ import XCTest
 final class UIFixesTests: XCTestCase {
     /// Release 20 lifecycle L1: following a trip keeps location on, also in the background, so Garage's note names it.
     func testGarageLocationNoteNamesTripFollowing() {
-        for use in ["during rides", "while you follow a trip", "when you plan one", "Routes stay on this iPhone"] {
+        for use in ["plan trips", "give directions", "record ride speed", "screen is locked", "Apple Maps",
+                    "National Weather Service", "unless you share them", "Apple Watch"] {
             XCTAssertTrue(Garage.locationNote.contains(use), use)
         }
     }
@@ -374,7 +375,7 @@ final class Release20ScreenTests: XCTestCase {
 
     func testPlanCopyNamesWhatItMeans() {
         let road = RoadScore(RouteQuality(painted: 1), miles: 2)
-        XCTAssertEqual(RoadBadge.text(road), "Pavement \(road.value) \(road.grade.rawValue)", "Named, beside “Safety 61 Mixed”")
+        XCTAssertEqual(RoadBadge.text(road), "Pavement: \(road.grade.rawValue)", "Name the surface without a numeric grade")
         XCTAssertEqual(PlanView.paused, "Arrival battery paused after a mode change or signal gap.")
         // Live times cover buses too.
         XCTAssertEqual(PlanView.liveCredit, "Subway and bus times from the MTA, via Coastal. May lag.")

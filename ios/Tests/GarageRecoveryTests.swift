@@ -40,7 +40,7 @@ final class GarageRecoveryTests: XCTestCase {
         defaults.set(original, forKey: "garage")
         defaults.set(id.uuidString, forKey: "paired")
         defaults.set(id.uuidString, forKey: "pairingLost")
-        defaults.set([id.uuidString], forKey: "confirmedLights")
+        defaults.set([id.uuidString], forKey: "confirmedBeamsPower")
         defaults.set(try JSONEncoder().encode(reading), forKey: "lastReading")
         session.retryRideStorage()
         session.disconnect(forget: true)
@@ -169,7 +169,7 @@ final class GarageRecoveryTests: XCTestCase {
         let (defaults, url) = try storage()
         let id = UUID().uuidString
         defaults.set(id, forKey: "paired")
-        defaults.set([id], forKey: "confirmedLights")
+        defaults.set([id], forKey: "confirmedBeamsPower")
         let encoded = try JSONEncoder().encode(XCTUnwrap(ControllerRecord(.demo)))
         let record = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         for field in ["model", "modeCount", "firmware", "motorFirmware", "motorVersionBytes", "escVersionBytes", "motorID"] {

@@ -377,6 +377,13 @@ struct PlanView: View {
                 .scrollIndicators(.hidden)
                 .onChange(of: expanded) { _, open in if !open { withAnimation(motion) { scroll.scrollTo("top", anchor: .top) } } }
             }
+            // Keep the action in reach even when the notices take the whole screen at large text sizes.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if stacked, let plan = model.plan, let option = model.option, session.active == nil {
+                    actions(option, blocked: plan.isBlocked(option))
+                        .padding(.horizontal, 20).padding(.vertical, 6).background(Color.road)
+                }
+            }
             // Scroll content otherwise extends through the safe area behind the floating tabs.
             .clipped()
             .padding(.bottom, max(0, 96 - inset))
@@ -472,6 +479,18 @@ struct PlanView: View {
         if let warning = plan.banner(for: option) {
             WeatherBanner(text: warning, icy: plan.context(for: option).weather?.road == .ice)
         }
+        if let problem = plan.streetProblem {
+            Text(problem).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Button("Retry") { model.retry() }.buttonStyle(.bordered).disabled(model.phase == .planning)
+                .accessibilityIdentifier("retryStreetRoutes")
+        }
+        if let notice = plan.ridingNotice {
+            Text(notice).font(.footnote).foregroundStyle(Color.ink)
+                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("planRidingNotice")
+        }
+        if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {
+            TripBatteryNotice(title: title)
+        }
         hero(plan, option)
         if option.kind == .transit { TripDepartureLine(option: option, live: plan.live, clock: model.clock) }
         if !option.modes.isEmpty { modePicker(option) }
@@ -513,12 +532,6 @@ struct PlanView: View {
                     quickStart(item, blocker: plan.verdicts[item.id]?.blocker, now: plan.updated)
                         .padding(.trailing, 12).padding(.bottom, 10)
                 }
-                // Under the lower row of the pair, after enough of Apple's wins here.
-                if model.appleUsuallyFaster, paired, item.id == (plan.pair?.appleFirst == true ? plan.pair?.coast : "apple") {
-                    Label(PlanPair.usuallyFaster, systemImage: "clock.arrow.circlepath").font(.footnote.weight(.medium))
-                        .foregroundStyle(Color.quiet).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("appleUsuallyFaster")
-                }
             }
         }
         footnotes(plan)
@@ -531,7 +544,7 @@ struct PlanView: View {
         guard !option.estimated else { return nil }
         let arrives = updated.addingTimeInterval(option.minutes * 60).formatted(date: .omitted, time: .shortened)
         // A live departure with the ride's own timetable minutes: the arrival is inferred (delta audit R1).
-        if option.isLive, !option.liveArrival { return "Arrive about \(arrives)" }
+        if option.rides.first?.source.advisory != nil || (option.isLive && !option.liveArrival) { return "Arrive about \(arrives)" }
         return "Arrive \(arrives)"
     }
 
@@ -561,7 +574,7 @@ struct PlanView: View {
                 }
             }
             if stacked {
-                actions(option, blocked: plan.isBlocked(option))
+                if session.active != nil { actions(option, blocked: plan.isBlocked(option)) }
                 if let arrival = Self.arrival(option, at: plan.updated) {
                     Text(arrival).font(.subheadline).foregroundStyle(Color.quiet)
                 }
@@ -640,6 +653,7 @@ struct PlanView: View {
                 }
             }
             .padding(4).background(Color.surface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            Text("Return estimate assumes the same route back.").font(.footnote).foregroundStyle(Color.quiet)
             if let advice = modeAdvice(option) { Text(advice).font(.footnote).foregroundStyle(Color.quiet).contentTransition(.opacity) }
         }
     }
@@ -732,7 +746,10 @@ struct PlanView: View {
 
     @ViewBuilder private func footnotes(_ plan: TripPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let region = model.region, region.streets == nil { Text(region.legend) }
+            if let region = model.region, region.streets == nil {
+                Text(region.legend)
+                if !plan.subwayExpired, !plan.options.contains(where: \.isLive) { Text("Train times are scheduled.") }
+            }
             if model.region != nil, let warning = ScheduleStatus.shared.warning {
                 Text(warning.text).foregroundStyle(Color.ember).accessibilityIdentifier("scheduleWarning")
             } else {
@@ -741,9 +758,9 @@ struct PlanView: View {
             }
             // What the timetable leaves out, such as a closure it can't route around.
             ForEach(plan.dataNotes, id: \.self) { Text($0) }
-            if plan.mapsBusy { Text("Apple Maps is busy, so some street routes are missing. Try again in a few minutes.") }
+            if plan.mapsBusy, plan.streetProblem == nil { Text("Apple Maps is busy, so some street routes are missing. Try again in a few minutes.") }
             // MTA terms, clause 2: say the times come through Coastal's server and may lag.
-            if let credit = model.region?.liveCredit, plan.options.contains(where: \.isLive) { Text(credit) }
+            if let credit = model.region?.liveCredit, plan.options.contains(where: { $0.rides.contains { $0.source != .scheduled } }) { Text(credit) }
             let checks = model.checks(for: checkBoard)
             if let accuracy = Self.tripAccuracy(checks) { Text(accuracy) }
             if let accuracy = TimingCheck.accuracy(model.timing(for: checkBoard)) {
@@ -912,7 +929,9 @@ struct PlanView: View {
     static func tripStart(_ option: TripOption, model: PlanModel, control: any TripRideControl, board: String?) -> TripStart? {
         guard let plan = model.plan, let destination = model.destination else { return nil }
         let others = plan.options.filter { $0.kind == .transit && $0.running && $0.id != option.id }
-        let guide = TripGuide(option: option, alternatives: others, destination: destination.name, live: plan.live,
+        var selected = option
+        selected.startingCharge = model.rider.charge
+        let guide = TripGuide(option: selected, alternatives: others, destination: destination.name, live: plan.live,
                               control: control, source: model.liveSource, clock: model.clock)
         return TripStart(guide: guide, routes: option.followRoutes) { [model] in model.guided(guide.id, board: board, started: option) }
     }

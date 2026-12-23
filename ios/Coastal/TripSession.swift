@@ -490,8 +490,9 @@ final class TripSession {
         watchNote = nil
         launched = false
         watchRuns = false
-        if consent?.trip != guide.id { consent = tracksTrips().map { (guide.id, $0) } }
-        // Demo: no workout, no line, and nothing decided for a Resume after it.
+        // A saved trip choice cannot override withdrawn Health consent or start a workout in Demo.
+        guard let setting = tracksTrips() else { consent = nil; return }
+        if consent?.trip != guide.id { consent = (guide.id, setting) }
         guard let tracks = consent?.tracks else { return }
         guard let workouts, workouts.paired else { return }
         guard workouts.installed else { watchNote = Self.watchInstallNote; return }
@@ -503,6 +504,7 @@ final class TripSession {
         let skating = guide.legs.contains(where: \.skates)
         let trip = guide.id
         Task { [weak self] in
+            guard self?.tracksTrips() != nil else { return }
             let started = await workouts.start(skating: skating)
             // Only this trip's attempt: another trip's first attempt has the same number. The Watch's own word that the
             // workout runs outranks a launch that answered late or wrongly.
@@ -1450,7 +1452,7 @@ final class TripSession {
             : placed ?? calls.dropFirst().first { (latest[$0.stop] ?? $0.arrives) > now }
         let known = stopsPassed > 0 || placed != nil
         let shown = run.flatMap { TripTiming.shownSource($0, now: now) }
-        let source = shown.map { $0 == .scheduled ? "scheduled" : $0 == .live ? "live" : "live boarding" }
+        let source = shown.map { $0 == .liveBoarding ? "live boarding" : $0.rawValue }
         return WatchNav.Transit(line: WatchNav.clip(ride.line), board: WatchNav.clip(ride.from.name), exit: WatchNav.clip(ride.to.name),
                                 stops: ride.stops, stopsLeft: stopsLeft, action: action,
                                 // A swapped line or an unknown sign: the stop to get off, as the phone says.

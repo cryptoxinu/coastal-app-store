@@ -24,7 +24,7 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     /// How long a ride may be called ongoing after its last reading.
     static let liveWindow: TimeInterval = 5 * 60
-    static let chargingWindow: TimeInterval = 30 * 60
+    static let chargingWindow: TimeInterval = 25
     /// Battery at rest changes slowly, so dim only once the reading is from another part of the day.
     static let oldAfter: TimeInterval = 6 * 3600
     /// Other readings must be about as recent as the charge shown above them.
@@ -67,8 +67,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     func age(at time: Date) -> TimeInterval? { asOf.map { max(0, time.timeIntervalSince($0)) } }
 
     func isCharging(at time: Date) -> Bool {
-        guard current(charging) == true, let age = age(at: time) else { return false }
-        return age < Self.chargingWindow
+        guard connected, current(charging) == true, let charging else { return false }
+        return (0..<Self.chargingWindow).contains(time.timeIntervalSince(charging.date))
     }
 
     func status(at time: Date) -> Status {
@@ -123,7 +123,7 @@ extension WidgetSnapshot {
         case .empty: return "Connect in Coastal"
         case .riding: return "Riding · \(age)"
         case .charging: return "Charging · \(age)"
-        case .recent, .old: return age
+        case .recent, .old: return current(charging) == true ? "Charging at last reading" : age
         }
     }
 
@@ -133,7 +133,9 @@ extension WidgetSnapshot {
         var steps: [TimeInterval] = (1..<12).map { TimeInterval($0) * 300 }
         steps += (1..<24).map { TimeInterval($0) * 3600 }
         steps += (1...7).map { TimeInterval($0) * 86400 }
-        return steps.map { asOf.addingTimeInterval($0) }.filter { $0 > now }
+        var dates = Set(steps.map { asOf.addingTimeInterval($0) })
+        if connected, let charging, charging.value { dates.insert(charging.date + Self.chargingWindow) }
+        return dates.filter { $0 > now }.sorted()
     }
 }
 

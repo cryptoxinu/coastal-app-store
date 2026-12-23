@@ -46,6 +46,10 @@ struct HeartRateInbox {
         return changed
     }
 
+    mutating func expire(at now: Date) {
+        update(pending.filter { now.timeIntervalSince($0.trace.end) < Self.maximumAge })
+    }
+
     private mutating func update(_ kept: [WatchHeartRate]) {
         guard kept != pending else { return }
         do {
@@ -162,7 +166,9 @@ extension BoardSession {
     /// summaries in the rides. Routes and ride stats stay.
     func forgetHeartRate(store: RouteStore = .shared) {
         guard !demo else { return }
-        store.deleteAllHeartRates()
+        if !store.deleteAllHeartRates() {
+            message = SessionAlert(title: "Some heart rate readings couldn’t be deleted. Unlock your iPhone and reopen Coastal to retry.")
+        }
         guard prefs.rides.contains(where: { $0.heartSummary != nil || $0.heartRate != nil }) else { return }
         var rides = prefs.rides
         for index in rides.indices {

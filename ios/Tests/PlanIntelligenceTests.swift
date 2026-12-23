@@ -139,7 +139,79 @@ final class PlanIntelligenceTests: XCTestCase {
         return plan
     }
 
-    // MARK: Road safety from street data
+    // MARK: Traffic from street data
+
+    func testDownhillNoticeRequiresTwoMeasuredDropsNearTheStart() {
+        XCTAssertTrue(Terrain.earlyDescent([40, 37, 34]))
+        XCTAssertTrue(Terrain.earlyDescent([40, 40, 40, 40, 36, 33]))
+        XCTAssertFalse(Terrain.earlyDescent([40, 25]))
+        XCTAssertFalse(Terrain.earlyDescent([40, nil, 25]))
+        XCTAssertFalse(Terrain.earlyDescent([40, 40, 25]))
+        XCTAssertFalse(Terrain.earlyDescent([40, 39, 38]))
+        XCTAssertFalse(Terrain.earlyDescent([40, 40, 40, 40, 40, 36, 33]))
+    }
+
+    func testFullBatteryNoticeUsesFreshStartingChargeAndOnlyTheFirstSkate() throws {
+        let now = try date(16, 12)
+        func timed(_ percent: Int, descent: Bool = false) -> TripOption {
+            var route = skate("street", miles: 1)
+            route.earlyDescent = descent
+            var person = rider(percent)
+            person.charge = ChargeReading(percent: percent, date: now)
+            return route.timed(person, mode: nil, live: LiveTransit(), at: now)
+        }
+        let threshold = FullBatteryWarning.threshold
+        XCTAssertNil(timed(threshold - 1, descent: true).fullBatteryNotice(at: now))
+        let plain = timed(threshold)
+        XCTAssertEqual(plain.fullBatteryNotice(at: now), FullBatteryWarning.title)
+        XCTAssertNil(plain.fullBatteryNotice(at: now + 36))
+        XCTAssertNil(TripOption(id: "walk", kind: .walk).fullBatteryNotice(at: now, charge: plain.startingCharge))
+        let hill = timed(100, descent: true)
+        XCTAssertEqual(hill.fullBatteryNotice(at: now), FullBatteryWarning.title + ". This route goes downhill soon after the start.")
+        XCTAssertEqual(plain.fullBatteryNotice(at: now + 50, charge: ChargeReading(percent: 100, date: now + 50)), FullBatteryWarning.title)
+    }
+
+    func testRegionalRuleCoversStreetAndTransitLegsAndKeepsTheNotice() async throws {
+        let city = try XCTUnwrap(RegionPack.covering(bedford))
+        let west = try XCTUnwrap(RegionPack.covering(Spot(lat: 37.78, lon: -122.42)))
+        XCTAssertTrue(city.skating.notice.contains("New York City"))
+        XCTAssertTrue(west.skating.notice.contains("California"))
+        let routes = CountedRoutes()
+        let loaded = try await bundled()
+        let now = try date(16, 12)
+        var planner = TripPlanner(routes: routes, forecast: NoForecast(), live: NoLiveTimes())
+        planner.skatingRule = { _, _ in .init(allowed: false, notice: city.skating.notice) }
+        let result = try await planner.plan(from: bedford, to: unionSquare, rider: rider(90), data: loaded, at: now)
+        XCTAssertEqual(result.ridingNotice, city.skating.notice)
+        XCTAssertTrue(result.options.contains { $0.kind == .walk })
+        XCTAssertTrue(result.options.contains { $0.kind == .transit })
+        XCTAssertTrue(result.options.allSatisfy { $0.skateMiles == 0 && $0.kind != .skate })
+        XCTAssertFalse(routes.requests.contains(false))
+        let allowed = try await plan(from: bedford, to: unionSquare, data: loaded)
+        XCTAssertTrue(allowed.options.contains { $0.kind == .skate })
+        XCTAssertTrue(allowed.ridingNotice?.contains(city.skating.notice) == true)
+        XCTAssertTrue(allowed.ridingNotice?.contains(TripPlan.ridingRisk) == true)
+        let away = try await plan(from: Spot(lat: 52.52, lon: 13.41), to: Spot(lat: 52.54, lon: 13.41), data: .outside)
+        XCTAssertEqual(away.ridingNotice, TripPlan.ridingRisk)
+    }
+
+    func testPlanDescribesWhatWasMeasuredWithoutPromisingSafety() throws {
+        let partial = skate("partial", miles: 1, safety: RoadSafety(separated: 1, coverage: 0.75))
+        XCTAssertEqual(partial.traffic, "Traffic: mostly protected lanes. Data for 75% of the route.")
+        let sparse = skate("sparse", miles: 1, safety: RoadSafety(busyNoLane: 1, coverage: 0.1))
+        XCTAssertEqual(sparse.traffic, "Traffic unknown. Data for 10% of the route.")
+        let plan = plan([skate("skate", miles: 2.2, safety: RoadSafety(separated: 1)),
+                         skate(TripOption.alternateSkate, miles: 2, safety: RoadSafety(busyNoLane: 1))], at: try date(16, 12))
+        var copy = [plan.reason, plan.headline] + Array(plan.notes.values)
+        for option in plan.options {
+            copy += [plan.skateName(option), option.traffic, option.routeNote].compactMap { $0 }
+        }
+        for line in copy {
+            XCTAssertFalse(line.localizedCaseInsensitiveContains("safe"), line)
+            XCTAssertFalse(line.localizedCaseInsensitiveContains("calmer"), line)
+        }
+    }
+
 
     /// Half a mile of avenue running north, and the same avenue sampled.
     private let south = Spot(lat: 40.700, lon: -74.0), north = Spot(lat: 40.708, lon: -74.0)
@@ -150,10 +222,7 @@ final class PlanIntelligenceTests: XCTestCase {
         let (quality, roads) = try XCTUnwrap(map.profile(of: avenue))
         XCTAssertEqual(quality.painted, 1, accuracy: 0.01, "Busy traffic doesn't change the surface")
         XCTAssertEqual(roads.busyLane, 1, accuracy: 0.01)
-        let score = SafetyScore(roads)
-        XCTAssertEqual(score.value, 50)
-        XCTAssertEqual(score.grade, .busy)
-        XCTAssertNil(score.note, "It has a lane, so no line about bare busy roads")
+        XCTAssertEqual(roads.description, "Traffic: mostly busy roads with bike lanes.")
     }
 
     func testAPaintedLaneIsNotEvidenceOfQuietTraffic() throws {
@@ -161,10 +230,9 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(painted.safety.coverage, 0, "Paint alone cannot tell us the street is quiet")
         XCTAssertEqual(painted.quality.painted, 1)
 
-        let bare = SafetyScore(try XCTUnwrap(StreetMap(lines: [:], busy: [avenue]).profile(of: avenue)).safety)
-        XCTAssertEqual(bare.value, 15)
-        XCTAssertEqual(bare.grade, .busy)
-        XCTAssertEqual(bare.spoken, "Road safety 15, Busy. Mostly busy roads without bike lanes.")
+        let bare = try XCTUnwrap(StreetMap(lines: [:], busy: [avenue]).profile(of: avenue)).safety
+        XCTAssertEqual(bare.busyNoLane, 1, accuracy: 0.01)
+        XCTAssertEqual(bare.description, "Traffic: mostly busy roads without bike lanes.")
     }
 
     /// S11: a protected lane or greenway is separated from the traffic beside it.
@@ -173,10 +241,7 @@ final class PlanIntelligenceTests: XCTestCase {
             let roads = try XCTUnwrap(StreetMap(lines: [kind: [avenue]], busy: [avenue]).profile(of: avenue)).safety
             XCTAssertEqual(roads.separated, 1, accuracy: 0.01)
             XCTAssertEqual(roads.busy, 0, accuracy: 0.01)
-            let score = SafetyScore(roads)
-            XCTAssertEqual(score.value, 100)
-            XCTAssertEqual(score.grade, .calm)
-            XCTAssertEqual(score.note, "Mostly protected lanes.")
+            XCTAssertEqual(roads.description, "Traffic: mostly protected lanes.")
         }
     }
 
@@ -192,7 +257,7 @@ final class PlanIntelligenceTests: XCTestCase {
             XCTAssertLessThan(route.coverage, 0.2)
             XCTAssertLessThan(route.trafficCoverage, 0.2)
             XCTAssertNil(route.road)
-            XCTAssertNil(route.safety)
+            XCTAssertTrue(route.traffic?.hasPrefix("Traffic unknown") == true)
             XCTAssertGreaterThan(TripPlanner.streetFactor(avenue, walking: false, data: data), 1)
         }
     }
@@ -229,19 +294,19 @@ final class PlanIntelligenceTests: XCTestCase {
     func testNoStreetDataGivesNoSafetyScore() async throws {
         let gap = skate("gap", miles: 2, safety: nil)
         XCTAssertNil(gap.roads)
-        XCTAssertNil(gap.safety)
+        XCTAssertEqual(gap.traffic, "Traffic unknown.")
         // Half known isn't enough either.
         let half = TripOption(id: "half", kind: .skate, draft: Itinerary(steps: [
             .move(TransitMove(from: bedford, to: unionSquare, toward: "", miles: 1, minutes: 0, quality: RouteQuality(), safety: RoadSafety())),
             .move(TransitMove(from: bedford, to: unionSquare, toward: "", miles: 1.5, minutes: 0))
         ], extraFares: 0))
         XCTAssertNotNil(half.roads)
-        XCTAssertNil(half.safety)
+        XCTAssertEqual(half.traffic, "Traffic unknown. Data for 40% of the route.")
 
         // Outside the bundled city data, through the planner.
         let away = try await plan(from: Spot(lat: 41.30, lon: -72.92), to: Spot(lat: 41.32, lon: -72.93))
         let skate = try XCTUnwrap(away.options.first { $0.kind == .skate })
-        XCTAssertNil(skate.safety)
+        XCTAssertEqual(skate.traffic, "Traffic unknown.")
         XCTAssertNil(skate.road)
     }
 
@@ -252,8 +317,8 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(busy.road, calm.road)
         XCTAssertEqual(busy.minutes, calm.minutes)
         XCTAssertEqual(TripScore.ranked([busy, calm], .init()).map(\.id), ["b", "a"])
-        XCTAssertEqual(busy.safety?.grade, .busy)
-        XCTAssertEqual(calm.safety?.grade, .calm)
+        XCTAssertEqual(busy.roads?.busy, 1)
+        XCTAssertEqual(calm.roads?.busy, 0)
     }
 
     /// The five spot checks, on the bundled data.
@@ -261,18 +326,18 @@ final class PlanIntelligenceTests: XCTestCase {
         let loaded = try await bundled()
         let streets = try XCTUnwrap(loaded.streets)
         XCTAssertGreaterThan(streets.busy.count, 1000)
-        func score(_ path: [Spot]) throws -> SafetyScore { SafetyScore(try XCTUnwrap(streets.profile(of: path)).safety) }
+        func traffic(_ path: [Spot]) throws -> RoadSafety { try XCTUnwrap(streets.profile(of: path)).safety }
         // Atlantic Ave, Vanderbilt Av to Bedford Av: a truck route without a lane.
-        let atlantic = try score([Spot(lat: 40.68348, lon: -73.96689), Spot(lat: 40.68064, lon: -73.95337)])
-        XCTAssertEqual(atlantic.grade, .busy)
+        let atlantic = try traffic([Spot(lat: 40.68348, lon: -73.96689), Spot(lat: 40.68064, lon: -73.95337)])
+        XCTAssertGreaterThan(atlantic.busyNoLane, 0.5)
         // Pacific St is absent from the busy corridors. That doesn't establish a quiet street.
         let pacific = streets.profile(of: [Spot(lat: 40.68268, lon: -73.96689), Spot(lat: 40.67984, lon: -73.95337)])
         XCTAssertLessThan(pacific?.safety.coverage ?? 0, TripOption.minimumCoverage)
         // The Hudson River Greenway, right beside 12th Ave's traffic, and the Williamsburg Bridge path.
-        XCTAssertEqual(try score([Spot(lat: 40.75415, lon: -74.00726), Spot(lat: 40.76144, lon: -74.00204)]).grade, .calm)
-        XCTAssertEqual(try score([Spot(lat: 40.7138, lon: -73.9727), Spot(lat: 40.7158, lon: -73.9790)]).grade, .calm)
+        XCTAssertGreaterThan(try traffic([Spot(lat: 40.75415, lon: -74.00726), Spot(lat: 40.76144, lon: -74.00204)]).separated, 0.5)
+        XCTAssertGreaterThan(try traffic([Spot(lat: 40.7138, lon: -73.9727), Spot(lat: 40.7158, lon: -73.9790)]).separated, 0.5)
         // 1st Ave's protected lane, on a busy avenue.
-        XCTAssertNotEqual(try score([Spot(lat: 40.7316, lon: -73.9822), Spot(lat: 40.7444, lon: -73.9729)]).grade, .busy)
+        XCTAssertGreaterThan(try traffic([Spot(lat: 40.7316, lon: -73.9822), Spot(lat: 40.7444, lon: -73.9729)]).separated, 0.2)
     }
 
     // MARK: Choosing the skate route (S14)
@@ -297,8 +362,8 @@ final class PlanIntelligenceTests: XCTestCase {
         let faster = try XCTUnwrap(plan.options.first { $0.id == TripOption.alternateSkate })
         XCTAssertEqual(plan.best, "skate")
         XCTAssertEqual(chosen.skateMiles, 2.2, accuracy: 0.001, "Apple's second route")
-        XCTAssertEqual(chosen.safety?.grade, .calm)
-        XCTAssertEqual(faster.safety?.grade, .busy)
+        XCTAssertGreaterThan(try XCTUnwrap(chosen.roads).separated, 0.5)
+        XCTAssertGreaterThan(try XCTUnwrap(faster.roads).busy, 0.5)
         XCTAssertLessThan(faster.minutes, chosen.minutes)
         let extra = Int(chosen.minutes.rounded()) - Int(faster.minutes.rounded())
         XCTAssertEqual(chosen.routeNote, "\(extra) min longer · protected lanes most of the way")
@@ -337,7 +402,7 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(chosen.skateMiles, 2.2, accuracy: 0.001)
         XCTAssertEqual(other.skateMiles, 1.9, accuracy: 0.001, "Apple's third route, the quickest")
         XCTAssertLessThan(other.minutes, chosen.minutes)
-        XCTAssertEqual(other.safety?.grade, .busy)
+        XCTAssertGreaterThan(try XCTUnwrap(other.roads).busy, 0.5)
     }
 
     /// Apple's first route isn't always quicker by Coastal's own timing. Then it isn't called faster.
@@ -398,7 +463,7 @@ final class PlanIntelligenceTests: XCTestCase {
         let faster = try XCTUnwrap(plan.options.first { $0.id == TripOption.alternateSkate })
         XCTAssertEqual(plan.fastest, faster.id, "Two or more minutes quicker")
         let best = try XCTUnwrap(plan.recommended)
-        XCTAssertEqual(plan.skateName(best), "Skate, calmer")
+        XCTAssertEqual(plan.skateName(best), "Skate, protected lanes")
         XCTAssertEqual(plan.skateName(faster), "Skate, fastest")
         XCTAssertEqual(plan.comparison(faster), "\(Int(best.minutes.rounded()) - Int(faster.minutes.rounded())) min faster than recommended")
         XCTAssertNil(plan.comparison(best))
@@ -429,7 +494,7 @@ final class PlanIntelligenceTests: XCTestCase {
         let unknown = TripOption(id: TripOption.alternateSkate, kind: .skate, draft: Itinerary(steps: [.move(TransitMove(
             from: bedford, to: unionSquare, toward: "", miles: 1.8, minutes: 0))], extraFares: 0))
         let notes = TripScore.routes(calm: lanes.timed(PlanRider(mode: 2), mode: nil, live: LiveTransit(), at: now),
-                                     busy: unknown.timed(PlanRider(mode: 2), mode: nil, live: LiveTransit(), at: now), TripContext(), now: now)
+                                     busy: unknown.timed(PlanRider(mode: 2), mode: nil, live: LiveTransit(), at: now), now: now)
         XCTAssertNil(notes.calm)
         XCTAssertNil(notes.busy)
     }
@@ -442,15 +507,15 @@ final class PlanIntelligenceTests: XCTestCase {
         let busy = timed(skate(TripOption.alternateSkate, miles: 2.0, safety: RoadSafety(busyLane: 0.1)))
         let gap = Int(lanes.minutes.rounded()) - Int(busy.minutes.rounded())
         XCTAssertGreaterThan(gap, 0)
-        let longer = TripScore.routes(calm: lanes, busy: busy, TripContext(), now: now)
+        let longer = TripScore.routes(calm: lanes, busy: busy, now: now)
         XCTAssertEqual(longer.calm, "\(gap) min longer · protected lanes most of the way")
         XCTAssertEqual(longer.busy, "\(gap) min quicker · busy roads")
-        let shorter = TripScore.routes(calm: busy, busy: lanes, TripContext(), now: now)
-        XCTAssertEqual(shorter.calm, "\(gap) min quicker · better streets")
-        XCTAssertEqual(shorter.busy, "\(gap) min longer · busy roads")
-        let same = TripScore.routes(calm: lanes, busy: lanes, TripContext(), now: now)
+        let shorter = TripScore.routes(calm: busy, busy: lanes, now: now)
+        XCTAssertEqual(shorter.calm, "\(gap) min quicker · busy roads")
+        XCTAssertEqual(shorter.busy, "\(gap) min longer · protected lanes most of the way")
+        let same = TripScore.routes(calm: lanes, busy: lanes, now: now)
         XCTAssertEqual(same.calm, "Same time · protected lanes most of the way")
-        XCTAssertEqual(same.busy, "Same time · busy roads")
+        XCTAssertEqual(same.busy, "Same time · protected lanes most of the way")
     }
 
     func testApplesFirstRouteStaysWhenItIsAlsoTheBest() async throws {
@@ -470,7 +535,7 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(walk.routeNote, TripPlanner.walkingPath)
         XCTAssertEqual(walk.walkMiles, 2)
         XCTAssertNil(walk.quality, "The protected lane beside the path isn't the rider's")
-        XCTAssertNil(walk.safety)
+        XCTAssertNil(walk.traffic)
     }
 
     // MARK: Walking
@@ -583,8 +648,8 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(plan.best, "L")
         XCTAssertEqual(plan.fastest, "skate")
         XCTAssertEqual(plan.notes["skate"], "Mostly busy roads without bike lanes.")
-        XCTAssertEqual(plan.headline, "Calmer streets for 3 more min.")
-        XCTAssertEqual(board.safety?.value, 15)
+        XCTAssertEqual(plan.headline, "Less riding on busy roads for 3 more min.")
+        XCTAssertEqual(board.roads?.busyNoLane, 1)
     }
 
     func testAMinuteFasterIsNotTaggedFastest() throws {
@@ -595,6 +660,40 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(plan.best, "L")
         XCTAssertNil(plan.fastest)
         XCTAssertEqual(plan.notes["skate"], "1 min faster, but mostly busy roads without bike lanes.")
+    }
+
+    func testExtraTransitMustLoseOnTimeAndCostBeforeItDisappears() throws {
+        let now = try date(16, 12)
+        var rider = self.rider(100)
+        rider.mode = 1
+        func transit(_ line: String, _ minutes: Double) -> TripOption {
+            TripOption(id: line, kind: .transit,
+                       draft: Itinerary(steps: [ride(line, "A", "B", wait: 0, minutes: minutes)], extraFares: 0))
+        }
+        let board = skate("skate", miles: 1, safety: RoadSafety(busyNoLane: 1))
+        let timed = board.timed(rider, mode: nil, live: LiveTransit(), at: now)
+        XCTAssertEqual(timed.battery?.oneWay.reach, .ok)
+        let first = transit("L", 25), second = transit("G", 30), apple = TripOption(id: "apple", kind: .apple)
+        var result = plan([board, first, second, apple], rider: rider, at: now)
+        XCTAssertEqual(result.options.filter { $0.kind == .transit }.map(\.id), ["L"])
+        XCTAssertEqual(result.pair?.coast, "L")
+        XCTAssertEqual(Set(result.rides.map(\.route)), ["L", "G"], "Both routes can still receive live departures")
+        for percent in [nil, 5] as [Int?] {
+            result.update(self.rider(percent), mode: nil, live: LiveTransit(), at: now)
+            XCTAssertEqual(Set(result.options.filter { $0.kind == .transit }.map(\.id)), ["L", "G"])
+        }
+        let faster = transit("F", timed.minutes - 1)
+        let tied = transit("T", timed.minutes)
+        let close = plan([board, faster, tied, second], rider: rider, at: now)
+        XCTAssertEqual(Set(close.options.filter { $0.kind == .transit }.map(\.id)), ["F", "T"])
+        // On busy roads, even a longer trip can have a lower overall cost.
+        let long = skate("skate", miles: 2, safety: RoadSafety(busyNoLane: 1))
+        let slow = long.timed(rider, mode: nil, live: LiveTransit(), at: now)
+        let cheaper = transit("C", slow.minutes + 0.25)
+        let traffic = plan([long, faster, cheaper], rider: rider, at: now)
+        XCTAssertEqual(slow.battery?.oneWay.reach, .ok)
+        XCTAssertLessThan(try XCTUnwrap(traffic.verdicts["C"]?.cost), try XCTUnwrap(traffic.verdicts["skate"]?.cost))
+        XCTAssertTrue(traffic.options.contains { $0.id == "C" })
     }
 
     func testTheFastestWayIsShownEvenWhenItRanksLast() throws {
@@ -732,6 +831,29 @@ final class PlanIntelligenceTests: XCTestCase {
         return live
     }
 
+    /// The 35 statuses in nymta/gtfs-documentation, feeds/service_changes.md.
+    func testPublishedServiceStatusesAndUnrecognizedDisruptions() {
+        let statuses: [(ServiceImpact.Kind?, [String])] = [
+            (nil, ["Station Notice", "Special Notice", "Extra Service"]),
+            (.suspended, ["No Scheduled Service", "Suspended", "Part Suspended", "Planned - Suspended", "Planned - Part Suspended"]),
+            (.slow, ["Expect Delays", "Some Delays", "Delays", "Delays and Cancellations", "Severe Delays"]),
+            (.fewer, ["Reduced Service", "Cancellations"]),
+            (.changed, ["Information Outage", "Weekday Schedule", "Weekend Schedule", "Saturday Schedule", "Sunday Schedule",
+                        "Boarding Change", "Special Schedule", "Planned - Express to Local", "Planned - Extra Transfer",
+                        "Planned - Stops Skipped", "Planned - Detour", "Planned - Reroute", "Planned - Substitute Buses",
+                        "Service Change", "Planned Work", "Express to Local", "Stops Skipped", "Detour", "Reroute", "Substitute Buses"])
+        ]
+        XCTAssertEqual(Set(statuses.flatMap { $0.1 }).count, 35)
+        for (kind, names) in statuses {
+            for name in names {
+                let feed = alerts([ServiceAlert(routes: ["L"], header: "Change", kind: name, stops: ["L08"])])
+                XCTAssertEqual(feed.impact(for: lRide)?.kind, kind, name)
+            }
+        }
+        let unknown = alerts([ServiceAlert(routes: ["L"], header: "Work", kind: "Future status")])
+        XCTAssertEqual(unknown.impact(for: lRide)?.label, "L service change")
+    }
+
     func testAnAlertCountsWhereTheRideBoardsOrLeaves() {
         func impact(_ kind: String, _ stops: [String]?, routes: [String] = ["L"]) -> ServiceImpact? {
             alerts([ServiceAlert(routes: routes, header: "x", kind: kind, stops: stops)]).impact(for: lRide)
@@ -745,7 +867,7 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertNil(impact("Delays", ["L29"]), "Delays at another station")
         XCTAssertEqual(impact("Reduced Service", nil)?.label, "Fewer L trains")
         XCTAssertEqual(impact("Planned - Reroute", ["L08"])?.label, "L service change")
-        XCTAssertNil(impact("Planned - Reroute", nil))
+        XCTAssertEqual(impact("Planned - Reroute", nil)?.kind, .changed, "A line-wide reroute still changes service")
         XCTAssertNil(impact("Station Notice", ["L08"]))
         XCTAssertNil(impact("Suspended", ["L08"], routes: ["G"]))
         // The worst of several.

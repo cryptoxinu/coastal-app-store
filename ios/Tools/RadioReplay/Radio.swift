@@ -36,7 +36,11 @@ protocol CBPeripheralDelegate {}
     var attempts: [UUID] = []
     var cancellations: [UUID] = []
 
-    init(delegate: BoardSession, queue: DispatchQueue) { Self.current = self }
+    let restorationID: String?
+    init(delegate: BoardSession, queue: DispatchQueue, options: [String: Any]? = nil) {
+        restorationID = options?[CBCentralManagerOptionRestoreIdentifierKey] as? String
+        Self.current = self
+    }
     init(delegate: RemoteScanner, queue: DispatchQueue) { Self.remote = self }
     func stopScan() { isScanning = false }
     func scanForPeripherals(withServices: [CBUUID]?) { scanServices = withServices; isScanning = true }

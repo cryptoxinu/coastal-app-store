@@ -2,6 +2,11 @@ import MapKit
 
 /// Local resources travel together. Both ends must be covered to use a pack for directions.
 struct RegionPack: Sendable, Identifiable {
+    struct Skating: Sendable {
+        let allowed: Bool
+        let notice: String
+    }
+    let skating: Skating
     let id: String
     let name: String
     let latitude: ClosedRange<Double>
@@ -60,16 +65,19 @@ struct RegionPack: Sendable, Identifiable {
     private static let sanFrancisco: RegionPack = {
         let surface = Bundle.main.url(forResource: "sf-bus", withExtension: "ctt.z") != nil
         return RegionPack(
+            skating: Skating(allowed: true, notice: "California restricts electric skateboards. We can't check your board or this route."),
             id: "sf", name: "San Francisco", latitude: 37.33...38.04, longitude: -122.56 ... -121.74,
             timeZone: TimeZone(identifier: "America/Los_Angeles")!,
             transitParts: surface ? [.subway: "sf-subway", .bus: "sf-bus"] : [.subway: "sf-subway"],
-            streets: nil, elevation: nil, bridges: [], live: nil,
+            streets: nil, elevation: nil, bridges: [],
+            live: RelayTransit.configured.map { BARTTransit(relay: RelayTransit(base: $0)) },
             legend: surface ? "Schedules from BART and Muni." : "Transit covers BART only. Schedules from Bay Area Rapid Transit.",
-            agency: surface ? "BART and Muni" : "BART", liveCredit: nil,
+            agency: surface ? "BART and Muni" : "BART", liveCredit: "Live times from BART, via Coastal. May lag.",
             updates: TimetableStore.configured?.appending(path: "sf"), cache: "Timetable-sf")
     }()
 
     static let bundled = RegionPack(
+        skating: Skating(allowed: true, notice: "New York City says electric skateboards aren't legal to ride here. Walk or take transit instead."),
         id: "nyc", name: "New York", latitude: 40.49...40.92, longitude: -74.26 ... -73.69,
         timeZone: TimeZone(identifier: "America/New_York")!, transitParts: [.bus: "bus", .subway: "subway"],
         streets: "PlanStreets", elevation: "PlanElevation", bridges: riverCrossings,

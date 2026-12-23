@@ -141,8 +141,48 @@ final class ReviewScreens: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         capture(app, "Board-largest-text")
+        captureEditor(app, size: "largest")
         app.swipeUp()
         capture(app, "Board-largest-controls")
+    }
+
+    @MainActor
+    private func captureEditor(_ app: XCUIApplication, size: String) {
+        app.buttons["editBoard"].tap()
+        XCTAssertTrue(app.navigationBars["Edit Board"].waitForExistence(timeout: 15))
+        capture(app, "Board-editor-" + size)
+        for _ in 0..<12 where !app.buttons["Reset"].isHittable { app.swipeUp() }
+        capture(app, "Board-accents-" + size)
+        app.buttons["Done"].tap()
+    }
+
+    @MainActor
+    func testDashboardPersistence() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-skip-first-run", "-test-dashboard"]
+        app.launch()
+        let edit = app.buttons["editBoard"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 60))
+        edit.tap()
+        let setup = app.buttons["card-setup"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 15))
+        setup.tap()
+        app.buttons["move-mode"].tap()
+        app.buttons["Move up"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["openRange"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Start ride"].exists)
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(edit.waitForExistence(timeout: 60))
+        edit.tap()
+        XCTAssertTrue(setup.waitForExistence(timeout: 15))
+        XCTAssertEqual(setup.value as? String, "Hidden")
+        XCTAssertLessThan(app.buttons["card-mode"].frame.minY, setup.frame.minY)
+        capture(app, "Board-editor-saved")
+        for _ in 0..<6 where !app.buttons["Reset"].isHittable { app.swipeUp() }
+        app.buttons["Reset"].tap()
+        app.buttons["Done"].tap()
     }
 
     @MainActor
@@ -154,6 +194,7 @@ final class ReviewScreens: XCTestCase {
         let start = app.buttons["Start ride"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
         capture(app, "Board-smallest")
+        captureEditor(app, size: "smallest")
         app.swipeUp()
         let mileage = app.buttons["openMileage"]
         XCTAssertTrue(mileage.isHittable)
@@ -168,7 +209,7 @@ final class ReviewScreens: XCTestCase {
     @MainActor
     private func reviewRemote(_ app: XCUIApplication, size: String) {
         app.terminate()
-        app.launchArguments = ["-garage"]
+        app.launchArguments = ["-garage", "-skip-first-run"]
         if size == "largest" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         }
@@ -183,6 +224,31 @@ final class ReviewScreens: XCTestCase {
         for _ in 0..<10 where !orange.isHittable { app.swipeUp() }
         XCTAssertTrue(orange.isHittable)
         capture(app, "Remote-light-" + size)
+        let charge = app.buttons["I charged the remote"]
+        for _ in 0..<6 where !charge.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(charge.isHittable)
+        charge.tap()
+        capture(app, "Remote-charged-" + size)
+
+        app.terminate()
+        app.launchArguments = ["-board-findings", "-skip-first-run"]
+        if size == "largest" {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        let notice = app.buttons["fullBatteryNotice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 60))
+        notice.tap()
+        let dismiss = app.buttons["Dismiss for this charge"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 15))
+        capture(app, "Full-battery-" + size)
+        dismiss.tap()
+        let findings = app.staticTexts["What Coastal found"]
+        for _ in 0..<10 where !findings.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(findings.isHittable)
+        capture(app, "Board-findings-" + size)
+        for _ in 0..<10 where !app.staticTexts["Battery recall"].firstMatch.isHittable { app.swipeUp() }
+        capture(app, "Battery-recall-" + size)
     }
 
     @MainActor

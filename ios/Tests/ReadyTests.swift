@@ -9,12 +9,12 @@ final class ReadyTests: XCTestCase {
         let access = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertTrue(access.firstRun)
         XCTAssertFalse(access.allowed)
-        access.decide(false)
+        access.decide(false, terms: false, risks: false)
         let declined = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertFalse(declined.allowed)
         XCTAssertFalse(declined.firstRun)
         let now = Date(timeIntervalSince1970: 1234567)
-        declined.decide(true, at: now)
+        declined.decide(true, terms: true, risks: true, at: now)
         let saved = RiderAccess(defaults: defaults, arguments: [])
         XCTAssertEqual(saved.decision?.date, now)
         XCTAssertTrue(saved.allowed)
@@ -27,6 +27,40 @@ final class ReadyTests: XCTestCase {
         let changed = RiderAccess(defaults: defaults, arguments: [], documents: updated)
         XCTAssertFalse(changed.allowed)
         XCTAssertTrue(changed.firstRun)
+        XCTAssertEqual(Set(changed.updates.map(\.id)), Set(documents.map(\.id)))
+        let policyOnly = zip(documents, updated).map { $0.id == "privacy" ? $1 : $0 }
+        let notified = RiderAccess(defaults: defaults, arguments: [], documents: policyOnly)
+        XCTAssertTrue(notified.allowed)
+        XCTAssertEqual(notified.updates.map(\.id), ["privacy"])
+        notified.markUpdatesRead()
+        let reopened = RiderAccess(defaults: defaults, arguments: [], documents: policyOnly)
+        XCTAssertTrue(reopened.updates.isEmpty)
+        XCTAssertTrue(reopened.allowed)
+        XCTAssertEqual(reopened.decision?.date, now)
+        XCTAssertTrue(RiderAccess(defaults: defaults, arguments: [], documents: updated).firstRun)
+    }
+
+    @MainActor func testNeitherOneBoxNorDecliningWithBothCheckedUnlocksTheApp() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = RiderAccess(defaults: defaults, arguments: [])
+        for (terms, risks) in [(false, false), (false, true), (true, false)] {
+            access.decide(true, terms: terms, risks: risks)
+            XCTAssertNil(access.decision)
+            XCTAssertFalse(access.allowed)
+        }
+        access.decide(false, terms: true, risks: true)
+        XCTAssertTrue(access.decision?.termsChecked == true && access.decision?.risksChecked == true)
+        for entry in SetupGate.Entry.allCases { XCTAssertFalse(access.permits(entry)) }
+        access.decide(true, terms: true, risks: true)
+        XCTAssertTrue(access.allowed)
+        XCTAssertEqual(access.decision?.timeZone, TimeZone.current.identifier)
+        access.newRider()
+        let reopened = RiderAccess(defaults: defaults, arguments: [])
+        XCTAssertFalse(reopened.allowed)
+        XCTAssertTrue(reopened.firstRun)
+        XCTAssertFalse(defaults.bool(forKey: RiderAccess.adultKey))
     }
 
     func testBundledFilesMatchManifestAndVersionHistory() throws {
@@ -38,6 +72,13 @@ final class ReadyTests: XCTestCase {
             "privacy@draft-1": "58f4b0ab845ad4e21a958134ba06fee266ea535ed7bcae1aacad398606353ca0",
             "health-data@draft-1": "2a0617ba9d759ce43c72937743a25a610fba459a15f7a9c2385b3d5a915dc92a",
             "notices@draft-1": "61b7ae114c10938848340b77fd01eaabba1f7153c2d63df66e76d6c5c09f850e",
+            "terms@draft-2": "14a0fb4bf5808de78c2ac4e2087ca3f0385326677df98d4ca5ce4ac34b9bbf71",
+            "safety@draft-2": "dc98753b9fbf53b4a539e522e659c74b757a3e4177aefcfc85a00b43a30ab093",
+            "privacy@draft-2": "478b9ede9eca2149b5f60b86c10c5f9ac3cd3aae8c2a683916ba87f54c06276a",
+            "health-data@draft-2": "f6aec2be57259b41b0082d4d26cde02cb337f9b39f5dfd20f530d355409603fd",
+            "notices@draft-2": "42840d2bed76aea331a4201858237ddcda2a289ffda721ec41f50c18bd0763a4",
+            "privacy@draft-4": "164e8cfbd6da70f9259b3c65d315225f7e02c712a1615569a3d9e238382e1697",
+            "health-data@draft-4": "c303f62d025034eec81c44edef984c940219609e2b40970abd678649cff304e2",
         ]
         for doc in legal.documents {
             XCTAssertEqual(versions[doc.id + "@" + doc.version], doc.sha256)
@@ -71,7 +112,7 @@ final class ReadyTests: XCTestCase {
         XCTAssertFalse(checked)
         let end = WatchCommand(kind: .endRide, issuedAt: .now)
         XCTAssertEqual(access.handleWatch(end, recording: true) { .finishing }, .finishing)
-        access.decide(true)
+        access.decide(true, terms: true, risks: true)
         XCTAssertEqual(access.handleWatch(command, recording: false) { .refused("Charging") }, .refused("Charging"))
         WatchReset.record(command.issuedAt, in: defaults)
         XCTAssertEqual(access.handleWatch(command, recording: false) { .starting }, .refused(SetupGate.instruction))
@@ -111,12 +152,28 @@ final class ReadyTests: XCTestCase {
         prefs.saveSetup(WheelSetup(name: "Cruise", mm: 90, teeth: 56, color: .orange))
         let ride = try XCTUnwrap(Ride(board: .demo, source: peripheral.uuidString + "/private-pack", setup: prefs.setup, at: .now))
         prefs.rides = [ride]
+        var history = PassiveCalibration()
+        history.trips = [CalibrationTrip(source: ride.source, setup: prefs.setup, mode: 2, miles: 3.75, initial: 80,
+                                         remaining: 55, start: ride.start, end: ride.end, hidden: 0, celsius: 14)]
+        history.charges = [ChargeEvent(source: ride.source, date: ride.end, from: 55, to: 90, minutes: 42, kind: .seen)]
+        prefs.calibration = history
         var route = RideRoute(rideID: ride.id, start: ride.start)
         route.points = [RoutePoint(time: ride.start, latitude: 1.25, longitude: 2.5, horizontalAccuracy: 5)]
         try routes.save(route)
         let data = try RiderArchive.data(prefs: prefs, recent: [PlanPlace(name: "Pier", spot: Spot(lat: 1, lon: 2))], routes: routes)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(json["version"] as? Int, 1)
+        XCTAssertEqual((json["dashboard"] as? [String: Any])?["version"] as? Int, 1)
+        let historyJSON = try XCTUnwrap(json["passiveHistory"] as? [String: Any])
+        let trip = try XCTUnwrap((historyJSON["trips"] as? [[String: Any]])?.first)
+        let charge = try XCTUnwrap((historyJSON["charges"] as? [[String: Any]])?.first)
+        XCTAssertEqual(trip["board"] as? String, prefs.profile.id.uuidString)
+        XCTAssertEqual(trip["miles"] as? Double, 3.75)
+        XCTAssertEqual(charge["board"] as? String, prefs.profile.id.uuidString)
+        XCTAssertEqual(charge["minutes"] as? Int, 42)
+        XCTAssertNil(trip["source"])
+        XCTAssertNil(charge["source"])
+        XCTAssertNil(historyJSON["chains"])
         let recording = try XCTUnwrap((json["rides"] as? [[String: Any]])?.first)
         XCTAssertEqual(recording["id"] as? String, ride.id.uuidString)
         XCTAssertEqual(recording["board"] as? String, prefs.profile.id.uuidString)
@@ -157,17 +214,19 @@ final class ReadyTests: XCTestCase {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data([1]).write(to: file)
         }
-        for key in ["inProgress", "garageBackup-old", "paired", "plan.checks"] { defaults.set(true, forKey: key) }
+        for key in [DashboardLayout.key, "inProgress", "garageBackup-old", "paired", "plan.checks"] { defaults.set(true, forKey: key) }
         try store.erase(everything: false)
         for name in history { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
         for name in other { XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
         XCTAssertNil(defaults.object(forKey: "inProgress"))
         XCTAssertNil(defaults.object(forKey: "garageBackup-old"))
         XCTAssertTrue(defaults.bool(forKey: "paired"))
+        XCTAssertTrue(defaults.bool(forKey: DashboardLayout.key))
         try store.erase(everything: true)
         for name in other { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
         XCTAssertNil(defaults.object(forKey: "garageBackup-old"))
         XCTAssertNil(defaults.object(forKey: "paired"))
+        XCTAssertNil(defaults.object(forKey: DashboardLayout.key))
         XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: "unrelated").path))
     }
 }

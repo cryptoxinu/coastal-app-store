@@ -22,7 +22,7 @@ It comes from your Apple Watch sensors and Apple Health.
 
 ## How it is used
 
-Coastal processes it on your Apple Watch and iPhone. The Watch sends a ride's heart rate to your own iPhone, where it is saved with the ride. Readings that don't match a saved ride are deleted the next time you open Coastal after 2 days. Heart rate readings are left out of iPhone backups.
+Coastal processes it on your Apple Watch and iPhone. When a workout is saved, the Watch sends its heart rate to your own iPhone, where it is saved with the matching ride. Readings that don't match a saved ride are deleted the next time you open Coastal after 2 days. iPhone backups can include that a ride has heart rate, but not the readings.
 
 We never receive it. We have no server that stores it.
 
@@ -36,7 +36,7 @@ Two things are in your control. Workouts are saved in Apple Health, where your o
 
 - See heart rate in the ride's details, and use **Export my data** for a copy.
 - Turn heart rate off in Coastal's Watch settings. Your iPhone stops accepting it and deletes heart rate saved with rides. If your Watch is out of reach, it stops reading when it next connects to your iPhone.
-- Delete a ride to delete its heart rate, or delete everything in **Privacy & data**.
+- Delete a ride to delete its heart rate, or choose **Delete all Coastal data** in **Legal & privacy**.
 - Change Coastal's access, and delete workouts, in Apple's Health app. Workouts stay there when you delete Coastal.
 
 ## Your requests

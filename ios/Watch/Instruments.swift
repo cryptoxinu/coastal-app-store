@@ -71,7 +71,9 @@ struct Instruments: View {
         case .dashboard:
             timed { time in dashboard(at: time) }
         case .ride:
-            RidePage(packet: packet, bridge: bridge, ride: ride, accent: accent, alwaysOn: alwaysOn)
+            timed { time in
+                RidePage(packet: packet, bridge: bridge, ride: ride, accent: accent, alwaysOn: alwaysOn, time: time)
+            }
         }
     }
 
@@ -111,7 +113,8 @@ struct Instruments: View {
         let reading = problem != nil ? WatchReading.missing :
             (gps ? packet.liveGPS(at: time) : packet.reading(.speed, at: time))
         let status: String?
-        if let problem { status = problem }
+        if !resting, let charging = packet.chargingStatus(at: time, last: bridge.readings) { status = charging }
+        else if let problem { status = problem }
         else if reading == .missing { status = gps ? (packet.gpsHint ?? "Check GPS on iPhone") : "Waiting for board" }
         else { status = nil }
         let unit = packet.readings[.speed]?.unit ?? packet.gpsSpeed?.unit ?? bridge.readings?.readings[.speed]?.unit ?? "mph"
@@ -186,7 +189,9 @@ struct Instruments: View {
                                   density: WatchReadout.Density) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             // A stale snapshot already says "as of" beside the clock.
-            if let problem, !stale {
+            if !resting, let charging = packet.chargingStatus(at: time, last: bridge.readings) {
+                Label(charging, systemImage: "bolt.fill").font(.footnote.weight(.medium))
+            } else if let problem, !stale {
                 Text(problem).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -448,6 +453,7 @@ struct RidePage: View {
     let ride: WatchRideController
     let accent: Color
     let alwaysOn: Bool
+    let time: Date
 
     @ScaledMetric(relativeTo: .title) private var scaledTimer: CGFloat = 32
     private var timerSize: CGFloat { min(scaledTimer, 44) }
@@ -510,18 +516,29 @@ struct RidePage: View {
         if let summary = workout.summary, workout.phase == .idle {
             RideSummary(summary: summary, accent: accent)
         }
-        let charging = bridge.setupComplete && !ride.phoneRideWaiting && packet.isCharging(at: .now)
+        if ride.phoneRideWaiting && !bridge.healthAllowed {
+            RoundAction(title: "End ride", icon: "xmark", tint: .red, disabled: false, prominent: true,
+                        scale: compact ? 0.8 : 1) { ride.endRide() }
+            status("Riding on iPhone")
+        } else {
+            startButton(compact: compact, at: time)
+        }
+    }
+
+    @ViewBuilder private func startButton(compact: Bool, at time: Date) -> some View {
+        let charging = bridge.setupComplete && !ride.phoneRideWaiting && packet.isCharging(at: time)
         RoundAction(title: ride.phoneRideWaiting ? "Join Ride" : "Start Ride", icon: "figure.skateboarding",
                     tint: accent, disabled: !bridge.setupComplete || charging || workout.phase == .starting, prominent: true, scale: compact ? 0.8 : 1) {
             ride.startRide()
         }
-        .accessibilityHint("Starts a workout on your watch and records the ride on iPhone.")
+        .accessibilityHint(bridge.healthAllowed ? "Starts a workout on your watch and records the ride on iPhone." : "Records the ride on iPhone.")
         if workout.phase == .starting { ProgressView().frame(height: 20) }
         if let problem = workout.problem { status(problem) }
         if !bridge.setupComplete { status(SetupGate.instruction) }
         else if charging { status("Unplug to start a ride") }
         else if let reply = bridge.commandStatus { status(reply.message) }
         else if ride.phoneRideWaiting { status("Riding on iPhone") }
+        else if let line = packet.chargingStatus(at: time, last: bridge.readings) { status(line) }
     }
 
     private var phoneLine: String {

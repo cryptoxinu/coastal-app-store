@@ -1,20 +1,26 @@
 # Coastal transit relay
 
-Optional Cloudflare Worker for New York only. Plan works from its local schedules when the relay is unset or unavailable. San Francisco is schedule-only. [MTA data terms](https://www.mta.info/developers/terms-and-conditions) apply.
+Optional Cloudflare Worker for New York and BART. Plan works from its local schedules when the relay is unset or unavailable. BART live times are on by default. [MTA data terms](https://www.mta.info/developers/terms-and-conditions) apply.
+
+## BART predictions
+
+The [BART agreement](https://www.bart.gov/schedules/developers/developer-license-agreement) grants “non-exclusive, limited and revocable rights to use, reproduce, and redistribute BART Data” and says “By using BART Data, you agree to be bound”. It reserves ownership and permits changes or revocation. It offers no warranty. The posted terms contain no fee or indemnity clause. The [official trip feed](https://www.bart.gov/schedules/developers/gtfs-realtime) needs no registration. Use no BART marks, logos or official map.
+
+Whoever runs the relay is the one who accepts the agreement, by using the data. The maintainer accepted it for Coastal on December 23, 2026. Riders have nothing to accept. The bundled BART schedule falls under the same agreement. [wrangler.toml](wrangler.toml) sets `BART_ENABLED` to `true`. With any other value, even cached requests to `/v1/bart` return 503. The upstream is the HTTPS form of the agency's tripupdate.aspx URL. On December 23, 2026 it answered over HTTPS and 40 of its 50 trains matched the published schedule. The rest stay on the timetable. Coastal matches trip IDs and service days against the local schedule. Unsupported trips, including the unmatched Antioch and Pittsburg Center IDs, and stations without predictions stay on the timetable.
 
 ## Sharing one refresh
 
-Only GET requests for the eight named subway feeds, subway alerts and numeric Bus Time stop IDs are live endpoints. Each bus stop has its own upstream response. A request for a different stop cannot use the same predictions. The optional static schedule endpoint serves two previous-build files only.
+Only GET requests for the eight named subway feeds, subway alerts, numeric Bus Time stop IDs and the single BART trip feed are live endpoints. Each bus stop has its own upstream response. A request for a different stop cannot use the same predictions. The optional static schedule endpoint serves two previous-build files only.
 
 [Cache API entries](https://developers.cloudflare.com/workers/runtime-apis/cache/) are local to a data center. Every miss goes to the same SQLite Durable Object, which shares an in-flight promise by feed and records the attempt before fetching. Even a timeout, restart or failed refresh consumes the 60-second window. Upstream requests time out after three seconds. There is no direct upstream fallback.
 
 Each response has `X-Transit-Age` in seconds since the upstream request and `X-Transit-Stale` (1 at 60 seconds). On failure the last good copy can be served with that label for less than five minutes total. After that the relay answers 502. The app ignores stale predictions, preserves the feed's timestamp for trains and subtracts cache age for buses and alerts. Previously received service alerts retain their own expiry.
 
-The cache holds public transit responses, attempt times and feed identifiers, including public stop IDs. No rider identifier, coordinates, query string or inbound headers go to the coordinator or the MTA. The rate limiter uses the connecting IP at the edge. Application request logs, traces and Logpush are disabled. Keep them off and avoid live request tailing.
+The cache holds public transit responses, attempt times and feed identifiers, including public stop IDs. No rider identifier, coordinates, query string or inbound headers go to the coordinator or the agencies. The rate limiter uses the connecting IP at the edge. Application request logs, traces and Logpush are disabled. Keep them off and avoid live request tailing.
 
 ## Free plan
 
-[Workers Free](https://developers.cloudflare.com/workers/platform/limits/) allows 100,000 incoming requests per UTC day across the account. Every poll counts, including cache hits, errors and rate-limited calls. Plan and the guide poll separately in time, every 60 seconds, with failure backoff up to five minutes. A plan without transit makes zero live calls. A poll costs one request per distinct train feed (up to 8), up to 4 bus stops, plus alerts.
+[Workers Free](https://developers.cloudflare.com/workers/platform/limits/) allows 100,000 incoming requests per UTC day across the account. Every poll counts, including cache hits, errors and rate-limited calls. Plan and the guide poll separately in time, every 60 seconds, with failure backoff up to five minutes. A plan without transit makes zero live calls. A BART poll costs one request. A New York poll costs one request per distinct train feed (up to 8), up to 4 bus stops, plus alerts.
 
 Budget 30,000 scheduled calls per day. With four calls per poll, 100 aggregate active rider-hours cost 24,000 requests. At the 13-call maximum, 38 aggregate hours cost 29,640. Allow for first plans, foreground refreshes, retries, other services and traffic spikes. A fixed interval cannot protect unlimited traffic.
 

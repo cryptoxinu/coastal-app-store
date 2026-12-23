@@ -261,6 +261,21 @@ final class PlanRangeTests: XCTestCase {
         return reaches.enumerated().map { ModePlan(mode: $0.offset, oneWay: arrival($0.element.0), roundTrip: arrival($0.element.1), usage: .init(percent: 1, spread: 0)) }
     }
 
+    func testModeAdviceOnlyPromisesEveryModeWhenAllPass() {
+        let uneven = modes([(.ok, .tight), (.ok, .short), (.ok, .ok)])
+        XCTAssertEqual(ModePlan.advice(uneven, current: 2), "Round trip OK in Expert.")
+    }
+
+    func testAStationTimeAllowanceAloneDoesNotImplyStairs() {
+        let spot = Spot(lat: 40.7173, lon: -73.9569)
+        var move = TransitMove(from: spot, to: spot, toward: "", miles: 0.1, minutes: 2, station: 2)
+        XCTAssertFalse(PlanStep.stationDetail(move).contains("stairs"))
+        move.entrance = Entrance(spot: spot, kind: .elevator, entry: true, exit: true)
+        XCTAssertFalse(PlanStep.stationDetail(move).contains("stairs"))
+        move.entrance = Entrance(spot: spot, kind: .stairs, entry: true, exit: false)
+        XCTAssertTrue(PlanStep.stationDetail(move).contains("stairs"))
+    }
+
     func testModeAdvice() {
         let eco = modes([(.ok, .ok), (.ok, .ok), (.ok, .short), (.tight, .short), (.short, .short)])
         XCTAssertEqual(ModePlan.advice(eco, current: 4), "Hyper won’t make it. Use Expert.")
@@ -593,17 +608,33 @@ final class PlanBundleTests: XCTestCase {
         XCTAssertFalse(offline.options.isEmpty)
     }
 
+    func testOutsidePackKeepsStreetFailureWithAppleTransitAndDoesNotRetryTheCutoff() async throws {
+        let from = Spot(lat: 39.74, lon: -104.99), to = Spot(lat: 39.769, lon: -104.99)
+        for failure in [PlanFailure.offline, .timeout, .busy] {
+            var planner = TripPlanner(routes: FakeRoutes(failure: failure), forecast: FakeForecast(), live: NoLiveTimes())
+            planner.maps = MapsPause()
+            let result = try await planner.plan(from: from, to: to, rider: rider(95), data: .outside, at: try date(16, 12))
+            XCTAssertEqual(result.options.map(\.kind), [.apple])
+            XCTAssertEqual(result.streetProblem, failure.message)
+            let distant = try await planner.plan(from: from, to: Spot(lat: 40.25, lon: -104.99),
+                                                 rider: rider(95), data: .outside, at: try date(16, 12))
+            XCTAssertNil(distant.streetProblem, "Beyond 25 miles no street request was attempted")
+            XCTAssertNil(distant.skateFailure)
+        }
+    }
+
     func testOutsideNewYork() async throws {
         let start = Spot(lat: 41.30, lon: -72.92), end = Spot(lat: 41.32, lon: -72.93)
         let away = try await plan(95, from: start, to: end)
         XCTAssertFalse(away.options.contains { !$0.rides.isEmpty })
         XCTAssertNil(away.options.first { $0.kind == .skate }?.quality)
         // Offline, Coastal has nothing of its own here, but transit is worth a look, so Apple's row stays, tappable and
-        // without minutes, instead of an error (S21 §3.7.2, testETAFailureNeverClearsThePlan).
+        // without minutes, beside a retry for the street request.
         let offline = try await plan(95, failure: .offline, from: start, to: end)
         XCTAssertEqual(offline.options.map(\.kind), [.apple])
         XCTAssertEqual(offline.options.first?.timeKnown, false)
         XCTAssertNil(offline.best)
+        XCTAssertEqual(offline.streetProblem, PlanFailure.offline.message)
         XCTAssertEqual(offline.notes["apple"], TransitPair.noCoastalTransit)
         do {
             _ = try await plan(95, failure: .offline, from: start, to: Spot(lat: 41.302, lon: -72.921))
@@ -1076,10 +1107,15 @@ final class PlanExposureTests: XCTestCase {
         let caught = option("transit", [skate(1), timetabled(departs: leaves)], at: now)
         XCTAssertEqual(caught.minutes, skated + 6 + 10, accuracy: 0.01, "The run's own wait, not the router's guess")
         XCTAssertEqual(PlanView.arrival(caught, at: now), "Arrive \(time(leaves + 10 * 60))")
-        XCTAssertEqual(OptionCard.firstRide(caught, selected: false, updated: now), "L leaves Stop A at \(time(leaves)), scheduled")
+        let leave = TripTiming.leaveBy(leaves, minutesToPlatform: skated)
+        XCTAssertEqual(try XCTUnwrap(caught.leaveBy(from: now)).timeIntervalSince(leave), 0, accuracy: 0.01)
+        XCTAssertEqual(OptionCard.firstRide(caught, selected: false, updated: now), "Leave by \(time(leave)) for the L at Stop A, scheduled")
+        XCTAssertEqual(OptionCard.firstRide(caught, selected: false, updated: leave - 30), "L leaves Stop A at \(time(leaves)), scheduled")
+        XCTAssertEqual(OptionCard.firstRide(caught, selected: true, updated: now), "L from Stop A")
 
         let missed = option("transit", [skate(1), timetabled(departs: now + (skated - 1) * 60)], at: now)
         XCTAssertNil(PlanView.arrival(missed, at: now), "The planned run is gone: no exact arrival")
+        XCTAssertNil(missed.leaveBy(from: now))
         XCTAssertEqual(OptionCard.firstRide(missed, selected: false, updated: now), "L from Stop A")
         let unknown = option("transit", [skate(1), ride("L", "A", "B")], at: now)
         XCTAssertEqual(OptionCard.firstRide(unknown, selected: false, updated: now), "L from Stop A", "No run, no frequency")

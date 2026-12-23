@@ -11,7 +11,7 @@ final class RegionalTransitTests: XCTestCase {
         XCTAssertEqual(sf.timeZone.identifier, "America/Los_Angeles")
         XCTAssertNil(sf.streets)
         XCTAssertNil(sf.elevation)
-        XCTAssertNil(sf.live)
+        XCTAssertEqual(sf.live is BARTTransit, RelayTransit.configured != nil)
         XCTAssertNotEqual(sf.cache, RegionPack.bundled.cache)
         XCTAssertEqual(sf.updates?.lastPathComponent, "sf")
         let brooklyn = Spot(lat: 40.7173, lon: -73.9569)

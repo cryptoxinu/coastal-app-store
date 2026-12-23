@@ -18,6 +18,15 @@ struct TripOption: Identifiable, Equatable, Sendable {
     var paths: [TripPath] = []
     var notices: [String] = []
     var conditions = TripConditions()
+    var earlyDescent = false
+    var startingCharge: ChargeReading?
+
+    func fullBatteryNotice(at start: Date, charge: ChargeReading? = nil) -> String? {
+        guard skateMiles > 0, let reading = charge ?? startingCharge, reading.isCurrent(at: start),
+              reading.date <= start + 5, reading.percent >= FullBatteryWarning.threshold else { return nil }
+        return FullBatteryWarning.title + (earlyDescent ? ". This route goes downhill soon after the start." : "")
+    }
+
     /// Why this street route, or that Apple had only a walking path. Shown on the card.
     var routeNote: String?
     /// Apple's total, for the option without steps.
@@ -45,7 +54,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// estimate and no exact arrival is claimed (delta audit R1).
     private(set) var estimated = false
 
-    /// The other skate route worth seeing: Apple's quickest when Coastal picked a calmer one, or the calmer one when
+    /// The other skate route worth seeing: Apple's quickest when Coastal picked a different one, or the other route when
     /// Coastal picked the quickest.
     static let alternateSkate = "skate/alternate"
 
@@ -63,7 +72,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     var walkMiles: Double { draft.moves.reduce(0) { $0 + ($1.walking ? $1.miles : 0) } }
     var skateMinutes: Double { itinerary.moves.reduce(0) { $0 + ($1.walking ? 0 : $1.minutes) } }
     /// The first ride leaves at a time from a live feed: a live departure, or live boarding with a scheduled arrival.
-    var isLive: Bool { rides.first.map { $0.departs != nil && $0.source != .scheduled } ?? false }
+    var isLive: Bool { rides.first.map { $0.departs != nil && $0.source.confirmed } ?? false }
     /// Every ride's departure and arrival come from a live feed, so the arrival is live too.
     var liveArrival: Bool { !rides.isEmpty && rides.allSatisfy { $0.departs != nil && $0.source == .live } }
     /// False for Apple's transit card when MapKit gave no time. It is still offered, without minutes.
@@ -100,7 +109,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// The share of skated miles with street data, 0 to 1.
     var coverage: Double { skateMiles > 0 ? min(1, coveredMiles / skateMiles) : 0 }
     /// Under this coverage Coastal makes no claim about the whole route: no score, and no Smoothest.
-    static let minimumCoverage = 0.5
+    static let minimumCoverage = RoadSafety.minimumCoverage
 
     /// Road quality of the skated legs, from the miles that have street data. Nil when nothing is skated, when
     /// less than half of it has street data, or when there is none, as outside NYC.
@@ -109,17 +118,18 @@ struct TripOption: Identifiable, Equatable, Sendable {
         return RoadScore(quality, miles: coveredMiles, coverage: coverage)
     }
 
-    /// Road safety of the skated legs, under the same rule as `road`. Without enough street data it says nothing,
-    /// never that a route is calm.
-    var safety: SafetyScore? {
-        guard skateMiles > 0.05, let roads, trafficCoverage >= Self.minimumCoverage else { return nil }
-        return SafetyScore(roads, coverage: trafficCoverage)
+    var traffic: String? {
+        guard skateMiles > 0 else { return nil }
+        return roads?.description ?? "Traffic unknown."
     }
 
-    /// When to set off for the first live departure, by the same rule as trip guidance. Nil once that is
+    /// When to set off for the first catchable departure, by the same rule as trip guidance. Nil once that is
     /// under a minute away, when the card says when the train leaves instead.
     func leaveBy(from now: Date) -> Date? {
-        guard let departs = rides.first?.departs, let first = TripTiming.firstRide(self) else { return nil }
+        guard running, let first = TripTiming.firstRide(self), !first.ride.unserved else { return nil }
+        let ride = first.ride
+        guard ride.source.advisory == nil, ride.source == .scheduled || ride.source == .live || ride.source == .liveBoarding,
+              let departs = ride.source == .scheduled ? ride.timetableDeparts : ride.departs else { return nil }
         let leave = TripTiming.leaveBy(departs, minutesToPlatform: first.minutes)
         return leave.timeIntervalSince(now) >= 60 ? leave : nil
     }
@@ -131,6 +141,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
             guard skateMiles > 0, let charge = rider.charge, let energy = rider.energy else { return [] }
             return ModePlan.all(energy, miles: skateMiles, conditions: conditions, charge: charge.percent, reserve: rider.reserve, modes: rider.modes)
         }
+        result.startingCharge = skateMiles > 0 ? rider.charge : nil
         result.modes = plans(result.conditions)
         result.battery = result.modes.first { $0.mode == mode } ?? ModePlan.pick(result.modes, current: rider.mode)
         let speed = result.battery?.mode ?? mode ?? rider.mode ?? 2
@@ -219,7 +230,7 @@ extension TransitRide {
         // A live run keeps the scheduled times only when it is the same run. Bus Time's arrival without onward calls
         // is the scheduled one.
         scheduledDeparts = next.source == .scheduled ? next.departs : sameRun ? scheduledDeparts : nil
-        scheduledArrives = next.source == .live ? (sameRun ? scheduledArrives : nil) : next.arrives
+        scheduledArrives = next.source == .scheduled || next.source == .liveBoarding ? next.arrives : (sameRun ? scheduledArrives : nil)
         // A timetable run found for the re-timed trip is catchable by construction, so it is named.
         timetableDeparts = next.source == .scheduled ? next.departs : nil
         if !next.calls.isEmpty { calls = next.calls }
@@ -475,22 +486,17 @@ enum TripScore {
     /// most of the way" and "2 min quicker · busy roads". Never "faster route" or "busier route", whose
     /// comparison isn't named. Without street data on both routes there is nothing to say about their streets,
     /// so neither gets a note.
-    static func routes(calm: TripOption, busy: TripOption, _ context: TripContext, now: Date) -> (calm: String?, busy: String?) {
-        guard calm.safety != nil, busy.safety != nil else { return (nil, nil) }
-        let why = judge(busy, context).worse(than: judge(calm, context)).flatMap { cause -> Cause? in
-            switch cause {
-            case .busyRoads, .dark, .rough: cause
-            default: nil
-            }
+    static func routes(calm: TripOption, busy: TripOption, now: Date) -> (calm: String?, busy: String?) {
+        guard calm.trafficCoverage >= TripOption.minimumCoverage, busy.trafficCoverage >= TripOption.minimumCoverage
+        else { return (nil, nil) }
+        func description(_ way: TripOption) -> String {
+            guard let roads = way.roads else { return "" }
+            if roads.separated * way.trafficCoverage >= 0.5 { return "protected lanes most of the way" }
+            if roads.busy > 0 { return phrase(.busyRoads, way, now: now) }
+            if roads.separated > 0 { return "some protected lanes" }
+            return "mixed streets"
         }
-        let gain = if (calm.roads?.separated ?? 0) * calm.trafficCoverage >= 0.5 { "protected lanes most of the way" } else {
-            switch why {
-            case .busyRoads, .dark: "calmer streets"
-            case .rough: "smoother pavement"
-            default: "better streets"
-            }
-        }
-        let cost = why.map { phrase($0, busy, now: now) } ?? "busy roads"
+        let gain = description(calm), cost = description(busy)
         let extra = Int(calm.minutes.rounded()) - Int(busy.minutes.rounded())
         if extra == 0 { return ("Same time · " + gain, "Same time · " + cost) }
         let longer = "\(abs(extra)) min longer · ", quicker = "\(abs(extra)) min quicker · "
@@ -514,7 +520,13 @@ enum TripScore {
                 return "Skating all the way would be tight on battery. " + advice
             }
             return "The faster way is tight on battery. " + advice
-        case .busyRoads, .dark: return "Calmer streets for \(extra) more min."
+        case .busyRoads:
+            func busyMiles(_ way: TripOption) -> Double { way.skateMiles * (way.roads?.busy ?? 0) * way.trafficCoverage }
+            guard busyMiles(best) < busyMiles(fastest), best.skateMiles == 0 || best.trafficCoverage >= TripOption.minimumCoverage else {
+                return "Busy roads on the faster route. " + recommended
+            }
+            return "Less riding on busy roads for \(extra) more min."
+        case .dark: return "After dark. " + recommended
         case .rough: return "Smoother streets for \(extra) more min."
         case .changes: return "Fewer changes for \(extra) more min."
         case .service(let label): return "\(label). " + recommended
@@ -601,12 +613,13 @@ enum TransitOptions {
         search(map, from: start, to: end, at: date, skateMPH: skateMPH).options
     }
 
-    static func search(_ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double) -> Found {
+    static func search(_ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double, skating: Bool = true) -> Found {
         var found = Found(), seen: Set<String> = []
         @discardableResult
         func add(_ change: (inout TransitQuery) -> Void) -> Itinerary? {
             var query = TransitQuery(from: start, to: end, date: date, mph: skateMPH)
             change(&query)
+            if !skating { query.skating = false; query.mph = walkingMPH }
             if !query.banned.isEmpty { found.bans.append(query.banned) }
             guard !Task.isCancelled else { return nil }
             let trips = map.itineraries(query)
@@ -640,11 +653,13 @@ enum TransitOptions {
         return lines
     }
 
-    /// The extra search's trips, skating as the first search does.
-    static func banning(_ lines: Set<String>, _ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double) -> [TripOption] {
-        var query = TransitQuery(from: start, to: end, date: date, mph: skateMPH)
+    /// The extra search respects the same regional rule as the first one.
+    static func banning(_ lines: Set<String>, _ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double,
+                        skating: Bool = true) -> [TripOption] {
+        var query = TransitQuery(from: start, to: end, date: date, mph: skating ? skateMPH : walkingMPH)
+        query.skating = skating
         query.banned = lines
-        return map.itineraries(query).map { TripOption(id: "skate/" + $0.signature, kind: .transit, draft: $0) }
+        return map.itineraries(query).map { TripOption(id: (skating ? "skate/" : "walk/") + $0.signature, kind: .transit, draft: $0) }
     }
 
     /// The router's own pick among one search's trips (`TransitMap.find`): earliest at the door, with 3 minutes for each

@@ -28,6 +28,7 @@ struct RiderData {
         .key(WatchPacketStore.latestKey), .key(WatchPacketStore.readingsKey), .key("widgetBoard")
     ]
     private static let other: [Store] = [
+        .key(DashboardLayout.key),
         .support("Garage.open"), .support("Board-*.png"), .cache("Plan/recent.json"), .cache("Plan"),
         .support("Plan"), .support("Timetable")
     ] + RegionPack.all.map { .support($0.cache) }
@@ -86,7 +87,7 @@ extension CoastalState {
             center.removeAllDeliveredNotifications()
 
             TripStore.shared.flush()
-            try TransitComparisons.shared.removeAll()
+            try LegacyTransitHistory.remove(LegacyTransitHistory.file)
             RouteStore.shared.flush()
             RideAnalysisCache.removeAll()
             guard UIApplication.shared.isProtectedDataAvailable else { throw CocoaError(.fileWriteNoPermission) }

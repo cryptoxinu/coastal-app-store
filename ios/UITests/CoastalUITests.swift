@@ -580,10 +580,29 @@ extension CoastalUITests {
 
 extension CoastalUITests {
     @MainActor
-    func testFirstLinkOffersOneUnlockAndChangesNothing() {
+    func testUnlistedBoardShowsReadingsAndNoUnlock() {
         let app = XCUIApplication()
         app.launchArguments = ["-read-only-board"]
         app.launchArguments.append("-skip-first-run")
+        app.launch()
+        let tile = app.descendants(matching: .any)["beamsToggle"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 60))
+        XCTAssertEqual(tile.value as? String, "On")
+        tile.tap()
+        XCTAssertTrue(app.navigationBars["Beams"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Not tested on this board yet."].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Unlock"].exists)
+        XCTAssertFalse(app.sliders["Brightness"].exists)
+        app.buttons["Done"].tap()
+        app.buttons["rideMode"].tap()
+        XCTAssertTrue(app.staticTexts["Not tested on this board yet. Use the remote."].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Unlock"].exists)
+    }
+
+    @MainActor
+    func testFirstLinkOffersOneUnlockAndChangesNothing() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-read-only-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
         XCTAssertTrue(lights.waitForExistence(timeout: 60))
@@ -604,8 +623,7 @@ extension CoastalUITests {
     @MainActor
     func testFirstLinkKeepsModesLocked() {
         let app = XCUIApplication()
-        app.launchArguments = ["-read-only-board"]
-        app.launchArguments.append("-skip-first-run")
+        app.launchArguments = ["-read-only-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         let modes = app.buttons["rideMode"]
         XCTAssertTrue(modes.waitForExistence(timeout: 60))
@@ -618,8 +636,7 @@ extension CoastalUITests {
     @MainActor
     func testChangedBoardIsReviewedOnceAndStaysLocked() {
         let app = XCUIApplication()
-        app.launchArguments = ["-changed-board"]
-        app.launchArguments.append("-skip-first-run")
+        app.launchArguments = ["-changed-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Board changed"].firstMatch.waitForExistence(timeout: 60))
         app.buttons["Review"].tap()
@@ -675,7 +692,7 @@ extension CoastalUITests {
     @MainActor
     func testWatchEditorFromGarage() {
         let app = XCUIApplication()
-        app.launchArguments = ["-garage"]
+        app.launchArguments = ["-garage", "-health-fixture"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let watch = app.buttons["Apple Watch"].firstMatch
@@ -815,9 +832,12 @@ extension CoastalUITests {
         app.launchArguments = ["-plan", "-plan-sample", "-plan-battery", "80"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
-        let quality = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Road quality '")).firstMatch
+        let quality = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Pavement: '")).firstMatch
         XCTAssertTrue(quality.waitForExistence(timeout: 60))
         XCTAssertTrue(quality.label.contains("% "), quality.label)
+        XCTAssertTrue(app.staticTexts["planRidingNotice"].label.contains("You decide where to ride."))
+        let promise = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'safe'")).firstMatch
+        XCTAssertFalse(promise.exists, "Plan should report measured traffic only")
         XCTAssertTrue(["Great", "Good", "Fair", "Rough"].contains { quality.label.contains($0) }, quality.label)
         XCTAssertFalse(app.descendants(matching: .any)["weatherWarning"].exists, "The sample is dry")
         attach(app, "Plan card with road quality")
@@ -864,6 +884,20 @@ extension CoastalUITests {
         XCTAssertTrue(twoRides.exists, "The sample has a trip with a change")
         XCTAssertLessThanOrEqual(twoRides.frame.maxX, screen.maxX + 1, "A multi-leg card runs off the screen: \(twoRides.frame) in \(screen)")
         attach(app, "Multi-leg card at AX5")
+    }
+
+    @MainActor
+    func testOfflineOutsideAPackKeepsRetryAndMaps() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-plan", "-plan-sample", "-plan-berlin", "-plan-offline"]
+        app.launch()
+        let retry = app.buttons["retryStreetRoutes"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 60))
+        XCTAssertTrue(labelled(app, "Can’t reach Apple Maps").exists)
+        XCTAssertTrue(app.buttons["openMaps"].exists)
+        retry.tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["option-apple"].exists)
     }
 
     @MainActor
@@ -938,14 +972,14 @@ extension CoastalUITests {
         for _ in 0..<6 where !(other.exists && other.isHittable) { app.swipeUp() }
         XCTAssertTrue(other.isHittable, "Both skate routes are offered, whichever the battery favours")
         XCTAssertTrue(labelled(app, "Skate, fastest").exists)
-        XCTAssertTrue(labelled(app, "Skate, calmer").exists)
+        XCTAssertTrue(labelled(app, "Skate, protected lanes").exists)
         XCTAssertTrue(other.label.contains("recommended") || other.label.hasPrefix("Recommended"), other.label)
         for card in app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-'")).allElementsBoundByIndex {
             XCTAssertFalse(card.label.contains("Faster route") || card.label.contains("Busier route"), card.label)
             XCTAssertFalse(card.label.contains("quicker") && card.label.contains("slower"), card.label)
         }
-        XCTAssertTrue(other.label.contains("Road safety "), other.label)
-        XCTAssertTrue(labelled(app, "protected lanes most of the way").exists, "The calmer route says what it gains")
+        XCTAssertTrue(other.label.contains("Traffic"), other.label)
+        XCTAssertTrue(labelled(app, "Traffic: mostly protected lanes").exists, "The route names the measured protection")
         // A route ruled out by the battery opens Maps instead, so it can't start a ride, and says why.
         for id in ["skate", "skate/alternate"] {
             let quick = app.buttons["quick-" + id]
@@ -1275,9 +1309,11 @@ extension CoastalUITests {
         app.launch()
         XCTAssertTrue(app.buttons["Connected"].waitForExistence(timeout: 60))
         app.open(try XCTUnwrap(URL(string: "coastal://beams")))
-        XCTAssertTrue(app.switches["Beams"].firstMatch.waitForExistence(timeout: 20))
-        // A link changes the screen, never the board.
-        XCTAssertFalse(app.switches["Beams"].firstMatch.isEnabled)
+        let reading = app.descendants(matching: .any)["beamsReading"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 20))
+        XCTAssertEqual(reading.value as? String, "On")
+        XCTAssertFalse(app.switches["Beams"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Unlock"].exists)
         app.open(try XCTUnwrap(URL(string: "coastal://rides")))
         XCTAssertTrue(app.navigationBars["Rides"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.tabBars.buttons["Rides"].isSelected)

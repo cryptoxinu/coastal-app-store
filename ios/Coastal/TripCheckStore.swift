@@ -36,6 +36,13 @@ enum TripCheckStore {
         return checks.filter { $0.board == board }
     }
 
+    static func move(from old: String, to new: String, in defaults: UserDefaults) {
+        var checks = all(in: defaults)
+        guard checks.contains(where: { $0.board == old }) else { return }
+        for i in checks.indices where checks[i].board == old { checks[i].board = new }
+        if let data = try? JSONEncoder().encode(checks) { defaults.set(data, forKey: key) }
+    }
+
     /// Forget board: that board's checks go. Gives back every other board's, unchanged.
     @discardableResult
     static func forget(_ board: String, in defaults: UserDefaults) -> [TripCheck] {

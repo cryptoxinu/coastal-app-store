@@ -2,6 +2,9 @@ import SwiftUI
 
 struct Dashboard: View {
     @Bindable var session: BoardSession
+    let plan: PlanModel
+    @Binding var layoutData: Data
+    private var layout: DashboardLayout { .read(layoutData) }
     @Environment(RiderAccess.self) private var access
     /// A widget link waiting to be opened. Used once, so a later link can't reopen it.
     @Binding var link: CoastalRoute?
@@ -40,13 +43,24 @@ struct Dashboard: View {
                         RecordingPanel(session: session, ride: ride) { sheet = .speed }
                     } else if parked {
                         parkedPanel
+                        if let note = board.fewerModes {
+                            Text(note).foregroundStyle(Color.caution).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if session.firstConnection, session.discoveryComplete, !session.boardChanged {
+                            BoardFindingsCard(board: board, discovered: session.discovered)
+                        } else if board.needsRecallCheck {
+                            BatteryRecall().panel()
+                        }
                     } else {
-                        ConnectPanel(session: session, perform: perform, showGuide: { sheet = .guide })
+                        ConnectPanel(session: session, showSetup: layout.shows(.setup), perform: perform, showGuide: { sheet = .guide })
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
             }
             VStack(spacing: 0) {
+                #if DEBUG && COASTAL_BOARD_TEST
+                Text("Test build").font(.headline).foregroundStyle(Color.caution)
+                #endif
                 // Above Start ride, so it is never scrolled out of sight. Sheets show their own.
                 if let notice = session.notice, !sheetShowsNotice {
                     Text(notice).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
@@ -69,7 +83,15 @@ struct Dashboard: View {
                         .background(Color.caution)
                         .accessibilityIdentifier("weatherNote")
                 }
-                rideButton
+                if session.active == nil, session.state == .live, !session.boardChanged {
+                    TimelineView(.periodic(from: .now, by: 1)) { clock in
+                        if p.profile.showFullBatteryWarning(board, at: max(clock.date, Date.now)) {
+                            FullBatteryNotice { session.prefs.profile.fullChargeDismissed = true }
+                                .id(session.linkID)
+                        }
+                    }
+                }
+                rideButton.tint(session.active == nil ? layout.accent.color : Color.ember)
             }
         }
         .background(Color.road.ignoresSafeArea())
@@ -78,6 +100,7 @@ struct Dashboard: View {
         .navigationDestination(isPresented: $review) { BoardReview(session: session) }
         .sheet(item: $sheet) { item in
             switch item {
+            case .edit: DashboardEditor(session: session, data: $layoutData)
             case .speed: LiveSpeed(session: session)
             case .guide: PairingGuide(guide: session.pairingSteps) {
                 sheet = nil
@@ -99,7 +122,10 @@ struct Dashboard: View {
         .onChange(of: session.status) { _, status in
             if let title = status.title { AccessibilityNotification.Announcement(title).post() }
         }
-        .onChange(of: session.active?.id) { startLanded() }
+        .onChange(of: session.active?.id) {
+            if session.active != nil, sheet == .edit { sheet = nil }
+            startLanded()
+        }
         .onChange(of: session.awaitingMileage) { startLanded() }
         .onChange(of: session.startNote) { showStartNote() }
         .task(id: weatherNote) {
@@ -158,6 +184,11 @@ struct Dashboard: View {
                 Text(session.boardName).font(.system(.title, design: .rounded, weight: .bold))
                     .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }.accessibilityIdentifier("boardTitle")
+            if session.active == nil {
+                Button("Edit") { sheet = .edit }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.tint)
+                    .frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("editBoard")
+            }
             if session.connected && session.active == nil {
                 Menu {
                     Button(session.demo ? "Leave demo" : "Disconnect") { session.disconnect() }
@@ -207,34 +238,34 @@ struct Dashboard: View {
         if session.status.action != nil, session.connected {
             StatusCard(status: session.status, perform: perform)
         }
-        BoardHero(session: session)
+        let rows = layout.rows(beams: !session.connected || session.discovered.contains(.lights))
+        let setupUnderBoard = rows.first == [.setup]
+        BoardHero(showSetup: setupUnderBoard, session: session)
         NavigationLink { BatteryView(session: session) } label: {
             ChargePanel(session: session)
         }
         .accessibilityIdentifier("openRange")
-        TimelineView(.periodic(from: .now, by: 1)) { clock in
-            let now = max(clock.date, Date.now)
-            let tiles = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12))
-                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-            tiles {
-                modeTile(at: now)
-                if !session.connected || session.discovered.contains(.lights) { lightsTile(at: now) }
-            }.fixedSize(horizontal: false, vertical: true)
-        }
-        NavigationLink { MileageView(session: session) } label: {
-            let mileage = session.currentMileage ?? (session.connected ? nil : session.lastMileage)
-            let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
-            line {
-                Text("Trip  \(p.number(mileage?.shownTrip(on: p.setup)?.miles)) \(p.unit)")
-                Text("Odometer  \(p.number(mileage?.total)) \(p.unit)")
-                Image(systemName: "chevron.right").accessibilityHidden(true)
+        ForEach(Array(rows.dropFirst(setupUnderBoard ? 1 : 0)), id: \.self) { row in
+            if row.contains(.mode) || row.contains(.lights) {
+                TimelineView(.periodic(from: .now, by: 1)) { clock in
+                    let tiles = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12))
+                        : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+                    tiles {
+                        ForEach(row, id: \.self) { card in
+                            if card == .mode { modeTile() }
+                            else { lightsTile(at: max(clock.date, Date.now)) }
+                        }
+                    }.fixedSize(horizontal: false, vertical: true)
+                }
+            } else if row.contains(.trip) || row.contains(.odometer) {
+                DashboardMileage(session: session, cards: row)
+            } else if let card = row.first {
+                DashboardDetail(session: session, model: plan, card: card)
             }
-            .font(.system(.footnote, design: .rounded, weight: .medium)).monospacedDigit()
-            .foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
-        }.accessibilityIdentifier("openMileage")
+        }
     }
 
-    private func modeTile(at now: Date) -> some View {
+    private func modeTile() -> some View {
         let name = board.modeName ?? "—"
         let place = board.selection.flatMap { board.modeValues.firstIndex(of: $0) }.map { "\($0 + 1) of \(board.modeValues.count)" }
         return Button { sheet = .modes } label: {
@@ -268,12 +299,16 @@ struct Dashboard: View {
             .onTapGesture { if ready { tapLights(lock) } }
             .onLongPressGesture(minimumDuration: 0.5) { openBeamsSettings() }
             .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits([.isButton, .isToggle])
+            .accessibilityAddTraits(lock == .untested(.lights) ? .isButton : [.isButton, .isToggle])
             .accessibilityLabel("Beams")
             .accessibilityValue(busy ? "Updating" : value)
             .accessibilityHint(lock.flatMap(tileNote) ?? "")
             .accessibilityAction { if ready { tapLights(lock) } }
-            .accessibilityAction(named: on ? "Turn Beams off" : "Turn Beams on") { if ready { tapLights(lock) } }
+            .accessibilityActions {
+                if lock == nil && ready {
+                    Button(on ? "Turn Beams off" : "Turn Beams on") { tapLights(lock) }
+                }
+            }
             .accessibilityAction(named: "Beams settings") { sheet = .beams }
             .accessibilityIdentifier("beamsToggle")
             Button { sheet = .beams } label: {
@@ -298,6 +333,7 @@ struct Dashboard: View {
         switch lock {
         case nil: lightChange = session.lightTap(.lights, to: board.byte(.lights) == 1 ? 0 : 1)
         case .unlock: unlock = session.linkID
+        case .untested: sheet = .beams
         case .checking: session.notice = "Checking the board. Try again in a moment."
         case .some(let lock): session.notice = lock.text
         }
@@ -316,7 +352,7 @@ private struct NoticeTimer: Equatable {
 }
 
 enum DashboardSheet: String, Identifiable {
-    case speed, guide, beams, modes
+    case speed, guide, beams, modes, edit
     var id: String { rawValue }
 }
 
@@ -335,6 +371,7 @@ private struct ControlSheet<Content: View>: View {
 }
 
 private struct BoardHero: View {
+    let showSetup: Bool
     let session: BoardSession
     @Environment(\.dynamicTypeSize) private var typeSize
     private var p: Preferences { session.prefs }
@@ -346,13 +383,15 @@ private struct BoardHero: View {
                              look: p.profile.look, color: p.activeSetup?.color ?? .charcoal)
                     .frame(height: typeSize.isAccessibilitySize ? 144 : 200)
                     .background(Ellipse().fill(Color.ink.opacity(0.09)).blur(radius: 36))
-                HStack(spacing: 8) {
-                    Text(p.setupTitle).font(.subheadline.weight(.medium))
-                    Image(systemName: "chevron.right").font(.caption.bold())
-                }.foregroundStyle(Color.quiet).frame(minHeight: 44)
+                if showSetup {
+                    HStack(spacing: 8) {
+                        Text(p.setupTitle).font(.subheadline.weight(.medium))
+                        Image(systemName: "chevron.right").font(.caption.bold())
+                    }.foregroundStyle(Color.quiet).frame(minHeight: 44)
+                }
             }.frame(maxWidth: .infinity).contentShape(Rectangle())
         }
-        .accessibilityLabel(p.setupTitle)
+        .accessibilityLabel(showSetup ? p.setupTitle : session.boardName)
         .accessibilityValue(p.profile.underneath ? "Underside" : "Top")
         .accessibilityHint("Opens your board and wheel settings.")
         .accessibilityIdentifier("boardArtwork")
@@ -513,7 +552,7 @@ struct StatusCard: View {
             Spacer(minLength: 8)
             if let action = status.action {
                 Button(status.actionTitle ?? action.title) { perform(action) }
-                    .font(.headline).foregroundStyle(Color.ember).frame(minWidth: 44, minHeight: 44)
+                    .font(.headline).foregroundStyle(.tint).frame(minWidth: 44, minHeight: 44)
             }
         }.panel()
     }
@@ -521,6 +560,7 @@ struct StatusCard: View {
 
 private struct ConnectPanel: View {
     let session: BoardSession
+    let showSetup: Bool
     let perform: (BoardStatus.Action) -> Void
     let showGuide: () -> Void
     private var status: BoardStatus { session.status }
@@ -534,7 +574,7 @@ private struct ConnectPanel: View {
 
     var body: some View {
         VStack(spacing: 22) {
-            BoardHero(session: session)
+            BoardHero(showSetup: showSetup, session: session)
             VStack(spacing: 8) {
                 if let title = status.title {
                     Text(title).font(.system(.title, design: .rounded, weight: .bold))
@@ -585,8 +625,8 @@ private struct ConnectPanel: View {
                     }
                     Spacer()
                     Button { session.pair(item.id) } label: {
-                        Text("Connect").font(.headline).foregroundStyle(Color.onEmber).padding(.horizontal, 18).frame(minHeight: 44)
-                            .background(Color.ember, in: Capsule())
+                        Text("Connect").font(.headline).foregroundStyle(BoardAccent.foreground).padding(.horizontal, 18).frame(minHeight: 44)
+                            .background(.tint, in: Capsule())
                     }
                     .accessibilityLabel("Connect to \(name)")
                     .accessibilityHint(hints)

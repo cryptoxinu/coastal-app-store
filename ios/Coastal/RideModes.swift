@@ -19,6 +19,9 @@ struct RideModes: View {
             let lock = session.controlLock(for: .mode, at: max(clock.date, Date.now))
             ScrollView {
                 VStack(spacing: 10) {
+                    #if DEBUG && COASTAL_BOARD_TEST
+                    Text("Test build").foregroundStyle(Color.caution)
+                    #endif
                     if board.modeValues.isEmpty {
                         if session.connected || session.unlocking { ProgressView("Waiting for the board…").padding(40) }
                         else {
@@ -59,6 +62,8 @@ struct RideModes: View {
             HStack(spacing: 8) { ProgressView(); Text("Connecting…") }.frame(minHeight: 44)
         } else if lock == .unlock {
             Button { unlock = session.linkID } label: { Text("Unlock").primaryAction() }.buttonStyle(.plain)
+        } else if lock == .untested(.mode) {
+            Label(ControlLock.untested(.mode).text, systemImage: "lock").foregroundStyle(Color.quiet).frame(minHeight: 44)
         } else if let notice = session.notice {
             Text(notice).foregroundStyle(Color.quiet)
         } else if let lock, lock != .offline {

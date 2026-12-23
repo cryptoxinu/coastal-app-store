@@ -82,12 +82,13 @@ export function timedAlerts(feed, now) {
 
 function allowed(path) {
   const subway = /^\/v1\/subway\/([\w-]+)$/.exec(path)
-  return path === '/v1/alerts' || /^\/v1\/bus\/\d{4,7}$/.test(path) || (subway && FEEDS.has(subway[1]))
+  return path === '/v1/bart' || path === '/v1/alerts' || /^\/v1\/bus\/\d{4,7}$/.test(path) || (subway && FEEDS.has(subway[1]))
 }
 
 async function upstream(path, env) {
   const [, , kind, name] = path.split('/')
   let url = MTA + 'camsys%2Fsubway-alerts.json'
+  if (kind === 'bart') url = 'https://api.bart.gov/gtfsrt/tripupdate.aspx'
   if (kind === 'subway') url = MTA + 'nyct%2F' + name
   if (kind === 'bus') {
     const query = new URLSearchParams({ key: env.BUS_KEY, version: '2', OperatorRef: 'MTA', MonitoringRef: name,
@@ -96,7 +97,7 @@ async function upstream(path, env) {
   }
   const response = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: 'error', cache: 'no-store' })
   if (!response.ok) return null
-  if (kind === 'subway') {
+  if (kind === 'subway' || kind === 'bart') {
     const body = await response.arrayBuffer()
     return body.byteLength > 0 && body.byteLength < MAX_FEED_BYTES ? { body, type: 'application/x-protobuf' } : null
   }
@@ -119,6 +120,7 @@ export class TransitFeeds {
   async fetch(request) {
     const path = new URL(request.url).pathname
     if (!allowed(path)) return fail(404)
+    if (path === '/v1/bart' && this.env.BART_ENABLED !== 'true') return fail(503)
     if (path.startsWith('/v1/bus/') && !this.env.BUS_KEY) return fail(503)
     if (!this.pending.has(path)) {
       this.pending.set(path, this.refresh(path).finally(() => this.pending.delete(path)))
@@ -173,6 +175,7 @@ export async function serve(request, env, cache) {
     return env.ASSETS.fetch(new Request(origin + pathname.slice(3)))
   }
   if (!allowed(pathname)) return fail(404)
+  if (pathname === '/v1/bart' && env.BART_ENABLED !== 'true') return fail(503)
   if (!env.FEEDS || (pathname.startsWith('/v1/bus/') && !env.BUS_KEY)) return fail(503)
   const key = new Request(origin + pathname)
   const cached = await cache?.match(key).catch(() => undefined)
@@ -185,7 +188,7 @@ export async function serve(request, env, cache) {
       return riderResponse(response)
     }
   } catch {
-    // Fail closed if the coordinator is unavailable. Only it may contact the MTA.
+    // Fail closed if the coordinator is unavailable. Only it may contact the agencies.
     return riderResponse(cached)
   }
   return riderResponse(cached)

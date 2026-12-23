@@ -95,6 +95,10 @@ final class BoardSession: NSObject {
     }
     /// A field that still hasn't arrived after Coastal tried again on its own.
     private(set) var missingReading: Field?
+    private(set) var firstConnection = false
+    var discoveryComplete: Bool {
+        state == .live && discoveryPending.isEmpty && !identityDiscoveryFailed && !refreshingServices
+    }
     /// The rider tapped Unlock. True until the next link is verified or fails.
     private(set) var unlocking = false
     /// Two lost pairings in a row usually mean iOS still holds the old one.
@@ -110,6 +114,7 @@ final class BoardSession: NSObject {
     private var relinkUsed = false
     private var asked = false
     private var autoConnectOff = false
+    private(set) var pairingRemoved = false
     private var retryAt: Date?
     private var ladder = RetryLadder()
     private var evidence = PairingEvidence()
@@ -155,6 +160,7 @@ final class BoardSession: NSObject {
     var pending: Field? { command?.field }
     /// Counts settings the board confirmed, for a success haptic.
     private(set) var confirmations = 0
+    // Earlier builds counted any Beams change. Only a confirmed power tap qualifies now.
     private var confirmedLights: Set<String> = []
     private(set) var active: Ride? {
         didSet { syncClock() }
@@ -262,12 +268,18 @@ final class BoardSession: NSObject {
     static let grace: TimeInterval = 30
     static let unlockWait: TimeInterval = 25
     private static let rideGapLimit: TimeInterval = 600
+    private let restoresRides: Bool
+    private var recovery: RideRecovery? { didSet { syncClock() } }
+    @ObservationIgnored private var restoredPeripherals: [CBPeripheral]?
+    private var recoveryLink = false
     private static let interruptionLimit: TimeInterval = 60
     private static let healthyAfter: TimeInterval = 30
     private static let settingsFields: [Field] = [.model, .modeCount, .firmware, .battery, .motorID, .motorFirmware]
 
     init(defaults: UserDefaults = .standard, gps: RideGPS = RideGPS(), routes: RouteRecorder = RouteRecorder(),
-         ridesURL: URL? = nil, protectedDataAvailable: @escaping () -> Bool = { UIApplication.shared.isProtectedDataAvailable }) {
+         restoresRides: Bool = false, ridesURL: URL? = nil,
+         protectedDataAvailable: @escaping () -> Bool = { UIApplication.shared.isProtectedDataAvailable }) {
+        self.restoresRides = restoresRides
         garage = GarageStore(defaults: defaults, ridesURL: ridesURL, protectedDataAvailable: protectedDataAvailable)
         self.defaults = defaults
         self.gps = gps
@@ -301,11 +313,13 @@ final class BoardSession: NSObject {
         }
         prefs = loaded
         savedID = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
-        if let saved = savedID?.uuidString {
-            autoConnectOff = defaults.string(forKey: "autoConnectOff") == saved
-            if defaults.string(forKey: "pairingLost") == saved { hold = .pairing }
+        for flag in BoardFlag.allCases {
+            if let old = defaults.string(forKey: flag.rawValue), let id = UUID(uuidString: old) {
+                setFlag(flag, for: id, true)
+            }
         }
-        confirmedLights = Set(defaults.stringArray(forKey: "confirmedLights") ?? []).intersection(prefs.controllerRecords.keys)
+        if let savedID { loadConnectionSettings(for: savedID) }
+        confirmedLights = Set(defaults.stringArray(forKey: "confirmedBeamsPower") ?? []).intersection(prefs.controllerRecords.keys)
         lastReading = defaults.data(forKey: "lastReading")
             .flatMap { try? JSONDecoder().decode(LastReading.self, from: $0) }
             .flatMap { $0.board == savedID && (0...100).contains($0.battery) ? $0 : nil }
@@ -319,16 +333,23 @@ final class BoardSession: NSObject {
         if let data = defaults.data(forKey: "inProgress") {
             do {
                 let decoder = JSONDecoder()
-                var ride = try decoder.decode(Ride.self, from: data)
+                let ride = try decoder.decode(Ride.self, from: data)
                 guard ride.validSnapshot else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
-                ride.interrupted = true
-                if !prefs.rides.contains(where: { $0.id == ride.id }) {
-                    prefs.rides.insert(ride, at: 0)
-                }
-                archivePending = true
-                save()
+                if restoresRides, !garage.blocked, !garage.recoveryNeeded, manager == nil, hold != .pairing,
+                   CBCentralManager.authorization == .allowedAlways,
+                   let savedID, let baseline, !prefs.rides.contains(where: { $0.id == ride.id }),
+                   let candidate = RideRecovery(ride: ride, boardID: savedID, record: baseline,
+                                                now: clock(), gapLimit: Self.rideGapLimit) {
+                    // Only the app's cold launch waits for Core Bluetooth. An ordinary launch
+                    // has no restored peripheral and archives at the first state callback.
+                    background = UIApplication.shared.applicationState != .active
+                    recovery = candidate
+                    phase = .waiting(retryAt: nil)
+                    if background { beginBackgroundTask() }
+                    prepare()
+                } else { archiveInterrupted(ride) }
             } catch {
                 logger.error("Ride recovery failed: \(error.localizedDescription)")
                 message = SessionAlert(title: "Couldn’t restore the last ride", text: "Its saved copy couldn’t be read.")
@@ -336,7 +357,46 @@ final class BoardSession: NSObject {
         }
     }
 
+    private func archiveInterrupted(_ checkpoint: Ride) {
+        var ride = checkpoint
+        ride.interrupted = true
+        if !prefs.rides.contains(where: { $0.id == ride.id }) { prefs.rides.insert(ride, at: 0) }
+        archivePending = true
+        save()
+    }
+
+    private func abandonRecovery() {
+        guard let recovery else { return }
+        self.recovery = nil
+        chosen = nil
+        endBackgroundTask()
+        archiveInterrupted(recovery.ride)
+    }
+
     // MARK: Who needs the link
+
+    /// Each key used to hold just one identifier. Migrate even when that board isn't selected.
+    private enum BoardFlag: String, CaseIterable {
+        case autoConnectOff, pairingLost, pairingRemoved
+    }
+
+    private func hasFlag(_ flag: BoardFlag, for id: UUID) -> Bool {
+        defaults.stringArray(forKey: flag.rawValue)?.contains(id.uuidString) == true
+    }
+
+    private func setFlag(_ flag: BoardFlag, for id: UUID, _ enabled: Bool) {
+        var ids = Set(defaults.stringArray(forKey: flag.rawValue) ?? [])
+        if enabled { ids.insert(id.uuidString) } else { ids.remove(id.uuidString) }
+        if ids.isEmpty { defaults.removeObject(forKey: flag.rawValue) }
+        else { defaults.set(ids.sorted(), forKey: flag.rawValue) }
+    }
+
+    private func loadConnectionSettings(for id: UUID) {
+        autoConnectOff = hasFlag(.autoConnectOff, for: id)
+        pairingRemoved = hasFlag(.pairingRemoved, for: id)
+        hold = hasFlag(.pairingLost, for: id) ? .pairing : (autoConnectOff ? .disconnected : .none)
+        forgetDeviceFirst = pairingRemoved && pairingTarget == id && pairingFailures > 1
+    }
 
     /// On by default once a board is saved. Closing a link never changes it.
     var autoConnect: Bool {
@@ -344,12 +404,11 @@ final class BoardSession: NSObject {
         set {
             guard !demo, let savedID else { return }
             autoConnectOff = !newValue
+            setFlag(.autoConnectOff, for: savedID, autoConnectOff)
             if newValue {
-                defaults.removeObject(forKey: "autoConnectOff")
                 if hold == .disconnected { hold = .none }
                 ensureConnection()
             } else {
-                defaults.set(savedID.uuidString, forKey: "autoConnectOff")
                 // A pending connect stays with iOS until cancelled. Live links and explicit requests stay.
                 if state != .live, !asked, !rideNeedsLink, chosen == nil {
                     closeLink()
@@ -359,7 +418,7 @@ final class BoardSession: NSObject {
         }
     }
 
-    private var rideNeedsLink: Bool { active != nil || rideRequest != nil }
+    private var rideNeedsLink: Bool { active != nil || rideRequest != nil || recovery != nil }
     private var mayHoldLink: Bool { !background || rideNeedsLink }
     /// Reads wait while iOS covers the app, for example with its pairing sheet.
     private var mayRead: Bool { rideNeedsLink || (!inactive && !background) }
@@ -395,6 +454,7 @@ final class BoardSession: NSObject {
 
     /// Safe to call from anywhere. It only ever issues a connection request.
     func ensureConnection() {
+        if recovery != nil && (chosen == nil || closing != nil) { return }
         switch phase {
         case .idle, .waiting: break
         default: return
@@ -456,10 +516,12 @@ final class BoardSession: NSObject {
             phase = .idle
             chosen = nil
             failure = .unsupported
+            abandonRecovery()
             unsupportedBoards = [excluded.message].compactMap { $0 }
             return
         }
-        linkRecord = prefs.controllerRecords[device.identifier.uuidString]
+        recoveryLink = recovery != nil
+        linkRecord = recoveryLink ? nil : prefs.controllerRecords[device.identifier.uuidString]
         linkBoard = device.identifier
         peripheral = device
         device.delegate = self
@@ -507,14 +569,20 @@ final class BoardSession: NSObject {
         ensureConnection()
     }
 
-    /// Coastal can reach a trusted board to record a ride, even from the background.
+    /// A reported model and saved peripheral are enough to request readings. This never
+    /// grants a controller record, a subscription or permission to change a setting.
+    private var hasRideProfile: Bool {
+        guard let savedID else { return false }
+        return hasBaseline(for: savedID) || (prefs.profile.peripheral == savedID && prefs.profile.reported != nil)
+    }
+
+    /// Coastal can reach the selected board to record a ride, even from the background.
     var canConnectForRide: Bool {
-        guard !demo, active == nil, rideRequest == nil, !archivePending, let savedID,
-              prefs.controllerRecords[savedID.uuidString] != nil else { return false }
+        guard !demo, active == nil, rideRequest == nil, !archivePending, recovery == nil, hasRideProfile else { return false }
         return (hold == .none || hold == .disconnected) && scanIssue == nil
     }
 
-    /// Start a ride as soon as the saved board is verified. Returns false if Coastal can't try.
+    /// Request fresh ride readings from the saved board. Returns false if Coastal can’t try.
     @discardableResult
     func startRideWhenConnected() -> Bool {
         guard canConnectForRide, pending == nil, boundary == nil else { return false }
@@ -575,7 +643,7 @@ final class BoardSession: NSObject {
 
     /// One short line for the Watch.
     private var rideConnectionProblem: String {
-        guard let savedID else { return "Pair your board on iPhone" }
+        guard savedID != nil else { return "Pair your board on iPhone" }
         switch hold {
         case .pairing: return "Pair again on iPhone"
         case .changed: return "Review board on iPhone"
@@ -583,12 +651,14 @@ final class BoardSession: NSObject {
         }
         if scanIssue == .off { return "Turn on iPhone Bluetooth" }
         if scanIssue == .permission { return "Allow Bluetooth on iPhone" }
-        if !hasBaseline(for: savedID) { return "Connect once on iPhone" }
+        if !hasRideProfile { return "Connect once on iPhone" }
         return "Open Coastal on iPhone"
     }
 
     private func startRequestedRide(at now: Date) {
-        guard rideRequest != nil, active == nil, boundary == nil, state == .live, trust != .inspection,
+        guard rideRequest != nil, active == nil, boundary == nil, state == .live,
+              let savedID, linkBoard == savedID, let model = board.model, mileageAllowed, !boardChanged,
+              baseline != nil || prefs.profile.reported == model,
               board.fresh(.battery, at: now, seconds: 35), board.fresh(.charging, at: now, seconds: 25) else { return }
         if board.isCharging == true {
             cancelRideRequest("Unplug the charger. No ride started.", watch: "No ride. Board is charging")
@@ -777,6 +847,7 @@ final class BoardSession: NSObject {
         guard backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Board link") { [weak self] in
             MainActor.assumeIsolated {
+                if self?.recovery != nil { self?.closeLink() }
                 self?.releaseLink()
                 self?.retryNow()
                 self?.endBackgroundTask()
@@ -822,18 +893,38 @@ final class BoardSession: NSObject {
 
     /// Recomputed from the current readings on every use, so a gap or a change locks at once.
     var trust: LinkTrust {
-        guard state == .live, identityReady, board.hasLiveCharge(at: clock()), hold != .changed,
+        guard !recoveryLink, state == .live, identityReady, board.hasLiveCharge(at: clock()), hold != .changed,
               let id = linkBoard, id == savedID, let baseline, baseline == ControllerRecord(board) else { return .inspection }
         return linkRecord == baseline ? .verified : .recorded
     }
     var recordMatches: Bool { demo || trust != .inspection }
+
+    #if targetEnvironment(simulator)
+    /// Only the simulator can supply fixtures. A device always uses the reviewed list.
+    var simulatedControlTests: [BoardControlTest]?
+    #endif
+
+    private func tested(_ field: Field) -> Bool {
+        guard Field.settable.contains(field), discovered.contains(field),
+              board.model != nil, board.knownBeamsFirmware else { return false }
+        #if DEBUG && COASTAL_BOARD_TEST
+        return true
+        #else
+        #if targetEnvironment(simulator)
+        let tests = simulatedControlTests ?? BoardControlTest.reviewed
+        #else
+        let tests = BoardControlTest.reviewed
+        #endif
+        return tests.contains { $0.covers(board, field: field) }
+        #endif
+    }
 
     var writable: Set<Field> {
         guard demo || trust.settingsAllowed else { return [] }
         if demo { return discovered.filter(\.beams) }
         // A Beams setting may offer only a write without response. Its read-back is then the proof.
         return Set(access.filter { field, flags in
-            flags.readable && (field.beams || field == .mode) && (flags.acknowledgedWrite || field.beams && flags.unacknowledgedWrite)
+            tested(field) && flags.readable && (field.beams || field == .mode) && (flags.acknowledgedWrite || field.beams && flags.unacknowledgedWrite)
         }.keys)
     }
 
@@ -844,7 +935,8 @@ final class BoardSession: NSObject {
     }
 
     var canSaveBaseline: Bool {
-        guard baseline == nil, active == nil, pending == nil, !awaitingMileage else { return false }
+        guard baseline == nil, active == nil, pending == nil, !awaitingMileage,
+              (board.byte(.modeCount) ?? 0) >= 3 else { return false }
         return demo || (state == .live && !limited && identityReady && linkBoard == savedID && !inactive && !background)
     }
 
@@ -863,7 +955,8 @@ final class BoardSession: NSObject {
     }
 
     var canUseNewDetails: Bool {
-        boardChanged && state == .live && identityReady && !limited && active == nil && pending == nil && !awaitingMileage
+        boardChanged && state == .live && identityReady && !limited && (board.byte(.modeCount) ?? 0) >= 3 &&
+            active == nil && pending == nil && !awaitingMileage
     }
 
     /// The rider reviewed the differences. This link stays read-only, like any link that saves a record.
@@ -895,11 +988,12 @@ final class BoardSession: NSObject {
 
     private func forgetLightConfirmation(_ key: String) {
         guard confirmedLights.remove(key) != nil else { return }
-        defaults.set(Array(confirmedLights), forKey: "confirmedLights")
+        defaults.set(Array(confirmedLights), forKey: "confirmedBeamsPower")
     }
 
     var canUnlock: Bool {
-        trust == .recorded && active == nil && pending == nil && !awaitingMileage && !inactive && !background
+        trust == .recorded && active == nil && pending == nil && !awaitingMileage && !inactive && !background &&
+            Field.settable.contains { tested($0) }
     }
 
     /// Once per board: end the link that saved the record and come back on one that can be checked against it.
@@ -1313,6 +1407,7 @@ final class BoardSession: NSObject {
         closeLink()
         chosen = nil
         if hold != .pairing { hold = .none }
+        if let savedID { pairingRemoved = hasFlag(.pairingRemoved, for: savedID) }
         failure = nil
         scanWanted = true
         phase = .scanning(deadline: clock() + 45)
@@ -1321,7 +1416,10 @@ final class BoardSession: NSObject {
 
     private func prepare() {
         if let manager { centralManagerDidUpdateState(manager) }
-        else { manager = CBCentralManager(delegate: self, queue: .main) }
+        else {
+            let options = [CBCentralManagerOptionRestoreIdentifierKey: "Coastal.Ride"]
+            manager = CBCentralManager(delegate: self, queue: .main, options: options)
+        }
     }
 
     private func startScan(_ central: CBCentralManager) {
@@ -1410,6 +1508,7 @@ final class BoardSession: NSObject {
     /// `saved` uses a record from an earlier link, if there is one, exactly like a real connection.
     func simulateConnection(board: Snapshot, id: UUID) {
         precondition(state == .offline && manager == nil)
+        firstConnection = isNewBoard(id)
         savedID = id
         linkBoard = id
         linkRecord = prefs.controllerRecords[id.uuidString]
@@ -1458,8 +1557,13 @@ final class BoardSession: NSObject {
         device.discoverServices(BoardServices.supported.map { CBUUID(string: $0) })
     }
 
+    private func isNewBoard(_ id: UUID) -> Bool {
+        !hasBaseline(for: id) && !prefs.profiles.contains { $0.peripheral == id && $0.reported != nil }
+    }
+
     private func goLive(at now: Date, incomplete: Bool = false) {
         guard let id = linkBoard else { return }
+        firstConnection = isNewBoard(id)
         waitingSince = nil
         longWait = false
         phase = .live(since: now)
@@ -1473,22 +1577,45 @@ final class BoardSession: NSObject {
         pairingFailures = 0
         forgetDeviceFirst = false
         if hold == .pairing || hold == .changed && id != savedID { hold = .none }
-        if savedID != id || defaults.string(forKey: "pairingLost") != nil {
+        if savedID != id || hasFlag(.pairingLost, for: id) {
             notice = "Connected. You can turn on the remote."
         }
-        defaults.removeObject(forKey: "pairingLost")
+        pairingRemoved = false
+        setFlag(.pairingLost, for: id, false)
+        setFlag(.pairingRemoved, for: id, false)
         if savedID != id {
             finished = nil
             savedID = id
-            autoConnectOff = false
-            defaults.removeObject(forKey: "autoConnectOff")
+            autoConnectOff = hasFlag(.autoConnectOff, for: id)
             lastReading = nil
         }
         defaults.set(id.uuidString, forKey: "paired")
     }
 
+    private func checkRestoredRide(at now: Date) {
+        guard let recovery, case .fields = phase else { return }
+        guard now < recovery.deadline, linkBoard == recovery.boardID, savedID == linkBoard,
+              baseline == recovery.record, !identityDiscoveryFailed, !recovery.record.conflicts(with: board),
+              board.isCharging != true else { closeLink(); return }
+        guard discoveryPending.isEmpty, board.identityReady(access: access),
+              board.values[.packID] != nil, board.isCharging != nil, board.ticks != nil, board.byte(.battery) != nil else { return }
+        guard let ride = recovery.resume(on: board, at: now), ride.ticks >= (lastMileage?.ticks ?? 0),
+              routes.resume(ride, mapping: prefs.useGPS && prefs.keepRoutes) else { closeLink(); return }
+        self.recovery = nil
+        active = ride
+        goLive(at: now)
+        evaluateLink(at: now)
+        saveMileage(force: true)
+        checkpoint()
+        if prefs.useGPS { gps.start(at: ride.start, foreground: !background) }
+        publishReadings()
+        if background { pollInBackground(at: now) }
+        endBackgroundTask()
+    }
+
     /// Runs after every reading. It decides what this link has proved so far.
     private func evaluateLink(at now: Date) {
+        guard recovery == nil else { return }
         if case .fields = phase, board.canShowDashboard(at: now) { goLive(at: now) }
         guard state == .live else { return }
         if let baseline, baseline.conflicts(with: board) {
@@ -1513,6 +1640,9 @@ final class BoardSession: NSObject {
     }
 
     private func clearLink() {
+        firstConnection = false
+        abandonRecovery()
+        recoveryLink = false
         waitingSince = nil
         longWait = false
         linkBoard = nil
@@ -1601,27 +1731,45 @@ final class BoardSession: NSObject {
             ladder.reset()
             evidence.reset()
         }
-        let pairingLost = evidence.observe(error) || (reason == .unsupported && evidence.observeMissingService())
+        let needsHelp = reason == .pairing || evidence.observe(error)
         closeLink()
         chosen = nil
         // Never leave a parked "checking" dashboard waiting on a link that ended.
         unlocking = false
         failureDetail = step.compactMap { $0 }.joined(separator: " · ")
-        if pairingLost {
+        if reason == .unsupported {
             evidence.reset()
+            failure = .unsupported
+            forgetDeviceFirst = false
+            if saved {
+                if hold == .none { hold = .disconnected }
+                cancelRideRequest(nil, watch: "No ride. Board not supported")
+                if active != nil {
+                    endRide(interrupted: true)
+                    finished?.note = "Board not supported."
+                }
+            }
+            return
+        }
+        if needsHelp {
+            evidence.reset()
+            pairingRemoved = error.flatMap(PairingIssue.init) == .removed
             if pairingTarget != target { pairingFailures = 0 }
             pairingTarget = target
-            pairingFailures += 1
+            pairingFailures = pairingRemoved ? pairingFailures + 1 : 0
             forgetDeviceFirst = pairingFailures > 1
             failure = .pairing
             // In the background this also ends the task that held the process for the request.
             cancelRideRequest(nil, watch: "No ride. Pair again on iPhone")
-            guard saved, let savedID else { return }
+            if let target, saved || prefs.profiles.contains(where: { $0.peripheral == target }) {
+                setFlag(.pairingLost, for: target, true)
+                setFlag(.pairingRemoved, for: target, pairingRemoved)
+            }
+            guard saved else { return }
             hold = .pairing
-            defaults.set(savedID.uuidString, forKey: "pairingLost")
             if active != nil {
                 endRide(interrupted: true)
-                finished?.note = "Pairing was lost."
+                finished?.note = pairingRemoved ? "Pairing was lost." : "Couldn’t confirm the pairing."
             }
             return
         }
@@ -1646,7 +1794,40 @@ final class BoardSession: NSObject {
         }
     }
 
-    var canSwitchBoard: Bool { active == nil && !awaitingMileage && pending == nil && rideRequest == nil }
+    /// Both restore and transfer write the history before publishing new settings.
+    func installGarage(_ candidate: Preferences) throws {
+        guard garageOpened, !demo, !garage.blocked, !archivePending, canSwitchBoard else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try garage.save(candidate, requireHistory: true)
+        garageOpened = false
+        prefs = candidate
+        garageOpened = true
+    }
+
+    @discardableResult
+    func transferBoard(_ id: UUID, on link: UUID) -> Bool {
+        guard link == linkID, canTransfer, let address = savedID, linkBoard == address,
+              let previous = transferCandidates.first(where: { $0.id == id }) else { return false }
+        var moved = prefs
+        moved.moveHistory(from: previous, to: address)
+        do { try installGarage(moved) }
+        catch {
+            logger.error("Board transfer failed, code \((error as NSError).code)")
+            message = SessionAlert(title: "Couldn’t move this board", text: "Your boards are unchanged. Try again.")
+            return false
+        }
+        linkRecord = nil
+        identityConfirmed = false
+        forgetLightConfirmation(previous.historyKey)
+        forgetLightConfirmation(address.uuidString)
+        TripCheckStore.move(from: previous.historyKey, to: address.uuidString, in: defaults)
+        updateSubscriptions()
+        publishReadings()
+        return true
+    }
+
+    var canSwitchBoard: Bool { active == nil && !awaitingMileage && pending == nil && rideRequest == nil && recovery == nil }
 
     /// Close the old link before displaying a different saved board. Connection still goes through ensureConnection.
     func selectBoard(_ id: UUID) {
@@ -1657,9 +1838,9 @@ final class BoardSession: NSObject {
         defaults.removeObject(forKey: "lastReading")
         savedID = id
         defaults.set(id.uuidString, forKey: "paired")
-        autoConnectOff = defaults.string(forKey: "autoConnectOff") == id.uuidString
-        hold = defaults.string(forKey: "pairingLost") == id.uuidString ? .pairing : .disconnected
+        loadConnectionSettings(for: id)
         publishReadings()
+        ensureConnection()
     }
 
     /// The rider's Disconnect, the end of the demo, or Forget board.
@@ -1689,6 +1870,7 @@ final class BoardSession: NSObject {
         if savedID != nil, hold != .pairing { hold = .disconnected }
         if forget {
             if let key = savedID?.uuidString {
+                if let savedID { for flag in BoardFlag.allCases { setFlag(flag, for: savedID, false) } }
                 prefs.controllerRecords[key] = nil
                 // Everything passive calibration learned from this board.
                 prefs.calibration?.forget(board: key)
@@ -1696,7 +1878,12 @@ final class BoardSession: NSObject {
                 prefs.calibrationHistory?.removeAll { $0.board == key }
                 prefs.mileage?[key] = nil
                 let photo = prefs.profile.look.photoID
-                prefs.profiles.removeAll { $0.peripheral == savedID }
+                let forgotten = prefs.selected
+                prefs.profiles = prefs.profiles.filter { $0.peripheral != savedID }.map { profile in
+                    var kept = profile
+                    kept.declinedMatches.remove(forgotten)
+                    return kept
+                }
                 if let photo { BoardPhoto.remove(photo) }
                 // Board reads the band from these checks, so they go even where Plan isn't running.
                 TripCheckStore.forget(key, in: defaults)
@@ -1709,7 +1896,8 @@ final class BoardSession: NSObject {
             autoConnectOff = false
             pairingFailures = 0
             forgetDeviceFirst = false
-            for key in ["paired", "autoBoard", "autoConnectOff", "pairingLost", "lastReading"] { defaults.removeObject(forKey: key) }
+            pairingRemoved = false
+            for key in ["paired", "autoBoard", "lastReading"] { defaults.removeObject(forKey: key) }
             // The packet now reports no saved board, so the Watch drops the old board's readings.
             publishReadings()
         }
@@ -1744,6 +1932,7 @@ final class BoardSession: NSObject {
 
     func tick(at time: Date? = nil) {
         let now = time ?? clock()
+        if let recovery, now >= recovery.deadline { closeLink(); return }
         if let waitingSince, now.timeIntervalSince(waitingSince) >= 20 { longWait = true }
         if demo {
             if let active {
@@ -1783,6 +1972,7 @@ final class BoardSession: NSObject {
         case .connecting(let deadline?) where deadline <= now: linkEnded(.noReply)
         case .services(let deadline) where deadline <= now: linkEnded(.noReply)
         case .fields(let deadline) where deadline <= now:
+            if recovery != nil { closeLink(); return }
             // The board answered, so show what it has instead of starting over.
             if board.model == nil { linkEnded(.noReply) } else { goLive(at: now, incomplete: true); evaluateLink(at: now) }
         default: break
@@ -1978,6 +2168,8 @@ final class BoardSession: NSObject {
         if board.values[.firmware] != nil, !board.knownBeamsFirmware { return .firmware(board.display(.firmware)) }
         if inactive || background { return .checking }
         if missingReading != nil { return .missing }
+        if board.values[.firmware] != nil && !tested(field) { return .untested(field) }
+        if field.beams && board.isCharging == true { return .charging }
         switch trust {
         case .inspection: return .checking
         case .recorded: return .unlock
@@ -2012,8 +2204,12 @@ final class BoardSession: NSObject {
         return controlsAllowed(at: time) && lightChecksAvailable && board.canUseBeams(at: time) && board.permits(.lights, [0])
     }
 
-    /// The first change on each board needs one confirmation from the rider.
+    /// Only the power switch can remember a previous confirmation.
     var lightsNeedConfirmation: Bool { !demo && !(recordKey.map(confirmedLights.contains) ?? false) }
+
+    func needsLightConfirmation(_ field: Field) -> Bool {
+        !demo && (field != .lights || lightsNeedConfirmation)
+    }
 
     /// One tap, one change. `link` is the link the rider was looking at.
     func change(_ field: Field, to value: Int, on link: UUID, confirmed: Bool = false) {
@@ -2021,7 +2217,7 @@ final class BoardSession: NSObject {
         guard board.byte(field) != value, let byte = UInt8(exactly: value) else { return }
         notice = nil
         if demo { board.ingest(field, [byte]); confirmations += 1; return }
-        guard confirmed || !lightsNeedConfirmation else { return }
+        guard tested(field), confirmed || !needsLightConfirmation(field) else { return }
         let now = clock()
         guard let transaction = BeamsTransaction(field, target: byte, board: board, baseline: baseline, at: now) else {
             showRefusal(ControlRefusal(field, notice: "No change sent. Try again.", detail: "transaction refused"))
@@ -2041,7 +2237,7 @@ final class BoardSession: NSObject {
         if pending != nil { return refuse("Another change is still running.", "command pending") }
         let now = clock()
         if let lock = controlLock(for: field, at: now), ![.checking, .charging, .moving, .unavailable].contains(lock) {
-            return refuse(lock.text + ".", "locked: \(lock)")
+            return refuse(lock.text.hasSuffix(".") ? lock.text : lock.text + ".", "locked: \(lock)")
         }
         if demo {
             return board.permits(field, [target]) ? nil : refuse(BeamsBlocker.unsupportedValue(field).notice, "target \(value)")
@@ -2100,7 +2296,7 @@ final class BoardSession: NSObject {
             return
         }
         let now = clock()
-        guard controlsAllowed(at: now), radioReady, let request = ModeRequest(board, target: target, baseline: baseline, at: now) else {
+        guard tested(.mode), controlsAllowed(at: now), radioReady, let request = ModeRequest(board, target: target, baseline: baseline, at: now) else {
             notice = "No change sent. Check the mode and try again."
             return
         }
@@ -2203,10 +2399,10 @@ final class BoardSession: NSObject {
             if type == .withoutResponse, let deadline = command?.deadline {
                 command?.deadline = max(deadline, sentAt + BeamsTransaction.readBackWindow)
             }
-            if let recordKey, confirmedLights.insert(recordKey).inserted {
-                defaults.set(Array(confirmedLights), forKey: "confirmedLights")
+            guard send(byte, to: field, c, device, type: type) else { return }
+            if field == .lights, let recordKey, confirmedLights.insert(recordKey).inserted {
+                defaults.set(Array(confirmedLights), forKey: "confirmedBeamsPower")
             }
-            send(byte, to: field, c, device, type: type)
             if type == .withoutResponse {
                 // No callback follows a write without response. Only the read-back can confirm it.
                 transaction.acknowledge()
@@ -2235,7 +2431,7 @@ final class BoardSession: NSObject {
                 return
             }
             command?.sent = true
-            send(target, to: .mode, c, device, type: .withResponse)
+            _ = send(target, to: .mode, c, device, type: .withResponse)
         case .confirmed: commandConfirmed()
         }
     }
@@ -2250,12 +2446,18 @@ final class BoardSession: NSObject {
 
     /// The only place Coastal writes to a board. Everything outside the allowlist stays read-only.
     private func send(_ byte: UInt8, to field: Field, _ c: CBCharacteristic, _ device: CBPeripheral,
-                      type: CBCharacteristicWriteType) {
+                      type: CBCharacteristicWriteType) -> Bool {
         guard Field.settable.contains(field), c.uuid.uuidString == field.uuid, type == .withResponse || field.beams else {
             assertionFailure("Blocked a write to \(field.label)")
-            return
+            return false
+        }
+        guard tested(field) else {
+            command = nil
+            notice = ControlLock.untested(field).text
+            return false
         }
         device.writeValue(Data([byte]), for: c, type: type)
+        return true
     }
 
     private func commandConfirmed() {
@@ -2314,12 +2516,37 @@ final class BoardSession: NSObject {
 }
 
 extension BoardSession: @preconcurrency CBCentralManagerDelegate {
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        guard central === manager else { return }
+        restoredPeripherals = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+    }
+
+    /// A restored connection can have old notifications and outstanding requests. Wait for
+    /// its close before discovering fresh handles. Never adopt a parked scan or connection.
+    private func handleRestoration(_ central: CBCentralManager) {
+        let peers = restoredPeripherals ?? []
+        restoredPeripherals = nil
+        if central.isScanning { central.stopScan() }
+        if let recovery, recovery.boardID == savedID, clock() < recovery.deadline,
+           peers.count == 1, let device = peers.first, device.identifier == recovery.boardID,
+           device.state == .connected || device.state == .connecting {
+            chosen = device
+            closing = ClosingLink(device: device, deadline: recovery.deadline)
+        } else { abandonRecovery() }
+        for device in peers where device.state != .disconnected {
+            central.cancelPeripheralConnection(device)
+        }
+    }
+
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         guard !demo, manager == nil || central === manager else { return }
         manager = central
         switch central.state {
         case .poweredOn:
             scanIssue = nil
+            if restoredPeripherals != nil || (recovery != nil && chosen == nil && peripheral == nil) {
+                handleRestoration(central)
+            }
             if scanWanted && !background {
                 if !central.isScanning { startScan(central) }
             } else { ensureConnection() }
@@ -2423,7 +2650,11 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         }
         if let error { linkEnded(error: error); return }
         guard let found = services.select(device.services ?? []) else {
-            linkEnded(.unsupported, detail: "No board service")
+            if device.services?.contains(where: { $0.uuid.uuidString == Field.vehicle }) == true {
+                linkEnded(.unsupported, detail: "Duplicate or invalid board services")
+            } else {
+                linkEnded(.pairing, detail: "No board service")
+            }
             return
         }
         phase = .fields(deadline: clock() + 30)
@@ -2536,7 +2767,12 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
             phase = .fields(deadline: now + 20)
             requestInitialReadings(device)
         }
+        if recovery != nil { checkRestoredRide(at: now); return }
         evaluateLink(at: now)
+        if state == .live, !boardChanged, prefs.profile.peripheral == linkBoard,
+           (field == .battery || field == .charging), prefs.profile.shouldResetWarning(board, at: now) {
+            prefs.profile.fullChargeDismissed = nil
+        }
         if state == .live && (field == .odometer || mileageCursor.latest == nil) { saveMileage() }
         if state == .live { notePassive(at: now) }
         if field == .charging {
@@ -2738,6 +2974,7 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         default: return
         }
         guard services.invalidate(invalidatedServices) else { return }
+        if recovery != nil { closeLink(); return }
         // An invalidated service must not be used to read, write or unsubscribe.
         for field in reads.pending {
             if let old = chars[field] { services.retire(field, characteristic: old, at: clock()) }

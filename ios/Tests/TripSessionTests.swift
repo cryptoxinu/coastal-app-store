@@ -1752,6 +1752,18 @@ final class TripSessionTests: XCTestCase {
         XCTAssertEqual(trips.watchNote, TripSession.watchOpenNote, "Its own answer counts")
     }
 
+    func testResumingAfterHealthWasWithdrawnSkipsTheWatchWorkout() async throws {
+        trips.start(guide(skateOption()), routes: [0: Grid.routeA], navigator: .coast)
+        await settle { workouts.started.count == 1 }
+        clock.now = try XCTUnwrap(trips.deadline) + 1
+        trips.wakeUp()
+        trips.tracksTrips = { nil }
+        trips.resumeEnded()
+        XCTAssertEqual(trips.guide?.state, .active)
+        XCTAssertNil(watch.sent.last?.workout)
+        XCTAssertEqual(workouts.started.count, 1)
+    }
+
     /// The setting is fixed when the trip first starts: Resume after an end keeps it, whatever the setting says now.
     func testAResumeKeepsTheTripsWorkoutChoice() async throws {
         trips.start(guide(skateOption()), routes: [0: Grid.routeA], navigator: .coast)

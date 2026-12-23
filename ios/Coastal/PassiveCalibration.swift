@@ -16,7 +16,7 @@ struct BoardPoint: Codable, Equatable, Sendable {
 
 /// Battery used between two points without Start ride. Not a Ride, so it never shows in the ride list.
 struct CalibrationTrip: Codable, Equatable, Sendable {
-    let source: String
+    var source: String
     let setup: Setup
     let mode: Int
     let miles: Double
@@ -41,7 +41,7 @@ struct ChargeEvent: Codable, Equatable, Sendable {
         /// A trip used too little for its distance, so a charge probably happened unseen.
         case suspected
     }
-    let source: String
+    var source: String
     let date: Date
     let from: Int
     let to: Int

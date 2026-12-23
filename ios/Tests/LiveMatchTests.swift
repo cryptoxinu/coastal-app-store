@@ -52,15 +52,97 @@ final class LiveMatchTests: XCTestCase {
         let event = field(2, UInt64(time.timeIntervalSince1970))
         return field(4, stop) + field(2, event) + field(3, event) + (skipped ? field(5, 1) : [])
     }
-    private func entity(trip: String, start: String, cancelled: Bool = false, _ updates: [[UInt8]]) -> [UInt8] {
-        let descriptor = field(1, trip) + field(3, start) + (cancelled ? field(4, 3) : []) + field(5, "L")
+    private func entity(trip: String, start: String, cancelled: Bool = false, route: String = "L", _ updates: [[UInt8]]) -> [UInt8] {
+        var descriptor = field(1, trip) + field(3, start) + (cancelled ? field(4, 3) : []) + field(5, route)
+        if route == "L" { descriptor += field(1001, field(2, 1)) }
         return field(2, field(1, "e") + field(3, field(1, descriptor) + updates.flatMap { field(2, $0) }))
     }
     private func feed(_ updated: Date, _ entities: [[UInt8]]) throws -> SubwayFeed {
         try XCTUnwrap(SubwayFeed(Data(field(1, field(3, UInt64(updated.timeIntervalSince1970))) + entities.flatMap { $0 })))
     }
 
+    func testBARTOvernightPredictionAndFallback() async throws {
+        let sf = try XCTUnwrap(RegionPack.covering(Spot(lat: 37.79, lon: -122.4)))
+        let midnight = ServiceDay(value: 20261223).origin(in: sf.calendar)
+        var writer = W(firstDay: 20261222, dayCount: 2)
+        writer.stop("EMBR", "Embarcadero", 37.792762, -122.397037)
+        writer.stop("MONT", "Montgomery", 37.789213, -122.401642)
+        let line = writer.route("Yellow-S")
+        let service = writer.service([20261222])
+        let trip = W.trip(W.seconds("24:20"), gaps: [60], headsign: "Airport", service: service, key: "1965218")
+        writer.patterns = [.init(route: line, stops: [0, 1], headsign: "Airport", trips: [trip])]
+        let table = try Timetable(data: writer.data(), generation: "bart")
+        let map = try XCTUnwrap(TransitMap(parts: [table], at: midnight, calendar: sf.calendar))
+        let stops = map.network.stops
+        let ride = TransitRide(route: "Yellow-S", toward: "Airport", from: stops[0], to: stops[1], path: [],
+                               scheduledWait: 20, scheduled: 1, wait: 20, minutes: 1)
+        let header = field(1, field(3, UInt64(midnight.timeIntervalSince1970)))
+        let from = field(1, 0) + field(4, "M16-1") + field(3, field(1, 120))
+        let to = field(1, 1) + stopUpdate("M20-1", midnight + 1380)
+        let body = Data(header + entity(trip: "1965218", start: "20261222", route: "1", [from, to]))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TimetableRelayStub.self]
+        defer { TimetableRelayStub.reset() }
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let source = BARTTransit(relay: RelayTransit(base: URL(string: "https://relay.example")!, session: session))
+        TimetableRelayStub.set("/v1/bart", .init(body: body))
+        let actual = await source.update(LiveTransit(schedule: map), for: [ride], at: midnight)
+        let runs = actual.runs(for: ride, after: midnight, now: midnight)
+        XCTAssertEqual(runs.map(\.departs), [midnight + 1320])
+        XCTAssertEqual(runs.first?.arrives, midnight + 1380)
+        XCTAssertEqual(runs.first?.run?.day.value, 20261222)
+        XCTAssertEqual(runs.first?.source, .live)
+        let key = try XCTUnwrap(runs.first?.run)
+        let cancelled = Data(header + entity(trip: "1965218", start: "20261222", cancelled: true, route: "1", []))
+        var state = LiveTransit(schedule: map)
+        state.set(try XCTUnwrap(BARTTransit.decode(cancelled, map: map, now: midnight)), for: "bart")
+        XCTAssertTrue(state.cancels(key, now: midnight))
+        XCTAssertTrue(state.runs(for: ride, after: midnight, now: midnight).isEmpty)
+        XCTAssertNil(BARTTransit.decode(body, map: map, now: midnight + 301))
+        XCTAssertNil(BARTTransit.decode(Data(header + entity(trip: "600", start: "20261222", route: "1", [from, to])), map: map, now: midnight))
+        for reply in [TimetableRelayStub.Reply(status: 503), .init(headers: ["X-Transit-Stale": "1"], body: body),
+                      .init(body: Data([255])), .init(error: .notConnectedToInternet)] {
+            TimetableRelayStub.set("/v1/bart", reply)
+            let fallback = await source.update(actual, for: [ride], at: midnight)
+            let next = fallback.runs(for: ride, after: midnight, now: midnight)
+            XCTAssertEqual(next.map(\.departs), [midnight + 1200])
+            XCTAssertEqual(next.first?.source, .scheduled)
+        }
+    }
+
     // MARK: Subway
+
+    func testNYCTAssignmentAndDelayLabelsAcrossPlanAndGuide() throws {
+        let map = try lMap(), ride = try lRide(map)
+        let now = F.at(sunday, "01:35"), leaves = F.at(sunday, "01:46:30")
+        let id = "AFA23GEN-L047-Sunday-00_" + northKey("01:45:30") + "21R"
+        let descriptor = field(1, id) + field(3, "20261220") + field(5, "L")
+        let calls = field(2, stopUpdate("L08N", leaves)) + field(2, stopUpdate("L03N", leaves + 540))
+        let selector = field(5, field(4, field(1, id)))
+        let alert = field(2, field(5, selector + field(10, field(1, field(1, "Train delayed")))))
+        let cases: [(UInt64?, Bool, TimeSource)] = [(1, false, .live), (0, false, .expected), (nil, false, .expected), (1, true, .delayed)]
+        for (assigned, delayed, expected) in cases {
+            let nyct = field(1001, assigned.map { field(2, $0) } ?? [])
+            let train = field(2, field(3, field(1, descriptor + nyct) + calls))
+            let parsed = try feed(now, delayed ? [alert, train] : [train])
+            var state = LiveTransit(schedule: map)
+            state.set(parsed, for: "gtfs-l")
+            let run = try XCTUnwrap(state.runs(for: ride, after: now, now: now).first)
+            XCTAssertEqual(run.source, expected)
+            XCTAssertEqual(run.departs, leaves)
+            let draft = Itinerary(steps: [.ride(ride)], extraFares: 0)
+            let option = TripOption(id: "L", kind: .transit, draft: draft).timed(PlanRider(mode: 2), mode: nil, live: state, at: now)
+            XCTAssertEqual(option.isLive, expected == .live)
+            XCTAssertEqual(PlanStep.source(try XCTUnwrap(option.rides.first), now: now), expected.rawValue.capitalized)
+            XCTAssertTrue(TripTiming.line(run, now: now).lowercased().contains(expected.rawValue))
+            XCTAssertTrue(TripTiming.spoken(run, now: now).lowercased().contains(expected.rawValue))
+            if expected != .live {
+                XCTAssertNil(option.leaveBy(from: now))
+                XCTAssertNil(TripTiming.plan(option, live: state, now: now)?.leaveBy)
+            }
+        }
+    }
 
     func testLiveKeysMatchTheTimetable() {
         XCTAssertEqual(LiveTrain.key("AFA23GEN-L047-Sunday-00_104650_L..N21R"), "104650_L..N")

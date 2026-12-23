@@ -10,6 +10,10 @@ import pathlib, re, subprocess, sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BANNED_FILE = re.compile(r'(?i)\.(p8|p12|pfx|pem|key|cer|crt|jks|keystore|mobileprovision|provisionprofile|gpx|fit|tcx|kml|kmz|ipa)$'
                          r'|(^|/)(\.env(\..+)?|\.dev\.vars|google-services\.json|GoogleService-Info\.plist)$')
+BOARD_TEST_FLAG_USERS = {
+    'ios/Coastal/Accessories.swift', 'ios/Coastal/BoardSession.swift', 'ios/Coastal/Dashboard.swift',
+    'ios/Coastal/RideModes.swift', 'docs/ROADMAP.md', 'tools/ci/public_check.py',
+}
 TEXT_RULES = {
     'a personal path': re.compile(r'/(Users|home)/(?!runner\b)[A-Za-z][\w.-]+/'),
     'an email address': re.compile(r"[\w.+-]+@(?!(?:[\w-]+\.)*(?:example\.(?:org|com)|users\.noreply\.github\.com)\b)[\w-]+\.(?:com|net|org|io|dev|me|app|health)\b"),
@@ -43,6 +47,8 @@ def stripped(data):
 
 
 def problems(name, data):
+    if name not in BOARD_TEST_FLAG_USERS and b'COASTAL_BOARD_TEST' in data:
+        yield 'the physical board test build flag must stay local'
     if BANNED_FILE.search(name):
         yield 'signing material, a secret or a recorded route'
     if data.startswith(PNG):

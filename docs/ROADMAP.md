@@ -24,6 +24,10 @@ A companion for Boosted boards: charge, speed, miles left, rides, and trips that
 
 iPhone identifies advertised first-generation boards and the Rev without offering a connection. The Remote guide scans separately for 15 seconds and uses only the advertised pairing flag. Confirm the flag, light guide and mode timing with real remotes. Coastal Check uses the reported Beginner and Expert slots on two-mode boards.
 
+The first connection shows what the controller reports. Missing mode slots are compared with stock. Battery details and Board link to the [Dual+ battery recall](https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards) for standard and unidentified packs. A V2 pack with no usable capacity or pack reading has no energy estimate. The Remote guide totals recorded time since the last charge the rider logged.
+
+Board warns before a ride when fresh readings show at least 95% and the charger is unplugged. Coastal chose the early threshold. Boosted’s [Mini manual](https://www.funshop.at/anleitungen/boosted/boosted_mini_x_user_manual_english_german_french_spanish_funshop_vienna.pdf#page=3) warns of lost braking on a full battery.
+
 Speed and trip distance use the same wheel scale, including model overrides. The speed scale is inferred and needs a GPS ride on a Plus or Stealth.
 
 For riders with one board or five. Nothing comes preset: riders make their own setups.
@@ -35,10 +39,13 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | 🔨 | Wheel and pulley setups that riders name, reuse, edit and delete | Rides keep the setup they were ridden on, even after it's deleted |
 | 🔨 | Looks: stock, finishes such as Orange camo, or the rider's own photo | The preview shows the rider's wheels, color and pulley |
 | 🔨 | Protect the garage at first unlock | An early launch waits for pairing, settings and history before saving or connecting |
+| 🔨 | Import a portable iPhone backup | A rider reviews new boards, setups, rides and trips before anything is added. [Version 1 schema](../shared/vectors/backup.schema.json) and [example](../shared/vectors/backup.json) |
+| 🔨 | Recognize a board on a new iPhone | Only rider confirmation moves a profile and its rides. New controls stay locked |
+| 🔨 | Keep recovery copies for 30 days | The next garage opening after expiry removes only the set-aside copies. Ride history stays in the phone backup |
 | 🔨 | Open older iPhone files | The version 1 fixtures open and a damaged board or setup leaves the others intact |
 | 🔨 | Rides in their own file | Changing a setting never rewrites ride history |
 | 🔨 | Cleaner Board, Your board and Garage screens | Reviewed on the smallest phone and at the largest text |
-| 🔨 | Riders choose their Board cards, the order and an accent color | The default is today's screen. Charge, warnings, Start and Finish can't be hidden |
+| 🔨 | iPhone riders can hide and reorder nine Board details and choose from four accents | The default is today's screen. Charge, warnings, Start and Finish can't be hidden |
 | 🔨 | Warn about braking downhill on a full battery, on both apps | Shown at 95% and above, from one shared set of cases |
 | ⏳ | More finishes, chosen by riders | A finish is a picture and one entry, not new code |
 
@@ -52,6 +59,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ⏳ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance |
 | 🔨 | Bundle fresh New York schedules | Buses covered past January 2, 2027 |
 | 🔨 | San Francisco Bay Area train schedules | Added as data plus one region entry |
+| 🔨 | Live BART times | On in the relay. Riders see them once the relay is running and set in the app |
 | 🔒 | Muni | The agency's data license is reviewed and accepted first |
 | 🔨 | Spoken directions and Watch guidance | Turns scale with speed and expire on the phone and wrist when the rider passes the turn or loses position |
 
@@ -80,7 +88,11 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 
 ## Phase 5: Controls
 
-Changing modes or lights stays off until that exact board and firmware has been tested on real hardware. Each one needs a confirmed board, fresh readings, a parked board that isn't charging and a rider who asked. 🔒
+The iPhone list of physically tested controls is empty. Ride mode and lights are read-only on real boards. Each entry needs a named physical test of the exact reported model, ESC firmware and field, then independent review. The labelled demo still works. 🔒
+
+Every change also needs a matching identity on a later link, fresh readings, a parked board that isn't charging and a rider's request. Confirm every mode, startup, brightness and pattern change. The Beams power switch remembers its first confirmation per board.
+
+For a local physical test only, add `COASTAL_BOARD_TEST` to the iPhone app's Debug compilation conditions in Xcode and verify “Test build” on screen. All other checks still apply.
 
 A first connection to any untested board only reads. Riders can choose to share a report of what the board answered, with serial numbers removed, so support grows from evidence.
 
@@ -88,7 +100,7 @@ A first connection to any untested board only reads. Riders can choose to share 
 
 - **Accounts and sync, for now.** Nothing here needs one. The iPhone app exports a file today, and importing it on a new phone is being built. Android doesn't back up its data yet.
 - **Firebase, analytics, ads and paid services.**
-- **A free-form dashboard editor.** Riders pick and order cards. A blank canvas would hide what matters.
+- **A blank canvas for Board.** Riders can arrange optional cards. Charge, connection, notices and ride controls have fixed places.
 - **Presets for popular wheels.** Riders know their parts. Sharing a setup by link can come later.
 
 ## Known limits

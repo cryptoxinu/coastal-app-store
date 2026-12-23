@@ -13,9 +13,20 @@ final class BoardGuideReviewTests: XCTestCase {
         var board = Snapshot.demo
         board.ingest(.charging, [1])
         session.simulateConnection(board: board, id: UUID())
+        session.prefs.remoteChargedAt = .now
+        var dual = Snapshot.demo
+        dual.ingest(.model, [2])
+        dual.ingest(.packModel, [])
+        dual.ingest(.packFirmware, [])
+        dual.ingest(.lights, [])
         for (size, width, type): (String, CGFloat, DynamicTypeSize) in [
             ("small", 375, .large), ("standard", 402, .large), ("large-text", 375, .accessibility5)
         ] {
+            try capture(VStack(spacing: 12) {
+                FullBatteryNotice {}
+                Text(dual.fewerModes ?? "")
+                BoardFindingsCard(board: dual, discovered: Set(dual.values.keys))
+            }.padding(20), "Findings-" + size, width, type)
             try capture(ControllerView(session: session).guideContent, "Remote-" + size, width, type)
             try capture(VStack(spacing: 16) {
                 ChargePanel(session: session)

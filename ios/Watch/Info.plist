@@ -21,9 +21,9 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSHealthShareUsageDescription</key>
-	<string>Coastal shows your heart rate and active energy during a ride or a trip, and adds a recorded ride’s heart rate to its map on your iPhone.</string>
+	<string>Coastal shows heart rate and active energy during a workout and can add ride heart rate to the ride on your iPhone.</string>
 	<key>NSHealthUpdateUsageDescription</key>
-	<string>Coastal saves your rides as skateboarding workouts, and trips you follow as walking or skating workouts. A workout keeps Coastal on screen with your wrist down.</string>
+	<string>Coastal saves rides as skating workouts and trips as walking or skating workouts with active energy in Apple Health.</string>
 	<key>WKApplication</key>
 	<true/>
 	<key>WKBackgroundModes</key>

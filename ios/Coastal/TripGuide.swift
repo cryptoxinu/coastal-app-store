@@ -195,7 +195,7 @@ enum TripTiming {
         let departures: [RideDeparture]
 
         /// Some departure comes from a current feed.
-        var live: Bool { departures.contains { $0.source != .scheduled } }
+        var live: Bool { departures.contains { $0.source.confirmed } }
         /// The source the mark beside the first time shows: that time's own, so Live never sits beside a scheduled time.
         /// Nil with no times.
         func mark(now: Date) -> TimeSource? { departures.first.flatMap { TripTiming.shownSource($0, now: now) } }
@@ -224,7 +224,14 @@ enum TripTiming {
     static func line(_ run: RideDeparture, now: Date) -> String {
         let time = run.departs.formatted(date: .omitted, time: .shortened)
         if let age = age(run, now: now) { return "about \(time) · last seen \(age) min ago" }
+        if let label = run.source.advisory { return "\(label) \(time)" }
         return "\(time) · \(sourceWords(run, now: now))"
+    }
+
+    static func laterTime(_ run: RideDeparture, now: Date) -> String {
+        let time = run.departs.formatted(date: .omitted, time: .shortened)
+        guard let label = shownSource(run, now: now)?.advisory else { return time }
+        return label + " " + time
     }
 
     /// Live data too old to call live, and how many whole minutes old it is. Nil for live data still current and
@@ -239,6 +246,7 @@ enum TripTiming {
         if let age = age(run, now: now) { return "last seen \(age) min ago" }
         guard let source = shownSource(run, now: now), source != .scheduled else { return "scheduled" }
         let age = run.fetched.map { now.timeIntervalSince($0) } ?? 0
+        if let label = source.advisory { return label.lowercased() }
         var words = age >= showAgeAfter ? "live · \(Int(age / 60)) min ago" : "live, \(countdown(run.departs, now: now))"
         if source == .liveBoarding { words = age >= showAgeAfter ? words + " · arrival scheduled" : "live · arrival scheduled" }
         return words
@@ -257,6 +265,7 @@ enum TripTiming {
             let age = run.fetched.map { now.timeIntervalSince($0) } ?? 0
             return age >= showAgeAfter ? "Leaves \(time), live departure from \(Int(age / 60)) minutes ago, scheduled arrival"
                 : "Leaves \(time), live departure, scheduled arrival"
+        case .expected?, .delayed?: return "\(sourceWords(run, now: now).capitalized) train, about \(time)"
         case .scheduled?, nil: return "Leaves \(time), scheduled time"
         }
     }
@@ -307,7 +316,7 @@ enum TripTiming {
         guard let (ride, before) = firstRide(option) else { return nil }
         let board = board(for: ride, live: live, reaching: now.addingTimeInterval(before * 60), now: now)
         // Every listed departure can be caught by leaving now. Leaving later still catches the first one.
-        return (ride, board, board.departures.first.map { leaveBy($0.departs, minutesToPlatform: before) })
+        return (ride, board, board.departures.first.flatMap { $0.source.advisory == nil ? leaveBy($0.departs, minutesToPlatform: before) : nil })
     }
 
     /// "Leave by 1:38 AM", with "(scheduled)" when the departure it aims for isn't live. "Leave now" inside a minute.
@@ -327,6 +336,7 @@ enum TripTiming {
             return "about \(time) · last seen \(fetched.formatted(date: .omitted, time: .shortened))"
         }
         let source = shownSource(run, now: now)
+        if let label = source?.advisory { return "\(time) · " + label.lowercased() }
         return "\(time) · " + (source == .live || source == .liveBoarding && !arriving ? "live" : "scheduled")
     }
 }
@@ -531,6 +541,11 @@ final class TripGuide: Identifiable {
     /// A ride start is waiting for the board. Leaving now would let it record untracked, so the view waits.
     var starting: Bool { wantsRide && control.awaitingMileage }
     var hasLiveSource: Bool { !(source is NoLiveTimes) }
+
+    func hasCurrentPredictions(at now: Date) -> Bool {
+        guard source is BARTTransit else { return hasLiveSource }
+        return live.isCurrent("bart", at: now)
+    }
     /// Whether a train or bus is still ahead.
     var ridesAhead: Bool { nextRide != nil }
     /// The rider has reached a train or bus leg of this trip: Apple's re-check stops there.
@@ -1138,7 +1153,8 @@ final class TripGuide: Identifiable {
         // As old as the list or feed it came from, never stamped with the moment it was looked up.
         let fetched = ride.bus ? live.busesFetched(at: ride.to.id) : LiveTransit.feed(ride.route).flatMap { live.feeds[$0]?.updated }
         if let run = boardedRun ?? aimedRun {
-            boardedRun = RideDeparture(departs: run.departs, arrives: arrives, source: .live, route: run.route, toward: run.toward,
+            let source = LiveTransit.feed(ride.route).flatMap { live.feeds[$0]?.trains.first { $0.trip == trip }?.source }
+            boardedRun = RideDeparture(departs: run.departs, arrives: arrives, source: source ?? .live, route: run.route, toward: run.toward,
                                        run: run.run, calls: run.calls, fetched: fetched ?? now)
         }
     }
@@ -1158,7 +1174,7 @@ final class TripGuide: Identifiable {
     /// evidence claims a miss. Nil too unless a recent, accurate fix puts the rider short of the station: at the
     /// station or past it, they may be aboard. Guidance and any recording carry on: this only offers other routes.
     func missed(now: Date) -> TransitRide? {
-        guard state == .active, let aim, aim.source != .scheduled, index < aim.leg, now > aim.departs,
+        guard state == .active, let aim, aim.source.confirmed, index < aim.leg, now > aim.departs,
               let ride = legs[aim.leg].ride else { return nil }
         if ride.bus {
             guard live.visits(ride.from.id, at: now) != nil else { return nil }

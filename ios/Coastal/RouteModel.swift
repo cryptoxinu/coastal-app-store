@@ -196,11 +196,20 @@ final class RouteStore: Sendable {
 
     /// Removes every heart rate file and anything waiting to attach, when the rider turns
     /// heart rate off. Routes and board telemetry stay.
-    func deleteAllHeartRates() {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    func deleteAllHeartRates() -> Bool {
         queue.sync {
-            for name in names where name.hasSuffix(Self.heartRateSuffix) { Self.remove(directory.appending(path: name)) }
-            Self.remove(heartRateInboxURL)
+            let names: [String]
+            do { names = try FileManager.default.contentsOfDirectory(atPath: directory.path) }
+            catch CocoaError.fileReadNoSuchFile { return true }
+            catch {
+                Self.logger.error("Could not list heart rate files, code \((error as NSError).code).")
+                return false
+            }
+            var removed = Self.remove(heartRateInboxURL)
+            for name in names where name.hasSuffix(Self.heartRateSuffix) {
+                if !Self.remove(directory.appending(path: name)) { removed = false }
+            }
+            return removed
         }
     }
 

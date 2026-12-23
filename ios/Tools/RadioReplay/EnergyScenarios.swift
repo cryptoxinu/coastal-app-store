@@ -112,9 +112,10 @@ extension Replay {
             precondition(abs(r.s.rangeModel.rates[2].miles - automatic) < 0.01)
         }
         run("energy: the trip meter reads true miles on 85 mm wheels and the odometer stays stock") { r in
-            r.s.prefs.saveSetup(WheelSetup(name: "Blue", mm: 85, teeth: 68, color: .blue))
-            precondition(abs(r.s.prefs.setup.factor - 0.875) < 1e-9)
+            // A setup only changes distance once the board's model is known.
             r.verified()
+            r.s.prefs.saveSetup(WheelSetup(name: "Blue", mm: 85, teeth: 68, color: .blue))
+            precondition(abs(r.s.prefs.setup.factor - 0.875) < 1e-9, "\(r.s.prefs.setup)")
             r.advance(5)
             r.s.requestBoundary(.restartTrip)
             r.respond()

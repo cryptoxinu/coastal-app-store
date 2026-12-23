@@ -5,6 +5,10 @@ workers_dev = true
 preview_urls = false
 logpush = false
 
+# Using BART's data accepts its developer agreement. No key or sign-up is needed. Set to "false" to stop live BART times.
+[vars]
+BART_ENABLED = "true"
+
 [observability]
 enabled = false
 

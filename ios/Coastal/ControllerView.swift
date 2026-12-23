@@ -30,6 +30,20 @@ struct ControllerView: View {
             guide("Change mode") {
                 Text("Stop completely. Tap the remote’s button 3 times. The beeps count the mode.")
             }
+            guide("Charging") {
+                if session.historyUnavailable {
+                    Text("Ride history is unavailable.").foregroundStyle(Color.quiet)
+                } else if let seconds = session.prefs.remoteRideTime(active: session.active) {
+                    let time = Duration.seconds(seconds.rounded(.down)).formatted(.units(
+                        allowed: [.hours, .minutes], width: .abbreviated, fractionalPart: .hide(rounded: .down)))
+                    Text("\(time) of recorded rides since you charged it.").monospacedDigit()
+                    Text("Time outside recorded rides isn’t counted.").font(.footnote).foregroundStyle(Color.quiet)
+                }
+                Button("I charged the remote") {
+                    session.prefs.remoteChargedAt = .now
+                    session.prefs.remoteCheck = nil
+                }.frame(minHeight: 44)
+            }
             guide("Remote battery light") {
                 ForEach(RemoteCheck.Light.allCases, id: \.self) { light in
                     Button {

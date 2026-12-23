@@ -194,6 +194,16 @@ struct Preferences: Codable {
     var mileage: [String: Mileage]?
     var controllerRecords: [String: ControllerRecord] = [:]
     var remoteCheck: RemoteCheck?
+    var remoteChargedAt: Date?
+
+    func remoteRideTime(active: Ride?) -> TimeInterval? {
+        guard let remoteChargedAt else { return nil }
+        func recorded(_ ride: Ride) -> TimeInterval {
+            max(0, ride.end.timeIntervalSince(max(remoteChargedAt, ride.start)))
+        }
+        return rides.reduce(active.map(recorded) ?? 0) { $0 + recorded($1) }
+    }
+
     var reserveAlerts: Bool?
     var metric = Locale.current.measurementSystem == .metric
     var useGPS = false
@@ -213,7 +223,7 @@ struct Preferences: Codable {
     var balanceNotes: [BalanceNote] = []
 
     private enum CodingKeys: String, CodingKey {
-        case version, watchDashboard, profiles, selected, setups, mileage, controllerRecords, remoteCheck
+        case version, watchDashboard, profiles, selected, setups, mileage, controllerRecords, remoteCheck, remoteChargedAt
         case reserveAlerts, metric, useGPS, saveRoutes, calibrationHistory, calibrationDismissals
         case trips, calibration, balanceNotes
     }
@@ -244,7 +254,7 @@ struct BalanceNote: Identifiable, Codable {
     var id = UUID()
     let date: Date
     let millivolts: Int
-    let source: String
+    var source: String
 }
 
 extension Setup {
@@ -277,6 +287,7 @@ extension Ride {
         gpsReliable = try c.saved(.gpsReliable, default: false)
         clean = try c.saved(.clean, default: true)
         pack = try c.decodeIfPresent(Int.self, forKey: .pack)
+        inferredPack = try c.decodeIfPresent(Int.self, forKey: .inferredPack)
         gpsCheck = try c.decodeIfPresent(GPSCheck.self, forKey: .gpsCheck)
         tripID = try c.decodeIfPresent(UUID.self, forKey: .tripID)
         heartSummary = try c.decodeIfPresent(HeartRateSummary.self, forKey: .heartSummary)
@@ -330,6 +341,7 @@ extension Preferences {
         // Never synthesize even one field of a trust record.
         controllerRecords = section(.controllerRecords) ?? [:]
         remoteCheck = section(.remoteCheck)
+        remoteChargedAt = section(.remoteChargedAt)
         reserveAlerts = section(.reserveAlerts)
         metric = section(.metric) ?? metric
         useGPS = section(.useGPS) ?? false

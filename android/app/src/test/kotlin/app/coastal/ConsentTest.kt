@@ -23,8 +23,8 @@ class ConsentTest {
         val pinned = mapOf(
 "terms" to ("draft-2" to "14a0fb4bf5808de78c2ac4e2087ca3f0385326677df98d4ca5ce4ac34b9bbf71"),
             "safety" to ("draft-2" to "dc98753b9fbf53b4a539e522e659c74b757a3e4177aefcfc85a00b43a30ab093"),
-            "privacy" to ("draft-2" to "478b9ede9eca2149b5f60b86c10c5f9ac3cd3aae8c2a683916ba87f54c06276a"),
-            "health-data" to ("draft-2" to "f6aec2be57259b41b0082d4d26cde02cb337f9b39f5dfd20f530d355409603fd"),
+            "privacy" to ("draft-4" to "164e8cfbd6da70f9259b3c65d315225f7e02c712a1615569a3d9e238382e1697"),
+            "health-data" to ("draft-4" to "c303f62d025034eec81c44edef984c940219609e2b40970abd678649cff304e2"),
             "notices" to ("draft-2" to "42840d2bed76aea331a4201858237ddcda2a289ffda721ec41f50c18bd0763a4")
         )
         val agreement = policies.record(1, true, true)
