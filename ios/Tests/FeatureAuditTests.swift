@@ -12,7 +12,7 @@ final class FeatureAuditTests: XCTestCase {
             XCTAssertEqual(board.permits(.brightness, [n]), n <= 100 && n % 5 == 0, "Byte \(n)")
         }
         board.ingest(.brightness, [197])
-        XCTAssertTrue(board.permits(.brightness, [60]), "A full-byte reading is a valid starting point")
+        XCTAssertFalse(board.permits(.brightness, [60]), "The original value must be restorable")
         XCTAssertFalse(board.permits(.brightness, [197]))
         XCTAssertFalse(board.display(.brightness).contains("%"))
     }
@@ -71,7 +71,7 @@ extension FeatureAuditTests {
         evidence.reset()
         XCTAssertEqual((1...3).map { _ in evidence.observe(encryption) }, [false, false, true])
         evidence.reset()
-        XCTAssertEqual((1...2).map { _ in evidence.observeMissingService() }, [false, true])
+        XCTAssertFalse(evidence.observe(nil), "No radio error proves the board removed a pairing")
         evidence.reset()
         for other in [range, CocoaError(.fileReadUnknown) as NSError, nil] {
             for _ in 1...10 { XCTAssertFalse(evidence.observe(other)) }

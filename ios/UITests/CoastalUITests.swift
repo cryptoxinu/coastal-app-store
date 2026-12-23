@@ -580,10 +580,29 @@ extension CoastalUITests {
 
 extension CoastalUITests {
     @MainActor
-    func testFirstLinkOffersOneUnlockAndChangesNothing() {
+    func testUnlistedBoardShowsReadingsAndNoUnlock() {
         let app = XCUIApplication()
         app.launchArguments = ["-read-only-board"]
         app.launchArguments.append("-skip-first-run")
+        app.launch()
+        let tile = app.descendants(matching: .any)["beamsToggle"].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 60))
+        XCTAssertEqual(tile.value as? String, "On")
+        tile.tap()
+        XCTAssertTrue(app.navigationBars["Beams"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Not tested on this board yet."].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Unlock"].exists)
+        XCTAssertFalse(app.sliders["Brightness"].exists)
+        app.buttons["Done"].tap()
+        app.buttons["rideMode"].tap()
+        XCTAssertTrue(app.staticTexts["Not tested on this board yet. Use the remote."].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Unlock"].exists)
+    }
+
+    @MainActor
+    func testFirstLinkOffersOneUnlockAndChangesNothing() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-read-only-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         let lights = app.descendants(matching: .any)["beamsToggle"].firstMatch
         XCTAssertTrue(lights.waitForExistence(timeout: 60))
@@ -604,8 +623,7 @@ extension CoastalUITests {
     @MainActor
     func testFirstLinkKeepsModesLocked() {
         let app = XCUIApplication()
-        app.launchArguments = ["-read-only-board"]
-        app.launchArguments.append("-skip-first-run")
+        app.launchArguments = ["-read-only-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         let modes = app.buttons["rideMode"]
         XCTAssertTrue(modes.waitForExistence(timeout: 60))
@@ -618,8 +636,7 @@ extension CoastalUITests {
     @MainActor
     func testChangedBoardIsReviewedOnceAndStaysLocked() {
         let app = XCUIApplication()
-        app.launchArguments = ["-changed-board"]
-        app.launchArguments.append("-skip-first-run")
+        app.launchArguments = ["-changed-board", "-listed-fixture", "-skip-first-run"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Board changed"].firstMatch.waitForExistence(timeout: 60))
         app.buttons["Review"].tap()
@@ -1292,9 +1309,11 @@ extension CoastalUITests {
         app.launch()
         XCTAssertTrue(app.buttons["Connected"].waitForExistence(timeout: 60))
         app.open(try XCTUnwrap(URL(string: "coastal://beams")))
-        XCTAssertTrue(app.switches["Beams"].firstMatch.waitForExistence(timeout: 20))
-        // A link changes the screen, never the board.
-        XCTAssertFalse(app.switches["Beams"].firstMatch.isEnabled)
+        let reading = app.descendants(matching: .any)["beamsReading"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 20))
+        XCTAssertEqual(reading.value as? String, "On")
+        XCTAssertFalse(app.switches["Beams"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Unlock"].exists)
         app.open(try XCTUnwrap(URL(string: "coastal://rides")))
         XCTAssertTrue(app.navigationBars["Rides"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.tabBars.buttons["Rides"].isSelected)

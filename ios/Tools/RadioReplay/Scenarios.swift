@@ -12,11 +12,12 @@ import Foundation
 
     private let folder: URL
 
-    init(routes: URL? = nil) {
+    init(routes: URL? = nil, listed: Bool = true) {
         defaults = UserDefaults(suiteName: key)!
         folder = FileManager.default.temporaryDirectory.appending(path: "coast-replay-" + key)
         let store = RouteStore(directory: routes ?? folder.appending(path: "Routes"), thumbnails: folder.appending(path: "Thumbs"))
         session = BoardSession(defaults: defaults, routes: RouteRecorder(store: store))
+        if listed { session.simulatedControlTests = Self.fixture }
         UIApplication.shared.applicationState = .active
         // The session asks for the manager when it first needs the radio.
         session.clock = { .distantPast }
@@ -30,6 +31,10 @@ import Foundation
         advertise(peer)
         session.pair(peer.identifier)
         precondition(!central.isScanning && peer.state == .connecting)
+    }
+
+    static let fixture = Field.settable.map {
+        BoardControlTest(model: .miniX, firmware: "2.7.2", field: $0, evidence: "Radio replay fixture")
     }
 
     var connects: Int { central.attempts.count }
@@ -215,14 +220,14 @@ extension BoardSession {
     static func att(_ code: CBATTError.Code) -> NSError { NSError(domain: CBATTErrorDomain, code: code.rawValue) }
 
     /// Every scenario must end without a single write, unless it taps a control itself.
-    static func run(_ name: String, writes expected: Int = 0, routes: URL? = nil, _ body: (Scenario) -> Void) {
+    static func run(_ name: String, writes expected: Int = 0, routes: URL? = nil, listed: Bool = true, _ body: (Scenario) -> Void) {
         if let only, !name.contains(only) { return }
         if let last = after {
             if name == last { after = nil }
             return
         }
         FileHandle.standardError.write(Data("RUN  \(name)\n".utf8))
-        let r = Scenario(routes: routes)
+        let r = Scenario(routes: routes, listed: listed)
         defer { r.finish() }
         body(r)
         precondition(r.peer.writes.count == expected, "\(r.peer.writes.count) writes")
@@ -299,6 +304,7 @@ extension BoardSession {
             r.firstLink()
             r.rest()
             let again = BoardSession(defaults: r.defaults)
+            again.simulatedControlTests = Scenario.fixture
             again.clock = { [unowned r] in r.now }
             again.becameActive()
             let central = CBCentralManager.current!
@@ -332,7 +338,14 @@ extension BoardSession {
         }
         run("unsupported firmware names its version") { r in
             r.set(.firmware, Array("v2.3.3".utf8))
-            r.verified()
+            r.firstLink()
+            precondition(!r.s.canUnlock)
+            r.s.disconnect()
+            r.closed()
+            r.s.connect()
+            r.discover()
+            r.respond()
+            precondition(r.s.trust == .verified && r.peer.writes.isEmpty)
             r.advance(5)
             precondition(r.s.controlLock(for: .lights, at: r.now) == .firmware("v2.3.3"))
             r.s.change(.lights, to: 0, on: r.s.linkID, confirmed: true)
@@ -777,7 +790,7 @@ extension BoardSession {
             r.discover()
             r.respond()
             precondition(r.s.hold == .none && r.s.autoConnect && r.s.trust == .verified)
-            precondition(r.defaults.string(forKey: "pairingLost") == nil)
+            precondition(r.defaults.object(forKey: "pairingLost") == nil)
             r.assertNothingReplayed()
         }
         run("P0-10 a second lost pairing puts iPhone Settings first") { r in
@@ -811,7 +824,7 @@ extension BoardSession {
             r.s.centralManager(r.central, didFailToConnect: other, error: err(.peerRemovedPairingInformation))
             precondition(r.s.status == .pairAgain && r.s.pairingSteps == PairingSteps(again: true, forgetFirst: false),
                          "Another board: \(r.s.status), \(r.s.pairingSteps)")
-            precondition(r.s.savedID == nil && r.s.baseline == nil && r.defaults.string(forKey: "pairingLost") == nil)
+            precondition(r.s.savedID == nil && r.s.baseline == nil && r.defaults.object(forKey: "pairingLost") == nil)
             // The first board pairs at last and is saved read-only, as any first link.
             r.s.scan()
             r.advertise(r.peer)
@@ -855,29 +868,66 @@ extension BoardSession {
                 precondition(r.s.hold == .none && r.s.state == .connecting)
             }
         }
-        run("a board that hides its services twice needs pairing") { r in
-            r.firstLink()
-            r.s.disconnect()
-            r.closed()
-            r.s.connect()
-            let all = r.peer.services
-            r.peer.services = []
-            for _ in 0..<2 {
-                precondition(r.s.hold == .none)
-                r.peer.state = .connected
-                r.s.centralManager(r.central, didConnect: r.peer)
-                r.s.peripheral(r.peer, didDiscoverServices: nil)
-                r.closed()
-                r.advance(3, answering: false)
+        for saved in [false, true] {
+            for problem in ["hidden", "unknown model", "duplicate field", "duplicate service"] {
+                run("pairing help only for hidden services, \(problem), saved = \(saved)") { r in
+                    if saved {
+                        r.firstLink()
+                        r.s.disconnect()
+                        r.closed()
+                        r.s.connect()
+                    }
+                    switch problem {
+                    case "hidden": r.peer.services = []
+                    case "unknown model": r.set(.model, [255])
+                    case "duplicate field":
+                        let service = r.handle(.model).service!
+                        let other = CBCharacteristic(.model, [6])
+                        other.service = service
+                        service.characteristics!.append(other)
+                    default: r.peer.services!.append(CBService(Field.vehicle))
+                    }
+                    r.discover()
+                    r.respond()
+                    r.closed()
+                    r.advance(20)
+                    precondition(r.s.status == (problem == "hidden" ? .pairingHelp : .unsupported))
+                    precondition(r.s.needsPairing(r.peer.identifier) == (saved && problem == "hidden"))
+                    precondition(r.s.pairingSteps == PairingSteps() && !r.s.forgetDeviceFirst)
+                    precondition(r.s.state == .offline)
+                }
             }
-            r.peer.services = all
-            precondition(r.s.needsPairing(r.peer.identifier))
+        }
+        run("selecting a saved board starts one connection and restores only its own settings") { r in
+            r.firstLink()
+            let a = r.peer.identifier
+            let b = CBPeripheral()
+            r.central.peers.append(b)
+            r.s.prefs.profiles.append(BoardProfile(id: UUID(), peripheral: b.identifier))
+            r.s.autoConnect = false
+            r.drop(.peerRemovedPairingInformation)
+            let before = r.connects
+            r.s.selectBoard(b.identifier)
+            precondition(r.connects == before + 1 && r.central.attempts.last == b.identifier && r.s.autoConnect)
+            b.state = .disconnected
+            r.s.centralManager(r.central, didFailToConnect: b, error: err(.peerRemovedPairingInformation))
+            r.s.autoConnect = false
+            r.s.selectBoard(a)
+            precondition(!r.s.autoConnect && r.s.status == .pairAgain && r.s.state == .offline)
+            r.s.scan()
+            r.advertise(r.peer)
+            r.s.pair(a)
+            r.discover()
+            r.respond()
+            precondition(!r.s.autoConnect && r.s.hold == .none)
+            r.s.selectBoard(b.identifier)
+            precondition(!r.s.autoConnect && r.s.status == .pairAgain && r.s.state == .offline)
         }
         run("P2-2 forget clears the pairing flag") { r in
             r.firstLink()
             r.drop(.peerRemovedPairingInformation)
             r.s.disconnect(forget: true)
-            precondition(r.defaults.string(forKey: "pairingLost") == nil && r.s.status == .newRider)
+            precondition(r.defaults.object(forKey: "pairingLost") == nil && r.s.status == .newRider)
         }
     }
 
@@ -1087,6 +1137,64 @@ extension BoardSession {
     // MARK: Rides
 
     static func rides() {
+        run("charger edges publish without a percentage change and outrank Unlock") { r in
+            r.firstLink()
+            var packets: [WatchPacket] = []
+            r.s.onWatchPacket = { packets.append($0) }
+            r.set(.charging, [1])
+            r.advance(23)
+            precondition(r.s.controlLock(for: .lights, at: r.now) == .charging)
+            let last = packets.last!
+            precondition(last.isCharging(at: r.now))
+            r.set(.charging, [0])
+            r.advance(23)
+            precondition(packets.last?.chargingUntil == nil && r.s.controlLock(for: .lights, at: r.now) == .unlock)
+            precondition(packets.last?.readings[.battery]?.value == last.readings[.battery]?.value)
+            r.drop()
+            precondition(packets.last?.isCharging(at: r.now) == false)
+        }
+        for count: UInt8 in [1, 2] {
+            run("a board with \(count) modes can start from Watch or Plan without a controller record") { r in
+                r.set(.modeCount, [count])
+                r.set(.mode, [count == 1 ? 0 : 2])
+                r.discover()
+                r.respond()
+                r.s.saveBaseline()
+                precondition(r.s.canConnectForRide && r.s.baseline == nil && !r.s.canUnlock)
+                r.s.requestBoundary(.start)
+                r.respond()
+                precondition(r.s.active != nil)
+                r.s.tagActiveRide(trip: UUID())
+                precondition(r.s.active?.tripID != nil)
+                r.s.requestBoundary(.finish)
+                r.respond()
+                precondition(r.s.active == nil && r.s.prefs.rides.first?.interrupted == false)
+                r.rest()
+                precondition(r.s.startRideFromWatch() == .connecting)
+                r.discover()
+                for _ in 0..<50 where r.s.active == nil && !r.peer.reads.isEmpty {
+                    r.reply(r.peer.reads.first!.field)
+                }
+                precondition(r.s.active != nil && r.s.trust == .inspection && r.s.writable.isEmpty)
+                r.open()
+                r.respond()
+                r.s.requestBoundary(.finish)
+                r.respond()
+                precondition(r.s.prefs.rides.count == 2 && r.s.baseline == nil && r.peer.subscriptions.isEmpty)
+            }
+        }
+        run("an unknown mode never trains range or prevents recording") { r in
+            r.set(.modeCount, [4])
+            r.set(.mode, [4])
+            r.discover()
+            r.respond()
+            r.s.requestBoundary(.start)
+            r.respond()
+            precondition(r.s.active != nil && r.s.active?.mode == nil)
+            r.s.requestBoundary(.finish)
+            r.respond()
+            precondition(r.s.prefs.rides.first?.eligible == false && r.s.prefs.rides.first?.interrupted == false)
+        }
         for watch in [false, true] {
             run("a charger plugged in just before Start on \(watch ? "Watch" : "iPhone") prevents recording") { r in
                 r.firstLink()
@@ -1500,6 +1608,78 @@ extension BoardSession {
     // MARK: Controls
 
     static func controls() {
+        for model in BoardModel.allCases {
+            for version in ["2.7.0", "2.7.1", "2.7.2"] {
+                run("shipping controls never write on \(model) \(version)", listed: false) { r in
+                    r.set(.model, [UInt8(model.rawValue)])
+                    r.set(.firmware, Array(version.utf8))
+                    r.firstLink()
+                    let old = r.s.linkID
+                    @MainActor func attempt(_ link: UUID) {
+                        r.s.lightingScreen = true
+                        r.respond()
+                        for field in Field.settable {
+                            if field == .mode {
+                                r.s.selectMode(0, on: link, from: 2, count: 3, confirmed: true)
+                            } else {
+                                let target = field == .brightness ? 50 : (field == .startup ? 1 : 0)
+                                r.s.change(field, to: target, on: link, confirmed: true)
+                            }
+                            precondition(r.s.pending == nil, "An unlisted tap must not even queue checks")
+                            r.respond()
+                            precondition(r.peer.writes.isEmpty && r.s.pending == nil)
+                        }
+                    }
+                    precondition(!r.s.canUnlock)
+                    attempt(old)
+                    r.s.disconnect()
+                    r.closed()
+                    r.s.connect()
+                    r.discover()
+                    r.advance(5)
+                    precondition(r.s.trust == .verified && r.s.writable.isEmpty)
+                    attempt(old)
+                    attempt(r.s.linkID)
+                    r.s.disconnect()
+                    r.closed()
+                    r.set(.modeCount, [5])
+                    r.s.connect()
+                    r.discover()
+                    r.advance(5)
+                    precondition(r.s.boardChanged)
+                    attempt(r.s.linkID)
+                }
+            }
+        }
+        run("each brightness, startup and pattern change asks again", writes: 1) { r in
+            r.parked()
+            r.s.lightingScreen = true
+            r.respond()
+            lights(r, to: 0, confirmed: true)
+            r.advance(4)
+            for (field, target) in [(Field.brightness, 50), (.startup, 1), (.pattern, 0)] {
+                precondition(r.s.lightTap(field, to: target)?.field == field)
+                r.s.change(field, to: target, on: r.s.linkID)
+                precondition(r.s.pending == nil && r.peer.writes.count == 1)
+            }
+        }
+        run("a listed switch cannot enable the other four fields") { r in
+            r.s.simulatedControlTests = Scenario.fixture.filter { $0.field == .lights }
+            r.verified()
+            r.advance(5)
+            precondition(r.s.writable == [.lights] && r.s.canChangeLights(at: r.now))
+            for field in Field.settable where field != .lights {
+                precondition(r.s.controlLock(for: field, at: r.now) == .untested(field))
+            }
+        }
+        run("removing the listed field during a tap blocks the final send") { r in
+            r.parked()
+            r.s.change(.lights, to: 0, on: r.s.linkID, confirmed: true)
+            precondition(r.s.pending == .lights)
+            r.s.simulatedControlTests = []
+            r.respond()
+            precondition(r.s.pending == nil && r.peer.writes.isEmpty)
+        }
         run("the first Beams tap needs confirmation, later taps don't", writes: 2) { r in
             r.parked()
             precondition(r.s.lightsNeedConfirmation)
@@ -1514,21 +1694,28 @@ extension BoardSession {
             r.s.disconnect(forget: true)
             precondition(BoardSession(defaults: r.defaults).lightsNeedConfirmation)
         }
-        run("automatic lights and full-byte brightness can still change", writes: 2) { r in
-            r.set(.lights, [2])
-            r.set(.brightness, [255])
+        for (field, byte) in [(Field.lights, UInt8(2)), (.startup, 2), (.brightness, 83), (.brightness, 255)] {
+            run("an irreversible \(field.label) change from \(byte) never reaches the radio") { r in
+                r.set(field, [byte])
+                r.verified()
+                r.advance(5)
+                r.s.lightingScreen = true
+                r.respond()
+                if byte == 255 { precondition(r.s.board.display(.brightness) == "Unknown (255)") }
+                let target = field == .brightness ? 50 : 1
+                r.s.change(field, to: target, on: r.s.linkID, confirmed: true)
+                precondition(r.s.pending == nil && r.s.notice == BeamsBlocker.unknownValue(field).notice)
+                r.respond()
+                precondition(r.s.board.byte(field) == Int(byte) && r.peer.writes.isEmpty)
+            }
+        }
+        run("out of range targets are rejected even from restorable readings") { r in
             r.parked()
             r.s.lightingScreen = true
             r.respond()
-            precondition(r.s.board.display(.brightness) == "Unknown (255)", "Never shown as 100%")
             r.s.change(.brightness, to: 101, on: r.s.linkID, confirmed: true)
             r.s.change(.lights, to: 2, on: r.s.linkID, confirmed: true)
             precondition(r.s.pending == nil)
-            lights(r, to: 1, confirmed: true)
-            r.advance(4)
-            r.s.change(.brightness, to: 50, on: r.s.linkID)
-            finishWrite(r, .brightness, [50])
-            precondition(r.s.board.byte(.brightness) == 50)
         }
         run("a tap made before a reconnect is never replayed") { r in
             r.parked()

@@ -77,11 +77,10 @@ struct RetryLadder {
     mutating func reset() { step = 0 }
 }
 
-/// Decides when an error means the pairing is gone. Range, power and timeout errors never count.
+/// Decides when to offer pairing help. Only a removal error proves the old pairing is gone.
 struct PairingEvidence {
     private var refusals = 0
     private var encryptionTimeouts = 0
-    private var missingServices = 0
 
     mutating func observe(_ error: Error?) -> Bool {
         switch error.flatMap(PairingIssue.init) {
@@ -94,12 +93,6 @@ struct PairingEvidence {
             return encryptionTimeouts >= 3
         case nil: return false
         }
-    }
-
-    /// An unpaired board can hide its own services.
-    mutating func observeMissingService() -> Bool {
-        missingServices += 1
-        return missingServices >= 2
     }
 
     mutating func reset() { self = Self() }

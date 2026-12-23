@@ -13,6 +13,72 @@ final class BeamsSettingsTests: XCTestCase {
         return board
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    @MainActor
+    func testChargingNeverSuggestsAnUnlistedBoardCanUnlock() throws {
+        let key = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let session = BoardSession(defaults: defaults)
+        var board = Snapshot.demo
+        board.ingest(.charging, [1])
+        session.simulateConnection(board: board, id: UUID())
+        XCTAssertEqual(session.controlLock(for: .lights, at: .now), .untested(.lights))
+        XCTAssertFalse(session.canUnlock)
+    }
+
+    @MainActor
+    func testUntestedModelsExplainTheLock() throws {
+        XCTAssertTrue(BoardControlTest.reviewed.isEmpty)
+        let key = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let session = BoardSession(defaults: defaults)
+        for model in BoardModel.allCases {
+            for version in ["2.7.0", "2.7.1", "2.7.2"] {
+                let id = UUID()
+                var board = Snapshot.demo
+                board.ingest(.model, [UInt8(model.rawValue)])
+                board.ingest(.firmware, Array(version.utf8))
+                session.prefs.controllerRecords[id.uuidString] = ControllerRecord(board)
+                session.simulateConnection(board: board, id: id)
+                XCTAssertEqual(session.trust, .verified)
+                XCTAssertFalse(session.canUnlock)
+                for field in Field.settable {
+                    let reason = field == .mode ? "Not tested on this board yet. Use the remote." : "Not tested on this board yet."
+                    XCTAssertEqual(session.controlLock(for: field, at: .now)?.text, reason)
+                }
+                if [.dual, .dualPlus, .miniS].contains(model) {
+                    XCTAssertEqual(board.modeBlocker(baseline: ControllerRecord(board), at: .now),
+                                   "Not tested on this board yet. Use the remote.")
+                    XCTAssertNil(ModeRequest(board, target: 0, baseline: ControllerRecord(board), at: .now))
+                }
+                session.disconnect()
+            }
+        }
+    }
+
+    #endif
+
+    func testControlEvidenceMatchesOneReportedCombinationOnly() {
+        var board = Snapshot.demo
+        let entry = BoardControlTest(model: .miniX, firmware: "2.7.2", field: .brightness, evidence: "Fixture")
+        XCTAssertTrue(entry.covers(board, field: .brightness))
+        for field in Field.allCases where field != .brightness { XCTAssertFalse(entry.covers(board, field: field)) }
+        for bytes: [UInt8] in [[3], [255], []] {
+            board.ingest(.model, bytes)
+            XCTAssertFalse(entry.covers(board, field: .brightness))
+        }
+        board = .demo
+        for bytes: [UInt8] in [[], [255], Array("v2.7.1".utf8), Array("2.7.2-rc".utf8)] {
+            board.ingest(.firmware, bytes)
+            XCTAssertFalse(entry.covers(board, field: .brightness))
+        }
+        board = .demo
+        XCTAssertFalse(BoardControlTest(model: .miniX, firmware: "2.7.2", field: .brightness,
+                                        evidence: " ").covers(board, field: .brightness))
+    }
+
     func testDiagnosticsNameEveryWriteProperty() {
         let only = FieldAccess(readable: true, updates: false, acknowledgedWrite: false, unacknowledgedWrite: true)
         XCTAssertEqual(only.channels, "Read · Write without response offered")
@@ -150,10 +216,17 @@ final class BeamsSettingsTests: XCTestCase {
         XCTAssertEqual(change.action, .stop)
     }
 
-    func testBrightnessStillAcceptsAFullByteStartingPoint() {
+    func testSettingsAreReadOnlyWhenCoastalCannotRestoreTheOriginalValue() {
+        for (field, byte) in [(Field.lights, UInt8(2)), (.startup, 2), (.pattern, 2), (.brightness, 83), (.brightness, 255)] {
+            var board = parked()
+            board.ingest(field, [byte], at: now)
+            XCTAssertFalse(board.permits(field, [0]))
+            XCTAssertEqual(board.beamsBlocker(field, target: 0, at: now), .unknownValue(field))
+            XCTAssertNil(BeamsTransaction(field, target: 0, board: board, baseline: ControllerRecord(board), at: now))
+        }
         var board = parked()
         board.ingest(.brightness, [255], at: now)
-        XCTAssertNil(board.beamsBlocker(.brightness, target: 50, at: now))
+        XCTAssertEqual(board.beamsBlocker(.brightness, target: 50, at: now), .unknownValue(.brightness))
         XCTAssertEqual(board.display(.brightness), "Unknown (255)")
     }
 }

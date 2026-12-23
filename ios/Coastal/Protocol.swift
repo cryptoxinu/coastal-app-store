@@ -54,6 +54,22 @@ enum Field: String, CaseIterable, Identifiable {
     }
 }
 
+/// AGENTS.md rule 1. Only add an exact combination after a named real-board test and
+/// independent review. Evidence never replaces the identity, parked or freshness checks.
+struct BoardControlTest: Sendable {
+    let model: BoardModel
+    let firmware: String
+    let field: Field
+    let evidence: String
+
+    static let reviewed: [Self] = []
+
+    func covers(_ board: Snapshot, field requested: Field) -> Bool {
+        Field.settable.contains(requested) && requested == field && board.model == model &&
+            board.supportedESCVersion == firmware && !evidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
 struct Snapshot {
     private(set) var values: [Field: [UInt8]] = [:]
     private(set) var dates: [Field: Date] = [:]
@@ -167,12 +183,15 @@ struct Snapshot {
         return hex
     }
 
-    var knownBeamsFirmware: Bool {
-        guard let raw = values[.firmware] else { return false }
+    var knownBeamsFirmware: Bool { supportedESCVersion != nil }
+
+    /// Compare the complete packet, never a display string truncated at an embedded NUL.
+    var supportedESCVersion: String? {
+        guard let raw = values[.firmware] else { return nil }
         var version = raw[...]
         while version.last == 0 { version = version.dropLast() }
         if version.first == 118 || version.first == 86 { version = version.dropFirst() }
-        return ["2.7.0", "2.7.1", "2.7.2"].contains { version.elementsEqual($0.utf8) }
+        return ["2.7.0", "2.7.1", "2.7.2"].first { version.elementsEqual($0.utf8) }
     }
 
     func canUseBeams(at time: Date) -> Bool {
@@ -186,13 +205,15 @@ struct Snapshot {
     func permits(_ field: Field, _ bytes: [UInt8]) -> Bool {
         guard knownBeamsFirmware, model != nil, let current = byte(field), bytes.count == 1,
               let state = byte(.lights), state <= 2 else { return false }
-        // The board may report automatic lights (2) or a full-byte brightness. Coastal never writes either.
-        switch field {
-        case .brightness: return bytes[0] <= 100 && bytes[0].isMultiple(of: 5)
-        case .lights, .startup: return current <= 2 && bytes[0] <= 1
-        case .pattern: return current <= 1 && bytes[0] <= 1
-        default: return false
+        // Changing a setting must leave the rider able to put it back.
+        func supported(_ value: UInt8) -> Bool {
+            switch field {
+            case .brightness: value <= 100 && value.isMultiple(of: 5)
+            case .lights, .startup, .pattern: value <= 1
+            default: false
+            }
         }
+        return supported(UInt8(current)) && supported(bytes[0])
     }
 
     static var demo: Snapshot {

@@ -18,7 +18,7 @@ This repository is public. Anything committed can be read by anyone, forever.
 
 ## Rules that never bend
 
-1. **The board comes first.** A first connection only reads. A write needs a confirmed board identity, fresh readings, a parked board that isn't charging and a rider who asked for it. A gap in readings, a changed identity or a reconnection never allows a write. Only the fields in `Field.settable` can ever be written.
+1. **The board comes first.** A first connection only reads. A write needs a confirmed board identity, fresh readings, a parked board that isn't charging and a rider who asked for it. A gap in readings, a changed identity or a reconnection never allows a write. Only the fields in `Field.settable` can ever be written. Enable a control for riders only after a named physical test of that exact reported model, ESC firmware and field, followed by independent review.
 2. **Nothing private in the repository.** No signing files, team IDs, keys, email addresses, home paths, serial numbers, recorded routes or picture metadata. Run `python3 tools/ci/public_check.py` before you commit. `--strip` cleans pictures.
 3. **Nothing that can send a bill.** No paid service, no key with billing behind it, no ads and no tracking.
 4. **Say only what was tested.** A simulator or a fake radio doesn't prove a real board works. Name the board and firmware when one was used.

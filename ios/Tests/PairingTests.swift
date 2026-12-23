@@ -380,6 +380,7 @@ extension PairingTests {
         let id = UUID()
         var board = Snapshot.demo
         board.ingest(.modeCount, [5])
+        session.simulatedControlTests = [.init(model: .miniX, firmware: "2.7.2", field: .lights, evidence: "Fixture")]
         session.simulateConnection(board: board, id: id)
         let old = session.linkID
         XCTAssertNotNil(session.baseline)

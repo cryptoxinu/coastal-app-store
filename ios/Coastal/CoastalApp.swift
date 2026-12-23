@@ -257,6 +257,11 @@ private struct CoastalRoot: View {
             for field in [Field.packModel, .packFirmware, .lights, .firmware] { board.ingest(field, []) }
             session.simulateConnection(board: board, id: UUID())
         }
+        if args.contains("-listed-fixture"), args.contains("-read-only-board") || args.contains("-changed-board") {
+            session.simulatedControlTests = Field.settable.map {
+                BoardControlTest(model: .miniX, firmware: "2.7.2", field: $0, evidence: "UI fixture")
+            }
+        }
         if args.contains("-read-only-board"), session.state == .offline {
             var board = Snapshot.demo
             board.ingest(.modeCount, [5])

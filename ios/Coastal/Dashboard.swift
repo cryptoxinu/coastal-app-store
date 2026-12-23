@@ -58,6 +58,9 @@ struct Dashboard: View {
                 .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
             }
             VStack(spacing: 0) {
+                #if DEBUG && COASTAL_BOARD_TEST
+                Text("Test build").font(.headline).foregroundStyle(Color.caution)
+                #endif
                 // Above Start ride, so it is never scrolled out of sight. Sheets show their own.
                 if let notice = session.notice, !sheetShowsNotice {
                     Text(notice).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
@@ -296,12 +299,16 @@ struct Dashboard: View {
             .onTapGesture { if ready { tapLights(lock) } }
             .onLongPressGesture(minimumDuration: 0.5) { openBeamsSettings() }
             .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits([.isButton, .isToggle])
+            .accessibilityAddTraits(lock == .untested(.lights) ? .isButton : [.isButton, .isToggle])
             .accessibilityLabel("Beams")
             .accessibilityValue(busy ? "Updating" : value)
             .accessibilityHint(lock.flatMap(tileNote) ?? "")
             .accessibilityAction { if ready { tapLights(lock) } }
-            .accessibilityAction(named: on ? "Turn Beams off" : "Turn Beams on") { if ready { tapLights(lock) } }
+            .accessibilityActions {
+                if lock == nil && ready {
+                    Button(on ? "Turn Beams off" : "Turn Beams on") { tapLights(lock) }
+                }
+            }
             .accessibilityAction(named: "Beams settings") { sheet = .beams }
             .accessibilityIdentifier("beamsToggle")
             Button { sheet = .beams } label: {
@@ -326,6 +333,7 @@ struct Dashboard: View {
         switch lock {
         case nil: lightChange = session.lightTap(.lights, to: board.byte(.lights) == 1 ? 0 : 1)
         case .unlock: unlock = session.linkID
+        case .untested: sheet = .beams
         case .checking: session.notice = "Checking the board. Try again in a moment."
         case .some(let lock): session.notice = lock.text
         }
