@@ -73,7 +73,7 @@ final class PlanEnergyTests: XCTestCase {
     func testOneArrivalNumberDuringARecordedRide() async throws {
         let store = try store()
         let session = BoardSession(defaults: store)
-        session.preview()
+        session.preview(model: .stealth)
         let model = model(store)
         try await plan(model, PlanRider(session, saved: nil))
         let planned = try XCTUnwrap(model.option?.battery)
