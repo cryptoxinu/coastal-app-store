@@ -36,7 +36,7 @@ class RecordingTest {
 
     private fun open(age: Long = 0) {
         app.visible(true)
-        app.garage.value = Garage().save(profile)
+        app.garage.value = Garage(agreement = app.policies.record(1, true, true)).save(profile)
         app.received(board(age))
     }
 
@@ -121,6 +121,7 @@ class RecordingTest {
         val manager = app.getSystemService(android.location.LocationManager::class.java)
         org.robolectric.Shadows.shadowOf(manager).setLocationEnabled(false)
         app.visible(true)
+        app.garage.value = Garage(agreement = app.policies.record(1, true, true))
         app.scan()
         assertTrue(app.search.value.locationOff)
         assertFalse(app.search.value.scanning)
@@ -143,7 +144,7 @@ class RecordingTest {
     @Test fun rideKeepsSetupAfterEditingAndDeletion() {
         open()
         val kit = Kit("Sunrise", Parts(105, 68), Wheel.Orange)
-        app.garage.value = Garage().save(kit).save(profile.copy(kit = kit.id))
+        app.garage.value = Garage(agreement = app.policies.record(1, true, true)).save(kit).save(profile.copy(kit = kit.id))
         assertTrue(app.begin())
         app.garage.value = app.garage.value!!.save(kit.copy(name = "Lime", wheel = Wheel.Lime)).remove(kit)
         val ride = requireNotNull(app.active.value)
@@ -187,6 +188,28 @@ class RecordingTest {
         app.received(board())
         assertNull(app.sample())
         app.finish(true)
+        assertNull(app.active.value)
+    }
+
+
+    @Test fun processRestartAndServiceCannotBypassConsent() {
+        app.garage.value = Garage(declined = true).save(profile)
+        app.visible(true)
+        app.scan()
+        app.connect(profile.id)
+        app.pair()
+        app.received(board())
+        app.startRide()
+        assertFalse(app.begin())
+        assertNull(app.active.value)
+        assertFalse(app.search.value.scanning)
+        assertTrue(app.review.value)
+        open()
+        assertTrue(app.begin())
+        app.garage.value = Garage(declined = true).save(profile)
+        app.erase(true)
+        assertNotNull(app.active.value)
+        app.finish(false)
         assertNull(app.active.value)
     }
 

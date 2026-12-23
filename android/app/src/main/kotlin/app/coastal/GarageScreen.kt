@@ -18,7 +18,8 @@ import app.coastal.core.*
 
 @Composable
 fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, edit: () -> Unit,
-                 find: () -> Unit, routes: () -> Unit, save: (Garage) -> Unit, forget: (String) -> Unit = {}) {
+                 find: () -> Unit, routes: () -> Unit, save: (Garage) -> Unit, forget: (String) -> Unit = {},
+                 privacy: () -> Unit = {}) {
     var removing by remember { mutableStateOf<Profile?>(null) }
     removing?.takeUnless { recording }?.let { board ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Forget ${board.name}?") },
@@ -29,6 +30,7 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
     }
     Page {
         Text("Garage", style = title)
+        Action("Settings and privacy", click = privacy)
         if (recording) Label("Finish your ride before switching boards or changing route recording.", caution)
         Panel {
             Text("Boards", style = heading)
@@ -48,7 +50,7 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
                     }
                 }
             }
-            Action("Customize ${garage.board?.name.orEmpty()}", enabled = !recording, click = edit)
+            if (garage.board != null) Action("Customize ${garage.board?.name.orEmpty()}", enabled = !recording, click = edit)
             Action("Add a board", enabled = !recording, click = find)
         }
         Panel {
@@ -68,6 +70,20 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
             Text("Help", style = heading)
             Text("To pair, turn on the board and press its power button 5 times quickly. Look for a flashing blue light.")
             Text("Coastal reads your board. Use the remote to change ride mode.", color = quiet)
+            var guide by remember { mutableStateOf(false) }
+            Action(if (guide) "Close remote guide" else "Remote guide") { guide = !guide }
+            if (guide) {
+                Text("Check the connection", style = heading)
+                Text("The remote’s connection light is solid blue when it’s paired and connected.")
+                Label("Coastal can’t check this for you.")
+                Text("Pair a new remote", style = heading)
+                Text("1. Park the board and turn both on.")
+                Text("2. Press the remote’s button 5 times quickly.")
+                Text("3. Press the board’s power button 5 times quickly.")
+                Text("4. Wait for solid blue.")
+                Text("Change mode", style = heading)
+                Text("Stop completely. Tap the remote’s button 3 times. The beeps count the mode.")
+            }
         }
     }
 }

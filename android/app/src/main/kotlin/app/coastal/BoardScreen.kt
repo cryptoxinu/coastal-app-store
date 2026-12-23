@@ -27,7 +27,8 @@ import java.util.Date
 import kotlin.math.abs
 
 @Composable
-fun Welcome(demo: () -> Unit, find: () -> Unit) {
+fun Welcome(demo: () -> Unit, find: () -> Unit, action: String = "Continue", declined: Boolean = false,
+            settings: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -40,8 +41,10 @@ fun Welcome(demo: () -> Unit, find: () -> Unit) {
             Text("Check your Boosted board’s charge, speed and range. Save rides on this phone.", color = quiet)
         }
         Footer {
-            Action("Find my board", primary = true, click = find)
+            if (declined) Label("Review terms to connect a board and record rides.")
+            Action(action, primary = true, click = find)
             Action("Try the demo", click = demo)
+            Action("Garage and privacy", click = settings)
         }
     }
 }
@@ -98,7 +101,8 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
                         if (known != null) Label("Saved · ${known.name}", charge)
                         if (result.hint.pairing == true) Label("Pairing signal", charge)
                         result.hint.version?.let { Label("Advertised v$it") }
-                        Action("Connect", enabled = !busy) { connect(result.address) }
+                        if (result.unsupported != null) Label(requireNotNull(result.unsupported), caution)
+                        else Action("Connect", enabled = !busy) { connect(result.address) }
                     }
                 }
             }
@@ -139,6 +143,7 @@ private fun ChargeCard(battery: Int, reserve: Int, charging: Boolean, estimate: 
             val x = size.width * reserve / 100f
             drawLine(ink, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
         }
+        if (charging) Label("Charge the remote too.")
         Label("$reserve% reserve" + when {
             estimate == null -> ""
             estimate.rides > 0 -> " · Based on recorded rides"
@@ -172,11 +177,42 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
     }
 }
 
+data class Notice(val id: String, val title: String, val detail: String)
+val fullBatteryNotice = Notice("full-battery", "Battery nearly full",
+    "Don't ride down a hill yet. Braking puts energy back into the battery, and when it's full, " +
+        "braking can weaken or stop, or the board can shut off. If you aren't sure, walk down.")
+
+@Composable
+private fun BatteryRecall() {
+    val context = LocalContext.current
+    var missing by remember { mutableStateOf(false) }
+    val url = "https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards"
+    Panel {
+        Text("Battery recall", style = heading, color = caution)
+        Text("Some of these batteries were recalled in 2017 because they can catch fire. Check yours before you ride or charge it.")
+        TextButton(onClick = {
+            try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            catch (_: android.content.ActivityNotFoundException) { missing = true }
+        }) { Text("Open CPSC recall", style = body, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
+        if (missing) Text("No browser found. Visit $url", style = label)
+    }
+}
+
+@Composable
+fun RiskNotice(notice: Notice, dismiss: () -> Unit) {
+    Panel {
+        Text(notice.title, style = heading, color = caution)
+        Text(notice.detail)
+        Action("Dismiss", click = dismiss)
+    }
+}
+
 @Composable
 fun Dashboard(
     garage: Garage, state: BoardState, rides: List<Ride>, active: Ride?, paused: Boolean,
     edit: () -> Unit, find: () -> Unit, reconnect: () -> Unit, pair: () -> Unit,
-    ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {}
+    ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {},
+    dismissBattery: () -> Unit = {}
 ) {
     val profile = garage.board ?: return
     val connected = state.phase in setOf(Phase.Live, Phase.Demo) && state.address == profile.id
@@ -204,6 +240,12 @@ fun Dashboard(
         else -> state.message ?: "Disconnected"
     }
     var confirm by remember { mutableStateOf(false) }
+    val warn = connected && board.fullBatteryRisk && fullBatteryNotice.id !in profile.seenNotices && active == null
+    var beforeRide by remember(warn) { mutableStateOf(false) }
+    if (beforeRide && warn) AlertDialog(onDismissRequest = { beforeRide = false },
+        title = { Text(fullBatteryNotice.title) }, text = { Text(fullBatteryNotice.detail) },
+        confirmButton = { TextButton(onClick = { beforeRide = false; dismissBattery(); ride() }) { Text("Start ride") } },
+        dismissButton = { TextButton(onClick = { beforeRide = false }) { Text("Cancel") } })
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             Page {
@@ -263,6 +305,8 @@ fun Dashboard(
                         Action("Reconnect", primary = true, click = reconnect)
                         Action("Find a board", click = find)
                     }
+                    if (profile.model == BoardModel.DualPlus && (board.pack ?: last?.pack) != 2) BatteryRecall()
+                    if (warn) RiskNotice(fullBatteryNotice, dismissBattery)
                     if (connected) Panel {
                         Detail("Ride mode", mode?.let { modes[it] } ?: "—")
                         Detail("Beams", board.lights ?: "—")
@@ -280,7 +324,7 @@ fun Dashboard(
             val enabled = state.canRecord
             if (active == null && !enabled) Label(if (board.charging == true) "Unplug to start a ride" else "Waiting for complete board readings.")
             Action(if (active != null) "Finish ride" else "Start ride", primary = true,
-                enabled = active != null || enabled, click = ride)
+                enabled = active != null || enabled) { if (warn) beforeRide = true else ride() }
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Forget this board?") },

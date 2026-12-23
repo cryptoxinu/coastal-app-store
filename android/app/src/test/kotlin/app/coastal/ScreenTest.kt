@@ -46,7 +46,8 @@ class ScreenTest {
 
     private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
         "camo", "custom", "setup", "empty", "full", "garage", "detail", "find",
-        "camo-kit", "setup-color", "last", "changed", "long")
+        "camo-kit", "setup-color", "last", "changed", "long", "agreement", "accept", "declined",
+        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall")
 
     private fun record(size: String, scale: Float) {
         val app = RuntimeEnvironment.getApplication()
@@ -72,17 +73,33 @@ class ScreenTest {
                     compose.onNodeWithContentDescription("Orange").performScrollTo().performClick()
                     compose.waitForIdle()
                 }
+                when (name) {
+                    "accept" -> compose.onNodeWithText("Not now").performScrollTo()
+                    "settings" -> compose.onNodeWithText("Delete all Coastal data").performScrollTo()
+                    "recall" -> compose.onNodeWithText("Open CPSC recall").performScrollTo()
+                    "full-battery" -> compose.onNodeWithText("Dismiss").performScrollTo()
+                    "remote" -> {
+                        compose.onNodeWithText("Remote guide").performScrollTo().performClick()
+                        compose.onNodeWithText("Change mode").performScrollTo()
+                    }
+                    "document" -> compose.onNodeWithText(policies.documents.first { it.id == "terms" }.title)
+                        .performScrollTo().performClick()
+                }
                 val file = File("build/outputs/roborazzi/$size-$name.png")
-                compose.onRoot().captureRoboImage(file)
+                if (name in setOf("delete", "document")) compose.onNode(isDialog()).captureRoboImage(file)
+                else compose.onRoot().captureRoboImage(file)
                 assertTrue("No capture for $name", file.length() > 1000)
             }
         } finally { photo.delete() }
     }
 
+    private val policies by lazy { Policies.load(RuntimeEnvironment.getApplication()) }
+
     @Composable
     private fun Example(scene: String, photo: String) {
         val kit = Kit("Sunrise", Parts(105, 68), Wheel.Orange)
         val board = when (scene) {
+            "recall" -> Profile("deck", "Dual+", BoardModel.DualPlus)
             "unknown" -> Profile("unknown", "My board", null)
             "camo" -> demoBoard.copy(finish = Finish.Camo, underside = true)
             "camo-kit" -> demoBoard.copy(finish = Finish.Camo, underside = true, kit = kit.id)
@@ -91,7 +108,7 @@ class ScreenTest {
             "custom" -> demoBoard.copy(finish = Finish.Photo, photo = photo)
             "disconnected" -> demoBoard.copy(id = "deck")
             "long" -> demoBoard.copy(id = "deck", name = "The board for the long way home.")
-            "riding" -> demoBoard.copy(id = "deck")
+            "riding", "charging", "full-battery" -> demoBoard.copy(id = "deck")
             else -> demoBoard
         }
         val garage = Garage(metric = false).save(Profile("second", "Sunset", BoardModel.Stealth)).save(board)
@@ -104,6 +121,10 @@ class ScreenTest {
             .ingest(Field.Battery, byteArrayOf(82), 0).ingest(Field.Odometer, byteArrayOf(0, 64, -100, 0), 0)
         val state = when (scene) {
             "disconnected", "unknown", "last", "long" -> BoardState()
+            "recall" -> BoardState(Phase.Live, snapshot.ingest(Field.Model, byteArrayOf(2), 0)
+                .ingest(Field.PackModel, "B2SR".toByteArray(), 0), address = board.id, ready = true)
+            "full-battery", "charging" -> BoardState(Phase.Live, snapshot.ingest(Field.Battery, byteArrayOf(98), 0)
+                .ingest(Field.Charging, byteArrayOf(if (scene == "charging") 1 else 0), 0), address = board.id, ready = true)
             "changed" -> BoardState(Phase.Changed, snapshot.ingest(Field.MotorId, byteArrayOf(5), 0)
                 .ingest(Field.Firmware, byteArrayOf(2), 0).ingest(Field.MotorFirmware, byteArrayOf(1,2,3), 0),
                 message = "The controller changed.", address = board.id)
@@ -118,17 +139,28 @@ class ScreenTest {
             "stock", "camo", "custom", "camo-kit" -> Screen.Customize
             "setup", "setup-color" -> Screen.Setup
             "empty", "full" -> Screen.Rides
-            "garage" -> Screen.Garage
+            "garage", "remote" -> Screen.Garage
+            "agreement", "accept", "document" -> Screen.Agreement
+            "privacy", "settings", "delete" -> Screen.Privacy
+            "location", "legacy" -> Screen.Location
             "detail" -> Screen.Detail
             "find" -> Screen.Find
             else -> Screen.Board
         }
-        if (scene == "first") {
-            Box(Modifier.fillMaxSize().background(road)) { Welcome({}, {}) }
+        if (scene == "first" || scene == "declined") {
+            Box(Modifier.fillMaxSize().background(road)) {
+                Welcome({}, {}, if (scene == "declined") "Review terms" else "Continue", scene == "declined")
+            }
             return
         }
         Frame(tab, {}, {}) {
             when (tab) {
+                Screen.Agreement -> AgreementScreen(policies) { _, _ -> }
+                Screen.Privacy -> {
+                    PrivacyScreen(policies, garage.copy(agreement = policies.record(1700000000000L, true, true)), false, {}, {}, {})
+                    if (scene == "delete") DeleteDialog(true, {}, {})
+                }
+                Screen.Location -> LocationScreen(scene == "legacy", {}, {})
                 Screen.Board -> Dashboard(garage, state, emptyList(), ride.takeIf { riding }, false, {}, {}, {}, {}, {}, {})
                 Screen.Customize -> YourBoard(garage, board, {}, {}, {}, {})
                 Screen.Setup -> SetupEditor(board, null) {}

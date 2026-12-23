@@ -63,4 +63,24 @@ class DemoTest {
         compose.onNodeWithText("Try the demo").assertExists()
     }
 
+
+    @Test fun noConsentIsAssumedAndNotNowKeepsPrivacyAndDemo() {
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Continue").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.onNodeWithText("I agree").assertIsNotEnabled()
+        compose.onNodeWithText("I am 18", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("I agree").assertIsNotEnabled()
+        compose.onNodeWithText("I have read", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("I agree").assertIsEnabled()
+        compose.onNodeWithText("Not now").performScrollTo().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Review terms").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Garage and privacy").performClick()
+        compose.onNodeWithText("Settings and privacy").performClick()
+        compose.onNodeWithText("Export data").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Board").performClick()
+        compose.onNodeWithText("Try the demo").performClick()
+        compose.onNodeWithText("82%").assertExists()
+    }
+
 }

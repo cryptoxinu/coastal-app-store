@@ -3,6 +3,7 @@ package app.coastal.core
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
+const val FULL_BATTERY = 95
 const val VEHICLE = "7DC55A86-C61F-11E5-9912-BA0BE0483C18"
 private const val BASE = "-C61F-11E5-9912-BA0BE0483C18"
 private const val BEAMS = "-D410-42E2-848A-1218201468FC"
@@ -65,7 +66,10 @@ data class Snapshot(private val packets: Map<Field, Packet> = emptyMap()) {
     val packId get() = number(Field.PackId)?.takeIf { it in 1L until 0xffffffffL }
     val model get() = BoardModel.from(byte(Field.Model))
     val stockMiles get() = model?.let { board -> ticks?.times(board.milesPerTick) }
-    val stockMph get() = model?.let { number(Field.Speed)?.toShort()?.div(352.0) }
+    val stockMph get() = model?.let { board ->
+        number(Field.Speed)?.toShort()?.let { it / 352.0 * (board.milesPerTick / 0.000036128) }
+    }
+    val fullBatteryRisk get() = (battery ?: 0) >= FULL_BATTERY && charging == false
     val battery get() = byte(Field.Battery)
     val charging get() = byte(Field.Charging)?.let { it != 0 }
     val lights get() = byte(Field.Lights)?.let { listOf("Off", "On", "Automatic").getOrNull(it) }

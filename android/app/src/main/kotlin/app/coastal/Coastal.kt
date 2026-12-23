@@ -19,6 +19,10 @@ class Coastal : Application(), RideHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
     val storage by lazy { Storage(this) }
+    val policies by lazy { Policies.load(this) }
+    val busy = MutableStateFlow(false)
+    val review = MutableStateFlow(false)
+    val loading = MutableStateFlow(true)
     private val radio by lazy { AndroidRadio(this, ::received) }
     private val session get() = radio.session
     val garage = MutableStateFlow<Garage?>(null)
@@ -49,9 +53,11 @@ class Coastal : Application(), RideHost {
                 catch (e: Exception) { storage.report("Couldn’t save to this phone. Check free space.", e) }
             }
         }
-        scope.launch {
-            garage.value = storage.garage.firstOrNull() ?: return@launch
-            restore()
+        loadGarage()
+        writes.trySend {
+            try { storage.cleanup() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { storage.report("Couldn’t clean up old copies.", e) }
         }
         scope.launch {
             while (isActive) {
@@ -59,7 +65,7 @@ class Coastal : Application(), RideHost {
                     if (!finding && garage.value?.selected == DEMO && session.address == null) {
                         demo()
                         if (active.value != null) sample()
-                    } else session.tick(elapsedRealtime())
+                    } else if (active.value != null || permits(Entry.Restore)) session.tick(elapsedRealtime())
                     requestedAt?.let {
                         if (elapsedRealtime() - it >= 12000) {
                             requestedAt = null
@@ -68,6 +74,95 @@ class Coastal : Application(), RideHost {
                     }
                 }
                 delay(1000)
+            }
+        }
+    }
+
+    fun loadGarage() {
+        loading.value = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { policies }
+                garage.value = storage.garage.firstOrNull() ?: return@launch
+                restore()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { storage.report("Couldn’t open Coastal. Try again.", e) }
+            finally { loading.value = false }
+        }
+    }
+
+    fun permits(entry: Entry, prompt: Boolean = false): Boolean {
+        if (entry == Entry.Finish) return policies.allowed(entry, null)
+        val settings = garage.value ?: return false
+        if (busy.value) return false
+        if (entry in setOf(Entry.Start, Entry.Service) && settings.selected == DEMO) return true
+        val allowed = policies.allowed(entry, settings.agreement)
+        if (!allowed && prompt && active.value == null) review.value = true
+        return allowed
+    }
+
+    fun decide(terms: Boolean, risks: Boolean) {
+        if (active.value != null || busy.value) return
+        val settings = garage.value ?: return
+        val agree = terms && risks
+        val next = settings.copy(agreement = if (agree) policies.record(System.currentTimeMillis(), terms, risks) else null,
+            declined = !agree, seenVersions = policies.versions)
+        busy.value = true
+        if (!agree) garage.value = next
+        session.select(null, elapsedRealtime())
+        stopSearch()
+        connecting = null
+        finding = false
+        requestedAt = null
+        writes.trySend {
+            try {
+                storage.save(next)
+                garage.value = next
+                review.value = false
+            } finally {
+                busy.value = false
+                restore()
+            }
+        }
+    }
+
+    fun export(uri: android.net.Uri) {
+        if (active.value != null || busy.value || uri.scheme != "content") return
+        val local = garage.value ?: return
+        busy.value = true
+        writes.trySend {
+            try {
+                val json = storage.export(local)
+                withContext(Dispatchers.IO) {
+                    requireNotNull(contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(json) }
+                }
+                problem("Export saved.")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { storage.report("Couldn’t export your data. Try another location.", e) }
+            finally { busy.value = false }
+        }
+    }
+
+    fun erase(everything: Boolean) {
+        if (active.value != null || busy.value) return
+        busy.value = true
+        requestedAt = null
+        connecting = null
+        finding = false
+        stopSearch()
+        session.select(null, elapsedRealtime())
+        search.value = Search()
+        writes.trySend {
+            try {
+                storage.erase(everything)
+                if (everything) {
+                    garage.value = Garage()
+                    review.value = false
+                    demoTicks = 10240000L
+                }
+            } finally {
+                busy.value = false
+                restore()
             }
         }
     }
@@ -90,12 +185,14 @@ class Coastal : Application(), RideHost {
         if (!foreground || active.value != null || finding) return
         if (session.phase == Phase.Pairing || session.phase == Phase.Changed) return
         if (board.id == DEMO) demo()
+        else if (!permits(Entry.Restore)) live.value = BoardState(message = "Review terms to connect and record rides.")
         else if (scanPermissions.all(::allowed)) {
             if (session.address == null) connect(board.id) else session.resume(elapsedRealtime())
         } else live.value = BoardState(message = "Allow Bluetooth access to reconnect.")
     }
 
     fun save(value: Garage) {
+        if (busy.value) return
         garage.value = value
         writes.trySend {
             storage.save(value)
@@ -141,6 +238,7 @@ class Coastal : Application(), RideHost {
     }
 
     fun prepareSearch() {
+        if (!permits(Entry.Scan, true)) return
         requestedAt = null
         connecting = null
         finding = true
@@ -149,6 +247,7 @@ class Coastal : Application(), RideHost {
     }
 
     fun scan() {
+        if (!permits(Entry.Scan, true)) return
         if (active.value != null || !foreground) return
         session.select(null, elapsedRealtime())
         if (needsLocationSwitch()) {
@@ -157,7 +256,15 @@ class Coastal : Application(), RideHost {
         }
         search.value = Search(true)
         radio.scan({ result ->
-            search.update { it.copy(results = (it.results + result).distinctBy(Nearby::address)) }
+            search.update { prior ->
+                val found = prior.results
+                val index = found.indexOfFirst { it.address == result.address }
+                when {
+                    index < 0 -> prior.copy(results = found + result)
+                    result.unsupported != null -> prior.copy(results = found.map { if (it.address == result.address) result else it })
+                    else -> prior
+                }
+            }
         }, { note ->
             search.update { it.copy(scanning = false, note = note ?: if (it.results.isEmpty()) "No boards found. Try again." else null) }
         })
@@ -179,7 +286,9 @@ class Coastal : Application(), RideHost {
     }
 
     fun connect(address: String) {
+        if (!permits(Entry.Connect, true)) return
         if (active.value != null || !foreground) return
+        if (search.value.results.any { it.address == address && it.unsupported != null }) return
         stopSearch()
         connecting = address
         requestedAt = null
@@ -188,6 +297,7 @@ class Coastal : Application(), RideHost {
     }
 
     fun pair() {
+        if (!permits(Entry.Pair, true)) return
         val id = session.address ?: return
         if (radio.pair(id)) problem("Accept pairing in Android, then tap Reconnect.")
         else problem("Check Android’s Bluetooth settings and try again.")
@@ -222,11 +332,13 @@ class Coastal : Application(), RideHost {
         } else board.last
         val updated = if (board.model == model) board.copy(identity = identity ?: board.identity, last = observed)
             else board.copy(model = model, identity = identity, mileage = null, finish = Finish.Stock, kit = null, last = observed)
+        val remembered = if (snapshot.charging == true || (snapshot.battery ?: 100) < FULL_BATTERY)
+            updated.copy(seenNotices = updated.seenNotices - fullBatteryNotice.id) else updated
         val next = if (ticks != null && (updated.mileage == null || now - lastMileage >= 5000 ||
                 ticks < updated.mileage.ticks)) {
             lastMileage = now
-            updated.copy(mileage = updated.mileage?.advance(ticks) ?: Mileage(model, ticks))
-        } else updated
+            remembered.copy(mileage = updated.mileage?.advance(ticks) ?: Mileage(model, ticks))
+        } else remembered
         if (current.board != next) save(current.save(next))
         requestedAt?.let { start ->
             if (snapshot.charging == true) {
@@ -254,6 +366,7 @@ class Coastal : Application(), RideHost {
     }
 
     fun startRide() {
+        if (!permits(Entry.Start, true)) return
         if (!foreground || active.value != null) return
         if (garage.value?.selected == DEMO) {
             demoAt = elapsedRealtime()
@@ -266,6 +379,7 @@ class Coastal : Application(), RideHost {
     }
 
     private fun launchService() {
+        if (!permits(Entry.Service, true)) return
         try {
             startForegroundService(Intent(this, RideService::class.java))
         } catch (e: RuntimeException) { storage.report("Can’t start recording. Check Bluetooth access.", e) }
@@ -277,6 +391,7 @@ class Coastal : Application(), RideHost {
     }
 
     override fun begin(): Boolean {
+        if (!permits(Entry.Service, true)) return false
         val settings = garage.value ?: return false
         val id = settings.selected ?: return false
         val state = live.value
@@ -346,6 +461,7 @@ class Coastal : Application(), RideHost {
     }
 
     override fun finish(interrupted: Boolean) {
+        if (!permits(Entry.Finish)) return
         val ride = active.value ?: return
         checkpoint(ride.copy(interrupted = interrupted || ride.interrupted || paused.value), false)
         active.value = null
