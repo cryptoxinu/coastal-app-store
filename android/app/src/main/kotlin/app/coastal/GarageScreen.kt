@@ -29,15 +29,15 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
                     .background(if (board.id == garage.selected) raised else Color.Transparent)
                     .clickable(enabled = !recording) { choose(board) }.padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (!largeText) BoardArt(board, 60, Modifier.width(80.dp), flip = false)
+                    BoardArt(board, 60, Modifier.width(if (largeText) 64.dp else 80.dp), garage.kits.find { it.id == board.kit })
                     Column(Modifier.weight(1f)) {
                         Text(board.name, style = heading)
                         Label(if (board.id == DEMO) "Demo" else board.model?.title ?: "Unknown model")
                     }
-                    if (board.id == garage.selected) Text("✓", color = ember)
+                    if (board.id == garage.selected) CheckMark()
                 }
             }
-            Action("Your board", primary = true, enabled = !recording, click = edit)
+            Action("Customize ${garage.board?.name.orEmpty()}", enabled = !recording, click = edit)
             Action("Add a board", enabled = !recording, click = find)
         }
         Panel {

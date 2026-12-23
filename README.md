@@ -42,7 +42,7 @@ To build from source with JDK 25 and Android SDK 37.1, run the following from th
 
 ```bash
 cd android
-./gradlew :core:test :board:testDebugUnitTest :app:testDebugUnitTest lintDebug assembleDebug
+./gradlew :core:test :board:testDebugUnitTest :app:testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
 
 The APK is in `app/build/outputs/apk/debug/`. Roborazzi captures are in `app/build/outputs/roborazzi/`.

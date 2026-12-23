@@ -31,6 +31,7 @@ private fun Route(points: List<Point>) {
         Label("No route recorded")
         return
     }
+    Text("Route", style = heading)
     val projected = remember(points) {
         val scale = cos(Math.toRadians(points.first().latitude))
         val min = points.minOf { it.longitude }
@@ -51,6 +52,13 @@ private fun Route(points: List<Point>) {
         drawCircle(ink, 5.dp.toPx(), location(0))
         drawCircle(ember, 6.dp.toPx(), location(points.lastIndex))
         drawCircle(road, 3.dp.toPx(), location(points.lastIndex))
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(ink, CircleShape))
+        Label("Start")
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.size(12.dp).border(3.dp, ember, CircleShape))
+        Label("End")
     }
 }
 
@@ -78,9 +86,9 @@ fun Rides(rides: List<Ride>, metric: Boolean?, route: @Composable (String) -> Li
             }
         }
         items(rides, key = { it.id }) { ride ->
-            Panel {
+            Panel(Modifier.clip(RoundedCornerShape(22.dp)).semantics { contentDescription = "Ride details" }
+                .clickable(role = Role.Button, onClickLabel = "Open ride") { open(ride) }) {
                 RideSummary(ride, metric, route(ride.id), ride == rides.first())
-                Action("Ride details") { open(ride) }
             }
         }
     }
@@ -90,14 +98,13 @@ fun Rides(rides: List<Ride>, metric: Boolean?, route: @Composable (String) -> Li
 fun RideDetail(ride: Ride, metric: Boolean?, points: List<Point>, share: () -> Unit, delete: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     Page {
-        Text("Ride details", style = title)
         Panel {
             RideSummary(ride, metric, points, true)
             HorizontalDivider(color = line)
             Detail("Peak speed", if (ride.peak > 0) number(ride.peak, metric) + if (metric(metric)) " km/h" else " mph" else "—")
             Detail("Charge", "${ride.initial}% → ${ride.remaining}%")
             Detail("Wheels", ride.setup.fitted.detail)
-            Label(ride.segments.joinToString(" → ") { modes[it.mode] })
+            Detail("Ride mode", ride.segments.joinToString(" → ") { modes[it.mode] })
         }
         if (points.size >= 2) Action("Share GPX", true, click = share)
         Action("Delete ride", danger = true) { confirm = true }
