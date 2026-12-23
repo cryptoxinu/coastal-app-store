@@ -1,0 +1,46 @@
+package app.coastal.core
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+import kotlin.math.abs
+
+@Serializable
+data class Segment(val mode: Int, val ticks: Long, val battery: Int)
+
+@Serializable
+data class Ride(
+    val board: String, val setup: Setup, val start: Long, val startTicks: Long,
+    val initial: Int, val packId: Long?, val segments: List<Segment>,
+    val id: String = UUID.randomUUID().toString(),
+    val end: Long = start, val ticks: Long = startTicks, val remaining: Int = initial,
+    val peak: Double = 0.0, val interrupted: Boolean = false, val clean: Boolean = true
+) {
+    val miles get() = setup.miles((ticks - startTicks).coerceAtLeast(0))
+    val seconds get() = (end - start).coerceAtLeast(0) / 1000.0
+    val spent get() = initial - remaining
+
+    fun observe(snapshot: Snapshot, now: Long): Ride? {
+        val counter = snapshot.ticks ?: return null
+        if (snapshot.model != setup.model || snapshot.charging != false || counter < ticks ||
+            snapshot.packId != packId || now < end ||
+            setup.miles(counter - startTicks) > 0.03 + (now - start) * 50.0 / 3600000) return null
+        val charge = snapshot.battery
+        val mode = snapshot.mode
+        val speed = snapshot.stockMph?.let { abs(it) * setup.factor }?.takeIf { it < 50 }
+        val change = mode != null && mode != segments.lastOrNull()?.mode
+        return copy(ticks = counter, remaining = charge ?: remaining, end = now,
+            peak = maxOf(peak, speed ?: 0.0),
+            clean = clean && charge != null && charge <= remaining + 2 && mode != null,
+            segments = if (change) segments + Segment(requireNotNull(mode), counter, charge ?: remaining) else segments)
+    }
+
+    companion object {
+        fun start(board: String, setup: Setup, snapshot: Snapshot, now: Long): Ride? {
+            if (snapshot.model != setup.model || snapshot.charging != false) return null
+            val ticks = snapshot.ticks ?: return null
+            val battery = snapshot.battery ?: return null
+            val mode = snapshot.mode ?: return null
+            return Ride(board, setup, now, ticks, battery, snapshot.packId, listOf(Segment(mode, ticks, battery)))
+        }
+    }
+}

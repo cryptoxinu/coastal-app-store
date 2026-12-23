@@ -159,7 +159,7 @@ targets:
   CoastalTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests, ../shared/fixtures/timetable]
+    sources: [Tests, ../shared/fixtures/timetable, ../shared/vectors]
     dependencies:
       - target: Coastal
     settings:

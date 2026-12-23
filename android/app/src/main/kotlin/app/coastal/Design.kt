@@ -1,0 +1,149 @@
+package app.coastal.android
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import app.coastal.board.*
+import app.coastal.core.*
+import android.graphics.BitmapFactory
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+
+val road = Color(0xff0c0d0f)
+val surface = Color(0xff1b1c1e)
+val raised = Color(0xff26282b)
+val ink = Color.White
+val line = ink.copy(alpha = 0.08f)
+val quiet = Color(0xffb3b3b3)
+val ember = Color(0xffff671d)
+val charge = Color(0xff00c7be)
+val caution = Color(0xffffd60a)
+val stop = Color(0xffff453a)
+val onEmber = Color.Black
+val Wheel.paint get() = listOf(quiet, ember, ink, charge, Color(0xff5499ff),
+    Color(0xffff759d), Color(0xffa7db58), Color(0xffba89ee))[ordinal]
+
+val lead = TextStyle(fontSize = 62.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+val title = lead.copy(fontSize = 28.sp)
+val heading = lead.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+val body = heading.copy(fontWeight = FontWeight.Normal)
+val label = heading.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+val windowWidth: Dp @Composable get() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+val windowHeight: Dp @Composable get() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+val largeText: Boolean @Composable get() = LocalDensity.current.fontScale > 1.35f
+
+fun metric(choice: Boolean?) = choice ?: (Locale.getDefault().country !in setOf("US", "GB", "LR", "MM"))
+fun unit(choice: Boolean?) = if (metric(choice)) "km" else "mi"
+fun number(miles: Double, choice: Boolean?) = "%.1f".format(if (metric(choice)) miles * 1.609344 else miles)
+fun formatDistance(miles: Double, choice: Boolean?) = "${number(miles, choice)} ${unit(choice)}"
+fun elapsed(seconds: Double) = "%d:%02d".format(seconds.toInt() / 60, seconds.toInt() % 60)
+
+@Composable
+fun CoastalTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = darkColorScheme(primary = ember, onPrimary = onEmber, surface = surface,
+        background = road, onBackground = ink, onSurface = ink, surfaceVariant = raised,
+        onSurfaceVariant = quiet, outline = quiet, error = stop)) {
+        CompositionLocalProvider(LocalContentColor provides ink) { ProvideTextStyle(body, content) }
+    }
+}
+
+@Composable
+fun Page(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+}
+
+@Composable
+fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(Modifier.fillMaxWidth().background(surface, shape).border(1.dp, line, shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+}
+
+@Composable
+fun Label(text: String, color: Color = quiet) = Text(text, style = label, color = color)
+
+@Composable
+fun Action(text: String, primary: Boolean = false, enabled: Boolean = true, danger: Boolean = false, click: () -> Unit) {
+    Button(click, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled,
+        shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(
+            containerColor = if (primary) ember else raised,
+            disabledContainerColor = surface, disabledContentColor = quiet,
+            contentColor = when { primary -> onEmber; danger -> stop; else -> ink }
+        ), contentPadding = PaddingValues(12.dp)) { Text(text, style = heading) }
+}
+
+@Composable
+fun Detail(name: String, value: String) {
+    if (largeText) Column { Label(name); Text(value, style = heading) }
+    else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Label(name)
+        Spacer(Modifier.weight(1f))
+        Text(value, style = heading)
+    }
+}
+
+@Composable
+fun Choices(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        items.forEachIndexed { i, item ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (selected == i) raised else Color.Transparent)
+                .semantics { this.selected = selected == i }.clickable(role = Role.RadioButton) { onSelect(i) }
+                .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(item, Modifier.weight(1f), style = body)
+                if (i == selected) Text("✓", style = heading, color = ember)
+            }
+        }
+    }
+}
+
+@Composable
+fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier, flip: Boolean = true) {
+    val context = LocalContext.current
+    var under by remember(profile.id) { mutableStateOf(false) }
+    val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, profile.photo) {
+        value = profile.photo?.let {
+            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(context.noBackupFilesDir, it).path)?.asImageBitmap() }
+        }
+    }
+    val model = profile.model
+    if (model == null) {
+        Box(modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.Center) { Label("Model unknown") }
+        return
+    }
+    val camo = model.mini && profile.finish == Finish.Camo
+    val art = when {
+        camo -> R.drawable.look_orange_camo_top to R.drawable.look_orange_camo_under
+        model == BoardModel.MiniX -> R.drawable.board_mini_x_top to R.drawable.board_mini_x_under
+        model == BoardModel.MiniS -> R.drawable.board_mini_s_top to R.drawable.board_mini_s_under
+        model == BoardModel.Plus -> R.drawable.board_plus_top to R.drawable.board_plus_under
+        model == BoardModel.Stealth -> R.drawable.board_stealth_top to R.drawable.board_stealth_under
+        else -> R.drawable.board_dual_plus_top to R.drawable.board_dual_plus_under
+    }
+    val gesture = if (flip) Modifier.clickable(onClickLabel = "Flip board") { under = !under } else Modifier
+    Crossfade(under, modifier.fillMaxWidth().height(height.dp).then(gesture),
+        animationSpec = tween(280), label = "Board") { underside ->
+        val image = photo
+        val description = "${model.title}, " + if (underside) "underside" else "top"
+        if (!underside && profile.finish == Finish.Photo && image != null)
+            Image(image, "My board photo", Modifier.fillMaxSize())
+        else Image(painterResource(if (underside) art.second else art.first), description, Modifier.fillMaxSize())
+    }
+}
