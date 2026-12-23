@@ -73,6 +73,7 @@ final class ReadyTests: XCTestCase {
             "health-data@draft-1": "2a0617ba9d759ce43c72937743a25a610fba459a15f7a9c2385b3d5a915dc92a",
             "notices@draft-1": "61b7ae114c10938848340b77fd01eaabba1f7153c2d63df66e76d6c5c09f850e",
             "terms@draft-2": "14a0fb4bf5808de78c2ac4e2087ca3f0385326677df98d4ca5ce4ac34b9bbf71",
+            "terms@draft-3": "7293a2e7195eaa8b4c88aa625db76de13ef51057fa42f3ceac83338fa62f8b23",
             "safety@draft-2": "dc98753b9fbf53b4a539e522e659c74b757a3e4177aefcfc85a00b43a30ab093",
             "privacy@draft-2": "478b9ede9eca2149b5f60b86c10c5f9ac3cd3aae8c2a683916ba87f54c06276a",
             "health-data@draft-2": "f6aec2be57259b41b0082d4d26cde02cb337f9b39f5dfd20f530d355409603fd",

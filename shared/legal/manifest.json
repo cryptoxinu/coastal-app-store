@@ -3,11 +3,11 @@
     {
       "id": "terms",
       "title": "Terms of Use",
-      "version": "draft-2",
-      "effectiveDate": "2026-12-22",
-      "sha256": "14a0fb4bf5808de78c2ac4e2087ca3f0385326677df98d4ca5ce4ac34b9bbf71",
+      "version": "draft-3",
+      "effectiveDate": "2026-12-23",
+      "sha256": "7293a2e7195eaa8b4c88aa625db76de13ef51057fa42f3ceac83338fa62f8b23",
       "requiresAgreement": true,
-      "changes": "First full version. Please read it."
+      "changes": "Says which features are only in the iPhone app."
     },
     {
       "id": "safety",

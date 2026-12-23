@@ -10,7 +10,7 @@ You must be 18 or older. Use Coastal only with a board you own or have permissio
 
 ## What Coastal is
 
-Coastal is a free, independent companion app for some Boosted electric skateboards. It can show readings from a board, record rides and help plan trips. On some boards it can also change a setting when you ask it to.
+Coastal is a free, independent companion app for some Boosted electric skateboards. It can show readings from a board and record rides. The iPhone app can also help plan trips and, on some boards, change a setting when you ask it to. The Android app only reads the board and has no trip planner.
 
 Coastal is not made, sponsored or approved by Boosted or the owners of the Boosted marks.
 
