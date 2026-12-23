@@ -28,6 +28,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import kotlinx.serialization.json.Json
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -44,7 +46,7 @@ class MainActivity : ComponentActivity() {
         coastal.visible(true)
     }
     override fun onStop() {
-        coastal.visible(false)
+        if (!isChangingConfigurations) coastal.visible(false)
         super.onStop()
     }
 }
@@ -89,8 +91,12 @@ private fun Home(app: Coastal) {
     val history by app.storage.rides.collectAsStateWithLifecycle(emptyList())
     val rides = history.filterNot { it.id == active?.id }
     var tab by rememberSaveable { mutableStateOf(Screen.Board) }
-    var draft by remember { mutableStateOf<Profile?>(null) }
-    var original by remember { mutableStateOf<Kit?>(null) }
+    var draft by rememberSaveable(stateSaver = Saver<Profile?, String>(
+        save = { it?.let { board -> Json.encodeToString(board) } },
+        restore = { Json.decodeFromString<Profile>(it) }
+    )) { mutableStateOf<Profile?>(null) }
+    var originalId by rememberSaveable { mutableStateOf<String?>(null) }
+    val original = settings?.kits?.find { it.id == originalId }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var reconnect by rememberSaveable { mutableStateOf<String?>(null) }
     val bluetooth = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
@@ -199,7 +205,7 @@ private fun Home(app: Coastal) {
                 Screen.Customize -> (draft ?: profile)?.let { board ->
                     YourBoard(garage, board, { draft = it },
                         { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                        { original = it; tab = Screen.Setup }, {
+                        { originalId = it?.id; tab = Screen.Setup }, {
                             app.save(garage.save(board.copy(name = board.name.trim(), mileage = profile?.mileage)))
                             back()
                         })

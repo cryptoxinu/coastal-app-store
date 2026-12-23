@@ -98,4 +98,14 @@ class RecordingTest {
         assertEquals(DEMO, app.garage.value!!.selected)
         assertEquals(Phase.Demo, app.live.value.phase)
     }
+
+    @Test @Config(sdk = [30])
+    fun legacySearchNeedsLocationEnabled() {
+        val manager = app.getSystemService(android.location.LocationManager::class.java)
+        org.robolectric.Shadows.shadowOf(manager).setLocationEnabled(false)
+        app.visible(true)
+        app.scan()
+        assertTrue(app.search.value.locationOff)
+        assertFalse(app.search.value.scanning)
+    }
 }

@@ -19,10 +19,12 @@ data class Ride(
     val seconds get() = (end - start).coerceAtLeast(0) / 1000.0
     val spent get() = initial - remaining
 
+    fun packChanged(snapshot: Snapshot) = packId != null && snapshot.packId != null && snapshot.packId != packId
+
     fun observe(snapshot: Snapshot, now: Long): Ride? {
         val counter = snapshot.ticks ?: return null
         if (snapshot.model != setup.model || snapshot.charging != false || counter < ticks ||
-            snapshot.packId != packId || now < end ||
+            packChanged(snapshot) || now < end ||
             setup.miles(counter - startTicks) > 0.03 + (now - start) * 50.0 / 3600000) return null
         val charge = snapshot.battery
         val mode = snapshot.mode

@@ -16,11 +16,15 @@ enum class Wheel { Graphite, Orange, Cloud, Aqua, Blue, Rose, Lime, Purple }
 data class Kit(val name: String, val parts: Parts, val wheel: Wheel, val id: String = UUID.randomUUID().toString())
 
 @Serializable
+data class LastReading(val at: Long, val charge: Int, val mode: Int?, val capacity: Long?, val pack: Int?, val packId: Long?)
+
+@Serializable
 data class Profile(
     val id: String, val name: String, val model: BoardModel?, val identity: Identity? = null,
     val finish: Finish = Finish.Stock, val photo: String? = null, val kit: String? = null,
     val calibration: Map<String, Double> = emptyMap(), val reserve: Int = 15,
-    val mileage: Mileage? = null
+    val mileage: Mileage? = null, val underside: Boolean = false,
+    val last: LastReading? = null
 ) {
     fun setup(parts: Parts?): Setup? = model?.let {
         val base = Setup(it, parts)
@@ -41,6 +45,12 @@ data class Garage(
 
     fun save(profile: Profile) = copy(boards = boards.filterNot { it.id == profile.id } + profile, selected = profile.id)
     fun save(kit: Kit) = copy(kits = kits.filterNot { it.id == kit.id } + kit)
-    fun update(id: String, change: (Profile) -> Profile) =
-        copy(boards = boards.map { if (it.id == id) change(it) else it })
+    fun remove(kit: Kit) = copy(kits = kits.filterNot { it.id == kit.id },
+        boards = boards.map { if (it.kit == kit.id) it.copy(kit = null) else it })
+
+    fun duplicate(kit: Kit) = kit.copy(name = kit.name.take(25) + " copy", id = UUID.randomUUID().toString())
+    fun forget(id: String): Garage {
+        val kept = boards.filterNot { it.id == id }
+        return copy(boards = kept, selected = if (selected == id) kept.lastOrNull()?.id else selected)
+    }
 }

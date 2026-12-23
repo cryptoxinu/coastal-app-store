@@ -2,6 +2,9 @@ package app.coastal.android
 
 import android.content.Context
 import android.util.Log
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -47,13 +50,38 @@ abstract class RideDatabase : RoomDatabase() {
 }
 
 class Storage(private val context: Context) {
-    private val db = Room.databaseBuilder(context, RideDatabase::class.java, "coastal.db").build()
-    val journal = db.journal()
     val error = MutableStateFlow<String?>(null)
-    val garage = context.preferences.data.map { prefs -> prefs[key]?.let { codec.decodeFromString<Garage>(it) } ?: Garage() }
-        .catch { report("Couldn’t open your garage.", it) }
-    val rides = journal.history().map { rows -> rows.map { it.ride() } }
-        .catch { report("Couldn’t open your rides.", it) }
+    private val db = Room.databaseBuilder(context, RideDatabase::class.java, "coastal.db")
+        .openHelperFactory(SafeDatabase { error.value = "The rides database was damaged. We kept a copy and started a new one." })
+        .build()
+    val journal = db.journal()
+    val garage = context.preferences.data.map { prefs ->
+        val raw = prefs[key] ?: return@map Garage()
+        try {
+            codec.decodeFromString<Garage>(raw)
+        } catch (e: IllegalArgumentException) {
+            context.preferences.edit {
+                if (it[key] == raw) {
+                    it[stringPreferencesKey("damaged-garage-${System.currentTimeMillis()}")] = raw
+                    it.remove(key)
+                }
+            }
+            report("Couldn’t read your garage. We kept a copy and opened an empty garage.", e)
+            Garage()
+        }
+    }.catch { report("Couldn’t open your garage.", it) }
+
+    val rides = journal.history().map { rows ->
+        val readable = rows.mapNotNull { row ->
+            try { row.ride() } catch (e: IllegalArgumentException) {
+                Log.w("Coastal", "Unreadable ride (${e.javaClass.simpleName})")
+                null
+            }
+        }
+        val missing = rows.size - readable.size
+        if (missing > 0) error.value = "Couldn’t read $missing saved " + if (missing == 1) "ride." else "rides."
+        readable
+    }.catch { report("Couldn’t open your rides.", it) }
 
     fun report(message: String, cause: Throwable) {
         Log.e("Coastal", "$message (${cause.javaClass.simpleName})")
@@ -61,7 +89,19 @@ class Storage(private val context: Context) {
     }
 
     suspend fun save(value: Garage) {
-        context.preferences.edit { it[key] = codec.encodeToString(value) }
+        var replaced = emptyList<String>()
+        context.preferences.edit { prefs ->
+            val prior = prefs[key]?.let { codec.decodeFromString<Garage>(it) }
+            replaced = prior?.boards.orEmpty().mapNotNull { it.photo } - value.boards.mapNotNull { it.photo }.toSet()
+            prefs[key] = codec.encodeToString(value)
+        }
+        withContext(Dispatchers.IO) {
+            for (name in replaced) {
+                if (name != File(name).name || !name.endsWith(".jpg")) continue
+                val photo = File(context.noBackupFilesDir, name)
+                if (photo.exists() && !photo.delete()) error.value = "Couldn’t remove the old board photo."
+            }
+        }
     }
 
     suspend fun checkpoint(ride: Ride, recording: Boolean) {

@@ -83,4 +83,31 @@ class StorageTest {
         assertTrue(db.parentFile!!.listFiles().orEmpty().any { it.name.startsWith("coastal.db.damaged") &&
             it.readBytes().contentEquals(bytes) })
     }
+
+    @Test fun photoRotationAndReplacement() = runBlocking {
+        val source = android.graphics.Bitmap.createBitmap(8, 4, android.graphics.Bitmap.Config.ARGB_8888)
+        val rotated = source.oriented(90, false)
+        assertEquals(4, rotated.width)
+        assertEquals(8, rotated.height)
+        val context = RuntimeEnvironment.getApplication()
+        val storage = Storage(context)
+        val old = java.io.File(context.noBackupFilesDir, "prior.jpg").apply { writeBytes(byteArrayOf(1)) }
+        storage.save(Garage().save(demoBoard.copy(photo = old.name)))
+        storage.save(Garage().save(demoBoard.copy(photo = "next.jpg")))
+        assertFalse(old.exists())
+    }
+
+    @Test fun deletingASharedSetupPreservesRideParts() {
+        val kit = Kit("Street", Parts(92, 56), Wheel.Blue)
+        val garage = Garage().save(kit).save(demoBoard.copy(kit = kit.id))
+            .save(Profile("other", "Second", BoardModel.Plus, kit = kit.id))
+        val ride = Ride("other", garage.setup!!, 0, 0, 80, null, emptyList())
+        val duplicate = garage.duplicate(kit)
+        val updated = garage.save(duplicate).remove(kit)
+        assertTrue(updated.boards.all { it.kit == null })
+        assertEquals(duplicate, updated.kits.single())
+        assertNotEquals(kit.id, duplicate.id)
+        assertEquals(kit.parts, ride.setup.parts)
+        assertEquals(DEMO, updated.forget("other").selected)
+    }
 }

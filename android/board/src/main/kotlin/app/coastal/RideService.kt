@@ -23,6 +23,23 @@ class RideService : Service(), LocationListener {
     private val notifications get() = getSystemService(NotificationManager::class.java)
     private val locations get() = getSystemService(LocationManager::class.java)
     private var active = false
+    private val wake by lazy {
+        getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Coastal:Ride")
+            .apply { setReferenceCounted(false) }
+    }
+    private val renew = object : Runnable {
+        override fun run() {
+            if (!active) return
+            wake.acquire(10 * 60_000L)
+            handler.postDelayed(this, 5 * 60_000L)
+        }
+    }
+
+    private fun releaseCpu() {
+        handler.removeCallbacks(renew)
+        if (wake.isHeld) wake.release()
+    }
 
     override fun onBind(intent: Intent?) = null
 
@@ -50,6 +67,7 @@ class RideService : Service(), LocationListener {
             stopSelf()
             return START_NOT_STICKY
         }
+        renew.run()
         if (route) startLocation()
         handler.post(update)
         return START_NOT_STICKY
@@ -97,6 +115,7 @@ class RideService : Service(), LocationListener {
     }
 
     private fun stop(interrupted: Boolean) {
+        releaseCpu()
         if (active) host.finish(interrupted)
         active = false
         handler.removeCallbacks(update)
@@ -106,6 +125,7 @@ class RideService : Service(), LocationListener {
 
     override fun onDestroy() {
         handler.removeCallbacks(update)
+        releaseCpu()
         locations.removeUpdates(this)
         if (active) host.finish(true)
         super.onDestroy()
