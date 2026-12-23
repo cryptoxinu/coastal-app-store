@@ -40,9 +40,11 @@ struct TripMonitor: Codable, Equatable, Sendable {
     /// Arrived within max(40 m, accuracy) of the destination, never wider than 75 m.
     static let arriveMeters = 40.0
     static let arriveCap = 75.0
-    /// Or within 150 m and slower than walking for 20 s. A walk is about 1.4 m/s; a rider looking for the door is
+    /// Or on the final stretch and slower than walking for 20 s. A walk is about 1.4 m/s; a rider looking for the door is
     /// slower, so a walk up the block still counts as on the way.
     static let nearMeters = 150.0
+    /// A stop farther away could just be a traffic light. Keep the wider near radius for idle detection.
+    static let finalStretch = 60.0
     static let slowSpeed = 0.8
     static let slowFor = 20.0
     /// Headed away: 400 m, or a quarter of the trip, past the nearest point so far, and still growing after 3 min.
@@ -87,6 +89,7 @@ struct TripMonitor: Codable, Equatable, Sendable {
     /// farthest point since then by more than a wobble starts it again.
     private var trough: Sample
     private var peak: Double
+    private var insideSince: Date?
     private var slowSince: Date?
     private var last: Sample?
 
@@ -105,15 +108,27 @@ struct TripMonitor: Codable, Equatable, Sendable {
     // MARK: Questions
 
     /// A new fix. Arrival and heading away need one; the clock rules are checked too.
-    mutating func ingest(_ fix: TripFix, _ moment: Moment) -> Reason? {
-        guard (0...Self.worstAccuracy).contains(fix.accuracy), fix.time > (last?.time ?? .distantPast) else { return check(moment) }
+    mutating func ingest(_ fix: TripFix, _ moment: Moment, canArrive: Bool) -> Reason? {
+        guard fix.time > (last?.time ?? .distantPast) else { return check(moment) }
+        let accurate = (0...Self.worstAccuracy).contains(fix.accuracy)
+        let eligible = canArrive && accurate && moment.rideArrival == nil
+        if !eligible || fix.time.timeIntervalSince(last?.time ?? .distantPast) >= RouteFollower.silence {
+            insideSince = nil
+            slowSince = nil
+        }
+        guard accurate else { return check(moment) }
         let sample = Sample(time: fix.time, spot: fix.spot, distance: fix.spot.meters(to: destination))
         let speed = fix.speed >= 0 ? fix.speed
             : last.map { sample.spot.meters(to: $0.spot) / max(1, sample.time.timeIntervalSince($0.time)) } ?? .infinity
         record(sample)
-        if moment.rideArrival == nil {
-            if sample.distance <= min(Self.arriveCap, max(Self.arriveMeters, fix.accuracy)) { return .arrived }
-            if sample.distance <= Self.nearMeters, speed < Self.slowSpeed {
+        if eligible {
+            if sample.distance <= min(Self.arriveCap, max(Self.arriveMeters, fix.accuracy)) {
+                if insideSince != nil { return .arrived }
+                insideSince = sample.time
+            } else {
+                insideSince = nil
+            }
+            if sample.distance <= Self.finalStretch, speed < Self.slowSpeed {
                 let since = slowSince ?? sample.time
                 slowSince = since
                 if sample.time.timeIntervalSince(since) >= Self.slowFor { return .arrived }

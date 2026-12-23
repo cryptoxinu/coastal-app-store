@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import UIKit
 
 struct WheelSetup: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
@@ -156,25 +157,32 @@ extension Preferences {
 @MainActor
 final class GarageStore {
     private let defaults: UserDefaults
-    let ridesURL: URL
+    private let customURL: URL?
+    private let protectedDataAvailable: () -> Bool
+    private(set) lazy var ridesURL: URL = {
+        if let customURL { return customURL }
+        if defaults === UserDefaults.standard { return URL.applicationSupportDirectory.appending(path: "Rides.json") }
+        // Independent suites, including radio replay, never touch the rider's history.
+        let file = defaults.string(forKey: "historyID").flatMap(UUID.init(uuidString:)) ?? UUID()
+        defaults.set(file.uuidString, forKey: "historyID")
+        return URL.applicationSupportDirectory.appending(path: "Rides-\(file).json")
+    }()
     private let writeFile: (Data, URL) throws -> Void
     private var savedRevision: UUID?
-    private(set) var settingsUnavailable = false
+    private(set) var settingsUnavailable = true
     private(set) var historyPending = false
     private(set) var blocked = false
     private let log = Logger(subsystem: "Coastal", category: "Garage")
     private(set) var recoveryNeeded = false
 
-    init(defaults: UserDefaults, ridesURL: URL? = nil, writeFile: @escaping (Data, URL) throws -> Void = { data, url in
+    init(defaults: UserDefaults, ridesURL: URL? = nil, protectedDataAvailable: @escaping () -> Bool = { UIApplication.shared.isProtectedDataAvailable },
+         writeFile: @escaping (Data, URL) throws -> Void = { data, url in
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }) {
         self.writeFile = writeFile
         self.defaults = defaults
-        // Independent defaults suites (including radio replay) must never touch the rider's history.
-        let file = defaults.string(forKey: "historyID").flatMap(UUID.init(uuidString:)) ?? UUID()
-        self.ridesURL = ridesURL ?? URL.applicationSupportDirectory
-            .appending(path: defaults === UserDefaults.standard ? "Rides.json" : "Rides-\(file).json")
-        if defaults !== UserDefaults.standard { defaults.set(file.uuidString, forKey: "historyID") }
+        customURL = ridesURL
+        self.protectedDataAvailable = protectedDataAvailable
     }
 
     /// Selecting a peripheral only moves the display and calibration scope. Trust stays in BoardSession.
@@ -197,7 +205,58 @@ final class GarageStore {
         }
     }
 
+    private var needsMarker = false
+    private var marker: URL? {
+        if let customURL { return customURL.deletingLastPathComponent().appending(path: "Garage.open") }
+        guard defaults === UserDefaults.standard else { return nil }
+        return URL.applicationSupportDirectory.appending(path: "Garage.open")
+    }
+
+    // UIApplication reports a locked screen even after first unlock. A successful read
+    // with this file protection class also lets the Watch launch us from a pocket.
+    private func canOpen() -> Bool {
+        guard let marker else { return protectedDataAvailable() }
+        do {
+            needsMarker = try Data(contentsOf: marker) != Data([1])
+            return true
+        } catch CocoaError.fileReadNoSuchFile {
+            needsMarker = true
+            // Upgrades have no marker yet. A previous history file is protected the same way.
+            do {
+                let history = try FileHandle(forReadingFrom: ridesURL)
+                defer { try? history.close() }
+                _ = try history.read(upToCount: 1)
+                return true
+            } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+                return protectedDataAvailable() || defaults.data(forKey: "garage") != nil
+            } catch {
+                // An unlocked phone can still have a damaged file. Let readHistory report it.
+                return protectedDataAvailable()
+            }
+        } catch {
+            log.error("First unlock marker unavailable, code \((error as NSError).code)")
+            return protectedDataAvailable()
+        }
+    }
+
+    private func markOpened() {
+        guard needsMarker, let marker else { return }
+        do {
+            try FileManager.default.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: marker, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            log.error("First unlock marker not saved, code \((error as NSError).code)")
+        }
+    }
+
     func load(fallback: Preferences? = nil) -> Preferences {
+        // Only check when opening. After first authentication a recorded ride must still
+        // checkpoint when the rider turns off the screen.
+        guard canOpen() else {
+            settingsUnavailable = true
+            blocked = true
+            return Preferences()
+        }
         blocked = false
         var prefs = fallback ?? Preferences()
         let data = defaults.data(forKey: "garage")
@@ -206,6 +265,16 @@ final class GarageStore {
                 let decoded = try JSONDecoder().decode(Preferences.self, from: data)
                 guard decoded.valid else { throw CocoaError(.fileReadCorruptFile) }
                 prefs = decoded
+                if decoded.recovered {
+                    recoveryNeeded = true
+                    defaults.set(data, forKey: "garageBackup-\(UUID())")
+                    log.error("Damaged garage entries set aside")
+                }
+            } catch Preferences.StorageError.newerVersion {
+                blocked = true
+                settingsUnavailable = true
+                log.error("Garage requires a newer version of Coastal")
+                return Preferences()
             } catch {
                 recoveryNeeded = true
                 log.error("Unreadable garage, code \((error as NSError).code)")
@@ -215,13 +284,14 @@ final class GarageStore {
         if let rides = readHistory() { prefs.rides = rides }
         // Before first unlock both protected history and defaults may be inaccessible.
         settingsUnavailable = blocked && data == nil
+        if !blocked, !recoveryNeeded { markOpened() }
         savedRevision = historyPending ? nil : prefs.rideRevision
         return prefs
     }
 
     /// A checkpoint may have been restored while the file was locked. A completed ride on disk wins a tie.
     func retryHistory(in prefs: inout Preferences) {
-        guard blocked, let stored = readHistory() else { return }
+        guard !settingsUnavailable, blocked, let stored = readHistory() else { return }
         blocked = false
         let ids = Set(stored.map(\.id))
         let pending = prefs.rides.filter { !ids.contains($0.id) }
@@ -273,17 +343,10 @@ final class GarageStore {
         var damaged = false
 
         init(from decoder: Decoder) throws {
-            var records = try decoder.unkeyedContainer()
+            let records = try SavedRecords<Ride>(from: decoder)
             var ids = Set<UUID>()
-            while !records.isAtEnd {
-                // Advance before decoding so a malformed element cannot stall the rest of the array.
-                let record = try records.superDecoder()
-                do {
-                    let ride = try Ride(from: record)
-                    guard ride.validSnapshot, ids.insert(ride.id).inserted else { damaged = true; continue }
-                    rides.append(ride)
-                } catch is DecodingError { damaged = true }
-            }
+            rides = records.values.filter { $0.validSnapshot && ids.insert($0.id).inserted }
+            damaged = records.damaged || rides.count != records.values.count
         }
     }
 
@@ -311,5 +374,33 @@ extension Ride {
     var validSnapshot: Bool {
         startTicks <= ticks && setup.valid && (0...100).contains(initial)
             && (0...100).contains(remaining) && setup.factor.isFinite
+    }
+}
+
+extension WheelSetup {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.saved(.name, default: "Wheels")
+        mm = try c.decode(Int.self, forKey: .mm)
+        teeth = try c.decode(Int.self, forKey: .teeth)
+        color = try c.saved(.color, default: .charcoal)
+    }
+}
+
+extension BoardProfile {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        peripheral = try c.decodeIfPresent(UUID.self, forKey: .peripheral)
+        reported = try c.decodeIfPresent(BoardModel.self, forKey: .reported)
+        override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
+        name = try c.saved(.name, default: "")
+        look = try c.saved(.look, default: .stock)
+        underneath = try c.saved(.underneath, default: false)
+        activeSetup = try c.decodeIfPresent(UUID.self, forKey: .activeSetup)
+        reserve = try c.saved(.reserve, default: 15)
+        tuning = try c.saved(.tuning, default: [:])
+        startingRange = try c.saved(.startingRange, default: [:])
     }
 }

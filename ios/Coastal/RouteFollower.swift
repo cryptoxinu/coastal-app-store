@@ -111,10 +111,12 @@ struct RouteFollower: Sendable {
     private(set) var along = 0.0
     /// The newest fix that matched, for the map's dot.
     private(set) var fix: TripFix?
-    /// Meters per second along the line, from the last two matches.
+    /// Meters per second along the line, over the last two seconds of matches.
     private(set) var speed = 0.0
+    private var speedSamples: [(time: Date, along: Double)] = []
+    private var confident = false
     private var lastTime: Date?
-    private var lastGood: Date?
+    private(set) var lastGood: Date?
     private var furthest = 0.0
     private var joining: RouteIndex.Match?
     private var strays: [(time: Date, offset: Double, spot: Spot)] = []
@@ -132,7 +134,26 @@ struct RouteFollower: Sendable {
     var next: RouteCue? { phase == .arrived ? nil : cues.first { $0.along > along + Self.passMeters } }
     var toNext: Double? { next.map { $0.along - along } }
     /// Turn prompts and haptics are given only while matched.
-    var guiding: Bool { phase == .following && strays.isEmpty }
+    var guiding: Bool { phase == .following && confident && strays.isEmpty }
+
+    /// Count from the fix, never delivery. A lost connection can't keep an arrow past the corner.
+    var cueExpiry: Date? {
+        guard guiding, let fix, let toNext else { return nil }
+        return fix.time + (speed > 0 ? min(Self.silence, toNext / speed) : Self.silence)
+    }
+
+    func currentCue(at now: Date) -> RouteCue? {
+        guard let cueExpiry, now < cueExpiry else { return nil }
+        return next
+    }
+
+    /// A nearby destination only counts after the last maneuver and real progress on this leg.
+    func onFinalStretch(at sample: TripFix) -> Bool {
+        if phase == .arrived { return true }
+        return guiding && fix?.time == sample.time && remaining <= TripMonitor.finalStretch &&
+            along >= min(index.length / 2, TripMonitor.arriveMeters) &&
+            !cues.contains { $0.turn != .arrive && $0.along > along }
+    }
 
     // MARK: Fixes
 
@@ -140,8 +161,15 @@ struct RouteFollower: Sendable {
         guard phase != .arrived else { return [] }
         let age = now.timeIntervalSince(fix.time)
         guard (-1...Self.oldest).contains(age), fix.time > lastTime ?? .distantPast else { return check(now: now) }
+        if fix.time.timeIntervalSince(lastTime ?? .distantPast) >= Self.silence { arriving = 0 }
         lastTime = fix.time
-        guard (0...Self.worstAccuracy).contains(fix.accuracy) else { return check(now: now) }
+        guard (0...Self.worstAccuracy).contains(fix.accuracy) else {
+            confident = false
+            arriving = 0
+            strays = []
+            joining = nil
+            return check(now: now)
+        }
         let elapsed = lastGood.map { fix.time.timeIntervalSince($0) } ?? 0
         switch phase {
         case .acquiring, .offRoute, .uncertain: return join(fix, elapsed: elapsed)
@@ -152,7 +180,11 @@ struct RouteFollower: Sendable {
 
     /// Call when time passes without fixes. Says once that the line is uncertain.
     mutating func check(now: Date) -> [FollowEvent] {
-        guard phase == .following, let lastGood, now.timeIntervalSince(lastGood) > Self.silence else { return [] }
+        guard phase == .following, let lastGood else { return [] }
+        if now.timeIntervalSince(lastGood) < Self.silence {
+            if let cueExpiry, now >= cueExpiry { confident = false }
+            return []
+        }
         phase = .uncertain
         joining = nil
         strays = []
@@ -164,16 +196,27 @@ struct RouteFollower: Sendable {
         let local = phase == .uncertain
         let window = local ? (along - 50, along + reach(elapsed, fix)) : (0, index.length)
         guard let best = pick(index.matches(fix.spot, from: window.0, to: window.1), near: local ? along : nil),
-              best.offset <= max(Self.joinMeters, fix.accuracy) else { joining = nil; return [] }
+              best.offset <= max(Self.joinMeters, fix.accuracy) else {
+            joining = nil
+            // After a gap the rider may be on a different street. Check against the whole line
+            // before declaring a detour, without moving the last matched search window.
+            if local, let nearest = index.matches(fix.spot).first, nearest.offset > max(Self.strayMeters, 2 * fix.accuracy) {
+                return stray(fix, offset: nearest.offset)
+            }
+            strays = []
+            return []
+        }
+        strays = []
         // Two in a row, moving forward along the line, so one lucky fix near a crossing doesn't count.
         guard let first = joining, best.along >= first.along - Self.passMeters, best.along - first.along <= reach(elapsed, fix) else {
+            speedSamples = [(fix.time, best.along)]
             joining = best
             return []
         }
         let was = phase
         joining = nil
         phase = .following
-        settle(best, fix, elapsed: elapsed)
+        settle(best, fix)
         furthest = along
         // Turns behind the rider are passed, never spoken late.
         for cue in cues where cue.along <= along + Self.passMeters { said.formUnion(["\(cue.ordinal)a", "\(cue.ordinal)n"]) }
@@ -184,21 +227,30 @@ struct RouteFollower: Sendable {
         let found = index.matches(fix.spot, from: max(0, along - 30), to: along + reach(elapsed, fix))
         guard let best = pick(found, near: along) else { return [] }
         if best.offset > max(Self.strayMeters, 2 * fix.accuracy) {
-            let previous = strays.last
-            // Heading back to the line: not a detour yet.
-            if let previous, best.offset < previous.offset - Self.passMeters { strays = [] }
-            strays.append((fix.time, best.offset, fix.spot))
             lastGood = fix.time
-            let speed = fix.speed >= 0 ? fix.speed
-                : previous.map { fix.spot.meters(to: $0.spot) / max(1, fix.time.timeIntervalSince($0.time)) } ?? 0
-            guard strays.count >= 2, fix.time.timeIntervalSince(strays[0].time) >= Self.strayFor, speed > Self.movingSpeed else { return [] }
-            return leave()
+            return stray(fix, offset: best.offset)
         }
         strays = []
-        settle(best, fix, elapsed: elapsed)
+        settle(best, fix)
         if along < furthest - Self.strayMeters { return leave() }
         furthest = max(furthest, along)
         return cueEvents() + arrival(fix)
+    }
+
+    /// Require displacement as well as speed. Jitter at a light can look fast between individual fixes.
+    private mutating func stray(_ fix: TripFix, offset: Double) -> [FollowEvent] {
+        speedSamples = []
+        arriving = 0
+        if let previous = strays.last, offset < previous.offset - Self.passMeters ||
+            fix.time.timeIntervalSince(previous.time) > Self.silence { strays = [] }
+        strays.append((fix.time, offset, fix.spot))
+        while strays.count > 1, fix.time.timeIntervalSince(strays[1].time) >= Self.strayFor { strays.removeFirst() }
+        guard let first = strays.first else { return [] }
+        let duration = fix.time.timeIntervalSince(first.time)
+        guard duration >= Self.strayFor, fix.speed < 0 || fix.speed > Self.movingSpeed,
+              fix.spot.meters(to: first.spot) > Self.movingSpeed * duration,
+              offset >= first.offset - Self.passMeters else { return [] }
+        return leave()
     }
 
     private mutating func leave() -> [FollowEvent] {
@@ -224,10 +276,16 @@ struct RouteFollower: Sendable {
         30 + max(0, elapsed) * (walking ? 4 : 13) + fix.accuracy
     }
 
-    private mutating func settle(_ match: RouteIndex.Match, _ fix: TripFix, elapsed: Double) {
-        if let lastGood = self.lastGood, phase == .following, elapsed >= 1, lastGood < fix.time {
-            speed = max(0, match.along - along) / elapsed
+    private mutating func settle(_ match: RouteIndex.Match, _ fix: TripFix) {
+        // Keep one anchor just outside the window for sparse fixes.
+        while speedSamples.count > 1, fix.time.timeIntervalSince(speedSamples[1].time) >= 2 { speedSamples.removeFirst() }
+        if let anchor = speedSamples.first {
+            speed = max(0, match.along - anchor.along) / fix.time.timeIntervalSince(anchor.time)
+        } else {
+            speed = max(0, fix.speed)
         }
+        speedSamples.append((fix.time, match.along))
+        confident = match.offset <= max(Self.joinMeters, fix.accuracy)
         along = match.along
         self.fix = fix
         lastGood = fix.time
@@ -236,8 +294,8 @@ struct RouteFollower: Sendable {
     // MARK: Cues
 
     /// About twelve seconds out, within limits that suit a board or a walk. Then once more at the corner.
-    private var approachMeters: Double { walking ? min(35, max(12, speed * 12)) : min(100, max(30, speed * 12)) }
-    private var nowMeters: Double { walking ? 8 : 15 }
+    private var approachMeters: Double { walking ? min(35, max(12, speed * 12)) : min(130, max(30, speed * 12)) }
+    private var nowMeters: Double { walking ? 8 : min(44, max(15, speed * 4)) }
 
     private mutating func cueEvents() -> [FollowEvent] {
         guard guiding else { return [] }
@@ -255,7 +313,7 @@ struct RouteFollower: Sendable {
 
     /// Two good fixes on the last stretch, near the routed end.
     private mutating func arrival(_ fix: TripFix) -> [FollowEvent] {
-        guard phase == .following, remaining <= 20, fix.spot.meters(to: index.spot(at: index.length)) <= 25 else {
+        guard onFinalStretch(at: fix), remaining <= 20, fix.spot.meters(to: index.spot(at: index.length)) <= 25 else {
             arriving = 0
             return []
         }

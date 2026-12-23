@@ -74,6 +74,9 @@ struct Ride: Codable, Identifiable, Equatable {
     var clean = true
     /// Reported battery pack: 1 = SR, 2 = XR. Nil when the pack didn't report.
     var pack: Int?
+    /// Kept separate so a capacity estimate never becomes a reported pack.
+    var inferredPack: Int?
+    var estimatedPack: Int? { pack ?? inferredPack }
     /// GPS ÷ board speed on steady stretches, when GPS was on.
     var gpsCheck: GPSCheck?
     /// The planned trip this ride was a skate leg of. Nil for ordinary rides and for rides saved before trips existed.
@@ -116,6 +119,7 @@ struct Ride: Codable, Identifiable, Equatable {
         ticks = counter
         mode = board.selection
         pack = board.packCode
+        if pack == nil { inferredPack = board.estimatedPack }
     }
 
     var canCalibrate: Bool { miles >= 1 && !interrupted && clean }
@@ -149,7 +153,7 @@ struct Ride: Codable, Identifiable, Equatable {
         ticks = counter
         remaining = charge
         end = time
-        if let speed = board.stockMPH, board.fresh(.speed, at: time) {
+        if let speed = board.stockMPH(for: setup.model), board.fresh(.speed, at: time) {
             let mph = abs(speed) * setup.factor
             if mph < 50 { peak = max(peak, mph) }
         }
@@ -179,6 +183,10 @@ extension Ride {
 }
 
 struct Preferences: Codable {
+    enum StorageError: Error { case newerVersion }
+    static let currentVersion = 1
+    private(set) var version = Self.currentVersion
+    private(set) var recovered = false
     var watchDashboard: WatchDashboard?
     var profiles: [BoardProfile] = []
     var selected = UUID()
@@ -205,7 +213,7 @@ struct Preferences: Codable {
     var balanceNotes: [BalanceNote] = []
 
     private enum CodingKeys: String, CodingKey {
-        case watchDashboard, profiles, selected, setups, mileage, controllerRecords, remoteCheck
+        case version, watchDashboard, profiles, selected, setups, mileage, controllerRecords, remoteCheck
         case reserveAlerts, metric, useGPS, saveRoutes, calibrationHistory, calibrationDismissals
         case trips, calibration, balanceNotes
     }
@@ -237,4 +245,99 @@ struct BalanceNote: Identifiable, Codable {
     let date: Date
     let millivolts: Int
     let source: String
+}
+
+extension Setup {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = try c.decodeIfPresent(BoardModel.self, forKey: .model)
+        parts = try c.decodeIfPresent(Parts.self, forKey: .parts)
+        calibration = try c.saved(.calibration, default: 1)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id)
+    }
+}
+
+extension Ride {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        start = try c.decode(Date.self, forKey: .start)
+        end = try c.saved(.end, default: start)
+        setup = try c.decode(Setup.self, forKey: .setup)
+        setupName = try c.decodeIfPresent(String.self, forKey: .setupName)
+        source = try c.saved(.source, default: "unknown")
+        mode = try c.decodeIfPresent(Int.self, forKey: .mode)
+        startTicks = try c.decode(UInt32.self, forKey: .startTicks)
+        ticks = try c.saved(.ticks, default: startTicks)
+        initial = try c.decode(Int.self, forKey: .initial)
+        remaining = try c.saved(.remaining, default: initial)
+        peak = try c.saved(.peak, default: 0)
+        interrupted = try c.saved(.interrupted, default: false)
+        gpsMiles = try c.decodeIfPresent(Double.self, forKey: .gpsMiles)
+        gpsReliable = try c.saved(.gpsReliable, default: false)
+        clean = try c.saved(.clean, default: true)
+        pack = try c.decodeIfPresent(Int.self, forKey: .pack)
+        gpsCheck = try c.decodeIfPresent(GPSCheck.self, forKey: .gpsCheck)
+        tripID = try c.decodeIfPresent(UUID.self, forKey: .tripID)
+        heartSummary = try c.decodeIfPresent(HeartRateSummary.self, forKey: .heartSummary)
+        heartRate = try c.decodeIfPresent(HeartRateTrace.self, forKey: .heartRate)
+        segments = try c.decodeIfPresent([ModeSegment].self, forKey: .segments)
+        celsius = try c.decodeIfPresent(Double.self, forKey: .celsius)
+    }
+}
+
+extension TripRecord {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        destination = try c.saved(.destination, default: "Trip")
+        start = try c.decode(Date.self, forKey: .start)
+        end = try c.decodeIfPresent(Date.self, forKey: .end)
+    }
+}
+
+extension Preferences {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard try c.saved(.version, default: 1) <= Self.currentVersion else { throw StorageError.newerVersion }
+        // A bad optional section must not erase unrelated boards. Keep the original for recovery.
+        func section<T: Decodable>(_ key: CodingKeys, as: T.Type = T.self) -> T? {
+            do { return try c.decodeIfPresent(T.self, forKey: key) }
+            catch { recovered = true; return nil }
+        }
+        func records<T: Decodable>(_ key: CodingKeys, as: T.Type) -> [T]? {
+            guard let list: SavedRecords<T> = section(key) else { return nil }
+            if list.damaged { recovered = true }
+            return list.values
+        }
+        watchDashboard = section(.watchDashboard)
+        let wheels = records(.setups, as: WheelSetup.self) ?? []
+        var ids = Set<UUID>()
+        setups = wheels.filter { $0.valid && ids.insert($0.id).inserted }
+        if setups.count != wheels.count { recovered = true }
+        for var board in records(.profiles, as: BoardProfile.self) ?? [] {
+            // A broken setup must not take its board with it.
+            if let active = board.activeSetup, !ids.contains(active) { board.activeSetup = nil; recovered = true }
+            for key in Set(board.tuning.keys).union(board.startingRange.keys) {
+                if let id = UUID(uuidString: key), !ids.contains(id) { board.clear(key); recovered = true }
+            }
+            profiles.append(board)
+            if !valid { profiles.removeLast(); recovered = true }
+        }
+        selected = section(.selected) ?? profiles.first?.id ?? selected
+        mileage = section(.mileage)
+        // Never synthesize even one field of a trust record.
+        controllerRecords = section(.controllerRecords) ?? [:]
+        remoteCheck = section(.remoteCheck)
+        reserveAlerts = section(.reserveAlerts)
+        metric = section(.metric) ?? metric
+        useGPS = section(.useGPS) ?? false
+        saveRoutes = section(.saveRoutes)
+        calibrationHistory = records(.calibrationHistory, as: CalibrationChange.self)
+        calibrationDismissals = section(.calibrationDismissals)
+        trips = records(.trips, as: TripRecord.self)
+        calibration = section(.calibration)
+        balanceNotes = records(.balanceNotes, as: BalanceNote.self) ?? []
+    }
 }

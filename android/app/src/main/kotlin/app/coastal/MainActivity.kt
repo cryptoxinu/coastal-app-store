@@ -203,7 +203,7 @@ private fun Home(app: Coastal) {
                         live.address?.let(app::forget)
                         tab = Screen.Board
                     })
-                Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair)
+                Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards)
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },
                     { detail = it.id; tab = Screen.Detail }, { tab = Screen.Board })
                 Screen.Detail -> rides.find { it.id == detail }?.let { item ->
@@ -220,7 +220,7 @@ private fun Home(app: Coastal) {
                     ::edit, ::find, {
                         if (garage.routes) app.save(garage.copy(routes = false))
                         else location.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
-                    }, app::save)
+                    }, app::save, app::forget)
                 Screen.Customize -> (draft ?: profile)?.let { board ->
                     YourBoard(garage, board, { draft = it },
                         { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },

@@ -44,7 +44,7 @@ interface Journal {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [SavedRide::class, Point::class], version = 1, exportSchema = false)
+@Database(entities = [SavedRide::class, Point::class], version = 1, exportSchema = true)
 abstract class RideDatabase : RoomDatabase() {
     abstract fun journal(): Journal
 }

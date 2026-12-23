@@ -219,13 +219,13 @@ final class PlanRangeTests: XCTestCase {
         // Promised 20 points over 2 miles. This ride uses 15 a mile.
         var ride = try ride(range: 100 / 15, spent: 15, mode: 2)
         let promise = TripPromise(start: ride.start, miles: 2, mode: 2, usage: .init(percent: 20, spread: 0.23), minutes: 9)
-        let live = promise.arrival(ride, reserve: 15)
+        let live = try XCTUnwrap(promise.arrival(ride, reserve: 15))
         XCTAssertLessThan(live.middle, ride.remaining - 10, "Worse than promised")
         XCTAssertGreaterThan(live.middle, ride.remaining - 16)
         XCTAssertNil(promise.check([ride]), "Stopped halfway")
         ride.ticks += ride.ticks - ride.startTicks
         ride.remaining -= 15
-        XCTAssertEqual(Double(promise.arrival(ride, reserve: 15).middle), Double(ride.remaining), accuracy: 1)
+        XCTAssertEqual(Double(try XCTUnwrap(promise.arrival(ride, reserve: 15)).middle), Double(ride.remaining), accuracy: 1)
         let check = try XCTUnwrap(promise.check([ride]))
         XCTAssertEqual(check.miss, log(1.5), accuracy: 0.03)
         ride.mode = 4
@@ -478,8 +478,7 @@ final class PlanStreetTests: XCTestCase {
         let along = try XCTUnwrap(map.quality(of: [Spot(lat: 40.705, lon: -74), Spot(lat: 40.715, lon: -74)]))
         XCTAssertEqual(along.protected, 1, accuracy: 0.01)
         XCTAssertEqual(along.greenway, 0)
-        let across = try XCTUnwrap(map.quality(of: [Spot(lat: 40.71, lon: -74.01), Spot(lat: 40.71, lon: -73.99)]))
-        XCTAssertEqual(across.protected, 0)
+        XCTAssertNil(map.quality(of: [Spot(lat: 40.71, lon: -74.01), Spot(lat: 40.71, lon: -73.99)]))
         XCTAssertNil(map.quality(of: []))
     }
 }

@@ -101,8 +101,7 @@ struct RideList: View {
     private func summary(_ ride: Ride) -> String {
         var parts = [Duration.seconds(ride.duration).formatted(.time(pattern: ride.duration >= 3600 ? .hourMinute : .minuteSecond))]
         if ride.interrupted { parts.append("Partial") } else { parts.append("\(ride.spent)% used") }
-        if ride.spent >= PackCapacity.minimumPercent, ride.miles >= 0.1 {
-            let wh = Double(ride.spent) / 100 * PackCapacity.wattHours(pack: ride.pack, model: ride.setup.model).wattHours
+        if let wh = ride.energyWh, ride.miles >= 0.1 {
             parts.append("\(p.efficiency(wh / ride.miles)) \(p.efficiencyUnit) Est.")
         }
         return parts.joined(separator: " · ")

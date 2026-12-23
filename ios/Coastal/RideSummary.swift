@@ -19,8 +19,8 @@ struct RideSummary: View {
         p.rides.reduce(into: Totals()) { totals, ride in
             totals.miles += ride.miles
             totals.seconds += ride.duration
-            guard ride.spent >= PackCapacity.minimumPercent, ride.miles >= 0.1 else { return }
-            totals.energy += Double(ride.spent) / 100 * PackCapacity.wattHours(pack: ride.pack, model: ride.setup.model).wattHours
+            guard let energy = ride.energyWh, ride.miles >= 0.1 else { return }
+            totals.energy += energy
             totals.energyMiles += ride.miles
         }
     }
@@ -34,7 +34,7 @@ struct RideSummary: View {
                     StatTile(title: "Distance", value: p.number(t.miles), unit: p.unit)
                     StatTile(title: "Rides", value: String(p.rides.count), unit: "")
                     StatTile(title: "Time", value: Duration.seconds(t.seconds).formatted(.units(allowed: [.hours, .minutes], width: .narrow)), unit: "")
-                    StatTile(title: "Energy", value: t.energy.formatted(.number.precision(.fractionLength(0))), unit: "Wh", estimate: true)
+                    StatTile(title: "Energy", value: t.energyMiles > 0 ? t.energy.formatted(.number.precision(.fractionLength(0))) : "—", unit: "Wh", estimate: true)
                     StatTile(title: "Efficiency", value: p.efficiency(t.efficiency), unit: p.efficiencyUnit, estimate: true)
                 }
                 overview
@@ -70,14 +70,15 @@ struct RideSummary: View {
     }
 
     @ViewBuilder private var trend: some View {
-        let rides = p.rides.filter { $0.spent >= PackCapacity.minimumPercent && $0.miles >= 0.5 }.prefix(20)
+        let rides = p.rides.filter { $0.energyWh != nil && $0.miles >= 0.5 }.prefix(20)
         if rides.count >= 2 {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Efficiency · \(p.efficiencyUnit)").eyebrow()
                 Chart(Array(rides)) { ride in
-                    let wh = Double(ride.spent) / 100 * PackCapacity.wattHours(pack: ride.pack, model: ride.setup.model).wattHours
-                    PointMark(x: .value("Date", ride.start), y: .value(p.efficiencyUnit, wh / ride.miles / p.conversion))
-                        .foregroundStyle(Color.ember)
+                    if let wh = ride.energyWh {
+                        PointMark(x: .value("Date", ride.start), y: .value(p.efficiencyUnit, wh / ride.miles / p.conversion))
+                            .foregroundStyle(Color.ember)
+                    }
                 }
                 .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
                 .frame(height: 140)

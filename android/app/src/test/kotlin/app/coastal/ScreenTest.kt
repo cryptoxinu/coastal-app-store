@@ -10,7 +10,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
-import app.coastal.board.BoardState
+import app.coastal.board.*
 import app.coastal.core.*
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Assert.assertTrue
@@ -28,6 +28,16 @@ import java.io.File
 @Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h892dp-xhdpi")
 class ScreenTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun twinsRemainDistinctUntilTheRiderChooses() {
+        val ad = Advertisement("Mini X", true, null)
+        val search = Search(results = listOf(Nearby("one", ad), Nearby("two", ad)))
+        compose.setContent { CoastalTheme { Finder(search, BoardState(), {}, { error("Unexpected connection") }, {}) } }
+        compose.onNodeWithText("Mini X · 1").assertExists()
+        compose.onNodeWithText("Mini X · 2").assertExists()
+        compose.onAllNodesWithText("Pairing signal").assertCountEquals(2)
+        compose.onNodeWithText("Not sure? Move away from other boards and scan again.").assertExists()
+    }
 
     @Test fun phone() = record("phone", 1f)
     @Test fun accessible() = record("large", 2f)

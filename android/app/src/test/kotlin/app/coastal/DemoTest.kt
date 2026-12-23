@@ -53,4 +53,14 @@ class DemoTest {
         compose.onNodeWithText("Save board").performClick()
         compose.onNodeWithText("Sunrise · 81 mm · 56T").assertExists()
     }
+
+    @Test fun forgetBoardFromGarage() {
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Try the demo").performClick()
+        compose.onNodeWithText("Garage").performClick()
+        compose.onNodeWithContentDescription("Forget Mini X").performClick()
+        compose.onNodeWithText("Forget board").performClick()
+        compose.onNodeWithText("Try the demo").assertExists()
+    }
+
 }

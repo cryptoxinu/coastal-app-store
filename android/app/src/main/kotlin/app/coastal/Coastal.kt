@@ -63,7 +63,7 @@ class Coastal : Application(), RideHost {
                     requestedAt?.let {
                         if (elapsedRealtime() - it >= 12000) {
                             requestedAt = null
-                            problem("No fresh distance reading. Try starting the ride again.")
+                            problem("Couldn’t confirm distance and charging status. Try starting the ride again.")
                         }
                     }
                 }
@@ -99,7 +99,7 @@ class Coastal : Application(), RideHost {
         garage.value = value
         writes.trySend {
             storage.save(value)
-            value.board?.let { board -> board.identity?.let { session.saved(board.id, it) } }
+            value.board?.let { session.saved(it.id, it.identity) }
         }
     }
 
@@ -121,11 +121,16 @@ class Coastal : Application(), RideHost {
 
     fun forget(id: String) {
         if (active.value != null) return
+        val current = garage.value ?: return
+        if (id != current.selected && id != connecting) {
+            save(current.forget(id))
+            return
+        }
         connecting = null
         requestedAt = null
         finding = false
         session.select(null, elapsedRealtime())
-        save(requireNotNull(garage.value).forget(id))
+        save(current.forget(id))
         restore()
     }
 
@@ -224,7 +229,10 @@ class Coastal : Application(), RideHost {
         } else updated
         if (current.board != next) save(current.save(next))
         requestedAt?.let { start ->
-            if (state.ready && (snapshot.time(Field.Odometer) ?: -1) >= start && ticks != null) {
+            if (snapshot.charging == true) {
+                requestedAt = null
+                problem("Unplug to start a ride")
+            } else if (state.canRecord && state.rideStart == start) {
                 requestedAt = null
                 if (foreground && now - start < 12000) launchService()
             }
@@ -253,7 +261,7 @@ class Coastal : Application(), RideHost {
         } else if (requestedAt == null && session.phase == Phase.Live) {
             val now = elapsedRealtime()
             requestedAt = now
-            session.refreshOdometer(now)
+            session.refreshForRide(now)
         }
     }
 
@@ -274,8 +282,11 @@ class Coastal : Application(), RideHost {
         val state = live.value
         val now = elapsedRealtime()
         val snapshot = state.snapshot.current(now)
-        val fresh = snapshot.time(Field.Odometer)?.let { now - it in 0L..3000L } == true
-        val ride = if (fresh && foreground && state.address == id && state.ready && active.value == null)
+        val fresh = listOf(Field.Odometer, Field.Charging).all { field ->
+            snapshot.time(field)?.let { now - it in 0L..3000L } == true
+        }
+        val checked = id == DEMO || state.rideStart?.let { now - it in 0L until 12000L } == true
+        val ride = if (checked && fresh && foreground && state.address == id && state.canRecord && active.value == null)
             settings.setup?.let { Ride.start(id, it, snapshot, System.currentTimeMillis()) } else null
         if (ride == null) {
             problem("Wait for fresh readings and unplug the charger.")
@@ -304,14 +315,10 @@ class Coastal : Application(), RideHost {
         if (state.reset || state.phase == Phase.Changed || snapshot.charging == true ||
             (state.phase == Phase.Live && ride.packChanged(snapshot))) return null
         val missingFor = gap?.let { now - it } ?: 0L
-        if (missingFor >= 600000) return null
-        if (missingFor >= 12000 && !ride.interrupted) {
-            active.value = ride.copy(interrupted = true)
-            checkpoint(requireNotNull(active.value), true)
-        }
-        val updated = if (state.address == ride.board && snapshot.stockMph != null && (ride.board == DEMO ||
-                snapshot.identity()?.let { it == garage.value?.board?.identity } == true))
-            active.value?.observe(snapshot, System.currentTimeMillis()) else null
+        if (missingFor > 600000) return null
+        // Session rejects mismatched identity fields even when the board offers only limited telemetry.
+        val updated = if (state.address == ride.board && state.phase in setOf(Phase.Live, Phase.Demo))
+            ride.observe(snapshot, System.currentTimeMillis()) else null
         if (updated == null) {
             if (gap == null) {
                 gap = now
