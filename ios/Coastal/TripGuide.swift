@@ -512,8 +512,8 @@ final class TripGuide: Identifiable {
     var boardedAny: Bool { legs[...index].contains { $0.kind == .ride } }
     /// Live times refresh until the rider gets off the last train or bus, not just until they board it (S23).
     var refreshes: Bool { state == .active && hasLiveSource && (leg.kind == .ride || ridesAhead) }
-    /// Seconds to the next live refresh: 30, doubling after each failure up to five minutes.
-    var refreshDelay: Double { min(300, 30 * pow(2, Double(min(failures, 4)))) }
+    /// Same cadence and backoff as Plan.
+    var refreshDelay: Double { source.refreshDelay(failures: failures) }
 
     // MARK: Lifecycle
 
@@ -946,7 +946,7 @@ final class TripGuide: Identifiable {
         guard !watched.isEmpty else { return false }
         let next = await source.update(live, for: watched, at: now)
         guard state == .active else { return false }
-        // A failed fetch keeps the earlier feed, which may still look current, so only a newer one counts.
+        // A cache hit may still look current, so only a newer feed counts.
         // Bus visits are cleared on every update, so any that are there just arrived.
         let fresh = watched.contains { ride in
             if ride.bus { return next.buses[ride.from.id] != nil }

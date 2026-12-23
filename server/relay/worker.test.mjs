@@ -1,7 +1,7 @@
 // node --test server/relay/worker.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import worker, { slimAlerts, slimBuses, slimBusTrips, timedAlerts } from './worker.js'
+import worker, { TransitFeeds, serve, slimAlerts, slimBuses, slimBusTrips, timedAlerts } from './worker.js'
 
 const alert = (start, end, routes, header) => ({ alert: {
   active_period: [{ start, end }], informed_entity: routes.map((route_id) => ({ route_id })),
@@ -99,7 +99,9 @@ test('asks Bus Time for onward calls', async (t) => {
     asked.push(new URL(url))
     return new Response(JSON.stringify({ Siri: { ServiceDelivery: { StopMonitoringDelivery: [{ MonitoredStopVisit: [visit(null)] }] } } }))
   })
-  const response = await worker.fetch(new Request('https://relay.example/v1/bus/307026'), { BUS_KEY: 'test-key' })
+  const { env } = cluster()
+  env.BUS_KEY = 'test-key'
+  const response = await worker.fetch(new Request('https://relay.example/v1/bus/307026'), env)
   assert.equal(response.status, 200)
   assert.equal((await response.json())[0].trip, 'FP_D6-Weekday-SDon-108300_B46_602')
   assert.equal(asked[0].searchParams.get('StopMonitoringDetailLevel'), 'calls')
@@ -117,6 +119,100 @@ test('alerts carry until', async (t) => {
   const now = Date.now() / 1000
   const live = { entity: [alert(now - 10, now + 600, ['L'], 'Soon over')] }
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(live)))
-  const served = await (await worker.fetch(new Request('https://relay.example/v1/alerts'), {})).json()
+  const served = await (await worker.fetch(new Request('https://relay.example/v1/alerts'), cluster().env)).json()
   assert.equal(served[0].until, live.entity[0].alert.active_period[0].end)
+})
+
+// Different edge caches still reach the same coordinator. Replacing its instance simulates eviction.
+function cluster() {
+  const rows = new Map()
+  const state = { storage: { get: async key => rows.get(key), put: async (key, value) => rows.set(key, value) } }
+  let object
+  const env = { FEEDS: { idFromName: name => name, get: () => object } }
+  const restart = () => { object = new TransitFeeds(state, env) }
+  restart()
+  return { env, restart }
+}
+
+function edge() {
+  const entries = new Map()
+  return {
+    match: async request => entries.get(request.url)?.clone(),
+    put: async (request, response) => entries.set(request.url, response)
+  }
+}
+
+test('all riders share one attempt per minute even after eviction or upstream failure', async t => {
+  let now = 200000
+  t.mock.method(Date, 'now', () => now)
+  const { env, restart } = cluster()
+  const caches = [edge(), edge()]
+  let attempts = 0
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    attempts++
+    assert.ok(options.signal instanceof AbortSignal)
+    if (attempts > 1) throw new Error('timeout')
+    return new Response('train')
+  })
+  const ask = async index => {
+    const reply = await serve(new Request('https://relay.example/v1/subway/gtfs-l?ignored=' + index), env, caches[index % 2])
+    return [reply.status, await reply.text(), reply.headers.get('X-Transit-Age'), reply.headers.get('X-Transit-Stale')]
+  }
+  const answers = await Promise.all(Array.from({ length: 20 }, (_, i) => ask(i)))
+  assert.ok(answers.every(a => a[0] === 200 && a[1] === 'train' && a[2] === '0'))
+  assert.equal(attempts, 1)
+  now += 59000
+  restart()
+  caches[0] = edge()
+  assert.deepEqual(await ask(0), [200, 'train', '59', '0'])
+  assert.equal(attempts, 1)
+  now += 1000
+  assert.deepEqual(await ask(1), [200, 'train', '60', '1'])
+  restart()
+  assert.deepEqual(await ask(0), [200, 'train', '60', '1'])
+  assert.equal(attempts, 2)
+  now += 240000
+  assert.equal((await ask(0))[0], 502)
+  assert.equal(attempts, 3)
+})
+
+test('bad paths, missing coordinator and failed cold loads never bypass the limit', async t => {
+  const { env } = cluster()
+  const calls = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }))
+  const ask = (path, bindings = env) => worker.fetch(new Request('https://relay.example/v1/' + path), bindings)
+  for (const path of ['alerts/path', 'subway/gtfs/x', 'bus/308214/extra', 'bus/abc', 'subway/unknown']) {
+    assert.equal((await ask(path)).status, 404)
+  }
+  assert.equal((await ask('alerts', {})).status, 503)
+  assert.equal(calls.mock.callCount(), 0)
+  assert.equal((await ask('alerts')).status, 502)
+  assert.equal((await ask('alerts')).status, 502)
+  assert.equal((await ask('subway/gtfs')).status, 502)
+  assert.equal(calls.mock.callCount(), 2)
+})
+
+test('edge hits avoid the coordinator and cannot mix stops or forward rider data', async t => {
+  const { env } = cluster()
+  env.BUS_KEY = 'test-key'
+  const cache = edge()
+  const seen = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const query = new URL(url).searchParams
+    assert.equal(query.has('rider'), false)
+    assert.equal(options.headers, undefined)
+    const stop = query.get('MonitoringRef')
+    seen.push(stop)
+    const trips = [visit(null, { PublishedLineName: ['Line ' + stop] })]
+    return Response.json({ Siri: { ServiceDelivery: { StopMonitoringDelivery: [{ MonitoredStopVisit: trips }] } } })
+  })
+  const ask = async (stop, bindings) => {
+    const request = new Request('https://relay.example/v1/bus/' + stop + '?rider=ignored', { headers: { 'x-rider': 'ignored' } })
+    return (await (await serve(request, bindings, cache)).json())[0].line
+  }
+  assert.equal(await ask('307026', env), 'Line 307026')
+  const hits = t.mock.method(env.FEEDS, 'get')
+  assert.equal(await ask('307026', env), 'Line 307026')
+  assert.equal(hits.mock.callCount(), 0)
+  assert.equal(await ask('307027', env), 'Line 307027')
+  assert.deepEqual(seen, ['307026', '307027'])
 })

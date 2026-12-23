@@ -955,7 +955,7 @@ final class TripSession {
     /// When the last live fetch finished, so a change of cadence counts from it.
     @ObservationIgnored private var fetchedAt: Date?
 
-    /// Seconds to the next live fetch: the guide's 30 s, doubling after failures. On a ride with Coastal off screen in Low
+    /// Seconds to the next live fetch: the guide's interval, doubling after failures. On a ride with Coastal off screen in Low
     /// Power Mode, at least 2 min: Apple asks apps to reduce activity then, and with the phone in a pocket nothing on
     /// screen needs the times sooner. The Lock Screen and Watch still get each one.
     private func refreshDelay(_ guide: TripGuide) -> TimeInterval {

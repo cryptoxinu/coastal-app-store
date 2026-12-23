@@ -317,7 +317,7 @@ struct LiveTransit: Equatable, Sendable {
     }
 
     /// Whether an update brought anything new: a feed with a later timestamp, or bus visits, which every update
-    /// fetches afresh. A failed fetch leaves the earlier feed in place, so this is how failures are told apart.
+    /// fetches afresh. An unchanged feed counts toward backoff.
     func isNewer(than old: LiveTransit) -> Bool {
         !buses.isEmpty || feeds.contains { name, feed in old.feeds[name].map { feed.updated > $0.updated } ?? true }
     }
@@ -333,8 +333,16 @@ struct LiveTransit: Equatable, Sendable {
         alerts.removeAll { $0.until.map { $0 <= now.timeIntervalSince1970 } ?? false }
     }
 
-    /// Every update fetches bus visits afresh.
-    mutating func dropBuses() { (buses, busesFetched) = ([:], [:]) }
+    /// A failed or absent relay leaves the timetable, exclusions and unexpired alerts intact.
+    func scheduledOnly(at now: Date) -> LiveTransit {
+        var copy = self
+        copy.feeds = [:]
+        copy.calls = [:]
+        copy.buses = [:]
+        copy.busesFetched = [:]
+        copy.expireAlerts(at: now)
+        return copy
+    }
 
     mutating func set(_ visits: [LiveBus], stop: String, fetched: Date) {
         buses[stop] = visits
@@ -749,17 +757,29 @@ struct LiveTransit: Equatable, Sendable {
 }
 
 protocol LiveSource: Sendable {
+    var pollInterval: TimeInterval { get }
     func update(_ live: LiveTransit, for rides: [TransitRide], at now: Date) async -> LiveTransit
 }
 
+extension LiveSource {
+    // Local sources can move faster than a published feed.
+    var pollInterval: TimeInterval { 30 }
+
+    func refreshDelay(failures: Int) -> TimeInterval {
+        min(300, pollInterval * pow(2, Double(min(failures, 4))))
+    }
+}
+
 struct NoLiveTimes: LiveSource {
-    func update(_ live: LiveTransit, for rides: [TransitRide], at now: Date) async -> LiveTransit { live }
+    func update(_ live: LiveTransit, for rides: [TransitRide], at now: Date) async -> LiveTransit { live.scheduledOnly(at: now) }
 }
 
 /// Live times from the relay in server/relay. It sends stop numbers for buses, never a location.
 /// The subway feeds answer without a key, but MTA's terms (clause 1) forbid an app that serves them
 /// "directly from MTA's server(s)", so the app never fetches api-endpoint.mta.info itself.
 struct RelayTransit: LiveSource {
+    static let interval: TimeInterval = 60
+    var pollInterval: TimeInterval { Self.interval }
     let base: URL
     private let session: URLSession
 
@@ -782,10 +802,13 @@ struct RelayTransit: LiveSource {
         return url
     }
 
-    func get(_ path: String) async -> Data? {
+    private func get(_ path: String) async -> (data: Data, age: TimeInterval)? {
         guard let (data, response) = try? await session.data(from: base.appending(path: "v1/" + path)),
-              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 20_000_000 else { return nil }
-        return data
+              let http = response as? HTTPURLResponse, http.statusCode == 200, data.count < 20_000_000,
+              http.value(forHTTPHeaderField: "X-Transit-Stale") != "1",
+              let age = TimeInterval(http.value(forHTTPHeaderField: "X-Transit-Age") ?? "0"),
+              (0..<Self.interval).contains(age) else { return nil }
+        return (data, age)
     }
 
     func update(_ live: LiveTransit, for rides: [TransitRide], at now: Date) async -> LiveTransit {
@@ -795,20 +818,32 @@ struct RelayTransit: LiveSource {
         // The bus service allows few requests, so ask only about stops in the leading options.
         var stops: [String] = []
         for ride in rides where ride.bus && !stops.contains(ride.from.id) && stops.count < 4 { stops.append(ride.from.id) }
-        var result = live
-        result.dropBuses()
-        enum Part: Sendable { case feed(String, SubwayFeed), bus(String, [LiveBus]), alerts([ServiceAlert]) }
+        var result = live.scheduledOnly(at: now)
+        enum Part: Sendable { case feed(String, SubwayFeed), bus(String, [LiveBus], Date), alerts([ServiceAlert], Date) }
         await withTaskGroup(of: Part?.self) { group in
-            for name in feeds { group.addTask { await get("subway/" + name).flatMap(SubwayFeed.init).map { .feed(name, $0) } } }
-            for stop in stops {
-                group.addTask { await get("bus/" + stop).flatMap { try? JSONDecoder().decode([LiveBus].self, from: $0) }.map { .bus(stop, $0) } }
+            for name in feeds {
+                group.addTask {
+                    guard let reply = await get("subway/" + name), let feed = SubwayFeed(reply.data) else { return nil }
+                    return .feed(name, feed)
+                }
             }
-            group.addTask { await get("alerts").flatMap { try? JSONDecoder().decode([ServiceAlert].self, from: $0) }.map { .alerts($0) } }
+            for stop in stops {
+                group.addTask {
+                    guard let reply = await get("bus/" + stop),
+                          let visits = try? JSONDecoder().decode([LiveBus].self, from: reply.data) else { return nil }
+                    return .bus(stop, visits, now - reply.age)
+                }
+            }
+            group.addTask {
+                guard let reply = await get("alerts"),
+                      let alerts = try? JSONDecoder().decode([ServiceAlert].self, from: reply.data) else { return nil }
+                return .alerts(alerts, now - reply.age)
+            }
             for await part in group {
                 switch part {
                 case .feed(let name, let feed): result.set(feed, for: name)
-                case .bus(let stop, let visits): result.set(visits, stop: stop, fetched: now)
-                case .alerts(let alerts): result.set(alerts, fetched: now)
+                case .bus(let stop, let visits, let date): result.set(visits, stop: stop, fetched: date)
+                case .alerts(let alerts, let date): result.set(alerts, fetched: date)
                 case nil: break
                 }
             }

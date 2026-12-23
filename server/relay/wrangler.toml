@@ -1,0 +1,22 @@
+name = "coastal-transit"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+workers_dev = true
+preview_urls = false
+logpush = false
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "FEEDS"
+class_name = "TransitFeeds"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TransitFeeds"]
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "31001"
+simple = { limit = 60, period = 60 }
