@@ -42,7 +42,7 @@ class RangeModel(
         val pools = mutableMapOf<Pair<Int, Setup>, Sample>()
         val result = mutableListOf<Sample>()
         for (ride in history.sortedByDescending { it.end }) {
-            val wheels = if (ride.setup.key == setup.key) setup else ride.setup
+            val wheels = if (ride.setup.sameParts(setup)) setup else ride.setup
             if (!ride.clean || ride.interrupted || ride.seconds <= 0 ||
                 wheels.miles(ride.ticks - ride.startTicks) * 3600 / ride.seconds > 45) continue
             for ((index, part) in ride.segments.withIndex()) {

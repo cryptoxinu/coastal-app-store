@@ -156,6 +156,20 @@ class StorageTest {
     }
 
 
+    @Test fun durationReadsAsTimeSpent() {
+        assertEquals("13 min", elapsed(780.0))
+        assertEquals("1 hr 4 min", elapsed(3840.0))
+    }
+
+    @Test fun legacyCalibrationGoesOnlyToTheFittedSetup() {
+        val item = Kit("Sunrise", Parts(92, 56), Wheel.Orange)
+        val twin = item.copy(id = "evening")
+        val board = demoBoard.copy(kit = item.id, calibration = mapOf(item.parts.detail to 1.2))
+        val migrated = Garage(boards = listOf(board), kits = listOf(twin, item), selected = board.id).migrateCalibrations()
+        assertEquals(mapOf(item.id to 1.2), migrated.board!!.calibration)
+        assertEquals(migrated, migrated.migrateCalibrations())
+    }
+
     @Test fun identicalPartsDoNotMergeSetupsOrTrips() {
         val first = Kit("Morning", Parts(92, 56), Wheel.Blue)
         val other = first.copy(id = "another", name = "Evening")

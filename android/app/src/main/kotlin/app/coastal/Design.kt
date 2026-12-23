@@ -19,6 +19,9 @@ import android.graphics.BitmapFactory
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.TextStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -52,7 +55,15 @@ fun metric(choice: Boolean?) = choice ?: (Locale.getDefault().country !in setOf(
 fun unit(choice: Boolean?) = if (metric(choice)) "km" else "mi"
 fun number(miles: Double, choice: Boolean?) = "%.1f".format(if (metric(choice)) miles * 1.609344 else miles)
 fun formatDistance(miles: Double, choice: Boolean?) = "${number(miles, choice)} ${unit(choice)}"
-fun elapsed(seconds: Double) = "%d:%02d".format(seconds.toInt() / 60, seconds.toInt() % 60)
+fun elapsed(seconds: Double): String {
+    val minutes = seconds.toInt() / 60
+    return when {
+        minutes == 0 -> "${seconds.toInt()} sec"
+        minutes < 60 -> "$minutes min"
+        minutes % 60 == 0 -> "${minutes / 60} hr"
+        else -> "${minutes / 60} hr ${minutes % 60} min"
+    }
+}
 
 @Composable
 fun CoastalTheme(content: @Composable () -> Unit) {
@@ -132,15 +143,10 @@ fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier, kit: 
             withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(context.noBackupFilesDir, it).path)?.asImageBitmap() }
         }
     }
-    val model = profile.model
+    val model = profile.shownModel
     if (model == null) {
         Box(modifier.fillMaxWidth().height(height.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxWidth(.65f).height(48.dp).semantics { contentDescription = "Unknown model" }) {
-                drawRoundRect(quiet, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                for (x in listOf(.18f, .82f)) for (y in listOf(.4f, .6f))
-                    drawCircle(quiet, 2.dp.toPx(), androidx.compose.ui.geometry.Offset(size.width*x, size.height*y))
-            }
+            Icon(painterResource(R.drawable.deck), "Unknown model", Modifier.size(72.dp), tint = quiet)
         }
         return
     }
@@ -159,8 +165,9 @@ fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier, kit: 
         when {
             camo -> Camo(underside, kit?.parts ?: Setup(model).fitted, kit?.wheel ?: Wheel.Graphite, Modifier.fillMaxSize())
             !underside && profile.finish == Finish.Photo && image != null ->
-                Image(image, "My board photo", Modifier.fillMaxSize())
-            else -> Image(painterResource(if (underside) art.second else art.first), description, Modifier.fillMaxSize())
+                Image(image, "My board photo", Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium)
+            else -> Image(ImageBitmap.imageResource(if (underside) art.second else art.first), description,
+                Modifier.fillMaxSize(), filterQuality = FilterQuality.Medium)
         }
     }
 }

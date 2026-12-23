@@ -33,10 +33,14 @@ data class Parts(val mm: Int, val teeth: Int) {
 }
 
 @Serializable
-data class Setup(val model: BoardModel, val parts: Parts? = null, val calibration: Double = 1.0) {
+data class Setup(val model: BoardModel, val parts: Parts? = null, val calibration: Double = 1.0,
+                 val kitId: String? = null, val reportedModel: BoardModel? = null) {
     init { require(calibration in 0.6..1.5) }
     val fitted get() = parts ?: Parts(model.wheel, 56)
-    val key get() = parts?.detail ?: "stock-${model.code}"
+    val controller get() = reportedModel ?: model
+    val key get() = kitId ?: parts?.detail ?: "stock-${model.code}"
+    val tripKey get() = if (kitId == null) key else "$kitId-${model.code}-${fitted.detail}"
+    fun sameParts(other: Setup) = kitId == other.kitId && parts == other.parts && model == other.model
     val factor get() = fitted.mm.toDouble() / model.wheel * 56 / fitted.teeth * calibration
     fun miles(ticks: Long) = ticks * model.milesPerTick * factor
     fun calibrated(reference: Double, measured: Double): Setup? {
@@ -48,8 +52,8 @@ data class Setup(val model: BoardModel, val parts: Parts? = null, val calibratio
 @Serializable
 data class Mileage(val model: BoardModel, val ticks: Long, val origin: Long? = null, val key: String? = null) {
     val total get() = ticks * model.milesPerTick
-    fun restart(setup: Setup) = copy(origin = ticks, key = setup.key)
-    fun trip(setup: Setup) = origin?.takeIf { model == setup.model && key == setup.key && it <= ticks }
+    fun restart(setup: Setup) = copy(origin = ticks, key = setup.tripKey)
+    fun trip(setup: Setup) = origin?.takeIf { model == setup.controller && key == setup.tripKey && it <= ticks }
         ?.let { setup.miles(ticks - it) }
     fun advance(next: Long) = if (next < ticks) Mileage(model, next) else copy(ticks = next)
 }
