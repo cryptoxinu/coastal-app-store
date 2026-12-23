@@ -46,10 +46,10 @@ targets:
         CFBundleDisplayName: Coastal
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSBluetoothAlwaysUsageDescription: Detect nearby Boosted remote signals and connect to your board to show battery, speed and mileage, log rides, select a reported ride mode and control Boosted Beams.
-        NSHealthShareUsageDescription: Coastal can open its Apple Watch workout when a ride starts on iPhone and when you follow a trip on foot or by board, so your Watch keeps showing directions with your wrist down. Each is a Watch setting you can turn off. Coastal doesn’t read Health data on iPhone.
-        NSHealthUpdateUsageDescription: Coastal can open its Apple Watch workout when a ride starts on iPhone and when you follow a trip on foot or by board, so your Watch keeps showing directions with your wrist down. Each is a Watch setting you can turn off. Coastal doesn’t save Health data on iPhone.
-        NSLocationWhenInUseUsageDescription: Coastal uses your location to plan trips from where you are, give turn-by-turn directions on the route you accepted on iPhone and Apple Watch, also with the screen locked, check for rain when a ride starts, and during recorded rides to show speed, measure distance and map your route. Routes stay on this iPhone.
+        NSBluetoothAlwaysUsageDescription: Coastal connects to your board to show battery, speed and mileage and record rides.
+        NSHealthShareUsageDescription: Your Apple Watch can show heart rate and active energy during workouts. Coastal on iPhone can start the Watch workout and receive ride heart rate from your Watch. It doesn’t read Health data on iPhone.
+        NSHealthUpdateUsageDescription: Your Apple Watch can save rides and trips as workouts in Apple Health. Coastal on iPhone can start the Watch workout but doesn’t save workouts itself.
+        NSLocationWhenInUseUsageDescription: Coastal uses your location to plan trips, give directions and record ride speed, distance and routes, including while the screen is locked. Trip start and end points go to Apple Maps. An approximate location goes to the National Weather Service for rain checks. Saved routes stay on this iPhone unless you share them.
         UIBackgroundModes: [audio, bluetooth-central, location]
         LSApplicationQueriesSchemes: [comgooglemaps]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -100,8 +100,8 @@ targets:
         WKCompanionAppBundleIdentifier: org.example.coastal
         WKRunsIndependentlyOfCompanionApp: false
         WKBackgroundModes: [workout-processing]
-        NSHealthShareUsageDescription: Coastal shows your heart rate and active energy during a ride or a trip, and adds a recorded ride’s heart rate to its map on your iPhone.
-        NSHealthUpdateUsageDescription: Coastal saves your rides as skateboarding workouts, and trips you follow as walking or skating workouts. A workout keeps Coastal on screen with your wrist down.
+        NSHealthShareUsageDescription: Coastal shows heart rate and active energy during a workout and can add ride heart rate to the ride on your iPhone.
+        NSHealthUpdateUsageDescription: Coastal saves rides as skating workouts and trips as walking or skating workouts with active energy in Apple Health.
     settings:
       base:
         SDKROOT: watchos

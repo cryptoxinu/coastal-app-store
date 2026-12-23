@@ -3,7 +3,7 @@ import os
 
 struct Garage: View {
     /// Every time Coastal uses location, in the Info.plist purpose string's terms.
-    static let locationNote = "Location runs during rides, while you follow a trip and when you plan one. Routes stay on this iPhone. While you follow a trip, your Apple Watch gets your position and the route ahead."
+    static let locationNote = "Coastal uses your location to plan trips, give directions and record ride speed, distance and routes, including while the screen is locked. Trip start and end points go to Apple Maps. An approximate location goes to the National Weather Service for rain checks. Saved routes stay on this iPhone unless you share them. While you follow a trip, your Apple Watch gets your position and the route ahead."
 
     @discardableResult
     static func deleteLocationHistory(routes: RouteStore = .shared, comparisons: TransitComparisons = .shared) async -> Bool {

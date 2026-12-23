@@ -266,6 +266,8 @@ final class HeartRateTests: XCTestCase {
         try store.save(trace(from: start, seconds: 60), for: id)
         try store.saveHeartRateInbox([WatchHeartRate(rideStart: nil, trace: trace(from: start, seconds: 60))])
         let folder = store.heartRateInboxURL.deletingLastPathComponent()
+        try store.save(RideRoute(rideID: id, start: start))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.url(for: id).path))
         for url in [folder, store.heartRateURL(for: id), store.heartRateInboxURL] {
             XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true,
                            url.lastPathComponent)
