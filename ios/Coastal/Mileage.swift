@@ -55,10 +55,13 @@ struct Mileage: Codable, Equatable {
     /// wheels. Nil after a wheel or pulley change, until the trip restarts. A distance calibration only sharpens the
     /// whole trip. The board never sees any of it.
     func shownTrip(on setup: Setup) -> (miles: Double, stock: Bool)? {
-        guard let trip else { return nil }
-        if let originSetup { return originSetup.sameParts(as: setup) ? (trip * setup.factor, false) : nil }
-        guard let originFactor else { return (trip, true) }
-        return abs(originFactor - setup.factor) < 1e-9 ? (trip * setup.factor, false) : nil
+        guard let trip, let origin else { return nil }
+        if originSetup == nil && originFactor == nil { return (trip, true) }
+        guard setup.valid else { return nil }
+        if let originSetup {
+            guard originSetup.sameParts(as: setup) else { return nil }
+        } else if let originFactor, abs(originFactor - setup.factor) >= 1e-9 { return nil }
+        return (setup.miles(ticks: Double(ticks - origin)), false)
     }
 }
 
@@ -93,6 +96,8 @@ struct BoundaryRequest {
     var waitingForEarlierRead: Bool
     /// The final reading must be a reply, so any odometer notification stops first.
     var waitingForSilence = false
+    enum ChargerCheck { case silencing, draining, requested }
+    var chargerCheck: ChargerCheck?
 }
 
 /// Check consecutive readings even when the last disk checkpoint is older.

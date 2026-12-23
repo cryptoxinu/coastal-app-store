@@ -78,7 +78,8 @@ final class TripActivity {
         let aging = now >= staleAt - 10
         let stale = Self.staleDate(state, at: now, deadline: deadline, liveUntil: liveUntil)
         // A sooner stale date, as when a live time's feed expires before the deadline shown, is sent too.
-        guard alert != nil || state.phase != last?.phase || (due && (state != last || aging || stale < staleAt)) else { return }
+        let changedTurn = state.phase == .turn && (state.text != last?.text || state.symbol != last?.symbol || stale < staleAt)
+        guard alert != nil || state.phase != last?.phase || changedTurn || (due && (state != last || aging || stale < staleAt)) else { return }
         last = state
         sent = now
         staleAt = stale

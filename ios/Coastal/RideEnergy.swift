@@ -4,7 +4,7 @@ import Foundation
 /// Usable Boosted pack energy, from published pack ratings and cell specifications.
 /// SR (12S1P, Mini S): 99 Wh published, 2.5 Ah × 39.6 V. XR (13S2P, Mini X, Plus, Stealth):
 /// 199 Wh published but 4.002 Ah × 46.8 V ≈ 187 Wh, so Coastal uses about 190 Wh.
-/// An unreported pack is the one the model shipped with, and XR for V2, which sold with either.
+/// Without a report or plausible capacity, V2 has no known stock pack.
 enum PackCapacity {
     static let standardRange = 99.0
     static let extendedRange = 190.0
@@ -12,12 +12,21 @@ enum PackCapacity {
     static let minimumPercent = 5
 
     /// `reported` is false when the pack size is assumed.
-    static func wattHours(pack: Int?, model: BoardModel? = nil) -> (wattHours: Double, reported: Bool) {
-        switch pack {
-        case 1: (standardRange, true)
-        case 2: (extendedRange, true)
-        default: (model?.stockPack == 1 ? standardRange : extendedRange, false)
+    static func wattHours(pack: Int?, model: BoardModel? = nil) -> (wattHours: Double?, reported: Bool) {
+        switch pack ?? model?.stockPack {
+        case 1: (standardRange, pack != nil)
+        case 2: (extendedRange, pack != nil)
+        default: (nil, false)
         }
+    }
+}
+
+extension Ride {
+    var packWattHours: Double? { PackCapacity.wattHours(pack: estimatedPack, model: setup.model).wattHours }
+
+    var energyWh: Double? {
+        guard spent >= PackCapacity.minimumPercent, let packWattHours else { return nil }
+        return Double(spent) / 100 * packWattHours
     }
 }
 
@@ -46,6 +55,7 @@ struct RouteSegment: Identifiable, Equatable, Sendable {
     let boardGap: Bool
     /// Mean Watch heart rate over this stretch, when there was any.
     var heartRate: Double?
+    var startsAfterGap = false
 
     var mph: Double? { seconds > 0 && meters > 0 ? meters / seconds * RideAnalysis.mphPerMetersPerSecond : nil }
     var whPerMile: Double? {
@@ -55,7 +65,7 @@ struct RouteSegment: Identifiable, Equatable, Sendable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.startMeters == rhs.startMeters && lhs.meters == rhs.meters &&
-            lhs.wattHours == rhs.wattHours && lhs.intensity == rhs.intensity && lhs.boardGap == rhs.boardGap
+            lhs.wattHours == rhs.wattHours && lhs.intensity == rhs.intensity && lhs.boardGap == rhs.boardGap && lhs.startsAfterGap == rhs.startsAfterGap
     }
 }
 
@@ -85,7 +95,7 @@ struct RideAnalysis: Sendable {
     let movingMPH: Double?
     let maxMPH: Double?
     let batteryUsed: Int?
-    let packWattHours: Double
+    let packWattHours: Double?
     let packReported: Bool
     let energyWh: Double?
     let whPerMile: Double?
@@ -132,10 +142,9 @@ struct RideAnalysis: Sendable {
         duration = ride.duration
         averageMPH = ride.duration > 0 && ride.miles > 0 ? ride.miles * 3600 / ride.duration : nil
         batteryUsed = ride.spent >= 0 ? ride.spent : nil
-        let pack = PackCapacity.wattHours(pack: ride.pack, model: ride.setup.model)
-        packWattHours = pack.wattHours
-        packReported = pack.reported
-        let energy = ride.spent >= PackCapacity.minimumPercent ? Double(ride.spent) / 100 * packWattHours : nil
+        packWattHours = ride.packWattHours
+        packReported = ride.pack != nil
+        let energy = ride.energyWh
         energyWh = energy
         partialRoute = route?.partial ?? false
 
@@ -157,15 +166,18 @@ struct RideAnalysis: Sendable {
             return
         }
 
-        let altitudes = Self.smoothedAltitudes(points)
         let n = points.count
+        // A tunnel or suspended GPS leaves independent tracks. Never smooth elevation across the gap.
+        let breaks = (1..<n).filter { points[$0].time.timeIntervalSince(points[$0 - 1].time) > Self.maximumIntervalSeconds }
+        let spans = zip([0] + breaks, breaks + [n]).map { $0..<$1 }
+        let altitudes = spans.flatMap { Self.smoothedAltitudes(Array(points[$0])) }
         var meters = [Double](repeating: 0, count: n)
         var seconds = [Double](repeating: 0, count: n)
         var along = [Double](repeating: 0, count: n)
         var moving = 0.0, movingMeters = 0.0
         for i in 1..<n {
-            meters[i] = points[i].meters(to: points[i - 1])
             seconds[i] = max(0, points[i].time.timeIntervalSince(points[i - 1].time))
+            if seconds[i] <= Self.maximumIntervalSeconds { meters[i] = points[i].meters(to: points[i - 1]) }
             along[i] = along[i - 1] + meters[i]
             if seconds[i] > 0, seconds[i] <= Self.maximumIntervalSeconds,
                meters[i] / seconds[i] >= Self.movingMetersPerSecond {
@@ -180,12 +192,15 @@ struct RideAnalysis: Sendable {
         movingMPH = moving > 0 ? movingMeters / moving * Self.mphPerMetersPerSecond : nil
         let gpsPeak = points.compactMap(\.gpsSpeed).max().map { $0 * Self.mphPerMetersPerSecond }
         maxMPH = ride.peak > 0 ? ride.peak : gpsPeak
-        let climb = Self.climb(altitudes)
-        elevationGain = climb.0
-        elevationLoss = climb.1
+        let climbs = spans.map { Self.climb(Array(altitudes[$0])) }
+        let gains = climbs.compactMap { $0.0 }, losses = climbs.compactMap { $0.1 }
+        elevationGain = gains.isEmpty ? nil : gains.reduce(0, +)
+        elevationLoss = losses.isEmpty ? nil : losses.reduce(0, +)
         whPerMile = Self.efficiency(energy, boardMiles: ride.miles, gpsMiles: gps)
 
-        let (weights, chosen) = Self.weights(points, meters: meters, seconds: seconds, altitudes: altitudes)
+        let (rawWeights, chosen) = Self.weights(points, meters: meters, seconds: seconds, altitudes: altitudes)
+        var weights = rawWeights
+        for index in breaks { weights[index] = 0 }
         method = chosen
         let total = weights.reduce(0, +)
         segments = Self.segments(points, meters: meters, seconds: seconds, along: along, altitudes: altitudes,
@@ -315,8 +330,13 @@ struct RideAnalysis: Sendable {
         var start = 0
         var i = 1
         while i < points.count {
+            if seconds[i] > maximumIntervalSeconds {
+                start = i
+                i += 1
+                continue
+            }
             let length = along[i] - along[start]
-            if length >= target || i == points.count - 1 {
+            if length >= target || i == points.count - 1 || seconds[i + 1] > maximumIntervalSeconds {
                 let range = (start + 1)...i
                 let gap = range.contains { boardGap(points, at: $0) }
                 let distance = meters[range].reduce(0, +)
@@ -333,7 +353,8 @@ struct RideAnalysis: Sendable {
                     elevationChange: change,
                     altitude: heights.isEmpty ? nil : heights.reduce(0, +) / Double(heights.count),
                     boardGap: gap,
-                    heartRate: heartRate?.average(from: points[start].time, to: points[i].time)))
+                    heartRate: heartRate?.average(from: points[start].time, to: points[i].time),
+                    startsAfterGap: seconds[start] > maximumIntervalSeconds))
                 start = i
             }
             i += 1
@@ -421,7 +442,7 @@ struct RideAnalysis: Sendable {
 
     /// Range on a full charge and on the charge left, at this ride's efficiency.
     var projectedRange: (full: Double, left: Double)? {
-        guard let whPerMile, whPerMile > 0 else { return nil }
+        guard let packWattHours, let whPerMile, whPerMile > 0 else { return nil }
         let full = packWattHours / whPerMile
         return (full, full * Double(remainingPercent) / 100)
     }
@@ -452,6 +473,7 @@ struct RideAnalysis: Sendable {
             var meters = 0.0, weight = 0.0, wh: Double? = 0
             for end in start..<segments.count {
                 if segments[end].boardGap { break }
+                if end > start, segments[end].startsAfterGap { break }
                 meters += segments[end].meters
                 weight += segments[end].intensity * segments[end].meters
                 wh = wh.flatMap { sum in segments[end].wattHours.map { sum + $0 } }
@@ -513,7 +535,7 @@ enum RideInsights {
     static func typicalWhPerMile(_ rides: [Ride], like ride: Ride) -> Double? {
         let values = rides.filter {
             $0.id != ride.id && $0.setup.sameParts(as: ride.setup) && !$0.interrupted && $0.spent >= PackCapacity.minimumPercent && $0.miles >= 0.5
-        }.map { Double($0.spent) / 100 * PackCapacity.wattHours(pack: $0.pack, model: $0.setup.model).wattHours / $0.miles }.sorted()
+        }.compactMap { ride in ride.energyWh.map { $0 / ride.miles } }.sorted()
         guard values.count >= 2 else { return nil }
         return GPSCalibration.median(values)
     }

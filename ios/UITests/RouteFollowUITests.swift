@@ -20,6 +20,7 @@ final class RouteFollowUITests: XCTestCase {
     func testStartAsksWhoNavigatesWithCoastalFirst() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "13:00", "-plan-battery", "100", "-trip-no-location"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
@@ -54,6 +55,7 @@ final class RouteFollowUITests: XCTestCase {
         let app = XCUIApplication()
         // The unknown pack arrives below reserve even from full. Use a known XR for the followable route.
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "100", "-trip-replay"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 60))
         let details = app.buttons["Show details"]
@@ -83,6 +85,7 @@ final class RouteFollowUITests: XCTestCase {
     func testARuledOutSkateOpensMapsRatherThanStartingARide() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "5"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 60) || app.buttons["openMaps"].exists)
         let details = app.buttons["Show details"]
@@ -97,6 +100,7 @@ final class RouteFollowUITests: XCTestCase {
     func testFollowScreenShowsTheNextTurnOnTheAcceptedRoute() {
         let app = XCUIApplication()
         app.launchArguments = ["-trip-sample", "-trip-replay"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let banner = app.descendants(matching: .any)["turnBanner"].firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 60))
@@ -123,6 +127,7 @@ final class RouteFollowUITests: XCTestCase {
     func testTheButtonsLeaveTheMapsLegalLinkUncovered() {
         let app = XCUIApplication()
         app.launchArguments = ["-trip-sample", "-trip-replay"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let mute = app.buttons["muteTurns"]
         XCTAssertTrue(mute.waitForExistence(timeout: 60))
@@ -139,6 +144,7 @@ final class RouteFollowUITests: XCTestCase {
     func testTheStepButtonsAreReachableWhileTheBannerShows() {
         let app = XCUIApplication()
         app.launchArguments = ["-trip-sample", "-trip-replay", "-trip-ride-fails"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let banner = app.descendants(matching: .any)["turnBanner"].firstMatch
         XCTAssertTrue(banner.waitForExistence(timeout: 60))
@@ -160,6 +166,7 @@ final class RouteFollowUITests: XCTestCase {
     func testOffRouteReroutesOnItsOwn() {
         let app = XCUIApplication()
         app.launchArguments = ["-trip-sample", "-trip-replay", "-trip-off-route"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         // Off route lasts as long as the reroute takes, half a second here, so the test waits for its result.
         XCTAssertTrue(label(app, "New route").waitForExistence(timeout: 90), "Rerouted without a tap")

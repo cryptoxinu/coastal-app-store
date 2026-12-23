@@ -10,13 +10,10 @@ struct RegionPack: Sendable, Identifiable {
     let transitParts: [TransitPart: String]
     let streets: String?
     let elevation: String?
-    typealias Bridge = (middle: Spot, deck: Double, reach: Double, level: (Spot, Spot)?)
-    let bridges: [Bridge]
+    let bridges: [StreetBridge]
     let live: (any LiveSource)?
     let legend: String
     let agency: String
-    let lineColors: [String: Int]
-    let darkLabels: Set<String>
     let liveCredit: String?
     let updates: URL?
     let cache: String
@@ -69,7 +66,7 @@ struct RegionPack: Sendable, Identifiable {
             streets: nil, elevation: nil, bridges: [],
             live: RelayTransit.configured.map { BARTTransit(relay: RelayTransit(base: $0)) },
             legend: surface ? "Schedules from BART and Muni." : "Transit covers BART only. Schedules from Bay Area Rapid Transit.",
-            agency: surface ? "BART and Muni" : "BART", lineColors: [:], darkLabels: [], liveCredit: "Live times from BART, via Coastal. May lag.",
+            agency: surface ? "BART and Muni" : "BART", liveCredit: "Live times from BART, via Coastal. May lag.",
             updates: TimetableStore.configured?.appending(path: "sf"), cache: "Timetable-sf")
     }()
 
@@ -79,14 +76,7 @@ struct RegionPack: Sendable, Identifiable {
         streets: "PlanStreets", elevation: "PlanElevation", bridges: riverCrossings,
         live: RelayTransit.configured.map { RelayTransit(base: $0) },
         legend: "Street data from NYC DOT and USGS. Subway and bus times from the MTA.",
-        agency: "MTA", lineColors: [
-            "1": 0xEE352E, "2": 0xEE352E, "3": 0xEE352E,
-            "4": 0x00933C, "5": 0x00933C, "6": 0x00933C, "7": 0xB933AD,
-            "A": 0x2850AD, "C": 0x2850AD, "E": 0x2850AD,
-            "B": 0xFF6319, "D": 0xFF6319, "F": 0xFF6319, "M": 0xFF6319,
-            "G": 0x6CBE45, "J": 0x996633, "Z": 0x996633, "L": 0xA7A9AC,
-            "N": 0xFCCC0A, "Q": 0xFCCC0A, "R": 0xFCCC0A, "W": 0xFCCC0A, "S": 0x808183
-        ], darkLabels: ["N", "Q", "R", "W", "L", "G"],
+        agency: "MTA",
         liveCredit: "Subway and bus times from the MTA, via Coastal. May lag.",
         updates: TimetableStore.configured, cache: "Timetable")
 
@@ -99,7 +89,7 @@ struct RegionPack: Sendable, Identifiable {
     /// the Manhattan approach and the state line, which sit 7–10 m either side of it, bearing 284.7°. The NYC data
     /// stops at the state line, so the New Jersey half is the same line continued. The bike path in the same data
     /// runs 16 m north of it.
-    private static let riverCrossings: [Bridge] = [
+    private static let riverCrossings: [StreetBridge] = [
         (Spot(lat: 40.7064, lon: -73.9971), 39, 917, nil), (Spot(lat: 40.7037, lon: -73.9881), 41, 1045, nil),
         (Spot(lat: 40.7148, lon: -73.9759), 41, 1114, nil), (Spot(lat: 40.7557, lon: -73.9515), 40, 1135, nil),
         (Spot(lat: 40.7392, lon: -73.9525), 12, 430, nil), (Spot(lat: 40.7277, lon: -73.9291), 27, 918, nil),

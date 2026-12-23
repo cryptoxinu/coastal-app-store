@@ -191,3 +191,28 @@ struct TripStore: Sendable {
     /// Waits for the writes already asked for.
     func flush() { queue.sync {} }
 }
+
+extension TripSnapshot {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        optionID = try c.decodeIfPresent(String.self, forKey: .optionID)
+        destination = try c.saved(.destination, default: "Trip")
+        started = try c.decode(Date.self, forKey: .started)
+        saved = try c.saved(.saved, default: started)
+        leg = try c.saved(.leg, default: 0)
+        legStarted = try c.decodeIfPresent(Date.self, forKey: .legStarted)
+        platform = try c.decodeIfPresent(Date.self, forKey: .platform)
+        exclusions = try c.decodeIfPresent([LiveTransit.Exclusion].self, forKey: .exclusions)
+        navigator = try c.saved(.navigator, default: .coast)
+        skate = try c.saved(.skate, default: false)
+        // Keep the leg indices aligned. Dropping an unreadable step could skip a transfer.
+        steps = try c.decode([Step].self, forKey: .steps)
+        routes = try c.saved(.routes, default: [:])
+        monitor = try c.decodeIfPresent(TripMonitor.self, forKey: .monitor)
+        gate = try c.decodeIfPresent(RerouteGate.self, forKey: .gate)
+        ended = try c.decodeIfPresent(Ended.self, forKey: .ended)
+        workout = try c.decodeIfPresent(Bool.self, forKey: .workout)
+        tracks = try c.decodeIfPresent(Bool.self, forKey: .tracks)
+    }
+}

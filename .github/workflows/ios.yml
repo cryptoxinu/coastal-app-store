@@ -59,6 +59,22 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: ios-build-log, path: '${{ runner.temp }}/build.log', retention-days: 7 }
+  replay:
+    name: Radio replay
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Check the replay source list against the simulator SDK
+        run: bash ios/Tools/RadioReplay/run.sh --check
+      - name: Wait for the simulator
+        run: *wait
+      - name: Boot iPhone and run every radio scenario
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -er '[.devices[][] | select(.name == "iPhone 17")][0].udid')
+          xcrun simctl bootstatus "$device" -b
+          bash ios/Tools/RadioReplay/run.sh "$device"
   unit:
     name: ${{ matrix.name }}
     needs: build

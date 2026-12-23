@@ -68,11 +68,11 @@ struct RideLog: Codable, Equatable, Sendable {
 
     /// Adds a board reading when the speed reading is new. Returns whether it was kept.
     @discardableResult
-    mutating func record(_ snapshot: Snapshot, at now: Date) -> Bool {
+    mutating func record(_ snapshot: Snapshot, model: BoardModel? = nil, at now: Date) -> Bool {
         guard let speedTime = snapshot.dates[.speed], snapshot.fresh(.speed, at: now), speedTime >= start,
               speedTime.timeIntervalSince(board.last?.time ?? .distantPast) >= Self.minimumBoardInterval else { return false }
         board.append(BoardSample(
-            time: speedTime, stockMPH: snapshot.stockMPH,
+            time: speedTime, stockMPH: snapshot.stockMPH(for: model),
             battery: snapshot.fresh(.battery, at: now, seconds: 35) ? snapshot.byte(.battery) : nil,
             mode: snapshot.fresh(.mode, at: now, seconds: 35) ? snapshot.selection : nil,
             charging: snapshot.fresh(.charging, at: now, seconds: 25) ? snapshot.byte(.charging).map { $0 == 1 } : nil,
@@ -92,5 +92,18 @@ struct RideLog: Codable, Equatable, Sendable {
 
     static func halve<T>(_ items: [T]) -> [T] {
         items.enumerated().filter { $0.offset.isMultiple(of: 2) || $0.offset == items.count - 1 }.map(\.element)
+    }
+}
+
+extension RideLog {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.saved(.version, default: Self.currentVersion)
+        rideID = try c.decode(UUID.self, forKey: .rideID)
+        start = try c.decode(Date.self, forKey: .start)
+        finished = try c.saved(.finished, default: false)
+        interrupted = try c.saved(.interrupted, default: false)
+        board = try c.samples(.board, damaged: &interrupted)
+        gps = try c.samples(.gps, damaged: &interrupted)
     }
 }

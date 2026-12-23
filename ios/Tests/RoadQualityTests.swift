@@ -90,15 +90,16 @@ final class RoadQualityTests: XCTestCase {
         XCTAssertEqual(StreetMap.surface([.greenway, .avoid]), .avoid)
         XCTAssertEqual(StreetMap.surface([.greenway, .protected]), .greenway)
         XCTAssertEqual(StreetMap.surface([.painted, .shared]), .painted)
-        XCTAssertEqual(StreetMap.surface([]), .shared)
+        XCTAssertNil(StreetMap.surface([]))
 
         // Half the route on a protected lane that is also rated poor, half on nothing at all.
         let lane = [Spot(lat: 40.70, lon: -74), Spot(lat: 40.71, lon: -74)]
         let map = StreetMap(lines: [.protected: [lane], .poor: [lane]])
         let quality = try XCTUnwrap(map.quality(of: [Spot(lat: 40.70, lon: -74), Spot(lat: 40.72, lon: -74)]))
-        XCTAssertEqual(quality.poor, 0.5, accuracy: 0.05)
+        XCTAssertEqual(quality.poor, 1, accuracy: 0.05)
+        XCTAssertEqual(quality.coverage, 0.5, accuracy: 0.05)
         XCTAssertEqual(quality.protectedLane, 0)
-        XCTAssertEqual(quality.shared, 0.5, accuracy: 0.05)
+        XCTAssertEqual(quality.shared, 0)
     }
 
     func testMixedTripBlendsOnlyTheSkatedLegs() throws {

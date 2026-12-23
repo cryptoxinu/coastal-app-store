@@ -548,6 +548,31 @@ extension BoardSession {
             r.open()
             precondition(r.connects == n + 1 && r.s.savedID == nil && r.s.status == .newRider)
         }
+        for disconnect in [false, true] {
+            run("remote scan leaves a pending link or deliberate disconnect alone: \(disconnect)") { r in
+                r.firstLink()
+                r.rest()
+                r.open()
+                if disconnect { r.s.disconnect(); r.closed() }
+                let attempts = r.connects
+                let cancellations = r.central.cancellations
+                let hold = r.s.hold
+                let scanner = RemoteScanner()
+                scanner.start()
+                let radio = CBCentralManager.remote!
+                scanner.centralManagerDidUpdateState(radio)
+                precondition(radio.scanServices == [CBUUID(string: BoardAdvertisement.handheld)])
+                scanner.centralManager(radio, didDiscover: r.peer, advertisementData: [
+                    CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: Field.vehicle)]
+                ], rssi: -55)
+                precondition(scanner.state == .scanning)
+                scanner.stop(.ended)
+                r.advance(15)
+                precondition(radio.attempts.isEmpty && !radio.isScanning && r.s.nearby.isEmpty)
+                precondition(r.connects == attempts && r.central.cancellations == cancellations && r.s.hold == hold)
+                precondition(r.peer.state == (disconnect ? .disconnected : .connecting))
+            }
+        }
         run("the remote turns on mid-session") { r in
             r.parked()
             let n = r.connects
@@ -673,6 +698,41 @@ extension BoardSession {
     // MARK: Pairing
 
     static func pairing() {
+        run("a picker keeps Cancel and Scan again, even after the scan ends") { r in
+            r.firstLink()
+            r.s.disconnect()
+            r.closed()
+            let attempts = r.connects
+            r.s.scan()
+            r.advertise(r.peer)
+            r.advertise(CBPeripheral())
+            precondition(r.s.nearby.count == 2 && r.s.status.action == .cancel)
+            precondition(r.s.candidateHints(r.s.nearby[0]) == ["Saved"])
+            r.s.scan()
+            precondition(r.s.nearby.isEmpty && r.central.isScanning)
+            r.s.centralManager(r.central, didDiscover: r.peer, advertisementData: [
+                CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: Field.vehicle)],
+                CBAdvertisementDataManufacturerDataKey: Data([2, 0, 1, 7, 2, 0, 0, 0])
+            ], rssi: -35)
+            r.advance(21)
+            precondition(!r.central.isScanning && r.s.status == .choosing && r.s.status.action == .cancel)
+            precondition(r.s.candidateHints(r.s.nearby[0]) == ["Saved", "Pairing signal"])
+            r.s.cancelConnection()
+            precondition(r.s.nearby.isEmpty && r.s.state == .offline && r.connects == attempts)
+        }
+        run("a long pending connection shows help and is cancelled when parked in the background") { r in
+            r.firstLink()
+            r.s.disconnect()
+            r.closed()
+            r.s.connect()
+            precondition(!r.s.longWait)
+            r.advance(21)
+            precondition(r.s.longWait && r.peer.state == .connecting)
+            r.leave()
+            precondition(r.peer.state == .disconnecting && !r.s.longWait && r.s.state == .offline)
+            r.closed()
+            precondition(r.s.state == .offline)
+        }
         run("removed pairing, Pair again, then a clean reconnect") { r in
             r.verified()
             r.drop(.peerRemovedPairingInformation)
@@ -1006,6 +1066,58 @@ extension BoardSession {
     // MARK: Rides
 
     static func rides() {
+        for watch in [false, true] {
+            run("a charger plugged in just before Start on \(watch ? "Watch" : "iPhone") prevents recording") { r in
+                r.firstLink()
+                r.s.prefs.useGPS = true
+                r.s.requestBoundary(.start)
+                if watch { r.s.watchRequestedBoundary() }
+                r.reply(.odometer)
+                precondition(r.s.active == nil && !r.s.gps.tracking && r.defaults.data(forKey: "inProgress") == nil)
+                r.set(.charging, [1])
+                r.reply(.charging)
+                precondition(!r.s.awaitingMileage && r.s.active == nil && !r.s.gps.tracking)
+                precondition(r.defaults.data(forKey: "inProgress") == nil)
+                precondition(r.s.startRideFromWatch() == .refused("No ride. Board is charging"))
+                let packet = r.s.watchPacket(at: r.now)
+                precondition(packet.isCharging(at: r.now) && !packet.isCharging(at: r.now + 26))
+            }
+        }
+        run("Start just after Finish waits for charger notifications to stop") { r in
+            r.riding()
+            r.s.requestBoundary(.finish)
+            r.settle()
+            r.reply(.odometer)
+            precondition(r.s.active == nil && r.handle(.charging).isNotifying)
+            r.s.requestBoundary(.start)
+            r.reply(.odometer)
+            r.notify(.charging, [0])
+            precondition(r.s.awaitingMileage && r.s.active == nil && !r.peer.reads.contains { $0.field == .charging })
+            r.settle()
+            precondition(!r.handle(.charging).isNotifying && r.s.active == nil)
+            r.reply(.charging)
+            precondition(r.s.active != nil)
+        }
+        run("a charger poll already in flight cannot approve Start") { r in
+            r.firstLink()
+            r.advance(23, except: [.charging])
+            r.s.requestBoundary(.start)
+            r.reply(.odometer)
+            r.reply(.charging)
+            precondition(r.s.active == nil && r.s.awaitingMileage)
+            r.reply(.charging)
+            precondition(r.s.active != nil)
+        }
+        for late in [false, true] {
+            run("a missing or late charger reply cannot approve Start, late = \(late)") { r in
+                r.firstLink()
+                r.s.requestBoundary(.start)
+                r.reply(.odometer)
+                if late { r.now += 7 } else { r.set(.charging, []) }
+                r.reply(.charging)
+                precondition(r.s.active == nil && !r.s.awaitingMileage && r.defaults.data(forKey: "inProgress") == nil)
+            }
+        }
         run("ride subscriptions start and stop with the ride") { r in
             r.riding()
             precondition([Field.speed, .charging, .mode, .battery, .odometer].allSatisfy { r.handle($0).isNotifying })
@@ -1288,6 +1400,39 @@ extension BoardSession {
             r.peer.state = .disconnected
             s.centralManager(central, didDisconnectPeripheral: r.peer, error: nil)
             precondition(UIApplication.shared.expirations.isEmpty && central.attempts.count == 1)
+        }
+        run("a Watch start cold-launches a locked phone after first unlock") { r in
+            r.verified()
+            r.s.disconnect()
+            r.closed()
+            let url = FileManager.default.temporaryDirectory.appending(path: r.key).appending(path: "Rides.json")
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            _ = BoardSession(defaults: r.defaults, ridesURL: url)
+            let s = BoardSession(defaults: r.defaults, ridesURL: url, protectedDataAvailable: { false })
+            s.clock = { r.now }
+            s.enteredBackground()
+            precondition(s.startRideFromWatch() == .connecting)
+            let central = CBCentralManager.current!
+            central.peers = [r.peer]
+            s.centralManagerDidUpdateState(central)
+            precondition(central.attempts == [r.peer.identifier])
+            r.peer.state = .connected
+            s.centralManager(central, didConnect: r.peer)
+            s.peripheral(r.peer, didDiscoverServices: nil)
+            for service in r.peer.queries { s.peripheral(r.peer, didDiscoverCharacteristicsFor: service, error: nil) }
+            r.peer.queries.removeAll()
+            for _ in 0..<200 where s.active == nil {
+                if let (c, enabled) = r.peer.switching.first {
+                    r.peer.switching.removeFirst()
+                    c.isNotifying = enabled
+                    s.peripheral(r.peer, didUpdateNotificationStateFor: c, error: nil)
+                } else if let c = r.peer.reads.first {
+                    r.peer.reads.removeFirst()
+                    s.peripheral(r.peer, didUpdateValueFor: c, error: nil)
+                } else { break }
+            }
+            precondition(s.active != nil && s.pending == nil && r.peer.writes.isEmpty)
+            s.disconnect()
         }
         run("a Watch start says why it can't connect") { r in
             precondition(r.s.startRideFromWatch() == .refused("Pair your board on iPhone"))

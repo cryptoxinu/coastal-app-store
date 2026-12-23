@@ -31,7 +31,7 @@ class RecordingTest {
             .ingest(Field.Battery, byteArrayOf(90), now).ingest(Field.Charging, byteArrayOf(0), now)
             .ingest(Field.Speed, byteArrayOf(0,0), now).ingest(Field.Odometer, byteArrayOf(2,0,0,0), now - age)
             .ingest(Field.PackId, byteArrayOf(2,0,0,0), now)
-        return BoardState(Phase.Live, data, address = profile.id, ready = true)
+        return BoardState(Phase.Live, data, address = profile.id, ready = true, rideStart = now)
     }
 
     private fun open(age: Long = 0) {
@@ -86,9 +86,13 @@ class RecordingTest {
         assertFalse(app.paused.value)
         app.received(BoardState(Phase.Waiting, address = profile.id))
         app.sample()
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(13))
-        app.sample()
-        assertTrue(app.active.value!!.interrupted)
+        val vector = org.json.JSONObject(requireNotNull(javaClass.getResource("/gap.json")).readText())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(vector.getLong("seconds")))
+        app.received(board())
+        assertNotNull(app.sample())
+        assertFalse(app.paused.value)
+        assertEquals(vector.getBoolean("partial"), app.active.value!!.interrupted)
+        assertEquals(vector.getBoolean("clean"), app.active.value!!.clean)
         app.finish(false)
         assertNull(app.active.value)
     }
@@ -148,4 +152,42 @@ class RecordingTest {
         assertEquals(kit.parts, ride.setup.parts)
         app.finish(false)
     }
+
+    @Test fun chargerSampleBeforeStartIsInsufficient() {
+        open()
+        app.received(board().copy(rideStart = null))
+        assertFalse(app.begin())
+        assertNull(app.active.value)
+    }
+
+
+    @Test fun missingMotorDetailsAndLostModesCanStillRecord() {
+        for (count in 1..2) {
+            open()
+            val state = board()
+            val now = SystemClock.elapsedRealtime()
+            app.received(state.copy(ready = false, snapshot = state.snapshot
+                .ingest(Field.MotorId, byteArrayOf(), now)
+                .ingest(Field.Count, byteArrayOf(count.toByte()), now)))
+            assertTrue(app.begin())
+            assertNotNull(app.sample())
+            assertFalse(app.paused.value)
+            if (count == 1) assertFalse(app.active.value!!.clean)
+            app.finish(false)
+        }
+    }
+
+
+    @Test fun aGapLongerThanTenMinutesEndsRecording() {
+        open()
+        assertTrue(app.begin())
+        app.received(BoardState(Phase.Waiting, address = profile.id))
+        assertNotNull(app.sample())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(601))
+        app.received(board())
+        assertNull(app.sample())
+        app.finish(true)
+        assertNull(app.active.value)
+    }
+
 }

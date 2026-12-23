@@ -337,6 +337,10 @@ protocol TripRideControl: AnyObject {
     var connected: Bool { get }
     /// The recording ride and the trip it belongs to.
     var recording: (id: UUID, trip: UUID?)? { get }
+    /// A current, trusted reading for a ride that began before this leg.
+    var rideAtBinding: Ride? { get }
+    /// The last saved ride, only if recording was interrupted.
+    var interruptedRide: UUID? { get }
     /// A start or finish is waiting for its mileage reading.
     var awaitingMileage: Bool { get }
     /// The current Bluetooth link. A held start runs only on the link it was asked on.
@@ -356,6 +360,21 @@ extension BoardSession {
 }
 
 extension BoardSession: TripRideControl {
+    var interruptedRide: UUID? {
+        guard let last = prefs.rides.first, last.interrupted else { return nil }
+        return last.id
+    }
+
+    var rideAtBinding: Ride? {
+        let now = clock()
+        guard connected, rideGap == nil, let active, demo || (
+            board.fresh(.odometer, at: now, seconds: 10) && board.fresh(.battery, at: now, seconds: 35) &&
+            board.fresh(.mode, at: now, seconds: 35) && board.selection == active.mode &&
+            board.ticks == active.ticks && board.byte(.battery) == active.remaining
+        ) else { return nil }
+        return active
+    }
+
     var link: UUID? { linkID }
     var recording: (id: UUID, trip: UUID?)? { active.map { ($0.id, $0.tripID) } }
 
@@ -401,11 +420,16 @@ final class TripGuide: Identifiable {
     private(set) var state = State.active
     private(set) var live: LiveTransit
     private(set) var fix: TripFix?
+    private var routed: (meters: Double, time: Date)?
+    private var secondsPerMeter: Double?
     /// Shown under the current step, such as a board that isn't connected.
     private(set) var notice: String?
     /// A skate leg is here but no ride is recording. One tap starts it: location, a resume or a reconnection never
     /// does (Release20-Bluetooth M2 and L5).
     private(set) var offersSkate = false
+    var skateButton: String { notice == Self.recordingStopped ? "Start again" : "Start skating" }
+    /// Track the exact recording, including one already tagged when the guide resumed.
+    @ObservationIgnored private var recordingID: UUID?
     /// A ride is still recording after the trip arrived on its own, ended, or a station radius moved on with the phone
     /// locked. Only a tap finishes it: the rider taps End ride.
     private(set) var offersFinish = false
@@ -471,9 +495,10 @@ final class TripGuide: Identifiable {
     @ObservationIgnored private var resuming = false
     /// Told which skate leg of which option each ride of this trip records, counting skate legs from 0, so the
     /// plan compares that ride with that leg's time only.
-    @ObservationIgnored var claimed: ((_ ride: UUID, _ option: String, _ leg: Int) -> Void)?
+    @ObservationIgnored var claimed: ((_ ride: UUID, _ option: String, _ leg: Int, _ baseline: TripPromise.Baseline) -> Void)?
 
     static let notConnected = "Board not connected — ride won’t record."
+    static let recordingStopped = "Recording stopped. Guidance continues."
     static let didNotStart = "Ride didn’t start. Check the board, then tap Start skating."
 
     init(option: TripOption, alternatives: [TripOption], destination: String, live: LiveTransit, control: any TripRideControl,
@@ -520,6 +545,7 @@ final class TripGuide: Identifiable {
     func begin() {
         aimForNextRide()
         if let ride = control.recording {
+            if ride.trip == id, leg.skates { recordingID = ride.id }
             // Already riding: this ride is the first leg.
             if ride.trip == nil, leg.skates { claim(ride.id) }
             return
@@ -549,6 +575,7 @@ final class TripGuide: Identifiable {
     /// `exclusions` are the runs a feed had ruled out, so the timetable never offers them back.
     func resume(at index: Int, started: Date, legStarted: Date? = nil, platform: Date? = nil, exclusions: [LiveTransit.Exclusion] = []) {
         guard legs.indices.contains(index) else { return }
+        resetRouteTiming()
         self.index = index
         self.started = started
         live.held = exclusions
@@ -658,10 +685,12 @@ final class TripGuide: Identifiable {
     /// tags it when it lands and ends it at once if the new first leg doesn't skate.
     func choose(_ other: TripOption) {
         guard canSwitch, other.id != option.id, choices.contains(where: { $0.id == other.id }) else { return }
+        let interrupted = notice == Self.recordingStopped
         option = other
         // A ride carrying on belongs to the new way now, so it no longer matches the old way's leg.
-        if let ride = control.recording, ride.trip == id { claimed?(ride.id, other.id, 0) }
+        if let ride = control.recording, ride.trip == id { claimed?(ride.id, other.id, 0, .unknown) }
         legs = TripLeg.build(other, destination: destination)
+        resetRouteTiming()
         index = 0
         legStarted = clock()
         reachedPlatform = nil
@@ -677,7 +706,8 @@ final class TripGuide: Identifiable {
         notice = nil
         held = nil
         if leg.skates {
-            if !recording, !wantsRide { startRide() }
+            if interrupted { offerRestart() }
+            else if !recording, !wantsRide { startRide() }
         } else {
             finishRide()
             if legs.contains(where: \.skates), !control.connected { notice = Self.notConnected }
@@ -699,10 +729,36 @@ final class TripGuide: Identifiable {
     // MARK: Location
 
     /// A fix on a followed street leg. The route follower, not the end radius, decides when it's done.
-    func track(_ fix: TripFix) {
+    func track(_ fix: TripFix, remaining: Double? = nil) {
         guard state == .active else { return }
+        if let remaining { routed = (remaining, fix.time) }
         self.fix = fix
         checkAim(now: clock(), feeds: false)
+    }
+
+    func rerouted(meters: Double, seconds: Double, at now: Date) {
+        guard meters > 0, seconds > 0, leg.kind != .ride else { return }
+        secondsPerMeter = seconds / meters
+        routed = (meters, now)
+        checkAim(now: now, feeds: false)
+    }
+
+    private func resetRouteTiming() {
+        routed = nil
+        secondsPerMeter = nil
+    }
+
+    func routedMeters(at now: Date) -> Double? {
+        guard let routed, abs(now.timeIntervalSince(routed.time)) <= TripProgress.oldest else { return nil }
+        return routed.meters
+    }
+
+    func minutesLeft(at now: Date) -> Double {
+        guard let meters = routedMeters(at: now), leg.miles > 0, leg.minutes > 0 else {
+            return TripTiming.minutesLeft(on: leg, fix: fix, started: legStarted, now: now)
+        }
+        let pace = secondsPerMeter ?? (leg.minutes * 60 / (leg.miles * 1609.344))
+        return meters * pace / 60 + leg.stairs
     }
 
     func ingest(_ fix: TripFix) {
@@ -724,6 +780,7 @@ final class TripGuide: Identifiable {
         // When the rider is on the next ride's platform, as its countdown counted it: the stairs still ahead and any
         // change inside the station. Off a train, from now.
         let platform = leaving.kind == .ride ? now.addingTimeInterval(legs[index + 1].transfer * 60) : reaching(index + 1, now: now)
+        resetRouteTiming()
         index += 1
         legStarted = now
         reachedPlatform = leg.kind == .ride ? platform : nil
@@ -748,6 +805,8 @@ final class TripGuide: Identifiable {
         aimForNextRide()
         offersSkate = false
         if leaving.skates, !leg.skates {
+            if notice == Self.recordingStopped { notice = nil }
+            recordingID = nil
             if finishing { finishRide() } else { offersFinish = recording }
         }
         if leg.skates, !leaving.skates {
@@ -775,17 +834,20 @@ final class TripGuide: Identifiable {
 
     /// A start still waiting for its reading is finished by `sync` when it lands.
     private func finishRide() {
+        recordingID = nil
         offersFinish = false
         if control.recording?.trip == id { control.requestBoundary(.finish) }
     }
 
-    private func claim(_ ride: UUID) {
+    private func claim(_ ride: UUID, new: Bool = false) {
+        let baseline: TripPromise.Baseline = new ? .start : .existing(control.rideAtBinding, id: ride)
         control.tagActiveRide(trip: id)
         if control.recording?.trip == id, !rides.contains(ride) {
             // A first ride that lands after arrival keeps the arrival time as the trip's end.
             if rides.isEmpty { control.saveTrip(record) }
+            recordingID = ride
             rides.append(ride)
-            if leg.skates, state == .active { claimed?(ride, option.id, legs[..<index].filter(\.skates).count) }
+            if leg.skates, state == .active { claimed?(ride, option.id, legs[..<index].filter(\.skates).count, baseline) }
         }
         notice = nil
     }
@@ -800,10 +862,29 @@ final class TripGuide: Identifiable {
         SessionState(ride: control.recording?.id, awaiting: control.awaitingMileage, connected: control.connected)
     }
 
+    private func offerRestart() {
+        notice = Self.recordingStopped
+        offersSkate = control.connected && !control.awaitingMileage && control.recording == nil
+    }
+
     /// Call when the session's ride or connection changes. `TripSession` does, from the model, so it runs with the
     /// phone locked and the scene disconnected.
     func sync() {
         if offersFinish, !recording { offersFinish = false }
+        if state == .active, leg.skates, !wantsRide {
+            if let recordingID, control.recording?.id != recordingID {
+                self.recordingID = nil
+                if control.interruptedRide == recordingID {
+                    held = nil
+                    offerRestart()
+                    return
+                }
+            }
+            if notice == Self.recordingStopped {
+                offerRestart()
+                return
+            }
+        }
         if let hold = held, control.recording == nil, !control.awaitingMileage {
             held = nil
             guard leg.skates, state == .active else { return }
@@ -813,7 +894,7 @@ final class TripGuide: Identifiable {
         if wantsRide {
             if let ride = control.recording {
                 wantsRide = false
-                if ride.trip == nil { claim(ride.id) }
+                if ride.trip == nil { claim(ride.id, new: true) }
                 // It began after the rider moved on: onto the train, or a tapped arrival, finishes it. After an
                 // automatic arrival or an end it keeps recording, with End ride offered.
                 if state == .active ? !leg.skates : (state == .arrived && arrivedByTap) {
@@ -843,7 +924,7 @@ final class TripGuide: Identifiable {
         if leg.kind == .ride {
             start = max(now, rideArrival(now: now))
         } else {
-            minutes = TripTiming.minutesLeft(on: leg, fix: fix, started: legStarted, now: now)
+            minutes = minutesLeft(at: now)
         }
         if target > index + 1 { minutes += legs[(index + 1)..<target].reduce(0) { $0 + $1.planned } }
         // On the platform means after any change inside the station.
@@ -915,7 +996,7 @@ final class TripGuide: Identifiable {
     /// When the rider should reach the door: the rest of this leg, then each ride at its aimed or next run.
     func doorArrival(now: Date) -> Date {
         var time = leg.kind == .ride ? max(now, rideArrival(now: now))
-            : now.addingTimeInterval(TripTiming.minutesLeft(on: leg, fix: fix, started: legStarted, now: now) * 60)
+            : now.addingTimeInterval(minutesLeft(at: now) * 60)
         for next in legs.indices where next > index {
             let leg = legs[next]
             guard let ride = leg.ride else { time += leg.planned * 60; continue }

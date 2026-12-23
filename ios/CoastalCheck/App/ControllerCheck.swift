@@ -128,6 +128,7 @@ final class ControllerCheck: NSObject {
     func check(_ id: UUID) {
         guard phase == .scanning, let central, central.state == .poweredOn,
               let selected = devices[id], selected.state == .disconnected,
+              BoardAdvertisement.exclusion(name: selected.name ?? "", services: []) == nil,
               UIApplication.shared.applicationState == .active else {
             stop("Board unavailable. No further requests.")
             return
@@ -202,7 +203,7 @@ final class ControllerCheck: NSObject {
         case .wait: break
         case .run(.scan):
             guard phase == .scanning, let central, central.state == .poweredOn, !central.isScanning else { return }
-            central.scanForPeripherals(withServices: [CBUUID(string: Reading.service)])
+            central.scanForPeripherals(withServices: [Reading.service, BoardAdvertisement.serialService].map { CBUUID(string: $0) })
         case .run(.services):
             guard let board, board.state == .connected else { stop("Connection lost."); return }
             guard phase == .services, discovery.begin() else { return }
@@ -253,9 +254,14 @@ extension ControllerCheck: @preconcurrency CBCentralManagerDelegate {
 
     func centralManager(_ manager: CBCentralManager, didDiscover device: CBPeripheral,
                         advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        guard manager === central, phase == .scanning, devices[device.identifier] == nil,
-              device.state == .disconnected else { return }
-        guard let match = BoardAdvertisement(advertisement: advertisementData, fallback: device.name),
+        guard manager === central, phase == .scanning, device.state == .disconnected else { return }
+        if let excluded = BoardAdvertisement.exclusion(advertisementData, fallback: device.name) {
+            if let message = excluded.message { notice = message }
+            devices[device.identifier] = nil
+            candidates.removeAll { $0.id == device.identifier }
+            return
+        }
+        guard devices[device.identifier] == nil, let match = BoardAdvertisement(advertisement: advertisementData, fallback: device.name),
               match.source == .vehicle else { return }
         devices[device.identifier] = device
         candidates.append(Candidate(id: device.identifier, name: match.name, detail: match.detail))

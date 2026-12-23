@@ -153,7 +153,7 @@ extension Snapshot {
         guard let mode = byte(.mode), mode < count, fresh(.mode, at: time, seconds: 35) else { return .stale(.mode) }
         if isCharging == true { return .charging }
         guard byte(.charging) == 0, fresh(.charging, at: time, seconds: 25) else { return .stale(.charging) }
-        if let speed = stockMPH, speed != 0 { return .moving }
+        if let speed = rawSpeed, speed != 0 { return .moving }
         guard fresh(.lights, at: time, seconds: 12) else { return .stale(.lights) }
         guard fresh(.speed, at: time) else { return .stale(.speed) }
         return stopped(at: time) ? nil : .notStopped

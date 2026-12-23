@@ -771,7 +771,7 @@ final class WatchTripDeskTests: XCTestCase {
         XCTAssertNil(entry.tap)
         // Its words name streets and stations too: only the leg stays.
         XCTAssertEqual(entry.title, "Skating")
-        XCTAssertEqual(entry.text, "Check iPhone")
+        XCTAssertEqual(entry.text, "Turns paused. Stop safely.")
         XCTAssertNil(entry.distance)
         XCTAssertNil(entry.status)
         XCTAssertEqual(entry.trip, nav.trip)

@@ -43,7 +43,7 @@ struct FollowPanel: View {
                 if along > 0 {
                     MapPolyline(coordinates: index.slice(from: 0, to: along).map(\.coordinate)).stroke(.gray.opacity(0.7), lineWidth: 5)
                 }
-                if let cue = follower?.next, cue.turn != .arrive {
+                if trips.state.phase == .turn, let cue = follower?.next, cue.turn != .arrive {
                     Annotation(cue.turn.name, coordinate: index.spot(at: cue.along).coordinate) {
                         Image(systemName: cue.turn.symbol).font(.caption.bold()).foregroundStyle(.black)
                             .frame(width: 26, height: 26).background(Color.ember, in: Circle())

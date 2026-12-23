@@ -16,15 +16,15 @@ struct CheckView: View {
     @Environment(\.scenePhase) private var scene
     private let accent = Color(red: 1, green: 0.42, blue: 0.12)
 
-    /// The picture for a reported model name. Before a check, and for the Dual, which looks like the Dual+.
-    static func artwork(_ model: String?) -> String {
+    /// The Dual and Dual+ share a deck. Nothing is assumed before a check.
+    static func artwork(_ model: String?) -> String? {
         switch model {
         case "Mini S": "mini-s"
         case "Mini X": "mini-x"
         case "Plus": "plus"
         case "Stealth": "stealth"
         case "Dual", "Dual+": "dual-plus"
-        default: "mini-x"
+        default: nil
         }
     }
 
@@ -46,10 +46,21 @@ struct CheckView: View {
                 row {
                     Text("\(radio.sample?.model ?? "Board") modes").font(.largeTitle.bold()).minimumScaleFactor(0.8)
                     Spacer()
-                    Button { underside.toggle() } label: {
-                        Image(decorative: "Board-\(Self.artwork(radio.sample?.model))-\(underside ? "under" : "top")").resizable().scaledToFit()
-                            .frame(width: 120).contentShape(Rectangle())
-                    }.accessibilityLabel(underside ? "Show top" : "Show underside")
+                    if let art = Self.artwork(radio.sample?.model) {
+                        Button { underside.toggle() } label: {
+                            Image(decorative: "Board-\(art)-\(underside ? "under" : "top")").resizable().scaledToFit()
+                                .frame(width: 120).contentShape(Rectangle())
+                        }.accessibilityLabel(underside ? "Show top" : "Show underside")
+                    } else {
+                        Capsule().stroke(.secondary, lineWidth: 2).frame(width: 100, height: 28)
+                            .overlay {
+                                HStack(spacing: 48) {
+                                    ForEach(0..<2, id: \.self) { _ in
+                                        Capsule().stroke(.secondary, lineWidth: 2).frame(width: 8, height: 40)
+                                    }
+                                }
+                            }.rotationEffect(.degrees(-20)).frame(width: 120, height: 80).accessibilityHidden(true)
+                    }
                 }
                 if let sample = radio.sample {
                     result(sample)

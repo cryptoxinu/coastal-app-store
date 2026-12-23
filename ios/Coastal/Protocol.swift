@@ -102,7 +102,7 @@ struct Snapshot {
     }
 
     func stopped(at time: Date) -> Bool {
-        guard let stillSince, fresh(.speed, at: time), stockMPH == 0 else { return false }
+        guard let stillSince, fresh(.speed, at: time), rawSpeed == 0 else { return false }
         return (dates[.speed] ?? .distantPast).timeIntervalSince(stillSince) >= 1.5
     }
 
@@ -126,9 +126,17 @@ struct Snapshot {
         guard let ticks, let code = byte(.model), model != nil else { return nil }
         return Mileage.miles(ticks: ticks, model: code)
     }
-    var stockMPH: Double? {
+    var rawSpeed: Int16? {
         guard let b = values[.speed], model != nil else { return nil }
-        return Double(Int16(bitPattern: UInt16(b[0]) | UInt16(b[1]) << 8)) / 352
+        return Int16(bitPattern: UInt16(b[0]) | UInt16(b[1]) << 8)
+    }
+
+    var stockMPH: Double? { stockMPH(for: model) }
+
+    /// Use the same stock wheel scale as distance, before applying fitted parts and calibration.
+    func stockMPH(for chosen: BoardModel?) -> Double? {
+        guard let rawSpeed, let chosen = chosen ?? model else { return nil }
+        return Double(rawSpeed) / 352 * (chosen.milesPerTick / 0.000036128)
     }
 
     func display(_ field: Field) -> String {
@@ -220,6 +228,34 @@ struct ControllerRecord: Codable, Equatable {
         motorVersionBytes = board.values[.motorFirmware]
         escVersionBytes = board.values[.firmware]
         motorID = board.display(.motorID)
+    }
+
+    // A controller can omit the motor characteristic. Encode that observation explicitly
+    // so a missing key in a damaged or older record can never authorize a connection.
+    private enum CodingKeys: String, CodingKey {
+        case model, modeCount, firmware, motorFirmware, motorVersionBytes, escVersionBytes, motorID
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        model = try c.decode(Int.self, forKey: .model)
+        modeCount = try c.decode(Int.self, forKey: .modeCount)
+        firmware = try c.decode(String.self, forKey: .firmware)
+        motorFirmware = try c.decode(String.self, forKey: .motorFirmware)
+        motorVersionBytes = try c.decode([UInt8]?.self, forKey: .motorVersionBytes)
+        escVersionBytes = try c.decode([UInt8].self, forKey: .escVersionBytes)
+        motorID = try c.decode(String.self, forKey: .motorID)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(model, forKey: .model)
+        try c.encode(modeCount, forKey: .modeCount)
+        try c.encode(firmware, forKey: .firmware)
+        try c.encode(motorFirmware, forKey: .motorFirmware)
+        try c.encode(motorVersionBytes, forKey: .motorVersionBytes)
+        try c.encode(escVersionBytes, forKey: .escVersionBytes)
+        try c.encode(motorID, forKey: .motorID)
     }
 
     func conflicts(with board: Snapshot) -> Bool {
