@@ -27,7 +27,8 @@ struct NamedWheels {
     private let saved: [String: Any]
     private let paired: String?
     private let setAside, unfinished: [String: Any]?
-    /// That version fitted the same wheels to every board. They are stock only if every board it knew came on them.
+    /// That version fitted the same wheels to every board. They count as stock only if it knew one model, sold on them:
+    /// otherwise a board could turn out to be one sold on other wheels.
     private let stock: Bool
 
     private static func object(_ data: Data) -> [String: Any]? {
@@ -43,7 +44,8 @@ struct NamedWheels {
         self.setAside = setAside.flatMap(Self.object)
         self.unfinished = unfinished.flatMap { Self.checkpoint($0) == nil ? nil : Self.object($0) }
         let boards = ["controllerRecords", "mileage"].flatMap { (saved[$0] as? [String: Any] ?? [:]).values }
-        stock = boards.compactMap { Self.reported($0) }.allSatisfy { $0.wheelMM == 80 }
+        let models = Set(boards.compactMap { Self.reported($0) })
+        stock = models.count == 1 && models.first?.wheelMM == 80
     }
 
     /// The ride in a checkpoint from that version, nil for a later one.
@@ -84,15 +86,11 @@ struct NamedWheels {
 
     private func rides(_ shown: BoardModel) -> Any {
         guard var rides = saved["rides"] as? [Any] else { return saved["rides"] ?? [Any]() }
-        func rideID(_ ride: Any) -> String? { (ride as? [String: Any])?["id"] as? String }
-        var known = Set(rides.compactMap { rideID($0) })
-        var others = setAside?["rides"] as? [Any] ?? []
+        // The first readable copy of a ride wins, so a finished one comes before its checkpoint.
+        rides += setAside?["rides"] as? [Any] ?? []
         if var unfinished {
             unfinished["interrupted"] = true
-            others.insert(unfinished, at: 0)
-        }
-        for ride in others {
-            if let id = rideID(ride), known.insert(id).inserted { rides.append(ride) }
+            rides.append(unfinished)
         }
         return rides.map { renamed($0, on: shown) }
     }

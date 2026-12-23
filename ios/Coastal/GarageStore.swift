@@ -319,9 +319,11 @@ final class GarageStore {
     /// The first version's settings also held the rides. They stay in place, with a recovery copy beside them, until the
     /// history file and today's settings are both written and read back.
     private func migrate(_ copies: RecoveryCopies) throws {
-        guard let data = defaults.data(forKey: "garage") else { return }
+        // Settings that version couldn't open may be all there is.
+        let undated = defaults.data(forKey: RecoveryCopies.undated)
+        guard let data = defaults.data(forKey: "garage") ?? undated else { return }
         let paired = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
-        let named = NamedWheels(data, setAside: defaults.data(forKey: RecoveryCopies.undated),
+        let named = NamedWheels(data, setAside: undated,
                                 unfinished: defaults.data(forKey: "inProgress"), paired: paired)
         guard let first = FirstGarage(try named?.firstGarage() ?? data) else { return copies.adoptUndated(in: defaults) }
         copies.keep(data, in: defaults)

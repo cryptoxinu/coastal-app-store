@@ -19,7 +19,7 @@
    "discontinuity": false
   },
   "11111111-2222-4333-8444-555555555502": {
-   "model": 1,
+   "model": 5,
    "ticks": 1040000,
    "date": 818000000,
    "discontinuity": false
@@ -44,7 +44,7 @@
    ]
   },
   "11111111-2222-4333-8444-555555555502": {
-   "model": 1,
+   "model": 5,
    "modeCount": 3,
    "firmware": "2.7.2",
    "motorFirmware": "—",

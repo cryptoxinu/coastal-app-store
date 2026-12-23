@@ -50,12 +50,13 @@ struct RecoveryCopies {
     static let undated = "garageBackup"
 
     func adoptUndated(in defaults: UserDefaults) {
-        for key in [Self.undated, "garageBackupRecovered"] {
+        let recovered = "garageBackupRecovered", since = defaults.object(forKey: recovered + "At") as? Date
+        for (key, date) in [(Self.undated, now), (recovered, since ?? now)] {
             guard let data = defaults.data(forKey: key) else { continue }
-            keep(data, in: defaults)
+            RecoveryCopies(history: history, now: date).keep(data, in: defaults)
             defaults.removeObject(forKey: key)
         }
-        defaults.removeObject(forKey: "garageBackupRecoveredAt")
+        defaults.removeObject(forKey: recovered + "At")
     }
 
     private func expired(_ name: String) -> Bool {

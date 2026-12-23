@@ -73,7 +73,7 @@ final class NamedWheelsTests: XCTestCase {
                                                      ids[2].uuidString: ChosenRange(miles: 9, mode: 2)],
                        "A range nobody chose stays automatic")
         let second = try XCTUnwrap(prefs.profiles.first { $0.peripheral?.uuidString == other })
-        XCTAssertEqual(second.model, .dual)
+        XCTAssertEqual(second.model, .miniS)
         XCTAssertEqual(second.tuning, [ids[3].uuidString: 1.01])
         XCTAssertEqual(Array(prefs.controllerRecords.keys), [shown], "A record with an answer missing vouches for nothing")
         XCTAssertEqual(prefs.calibrationHistory?.map(\.key), [wheels.id.uuidString])
@@ -148,11 +148,62 @@ final class NamedWheelsTests: XCTestCase {
         copy["baselines"] = ["Orangatang Kegel-64": 99]
         let data = try JSONSerialization.data(withJSONObject: copy)
         defaults.set(data, forKey: "garageBackup")
-        let prefs = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
-        XCTAssertEqual(prefs.rides.map(\.initial), [90, 80, 70, 60, 40])
+        let store = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true })
+        XCTAssertEqual(store.load().rides.map(\.initial), [90, 80, 70, 60, 40])
+        XCTAssertFalse(store.recoveryNeeded, "The same ride in both copies is no damage")
         XCTAssertNil(defaults.data(forKey: "garageBackup"))
         XCTAssertTrue(defaults.dictionaryRepresentation().contains { $0.key.hasPrefix("garageBackup-") && $0.value as? Data == data },
                       "It now expires, and goes with deleted rides")
+    }
+
+    func testARecoveryCopyOnItsOwnIsOpened() throws {
+        let (defaults, url) = try storage()
+        defaults.set(try original(), forKey: "garageBackup")
+        defaults.removeObject(forKey: "garage")
+        defaults.set(try unfinished(), forKey: "inProgress")
+        let prefs = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
+        XCTAssertEqual(prefs.rides.map(\.initial), [50, 90, 80, 70, 60])
+        XCTAssertEqual(prefs.boardName, "Weekend")
+        XCTAssertNil(defaults.data(forKey: "garageBackup"))
+    }
+
+    func testAFinishedCopyOfARideWinsOverADamagedOneAndItsCheckpoint() throws {
+        let (defaults, url) = try storage()
+        defaults.set(try original(), forKey: "garageBackup")
+        var garage = try object(original())
+        var rides = try XCTUnwrap(garage["rides"] as? [[String: Any]])
+        var checkpoint = rides[0]
+        checkpoint["ticks"] = 1010000
+        rides[0]["startTicks"] = "damaged"
+        garage["rides"] = rides
+        defaults.set(try JSONSerialization.data(withJSONObject: garage), forKey: "garage")
+        defaults.set(try JSONSerialization.data(withJSONObject: checkpoint), forKey: "inProgress")
+        let prefs = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
+        XCTAssertEqual(prefs.rides.map(\.initial), [90, 80, 70, 60])
+        XCTAssertEqual(prefs.rides[0].miles, 3.869309, accuracy: 0.00001)
+        XCTAssertFalse(prefs.rides[0].interrupted)
+    }
+
+    func testARestoredCopyKeepsItsExpiry() throws {
+        let (defaults, url) = try storage()
+        defaults.set(Data("old".utf8), forKey: "garageBackupRecovered")
+        defaults.set(Date.now.addingTimeInterval(-31 * 86400), forKey: "garageBackupRecoveredAt")
+        let open = { _ = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load() }
+        open()
+        XCTAssertNil(defaults.data(forKey: "garageBackupRecovered"))
+        open()
+        XCTAssertFalse(defaults.dictionaryRepresentation().contains { $0.key.hasPrefix("garageBackup-") && $0.value as? Data == Data("old".utf8) })
+        XCTAssertTrue(defaults.dictionaryRepresentation().contains { $0.key.hasPrefix("garageBackup-") }, "Today's copy stays")
+    }
+
+    /// Nothing told that version the model, so the 80 mm wheels the rider chose stay chosen.
+    func testWheelsChosenBeforeAnyBoardStay() throws {
+        let garage: [String: Any] = ["wheel": "Lunar • Stock", "pulleys": [Any](), "rides": [Any](), "tuning": ["Lunar • Stock-56": 0.98],
+                                     "balanceNotes": [Any](), "controllerRecords": [String: Any]()]
+        let named = try XCTUnwrap(NamedWheels(JSONSerialization.data(withJSONObject: garage), paired: nil))
+        let prefs = try XCTUnwrap(FirstGarage(named.firstGarage())).converted(paired: nil).prefs
+        XCTAssertEqual(prefs.activeSetup?.parts, Parts(mm: 80, teeth: 56))
+        XCTAssertEqual(prefs.setup.calibration, 0.98)
     }
 
     /// That version fitted one set of wheels to every board, so 80 mm isn't stock beside a board sold on 85 mm.

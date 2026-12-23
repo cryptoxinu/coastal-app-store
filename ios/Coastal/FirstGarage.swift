@@ -131,7 +131,7 @@ struct FirstGarage {
         var ids = Set<UUID>()
         let rides = old.rides?.values ?? []
         prefs.rides = rides.filter { $0.validSnapshot && ids.insert($0.id).inserted }
-        if prefs.recovered || old.rides?.damaged == true || prefs.rides.count != rides.count { damaged = true }
+        if prefs.recovered || old.rides?.damaged == true || !rides.allSatisfy(\.validSnapshot) { damaged = true }
 
         func profile(_ address: UUID?) -> BoardProfile {
             let shown = address == paired, record = address?.uuidString ?? ""
