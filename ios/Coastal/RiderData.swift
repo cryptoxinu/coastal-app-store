@@ -86,7 +86,7 @@ extension CoastalState {
             center.removeAllDeliveredNotifications()
 
             TripStore.shared.flush()
-            try TransitComparisons.shared.removeAll()
+            try LegacyTransitHistory.remove(LegacyTransitHistory.file)
             RouteStore.shared.flush()
             RideAnalysisCache.removeAll()
             guard UIApplication.shared.isProtectedDataAvailable else { throw CocoaError(.fileWriteNoPermission) }
