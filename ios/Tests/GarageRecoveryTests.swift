@@ -20,6 +20,92 @@ final class GarageRecoveryTests: XCTestCase {
         try XCTUnwrap(Ride(board: .demo, source: "sample", setup: Setup(model: .miniX), at: .now))
     }
 
+    func testEmptyDefaultsBeforeFirstUnlockCannotReplaceGarage() throws {
+        let (defaults, url) = try storage()
+        var available = false
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { available })
+        session.prefs.reserve = 40
+        XCTAssertNil(defaults.data(forKey: "garage"))
+        XCTAssertNil(defaults.object(forKey: "historyID"))
+        let id = UUID()
+        var prior = Preferences()
+        prior.profile.peripheral = id
+        prior.profile.name = "Weekend"
+        prior.controllerRecords[id.uuidString] = ControllerRecord(.demo)
+        prior.saveSetup(WheelSetup(name: "City", mm: 90, teeth: 66, color: .orange))
+        let original = try JSONEncoder().encode(prior)
+        let reading = LastReading(board: id, battery: 70, miles: 12, date: .now)
+        defaults.set(original, forKey: "garage")
+        defaults.set(id.uuidString, forKey: "paired")
+        defaults.set(id.uuidString, forKey: "pairingLost")
+        defaults.set([id.uuidString], forKey: "confirmedLights")
+        defaults.set(try JSONEncoder().encode(reading), forKey: "lastReading")
+        session.retryRideStorage()
+        session.disconnect(forget: true)
+        XCTAssertNil(session.savedID)
+        XCTAssertTrue(session.writable.isEmpty)
+        XCTAssertTrue(session.prefs.controllerRecords.isEmpty)
+        XCTAssertEqual(defaults.data(forKey: "garage"), original)
+        available = true
+        session.retryRideStorage()
+        XCTAssertEqual(session.savedID, id)
+        XCTAssertEqual(session.hold, .pairing)
+        XCTAssertEqual(session.lastReading, reading)
+        XCTAssertFalse(session.lightsNeedConfirmation)
+        XCTAssertEqual(session.prefs.profile, prior.profile)
+        XCTAssertEqual(session.prefs.activeSetup?.name, "City")
+        XCTAssertTrue(session.writable.isEmpty)
+        session.prefs.reserve = 22
+        XCTAssertEqual(BoardSession(defaults: defaults, ridesURL: url).prefs.boardName, "Weekend")
+    }
+
+    private func fixture(_ name: String) throws -> Data {
+        try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: name + "-v1", withExtension: "json")))
+    }
+
+    func testOlderGarageKeepsSoundEntriesAndNoBrokenTrust() throws {
+        let (defaults, url) = try storage()
+        let original = try fixture("garage")
+        defaults.set(original, forKey: "garage")
+        let store = GarageStore(defaults: defaults, ridesURL: url)
+        let prefs = store.load()
+        XCTAssertEqual(prefs.profiles.map(\.name), ["Day", "Night"])
+        XCTAssertEqual(prefs.reserve, 15)
+        XCTAssertEqual(prefs.activeSetup?.name, "City")
+        XCTAssertEqual(prefs.trips?.count, 1)
+        XCTAssertTrue(prefs.controllerRecords.isEmpty)
+        XCTAssertTrue(store.recoveryNeeded)
+        try store.save(prefs)
+        XCTAssertTrue(defaults.dictionaryRepresentation().contains { $0.key.hasPrefix("garageBackup-") && $0.value as? Data == original })
+        let saved = try JSONSerialization.jsonObject(with: XCTUnwrap(defaults.data(forKey: "garage"))) as? [String: Any]
+        XCTAssertEqual(saved?["version"] as? Int, 1)
+    }
+
+    func testOlderRides() throws {
+        let rides = try JSONDecoder().decode([Ride].self, from: fixture("rides"))
+        XCTAssertEqual(rides.first?.setup.calibration, 1)
+        XCTAssertEqual(rides.first?.remaining, 91)
+    }
+
+    func testOlderRoute() throws {
+        let route = try JSONDecoder().decode(RideRoute.self, from: fixture("route"))
+        XCTAssertEqual(route.points.count, 1)
+        XCTAssertTrue(route.partial)
+    }
+
+    func testOlderLog() throws {
+        let log = try JSONDecoder().decode(RideLog.self, from: fixture("log"))
+        XCTAssertEqual(log.board.compactMap(\.battery), [94])
+        XCTAssertTrue(log.gps.isEmpty)
+    }
+
+    func testOlderTrip() throws {
+        let trip = try JSONDecoder().decode(TripSnapshot.self, from: fixture("trip"))
+        XCTAssertEqual(trip.leg, 0)
+        XCTAssertEqual(trip.steps.count, 1)
+        XCTAssertEqual(trip.navigator, .coast)
+    }
+
     func testUnlockReloadsGarageAndCheckpointBeforeAnySave() throws {
         let (defaults, url) = try storage()
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)

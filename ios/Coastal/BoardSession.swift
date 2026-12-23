@@ -253,7 +253,7 @@ final class BoardSession: NSObject {
     private static let settingsFields: [Field] = [.model, .modeCount, .firmware, .battery, .motorID, .motorFirmware]
 
     init(defaults: UserDefaults = .standard, gps: RideGPS = RideGPS(), routes: RouteRecorder = RouteRecorder(),
-         ridesURL: URL? = nil) {
+         ridesURL: URL? = nil, protectedDataAvailable: @escaping () -> Bool = { true }) {
         garage = GarageStore(defaults: defaults, ridesURL: ridesURL)
         self.defaults = defaults
         self.gps = gps
