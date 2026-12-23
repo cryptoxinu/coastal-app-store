@@ -1393,8 +1393,8 @@ final class PlanModel {
 
     /// Failed live refreshes in a row, for backoff.
     private(set) var refreshFailures = 0
-    /// Seconds until the next refresh: 30, doubling after each failure up to 5 minutes, as in trip guidance.
-    var refreshDelay: Double { min(300, 30 * pow(2, Double(min(refreshFailures, 4)))) }
+    /// The source sets the cadence. Failures double the wait up to five minutes.
+    var refreshDelay: Double { planner.live.refreshDelay(failures: refreshFailures) }
 
     /// Called while a plan is on screen, every `refreshDelay` seconds. A plan with no train or bus fetches nothing.
     func refreshTimes() async {

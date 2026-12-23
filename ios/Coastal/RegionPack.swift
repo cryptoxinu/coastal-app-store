@@ -117,8 +117,10 @@ struct RegionPack: Sendable, Identifiable {
 
 /// Use only the relay configured for the same region as the timetable.
 struct RegionalTransit: LiveSource {
+    var pollInterval: TimeInterval { RelayTransit.interval }
+
     func update(_ live: LiveTransit, for rides: [TransitRide], at now: Date) async -> LiveTransit {
-        guard let source = RegionPack.transit(for: rides)?.live else { return live }
+        guard let source = RegionPack.transit(for: rides)?.live else { return live.scheduledOnly(at: now) }
         return await source.update(live, for: rides, at: now)
     }
 }
