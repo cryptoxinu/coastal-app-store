@@ -22,7 +22,7 @@ It comes from your Apple Watch sensors and Apple Health.
 
 ## How it is used
 
-Coastal processes it on your Apple Watch and iPhone. The Watch sends a ride's heart rate to your own iPhone, where it is saved with the ride. Readings that don't match a saved ride are deleted the next time you open Coastal after 2 days. iPhone backups can include that a ride has heart rate, but not the readings.
+Coastal processes it on your Apple Watch and iPhone. When a workout is saved, the Watch sends its heart rate to your own iPhone, where it is saved with the matching ride. Readings that don't match a saved ride are deleted the next time you open Coastal after 2 days. iPhone backups can include that a ride has heart rate, but not the readings.
 
 We never receive it. We have no server that stores it.
 

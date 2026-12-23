@@ -53,6 +53,7 @@ If you contact us, we receive what you send and your contact details, and we use
 ## Your choices
 
 - Delete one ride, all rides or all Coastal data in the app, and export your data. On iPhone you can also delete recent places on their own.
+- On iPhone, import a Coastal backup file that you choose. Coastal reads it on your phone and adds the boards, setups, rides, routes, trips and photos you don't already have. Heart rate isn't imported.
 - Turn off location, Bluetooth, notifications or Health for Coastal in your phone's settings. Some features then stop working.
 - When you delete data in the iPhone app, an Apple Watch that is out of reach clears its copy when it next connects.
 - If you delete the iPhone app itself, it can't clear your Watch. Delete all Coastal data in the app first, or delete Coastal from the Watch too.
