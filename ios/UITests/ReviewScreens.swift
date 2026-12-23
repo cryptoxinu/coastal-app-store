@@ -22,6 +22,7 @@ final class ReviewScreens: XCTestCase {
     func testReviewScreens() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let demo = app.buttons["Try the demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 60))
@@ -48,6 +49,7 @@ final class ReviewScreens: XCTestCase {
 
         app.terminate()
         app.launchArguments = ["-demo", "-rides"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
         XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 60))
@@ -68,6 +70,7 @@ final class ReviewScreens: XCTestCase {
 
         app.terminate()
         app.launchArguments = ["-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let watch = app.buttons["Apple Watch"]
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
@@ -85,6 +88,7 @@ final class ReviewScreens: XCTestCase {
     func testBoardLooks() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let art = app.buttons["boardArtwork"]
         XCTAssertTrue(art.waitForExistence(timeout: 60))
@@ -114,6 +118,7 @@ final class ReviewScreens: XCTestCase {
     func testCompactBoard() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-compact-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["Start ride"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
@@ -130,6 +135,7 @@ final class ReviewScreens: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-long-board-name", "-UIPreferredContentSizeCategoryName",
                                "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         capture(app, "Board-largest-text")
@@ -141,6 +147,7 @@ final class ReviewScreens: XCTestCase {
     func testSmallPhone() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["Start ride"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
@@ -150,12 +157,16 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(mileage.isHittable)
         XCTAssertLessThanOrEqual(mileage.frame.maxY, start.frame.minY)
         capture(app, "Board-smallest-controls")
+        app.terminate()
+        readyScreens(large: false, small: true)
+        readyScreens(large: true, small: true)
     }
 
     @MainActor
     func testEmptyRidesAndLongName() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-fresh-demo", "-long-board-name"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         capture(app, "Board-long-name")
@@ -169,6 +180,7 @@ final class ReviewScreens: XCTestCase {
         let app = XCUIApplication()
         let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launchArguments = ["-demo"] + largest
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         for (key, title) in [("rideMode", "Ride mode"), ("beamsSettings", "Beams")] {
@@ -188,6 +200,7 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Ride-detail-largest-text")
         app.terminate()
         app.launchArguments = ["-uitest"] + largest
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let guide = app.buttons["How to pair"]
         XCTAssertTrue(guide.waitForExistence(timeout: 60))

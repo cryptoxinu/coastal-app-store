@@ -14,7 +14,13 @@ targets:
   Coastal:
     type: application
     platform: iOS
-    sources: [Coastal, Shared, ../shared/plan-data]
+    sources:
+      - Coastal
+      - Shared
+      - ../shared/plan-data
+      - path: ../shared/legal
+        type: folder
+        buildPhase: resources
     entitlements:
       path: Coastal/Coastal.entitlements
       properties:
@@ -63,6 +69,9 @@ targets:
     platform: watchOS
     sources:
       - Watch
+      - path: ../shared/legal
+        type: folder
+        buildPhase: resources
       - Coastal/WatchPacket.swift
       - Coastal/WatchSettings.swift
       - Coastal/WatchRide.swift
@@ -160,6 +169,17 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources: [Tests, ../shared/fixtures/timetable, ../shared/vectors]
+    preBuildScripts:
+      - name: Check rider data deletion inventory
+        script: python3 "$SRCROOT/check_storage.py"
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/check_storage.py
+          - $(SRCROOT)/Coastal
+          - $(SRCROOT)/Shared
+          - $(SRCROOT)/Watch
+          - $(SRCROOT)/Widgets
+          - $(SRCROOT)/WatchComplications
     dependencies:
       - target: Coastal
     settings:

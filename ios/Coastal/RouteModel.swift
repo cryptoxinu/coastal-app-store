@@ -379,9 +379,15 @@ final class RouteStore: Sendable {
         }
     }
 
+    /// Drain queued checkpoint writes before the privacy screen removes the store.
+    func flush() { queue.sync {} }
+
     func saveThumbnail(_ data: Data, for id: UUID) throws {
-        try Self.prepare(thumbnails)
-        try data.write(to: thumbnailURL(for: id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try queue.sync {
+            guard exists(id) else { return }
+            try Self.prepare(thumbnails)
+            try data.write(to: thumbnailURL(for: id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 
     private static func prepare(_ folder: URL) throws {

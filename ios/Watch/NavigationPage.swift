@@ -66,9 +66,9 @@ struct NavigationPage: View {
         return VStack(alignment: .leading, spacing: 4) {
             if let action = card.action { Text(action).font(.title3.bold()).foregroundStyle(accent) }
             HStack(spacing: 8) {
-                Text(transit.line).font(.headline.bold()).foregroundStyle(.black)
-                    .frame(minWidth: 30, minHeight: 30).padding(.horizontal, transit.line.count > 2 ? 6 : 0)
-                    .background(accent, in: Capsule())
+                Text(transit.line).font(.headline.bold()).foregroundStyle(.primary)
+                    .frame(minWidth: 30, minHeight: 30).padding(.horizontal, 8)
+                    .overlay(Capsule().stroke(.secondary))
                 Text(card.beside).font(.headline).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(card.details.enumerated()), id: \.offset) { _, row in

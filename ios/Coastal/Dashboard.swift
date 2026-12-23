@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Dashboard: View {
     @Bindable var session: BoardSession
+    @Environment(RiderAccess.self) private var access
     /// A widget link waiting to be opened. Used once, so a later link can't reopen it.
     @Binding var link: CoastalRoute?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -56,7 +57,7 @@ struct Dashboard: View {
                 if let warning = ScheduleStatus.shared.warning, scheduleWarningHidden != Self.today {
                     Button { scheduleWarningHidden = Self.today } label: {
                         Label(warning.text, systemImage: "tram.fill").font(.footnote.weight(.medium))
-                            .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity)
+                            .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 44)
                             .background(.ultraThinMaterial)
                     }
                     .accessibilityHint("Hides this until tomorrow.")
@@ -179,10 +180,12 @@ struct Dashboard: View {
     @ViewBuilder private var rideButton: some View {
         if session.active != nil || parked {
             let recording = session.active != nil
-            let charging = !recording && session.chargingNow
+            let permitted = recording || session.demo || access.permits(.recording)
+            let charging = permitted && !recording && session.chargingNow
             let unavailable = !recording && (!session.connected || session.limited || charging)
             let title = recording ? "Finish ride" : (charging ? "Unplug to start a ride" : "Start ride")
             Button {
+                guard permitted else { access.reviewing = true; return }
                 session.requestBoundary(recording ? .finish : .start)
                 if !recording { weatherGate.requested(); startLanded() }
             } label: {
@@ -351,6 +354,7 @@ private struct BoardHero: View {
         }
         .accessibilityLabel(p.setupTitle)
         .accessibilityValue(p.profile.underneath ? "Underside" : "Top")
+        .accessibilityHint("Opens your board and wheel settings.")
         .accessibilityIdentifier("boardArtwork")
     }
 }

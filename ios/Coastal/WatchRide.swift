@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// The only requests a watch can send. Recording a ride reads the odometer on iPhone;
@@ -226,7 +227,8 @@ struct WatchPacketStore {
 
     func needsSave(_ packet: WatchPacket, at now: Date) -> Bool {
         guard let saved, let savedAt else { return true }
-        return saved.noBoard != packet.noBoard || saved.connected != packet.connected || saved.recording != packet.recording ||
+        return saved.setupRevision != packet.setupRevision || saved.noBoard != packet.noBoard ||
+            saved.connected != packet.connected || saved.recording != packet.recording ||
             saved.rideStart != packet.rideStart || saved.dashboard != packet.dashboard ||
             (saved.chargingUntil != nil) != (packet.chargingUntil != nil) ||
             saved.setup != packet.setup || now.timeIntervalSince(savedAt) >= Self.interval
@@ -253,5 +255,53 @@ struct WatchPacketStore {
         }
         saved = packet
         savedAt = now
+    }
+}
+
+/// Carry the deletion date in every later context. A Watch offline through several updates still sees it,
+/// and delayed packets and heart-rate transfers cannot repopulate the erased history.
+enum WatchReset {
+    static let key = "coastal.clearedAt"
+
+    static func date(in defaults: UserDefaults = .standard) -> Date? {
+        defaults.object(forKey: key) as? Date
+    }
+
+    static func accepts(_ time: Date, in defaults: UserDefaults = .standard) -> Bool {
+        time > (date(in: defaults) ?? .distantPast)
+    }
+
+    static func record(_ time: Date, in defaults: UserDefaults = .standard) {
+        guard accepts(time, in: defaults) else { return }
+        defaults.set(time, forKey: key)
+    }
+}
+
+/// Widgets and Live Activities only open URLs. They share the phone gate with direct links.
+struct SetupGate {
+    enum Entry: CaseIterable {
+        case pairing, controls, recording, guidance, watch, background, reconnect, link
+    }
+    let approved: Bool
+    static let instruction = "Open Coastal on your iPhone to finish setup"
+
+    // Only a public bundle fingerprint crosses devices. The decision record stays on the phone.
+    static let revision: String? = {
+        guard let url = Bundle.main.url(forResource: "manifest", withExtension: "json", subdirectory: "legal"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return Data(SHA256.hash(data: data)).base64EncodedString()
+    }()
+
+    static func watch(_ packet: WatchPacket?) -> SetupGate {
+        SetupGate(approved: revision != nil && packet?.setupRevision == revision)
+    }
+
+    func permits(_ entry: Entry, continuing: Bool = false) -> Bool {
+        if approved { return true }
+        guard continuing else { return false }
+        switch entry {
+        case .background, .reconnect, .link, .watch: return true
+        case .pairing, .controls, .recording, .guidance: return false
+        }
     }
 }
