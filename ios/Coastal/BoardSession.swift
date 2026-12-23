@@ -521,6 +521,7 @@ final class BoardSession: NSObject {
     func startRideFromWatch() -> WatchCommandReply? {
         guard !demo, active == nil else { return nil }
         if rideRequest != nil { return .connecting }
+        if !background && chargingNow { return .refused("No ride. Board is charging") }
         // In the background the grace period may end first, and only a ride request keeps reading.
         guard state != .live || background else { return nil }
         guard startRideWhenConnected() else { return .refused(rideConnectionProblem) }
@@ -950,6 +951,10 @@ final class BoardSession: NSObject {
         return true
     }
 
+    var chargingNow: Bool {
+        state == .live && board.isCharging == true && board.fresh(.charging, at: clock(), seconds: 25)
+    }
+
     var awaitingMileage: Bool { boundary != nil }
     func requestBoundary(_ purpose: MileageBoundary) {
         // A new start must not carry the reason an earlier one failed.
@@ -965,6 +970,7 @@ final class BoardSession: NSObject {
         }
         guard connected, boundary == nil, pending == nil, (purpose == .finish) == (active != nil) else { return }
         if demo { finishBoundary(purpose); return }
+        if purpose == .start && chargingNow { failChargerCheck(); return }
         guard let peripheral, let c = chars[.odometer], c.properties.contains(.read),
               access[.odometer]?.timedOut != true, !services.isDraining(.odometer, c) else {
             if purpose == .finish {
@@ -996,7 +1002,18 @@ final class BoardSession: NSObject {
         updateSubscriptions()
     }
 
+    private func failChargerCheck() {
+        boundary = nil
+        if chargingNow {
+            rideNotStarted("Unplug to start a ride", watch: "No ride. Board is charging")
+        } else {
+            rideNotStarted("Couldn’t check the charger. Try again.", watch: "No ride. Check charger")
+        }
+        updateSubscriptions()
+    }
+
     private func failBoundary() {
+        if boundary?.chargerCheck != nil { failChargerCheck(); return }
         let purpose = boundary?.purpose
         boundary = nil
         switch purpose {
@@ -2471,6 +2488,19 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         evaluateLink(at: now)
         if state == .live && (field == .odometer || mileageCursor.latest == nil) { saveMileage() }
         if state == .live { notePassive(at: now) }
+        if field == .charging {
+            if state == .live && needsClock { publishReadings() }
+            if let request = boundary, request.purpose == .start {
+                if chargingNow { failChargerCheck(); return }
+                if let check = request.chargerCheck {
+                    guard request.deadline > now, requested, !c.isNotifying, error == nil,
+                          board.isCharging == false else { failChargerCheck(); return }
+                    if check == .draining { checkRideCharger(device) }
+                    else { finishBoundary(.start) }
+                    return
+                }
+            }
+        }
         if field == .odometer, let request = boundary {
             boundaryReceived(request, c, device, requested: requested, error: error, at: now)
             return
@@ -2535,6 +2565,7 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
 
     private func boundaryReceived(_ request: BoundaryRequest, _ c: CBCharacteristic, _ device: CBPeripheral,
                                   requested: Bool, error: Error?, at now: Date) {
+        guard request.chargerCheck == nil else { return }
         guard request.deadline > now, error == nil else { failBoundary(); return }
         if request.waitingForSilence {
             if requested { boundary?.waitingForEarlierRead = false }
@@ -2548,7 +2579,19 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
             return
         }
         if request.purpose == .finish && (board.ticks ?? 0) < (active?.ticks ?? 0) { failBoundary(); return }
-        finishBoundary(request.purpose)
+        if request.purpose == .start { checkRideCharger(device) }
+        else { finishBoundary(request.purpose) }
+    }
+
+    /// Start needs a post-tap charger read. Drain a parked poll first. Core Bluetooth
+    /// uses the same callback for reads and notifications, so require a quiet channel.
+    private func checkRideCharger(_ device: CBPeripheral) {
+        guard let c = chars[.charging], c.properties.contains(.read), !c.isNotifying,
+              !switching.contains(.charging), !services.isDraining(.charging, c),
+              access[.charging]?.timedOut != true else { failChargerCheck(); return }
+        if reads.isPending(.charging) { boundary?.chargerCheck = .draining; return }
+        boundary?.chargerCheck = .requested
+        read(.charging, c, device)
     }
 
     /// Continue a recording only on the same board, battery and odometer.
