@@ -482,7 +482,9 @@ final class TripGuide: Identifiable {
         self.destination = destination
         self.live = live
         self.control = control
-        self.source = source
+        if source is RegionalTransit {
+            self.source = RegionPack.transit(for: option.rides)?.live ?? NoLiveTimes()
+        } else { self.source = source }
         self.clock = clock
         let now = clock()
         started = now

@@ -83,10 +83,10 @@ struct LineBadge: View {
     var body: some View {
         let isCircle = !ride.bus && ride.line.count == 1
         Text(ride.line)
-            .font(.system(size: size * (isCircle ? 0.62 : 0.46), weight: .bold)).foregroundStyle(LineColor.text(ride.line))
+            .font(.system(size: size * (isCircle ? 0.62 : 0.46), weight: .bold)).foregroundStyle(LineColor.text(ride))
             .padding(.horizontal, isCircle ? 0 : 7)
             .frame(minWidth: size, minHeight: size)
-            .background(Color(LineColor.ui(ride.bus ? "bus" : ride.line)), in: RoundedRectangle(cornerRadius: isCircle ? size / 2 : 7, style: .continuous))
+            .background(Color(LineColor.ui(ride)), in: RoundedRectangle(cornerRadius: isCircle ? size / 2 : 7, style: .continuous))
             .fixedSize()
             .accessibilityLabel(ride.bus ? "\(ride.line) bus" : "\(ride.line) train")
     }
@@ -542,7 +542,7 @@ struct OptionCard: View {
     }
     private func tint(_ step: TransitStep) -> Color {
         switch step {
-        case .ride(let ride): Color(LineColor.ui(ride.line))
+        case .ride(let ride): Color(LineColor.ui(ride))
         case .move(let move): move.walking || move.inStation ? .white.opacity(0.2) : Color.ember.opacity(0.6)
         }
     }
