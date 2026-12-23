@@ -1,23 +1,47 @@
 {
-  "tolerance": 0.000001,
-  "speed": [64, 242], "mph": -10,
-  "odometer": [16, 39, 0, 0],
-  "modes": ["Beginner", "Eco", "Expert", "Pro", "Hyper"],
+  "tolerance": 1e-06,
+  "speed": [64,242],
+  "odometer": [16,39,0,0],
+  "modes": ["Beginner","Eco","Expert","Pro","Hyper"],
   "boards": [
-    {"code":1, "name":"Boosted Dual", "count":3, "miles":0.36128, "eco":7},
-    {"code":2, "name":"Boosted Dual+", "count":4, "miles":0.36128, "eco":7},
-    {"code":3, "name":"Boosted Plus", "count":4, "miles":0.38386, "eco":14},
-    {"code":4, "name":"Boosted Stealth", "count":5, "miles":0.38386, "eco":14},
-    {"code":5, "name":"Boosted Mini S", "count":3, "miles":0.36128, "eco":7},
-    {"code":6, "name":"Boosted Mini X", "count":3, "miles":0.36128, "eco":14}
+    {"code":1,"name":"Boosted Dual","count":3,"miles":0.36128,"eco":7,"mph":-10,"topMPH":[11.2,15.5,19.9],"sr":7,"xr":12},
+    {"code":2,"name":"Boosted Dual+","count":4,"miles":0.36128,"eco":7,"mph":-10,"topMPH":[11.2,15.5,19.9,21.7],"sr":7,"xr":12},
+    {"code":3,"name":"Boosted Plus","count":4,"miles":0.38386,"eco":14,"mph":-10.625,"topMPH":[11.2,15.5,19.9,21.7],"sr":7,"xr":14},
+    {"code":4,"name":"Boosted Stealth","count":5,"miles":0.38386,"eco":14,"mph":-10.625,"topMPH":[11.2,15.5,19.9,21.7,23.6],"sr":7,"xr":14},
+    {"code":5,"name":"Boosted Mini S","count":3,"miles":0.36128,"eco":7,"mph":-10,"topMPH":[11.2,15.5,18],"sr":7,"xr":12},
+    {"code":6,"name":"Boosted Mini X","count":3,"miles":0.36128,"eco":14,"mph":-10,"topMPH":[11.2,15.5,19.9],"sr":7,"xr":14}
   ],
-  "unknown": [0, 7, 255],
+  "unknown": [0,7,255],
   "ecoTolerance": 0.1,
   "parts": [
-    {"model":6, "mm":105, "teeth":56, "factor":1.3125},
-    {"model":6, "mm":105, "teeth":63, "factor":1.166666667},
-    {"model":6, "mm":85, "teeth":56, "factor":1.0625},
-    {"model":4, "mm":90, "teeth":56, "factor":1.058823529},
-    {"model":5, "mm":80, "teeth":60, "factor":0.933333333}
+    {"model":6,"mm":105,"teeth":56,"factor":1.3125},
+    {"model":6,"mm":105,"teeth":63,"factor":1.166666667},
+    {"model":6,"mm":85,"teeth":56,"factor":1.0625},
+    {"model":4,"mm":90,"teeth":56,"factor":1.058823529},
+    {"model":5,"mm":80,"teeth":60,"factor":0.933333333},
+    {"model":1,"mm":85,"teeth":56,"factor":1.0625},
+    {"model":2,"mm":85,"teeth":56,"factor":1.0625},
+    {"model":3,"mm":80,"teeth":56,"factor":0.941176471}
+  ],
+  "packs": [
+    {"model":[1],"firmware":[],"code":1},
+    {"model":[2],"firmware":[],"code":2},
+    {"model":[66,50,88,82],"firmware":[2,5,1],"code":2},
+    {"model":[66,51,83,82],"firmware":[],"code":1},
+    {"model":[],"firmware":[1,6,3],"code":1},
+    {"model":[2],"firmware":[1,6,3],"code":null},
+    {"model":[3],"firmware":[],"code":null}
+  ],
+  "advertisements": [
+    {"name":"Boosted Board","services":["DA2B84F1-6279-48DE-BDC0-AFBEA0226079"],"kind":"v1"},
+    {"name":"BoostedRemote0000","services":["DA2B84F1-6279-48DE-BDC0-AFBEA0226079"],"kind":"remote"},
+    {"name":"BoostedRmt00000000","services":["F4C4772C-0056-11E6-8D22-5E5517507C66"],"kind":"remote"},
+    {"name":"BoostedRmt00000000","services":["7DC55A86-C61F-11E5-9912-BA0BE0483C18"],"kind":"remote"},
+    {"name":"BlueRadios","services":["DA2B84F1-6279-48DE-BDC0-AFBEA0226079"],"kind":"ignore"},
+    {"name":"Boosted Rev","services":["7DC55A86-C61F-11E5-9912-BA0BE0483C18"],"kind":"rev"},
+    {"name":"BoostedRev0000","services":[],"kind":"rev"},
+    {"name":"Morning deck","services":["7DC55A86-C61F-11E5-9912-BA0BE0483C18"],"kind":"board"},
+    {"name":"Boosted Board","services":["7DC55A86-C61F-11E5-9912-BA0BE0483C18"],"kind":"board","manufacturer":[0,0,2,7,2,255,255,255],"pairing":false,"version":"2.7.2"},
+    {"name":"Boosted Board","services":["7DC55A86-C61F-11E5-9912-BA0BE0483C18"],"kind":"board","manufacturer":[2,0,2,7,2,255,255,255,1,0,0,0,0,255,255],"pairing":true,"version":"2.7.2"}
   ]
 }
