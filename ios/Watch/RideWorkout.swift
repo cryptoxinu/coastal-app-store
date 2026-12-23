@@ -30,6 +30,8 @@ final class RideWorkout: NSObject {
     /// Shown on the Ride page after a ride ends, until the next one starts.
     private(set) var summary: Summary?
 
+    func clearSummary() { summary = nil }
+
     struct Summary: Equatable {
         let duration: TimeInterval
         let energy: Double?

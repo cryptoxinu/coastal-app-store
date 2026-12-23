@@ -169,6 +169,17 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources: [Tests, ../shared/fixtures/timetable, ../shared/vectors]
+    preBuildScripts:
+      - name: Check rider data deletion inventory
+        script: python3 "$SRCROOT/check_storage.py"
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/check_storage.py
+          - $(SRCROOT)/Coastal
+          - $(SRCROOT)/Shared
+          - $(SRCROOT)/Watch
+          - $(SRCROOT)/Widgets
+          - $(SRCROOT)/WatchComplications
     dependencies:
       - target: Coastal
     settings:

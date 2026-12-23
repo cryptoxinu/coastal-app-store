@@ -379,14 +379,8 @@ final class RouteStore: Sendable {
         }
     }
 
-    func eraseRecordings() throws {
-        try queue.sync {
-            for folder in [directory, thumbnails] {
-                do { try FileManager.default.removeItem(at: folder) }
-                catch CocoaError.fileNoSuchFile { continue }
-            }
-        }
-    }
+    /// Drain queued checkpoint writes before the privacy screen removes the store.
+    func flush() { queue.sync {} }
 
     func saveThumbnail(_ data: Data, for id: UUID) throws {
         try queue.sync {

@@ -123,8 +123,8 @@ private struct CoastalRoot: View {
 
     /// A trial has no saved peripheral to reconnect to when leaving the demo.
     private func tryDemo() {
-        guard let defaults = UserDefaults(suiteName: "coastal.trial") else { return }
-        defaults.removePersistentDomain(forName: "coastal.trial")
+        guard let defaults = UserDefaults(suiteName: RiderData.trial) else { return }
+        defaults.removePersistentDomain(forName: RiderData.trial)
         let demo = BoardSession(defaults: defaults)
         demo.preview()
         trial = demo

@@ -92,7 +92,11 @@ struct RiderArchive: Encodable {
 
     static func data(prefs: Preferences, recent: [PlanPlace], decision: RiderAccess.Decision? = nil, routes: RouteStore = .shared) throws -> Data {
         func boardID(_ source: String) -> UUID? {
-            guard let key = source.split(separator: "/").first, let id = UUID(uuidString: String(key)) else { return nil }
+            guard let key = source.split(separator: "/").first else { return nil }
+            if key.hasPrefix("profile:"), let id = UUID(uuidString: String(key.dropFirst("profile:".count))) {
+                return prefs.profiles.first { $0.id == id }?.id
+            }
+            guard let id = UUID(uuidString: String(key)) else { return nil }
             return prefs.profiles.first { $0.peripheral == id }?.id
         }
         let boards = try prefs.profiles.map { profile in
@@ -101,7 +105,7 @@ struct RiderArchive: Encodable {
                          reportedModel: profile.reported, modelOverride: profile.override,
                          activeSetup: profile.activeSetup, reservePercent: profile.reserve, calibration: profile.tuning,
                          startingRange: profile.startingRange, look: profile.look, undersideFirst: profile.underneath,
-                         photoPNG: photo, mileage: profile.peripheral.flatMap { prefs.mileage?[$0.uuidString] })
+                         photoPNG: photo, mileage: prefs.mileage?[profile.peripheral?.uuidString ?? "profile:" + profile.id.uuidString])
         }
         let rides = try prefs.rides.map { ride in
             try Task.checkCancellation()

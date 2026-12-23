@@ -56,6 +56,16 @@ final class ReadyTests: XCTestCase {
         XCTAssertFalse(locked.permits(.controls, continuing: true))
     }
 
+    func testWatchRequiresTheBundledRevision() throws {
+        var packet = WatchPacket(sentAt: .now, connected: false, recording: false, dashboard: WatchDashboard(),
+                                 setup: "", readings: [:])
+        XCTAssertFalse(SetupGate.watch(packet).permits(.watch))
+        packet.setupRevision = "old"
+        XCTAssertFalse(SetupGate.watch(packet).permits(.watch))
+        packet.setupRevision = try XCTUnwrap(SetupGate.revision)
+        XCTAssertTrue(SetupGate.watch(packet).permits(.watch))
+    }
+
     func testDelayedWatchDataCannotRestoreErasedHistory() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -95,16 +105,32 @@ final class ReadyTests: XCTestCase {
         for word in [peripheral.uuidString, "private-pack", "peripheral", "controllerRecords"] { XCTAssertFalse(text.contains(word)) }
     }
 
+    @MainActor func testRestoredBoardKeepsHistoryWithoutPairing() throws {
+        var prefs = Preferences()
+        prefs.profile.reported = .miniX
+        let id = prefs.profile.id
+        let source = "profile:" + id.uuidString
+        prefs.rides = try [source, source + "/pack", "profile:" + UUID().uuidString].map {
+            try XCTUnwrap(Ride(board: .demo, source: $0, setup: prefs.setup, at: .now))
+        }
+        let data = try RiderArchive.data(prefs: prefs, recent: [])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rides = try XCTUnwrap(json["rides"] as? [[String: Any]])
+        XCTAssertEqual(rides.compactMap { $0["board"] as? String }, [id.uuidString, id.uuidString])
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("profile:"))
+    }
+
     @MainActor func testDeletionIncludesRecoveryCopiesAndKeepsUnrelatedFiles() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = RiderData(support: root, caches: root, defaults: defaults, domain: suite)
-        let history = ["Rides.json", "Rides.json.unreadable-old", "Routes/old.journal", "Routes/old.heart.json",
-                       "RouteThumbnails/old.png", "trip.json", "Plan/transitComparisons.json"]
-        let other = ["Board-\(UUID()).png", "Plan/recent.json", "Timetable/active.json"]
+        let store = RiderData(support: root, caches: root, defaults: defaults, domain: suite, temporary: root, widget: root)
+        let history = ["Rides.json", "Rides.json.unreadable-old",
+                       "Rides-\(UUID()).json", "Rides-\(UUID()).json.unreadable-old", "Routes/old.journal", "Routes/old.heart.json",
+                       "CoastalExport/archive.json", "widget.json", "RouteThumbnails/old.png", "trip.json", "Plan/transitComparisons.json"]
+        let other = ["Garage.open", "Plan/recent.json.unreadable", "Board-\(UUID()).png", "Plan/recent.json", "Timetable/active.json", "Timetable-sf/active.json"]
         for name in history + other + ["unrelated"] {
             let file = root.appending(path: name)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -115,6 +141,7 @@ final class ReadyTests: XCTestCase {
         for name in history { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
         for name in other { XCTAssertTrue(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }
         XCTAssertNil(defaults.object(forKey: "inProgress"))
+        XCTAssertNil(defaults.object(forKey: "garageBackup-old"))
         XCTAssertTrue(defaults.bool(forKey: "paired"))
         try store.erase(everything: true)
         for name in other { XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: name).path), name) }

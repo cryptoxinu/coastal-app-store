@@ -40,7 +40,11 @@ final class WatchRideController {
             self.phoneRide = nil
             self.phoneRideEnd = nil
             self.desk = WatchTripDesk()
-            self.save()
+            self.savedNext = nil
+            self.savedOwner = nil
+            self.workout.clearSummary()
+            UserDefaults.standard.removeObject(forKey: Self.ownerKey)
+            UserDefaults.standard.removeObject(forKey: Self.nextKey)
             self.arm()
         }
         receiver.onNavForget = { [weak self] in

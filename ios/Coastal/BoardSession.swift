@@ -241,7 +241,7 @@ final class BoardSession: NSObject {
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     /// Privacy always describes the rider’s garage, even while the demo is showing.
     var riderPreferences: Preferences { savedPrefs ?? prefs }
-    var historyUnavailable: Bool { garage.blocked }
+    var riderDataUnavailable: Bool { !garageOpened || garage.blocked }
     func retireStorage() {
         garageOpened = false
         archivePending = false

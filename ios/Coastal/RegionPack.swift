@@ -66,7 +66,7 @@ struct RegionPack: Sendable, Identifiable {
             transitParts: surface ? [.subway: "sf-subway", .bus: "sf-bus"] : [.subway: "sf-subway"],
             streets: nil, elevation: nil, bridges: [], live: nil,
             legend: surface ? "Schedules from BART and Muni." : "Transit covers BART only. Schedules from Bay Area Rapid Transit.",
-            agency: surface ? "BART and Muni" : "BART", lineColors: [:], darkLabels: [], liveCredit: nil,
+            agency: surface ? "BART and Muni" : "BART", liveCredit: nil,
             updates: TimetableStore.configured?.appending(path: "sf"), cache: "Timetable-sf")
     }()
 

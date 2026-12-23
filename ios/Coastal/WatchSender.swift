@@ -328,7 +328,7 @@ extension WatchSender: NavSending {
     }
 
     private func deliver(_ outs: [WatchNavOutbox.Out]) {
-        guard !outs.isEmpty, WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+        guard !retired, !outs.isEmpty, WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
         let session = WCSession.default
         for out in outs {
             switch out {

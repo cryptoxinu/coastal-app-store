@@ -234,6 +234,9 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     /// which the phone keeps after it disconnects from the board.
     private func receive(context: [String: Any]) {
         if let time = context[WatchReset.key] as? Date, WatchReset.accepts(time) {
+            if WCSession.default.activationState == .activated {
+                for transfer in WCSession.default.outstandingUserInfoTransfers { transfer.cancel() }
+            }
             pendingHeartRate = nil
             pendingAcks = []
             pendingCommand = nil

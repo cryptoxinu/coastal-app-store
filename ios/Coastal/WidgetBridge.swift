@@ -158,6 +158,10 @@ final class WidgetBridge {
     func clearForDeletion() throws {
         if let url = store.url { try RiderData.remove(url) }
         defaults.removeObject(forKey: "widgetBoard")
+        forgetDisplay()
+    }
+
+    func forgetDisplay() {
         last = nil
         glance = nil
         policy = WidgetReloadPolicy()

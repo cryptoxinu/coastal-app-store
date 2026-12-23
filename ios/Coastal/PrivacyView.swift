@@ -94,7 +94,7 @@ struct PrivacyView: View {
         exportTask = Task {
             defer { exportTask = nil }
             do {
-                guard !state.session.historyUnavailable else { throw CocoaError(.fileReadNoPermission) }
+                guard !state.session.riderDataUnavailable, UIApplication.shared.isProtectedDataAvailable else { throw CocoaError(.fileReadNoPermission) }
                 let file = try await RiderArchive.write(prefs, decision: state.access.decision)
                 try Task.checkCancellation()
                 sharing = ExportFile(url: file)
