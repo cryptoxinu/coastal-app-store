@@ -1248,8 +1248,9 @@ final class BoardSession: NSObject {
                 ride.end = start.addingTimeInterval(Double(1260 + day * 56))
                 ride.ticks += UInt32(60000 + day * 4000)
                 ride.remaining -= 36 + day * 2
-                ride.peak = 18.6
-                ride.gpsCheck = GPSCalibration.check(DemoRoute.log(for: ride), ride: ride)
+                let log = DemoRoute.log(for: ride)
+                ride.peak = (log.board.compactMap(\.stockMPH).max() ?? 0) * ride.setup.factor
+                ride.gpsCheck = GPSCalibration.check(log, ride: ride)
                 prefs.rides.append(ride)
             }
         }

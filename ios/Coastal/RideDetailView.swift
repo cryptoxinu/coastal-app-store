@@ -150,12 +150,16 @@ struct RideDetail: View {
                 VStack(alignment: .leading, spacing: 14) {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                         if let gps = a.gpsMiles { StatTile(title: "GPS distance", value: p.number(gps, digits: 2), unit: p.unit) }
-                        if let moving = a.movingTime { StatTile(title: "Moving", value: clock(moving), unit: "") }
-                        if let moving = a.movingMPH { StatTile(title: "Moving avg", value: p.number(moving), unit: p.speedUnit) }
+                        if let moving = a.movingTime { StatTile(title: "GPS moving time", value: clock(moving), unit: "") }
+                        if let moving = a.movingMPH { StatTile(title: "GPS moving avg", value: p.number(moving), unit: p.speedUnit) }
                         StatTile(title: "Energy", value: a.energyWh.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "—",
                                  unit: "Wh", estimate: true)
                         if let gain = a.elevationGain { StatTile(title: "Climb", value: p.elevation(gain), unit: "") }
                         if let loss = a.elevationLoss { StatTile(title: "Descent", value: p.elevation(loss), unit: "") }
+                    }
+                    if a.gpsMiles != nil {
+                        Text("GPS is shown for comparison. The board measures the ride distance. The GPS moving average excludes stops.")
+                            .font(.footnote).foregroundStyle(Color.quiet)
                     }
                     EfficiencyPanel(analysis: a, prefs: p, typical: RideInsights.typicalWhPerMile(p.rides, like: ride))
                 }
