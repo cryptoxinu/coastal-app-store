@@ -124,14 +124,18 @@ struct TripGuideView: View {
             } else {
                 Text(remaining(leg, now)).font(.headline).monospacedDigit().foregroundStyle(Color.quiet)
             }
+            let stopped = trips.restInMaps ? nil : guide.stopped(now: now)
             if !trips.restInMaps, let next = guide.nextRide, let board = guide.board(for: next, now: now), let ride = guide.legs[next].ride {
-                countdown(ride, board, reaching: guide.reaching(next, now: now), now: now)
+                countdown(ride, board, stopped: stopped?.leg == next, reaching: guide.reaching(next, now: now), now: now)
             }
             let missed = guide.missedRun.flatMap { guide.legs[$0.leg].ride }
-            if let missed { missedConnection(missed, now: now) }
+            let idle = stopped.flatMap { guide.legs[$0.leg].ride }
+            if let ride = missed ?? idle {
+                missedConnection(ride, connectionText(missed: missed, idle: idle, starts: stopped?.next, now: now))
+            }
             if let saves = trips.appleFaster { appleFaster(saves) }
             rideStatus
-            if let problem = Self.stepProblem(trips, follows: follows, missed: missed != nil) {
+            if let problem = Self.stepProblem(trips, follows: follows, missed: missed != nil || idle != nil) {
                 Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.yellow)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tripProblem")
             }
@@ -160,13 +164,13 @@ struct TripGuideView: View {
                 Text("\(left) stop\(left == 1 ? "" : "s") left").foregroundStyle(Color.quiet)
             }
             if let run = guide.shownArrival(now: now) {
-                let times = Self.rideTimes(run, now: now)
+                let times = Self.rideTimes(run, now: now, in: ride.zone)
                 Text(times.text).font(.subheadline).monospacedDigit().foregroundStyle(Color.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(times.spoken)
             } else {
                 // The run it had was ruled out and none can be caught after it: no time to board by.
-                Text("No times known").font(.subheadline).foregroundStyle(Color.quiet)
+                Text(guide.stopped(now: now)?.leg == guide.index ? Self.notRunning : "No times known").font(.subheadline).foregroundStyle(Color.quiet)
             }
         }
         // One element for VoiceOver, so the identifier sits on it: a child's is not exposed.
@@ -176,12 +180,12 @@ struct TripGuideView: View {
 
     /// "Leaves 1:45 AM · scheduled" before the doors close, then "Arrive 2:15 AM · live, 2 min ago", or "Arrive about
     /// 2:15 AM · last seen 6 min ago" once the live time is too old to call live.
-    static func rideTimes(_ run: RideDeparture, now: Date) -> (text: String, spoken: String) {
+    static func rideTimes(_ run: RideDeparture, now: Date, in zone: TimeZone) -> (text: String, spoken: String) {
         if now < run.departs {
             let prefix = run.source.advisory == nil ? "Leaves " : ""
-            return (prefix + TripTiming.line(run, now: now), TripTiming.spoken(run, now: now))
+            return (prefix + TripTiming.line(run, now: now, in: zone), TripTiming.spoken(run, now: now, in: zone))
         }
-        let time = run.arrives.formatted(date: .omitted, time: .shortened)
+        let time = RegionClock.time(run.arrives, in: zone, now: now)
         if let age = TripTiming.age(run, now: now) {
             return ("Arrive about \(time) · last seen \(age) min ago", "Arrives about \(time), estimate last seen \(age) minutes ago")
         }
@@ -199,7 +203,7 @@ struct TripGuideView: View {
         }
     }
 
-    private func countdown(_ ride: TransitRide, _ board: TripTiming.Board, reaching: Date, now: Date) -> some View {
+    private func countdown(_ ride: TransitRide, _ board: TripTiming.Board, stopped: Bool, reaching: Date, now: Date) -> some View {
         // At accessibility sizes the Live or Scheduled mark goes on its own line instead of splitting words.
         let large = typeSize.isAccessibilitySize
         let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
@@ -207,30 +211,37 @@ struct TripGuideView: View {
             row {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     LineBadge(ride: ride, size: 24)
-                    Text(Self.departures(board, ride: ride, now: now) ?? "No times known").font(.headline).monospacedDigit()
+                    Text(Self.departures(board, ride: ride, now: now) ?? (stopped ? Self.notRunning : "No times known")).font(.headline).monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if !large { Spacer(minLength: 0) }
                 if board.mark(now: now) != .scheduled { SourceMark(source: board.mark(now: now)) }
             }
             if board.departures.count > 1 {
-                Text("Then " + board.departures.dropFirst().map { TripTiming.laterTime($0, now: now) }.formatted(.list(type: .and)))
+                Text("Then " + board.departures.dropFirst().map { TripTiming.laterTime($0, now: now, in: ride.zone) }.formatted(.list(type: .and)))
                     .font(.footnote).monospacedDigit().foregroundStyle(Color.quiet)
             }
-            Text("You’ll reach the \(ride.bus ? "stop" : "platform") about \(reaching.formatted(date: .omitted, time: .shortened)).")
+            Text("You’ll reach the \(ride.bus ? "stop" : "platform") about \(RegionClock.time(reaching, in: ride.zone)).")
                 .font(.footnote).foregroundStyle(Color.quiet)
         }
         .padding(12).background(Color.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Self.spokenCountdown(board, ride: ride, reaching: reaching, now: now))
+        .accessibilityLabel(Self.spokenCountdown(board, ride: ride, stopped: stopped, reaching: reaching, now: now))
         .accessibilityIdentifier("tripCountdown")
     }
 
+    /// What was missed, that the line has stopped, or both.
+    private func connectionText(missed: TransitRide?, idle: TransitRide?, starts: RideDeparture?, now: Date) -> String {
+        var parts: [String] = []
+        if let missed { parts.append(Self.missedText(missed, aim: guide.missedRun, next: guide.nextRun, now: now)) }
+        if let idle { parts.append(Self.stoppedText(idle, next: starts, now: now)) }
+        return parts.joined(separator: " ")
+    }
+
     /// One tap to Apple Maps for the rest of the trip, the same handoff as any leg's. Guidance stays here, "Follow in
-    /// Coastal" brings the turns back, and a recording ride keeps going. With a next run within 30 min, it says when.
-    private func missedConnection(_ ride: TransitRide, now: Date) -> some View {
-        let text = Self.missedText(ride, aim: guide.missedRun, next: guide.nextRun, now: now)
-        return VStack(alignment: .leading, spacing: 8) {
+    /// Coastal" brings the turns back, and a recording ride keeps going. `text` says what was missed, or that the line has stopped.
+    private func missedConnection(_ ride: TransitRide, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.yellow).fixedSize(horizontal: false, vertical: true)
             Button {
@@ -250,9 +261,16 @@ struct TripGuideView: View {
 
     /// "The 3:05 PM L has left. Next L 3:17 PM · scheduled."
     static func missedText(_ ride: TransitRide, aim: TripGuide.Aim?, next: RideDeparture? = nil, now: Date = .now) -> String {
-        let time = aim.map { " " + $0.departs.formatted(date: .omitted, time: .shortened) } ?? ""
-        let then = next.map { " Next \(ride.line) \(TripTiming.line($0, now: now))." } ?? ""
+        let time = aim.map { " " + RegionClock.time($0.departs, in: ride.zone) } ?? ""
+        let then = next.map { " Next \(ride.line) \(TripTiming.line($0, now: now, in: ride.zone))." } ?? ""
         return "The\(time) \(ride.line) has left." + then
+    }
+
+    /// As Plan's card says it.
+    static let notRunning = "Not running now"
+    /// "The L isn’t running now. Next L Thu 5:12 AM · scheduled."
+    static func stoppedText(_ ride: TransitRide, next: RideDeparture?, now: Date) -> String {
+        "The \(ride.line) isn’t running now." + (next.map { " Next \(ride.line) \(TripTiming.line($0, now: now, in: ride.zone))." } ?? "")
     }
 
     /// Before boarding, Apple Maps' transit time from here beats Coastal's by 5 min or more: one tap, never automatic.
@@ -300,20 +318,20 @@ struct TripGuideView: View {
     /// "1:45 AM · live, in 6 min", or "1:45 AM · scheduled" from the timetable. Nil with neither: no frequency is made
     /// up from one wait.
     static func departures(_ board: TripTiming.Board, ride: TransitRide, now: Date) -> String? {
-        board.departures.first.map { TripTiming.line($0, now: now) }
+        board.departures.first.map { TripTiming.line($0, now: now, in: ride.zone) }
     }
 
     static func spokenDepartures(_ board: TripTiming.Board, ride: TransitRide, now: Date) -> String {
         guard let first = board.departures.first else { return "\(ride.line), no times known" }
-        return "\(ride.line). " + TripTiming.spoken(first, now: now)
+        return "\(ride.line). " + TripTiming.spoken(first, now: now, in: ride.zone)
     }
 
     /// Everything the countdown card shows, for VoiceOver: the first time, the later runs and the platform time.
-    static func spokenCountdown(_ board: TripTiming.Board, ride: TransitRide, reaching: Date, now: Date) -> String {
-        let later = board.departures.dropFirst().map { TripTiming.laterTime($0, now: now) }
-        return [spokenDepartures(board, ride: ride, now: now),
+    static func spokenCountdown(_ board: TripTiming.Board, ride: TransitRide, stopped: Bool = false, reaching: Date, now: Date) -> String {
+        let later = board.departures.dropFirst().map { TripTiming.laterTime($0, now: now, in: ride.zone) }
+        return [stopped ? "\(ride.line), \(notRunning.lowercased())" : spokenDepartures(board, ride: ride, now: now),
                 later.isEmpty ? nil : "Then " + later.formatted(.list(type: .and)),
-                "You’ll reach the \(ride.bus ? "stop" : "platform") about \(reaching.formatted(date: .omitted, time: .shortened))."]
+                "You’ll reach the \(ride.bus ? "stop" : "platform") about \(RegionClock.time(reaching, in: ride.zone))."]
             .compactMap { $0 }.joined(separator: ". ")
     }
 
@@ -610,14 +628,14 @@ struct TripDepartureLine: View {
     /// Scheduled times share the row’s source badge. Keep estimates and live ages beside their own times.
     static func text(_ first: (ride: TransitRide, board: TripTiming.Board, leaveBy: Date?), now: Date) -> String {
         if first.board.mark(now: now) == .scheduled, let run = first.board.departures.first {
-            let board = "Board at " + run.departs.formatted(date: .omitted, time: .shortened)
+            let board = "Board at " + RegionClock.time(run.departs, in: first.ride.zone, now: now)
             guard let leave = first.leaveBy else { return board + " from " + first.ride.from.name }
-            return TripTiming.leaveText(leave, for: nil, now: now) + ". " + board
+            return TripTiming.leaveText(leave, for: nil, now: now, in: first.ride.zone) + ". " + board
         }
         let times = TripGuideView.departures(first.board, ride: first.ride, now: now)
         guard let leave = first.leaveBy else {
             return times.map { "\($0) from \(first.ride.from.name)" } ?? "\(first.ride.line) from \(first.ride.from.name)"
         }
-        return [TripTiming.leaveText(leave, for: first.board.departures.first, now: now), times].compactMap { $0 }.joined(separator: ". ")
+        return [TripTiming.leaveText(leave, for: first.board.departures.first, now: now, in: first.ride.zone), times].compactMap { $0 }.joined(separator: ". ")
     }
 }

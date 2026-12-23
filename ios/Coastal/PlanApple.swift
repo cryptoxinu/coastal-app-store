@@ -64,7 +64,7 @@ struct TransitPair: Equatable, Sendable {
     /// way and runs Apple was compared with (`against`; nil before the first answer). Compared by arrival, so the
     /// verdict never contradicts the arrivals shown. An older answer still shows, with no verdict.
     static func comparable(coast: TripOption, apple: Double?, asked: Date?, against: Against?, now: Date) -> (coast: Double, apple: Double)? {
-        guard let apple, apple > 0, coast.minutes > 0, !coast.estimated, let asked,
+        guard let apple, apple > 0, coast.minutes > 0, !coast.estimated, !coast.unverified, let asked,
               abs(now.timeIntervalSince(asked)) <= sameLeave, against.map({ $0 == Against(coast) }) ?? true else { return nil }
         return (coast.minutes + now.timeIntervalSince(asked) / 60, apple)
     }

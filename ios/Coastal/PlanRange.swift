@@ -106,6 +106,17 @@ struct TripPromise: Codable, Equatable, Sendable {
 
     /// Coastal rerouted the guided trip on its own. Its checks are kept and say so.
     var rerouted: Bool?
+    /// What is left of skate leg `leg`, counted from the board's odometer when Coastal last knew it: a reroute, or the
+    /// line found again. Miles ridden off the route bring the destination no closer, so they earn nothing.
+    struct Rebase: Codable, Equatable, Sendable {
+        let leg: Int
+        let miles: Double
+        /// The ride recording then. A later ride on the leg counts from its own start.
+        let ride: UUID?
+        /// Nil when the odometer wasn't readable. That ride then has no arrival until the next rebase.
+        let ticks: UInt32?
+    }
+    var rebase: Rebase?
 
     /// Coastal rerouted skate leg `leg`: it is compared with its new way from here on.
     mutating func reroute(leg: Int, _ way: LegReroute) {
@@ -165,14 +176,21 @@ struct TripPromise: Codable, Equatable, Sendable {
     /// has its own leg and the skate legs after it still to go (Release20-Plan M5).
     func arrival(_ ride: Ride, reserve: Int) -> Arrival? {
         guard let ride = portion(ride) else { return nil }
-        let ahead: Double
+        let left: Double
         if let leg = bound?[ride.id] {
             guard let legs, legs.indices.contains(leg) else { return nil }
-            ahead = legs[leg...].reduce(0) { $0 + $1.miles }
+            var ahead = legs[leg].miles, since = ride
+            if let rebase, rebase.leg == leg {
+                ahead = rebase.miles
+                if rebase.ride == ride.id {
+                    guard let ticks = rebase.ticks, ticks <= ride.ticks else { return nil }
+                    since.startTicks = max(ticks, ride.startTicks)
+                }
+            }
+            left = max(0, ahead + legs[(leg + 1)...].reduce(0) { $0 + $1.miles } - since.miles)
         } else {
-            ahead = miles
+            left = max(0, miles - ride.miles)
         }
-        let left = max(0, ahead - ride.miles)
         var logRate = log(max(0.01, usage.percent) / max(0.01, miles)), spread = usage.spread
         if ride.miles >= 0.3, ride.spent >= 2 {
             let error = hypot(0.6 / Double(ride.spent), 0.15)

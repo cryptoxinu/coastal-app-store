@@ -53,6 +53,9 @@ struct RegionPack: Sendable, Identifiable {
         all.first { pack in pack.contains(spot) && (end.map(pack.contains) ?? true) }
     }
 
+    /// The zone transit and plan times are told in at `spot`. Outside every pack, the phone's own.
+    static func zone(at spot: Spot) -> TimeZone { covering(spot)?.timeZone ?? .current }
+
     /// A resumed guide may now be far from the phone's last search or location.
     static func transit(for rides: [TransitRide]) -> RegionPack? {
         for ride in rides {

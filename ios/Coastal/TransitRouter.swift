@@ -51,6 +51,8 @@ final class TransitNetwork: @unchecked Sendable {
 
     private let lock = NSLock()
     private var slices: [(day: ServiceDay, slice: DaySlice)] = []
+    /// How many days were read from the timetable, for tests: each reads every trip.
+    private(set) var built = 0
     private var keyTables: [Int: [(key: UInt64, trip: UInt32)]] = [:]
 
     // Project rules, kept from the schedule planner.
@@ -60,7 +62,9 @@ final class TransitNetwork: @unchecked Sendable {
     static let sameStationChange: Int32 = 180
     static let linkMiles = 0.25
     static let linkMPH = 3.0
-    static let daysCached = 3
+    /// As many as one late trip touches: its search reads yesterday, today and tomorrow, and a ride boarded after
+    /// midnight is re-timed from tomorrow, which reads the day after too.
+    static let daysCached = 4
 
     let calendar: Calendar
     init(parts: [Timetable], calendar: Calendar = ServiceDay.calendar) {
@@ -224,11 +228,12 @@ final class TransitNetwork: @unchecked Sendable {
 
     // MARK: Days
 
-    /// Active trips per pattern on a service day. Kept for the last three days asked for.
+    /// Active trips per pattern on a service day. Kept for the last `daysCached` days asked for.
     func slice(_ day: ServiceDay) -> DaySlice {
         lock.lock()
         defer { lock.unlock() }
         if let found = slices.first(where: { $0.day == day }) { return found.slice }
+        built += 1
         var start: [Int32] = [0], trips: [Int32] = []
         start.reserveCapacity(patterns.count + 1)
         let indices = parts.map { $0.dayIndex(day) }
@@ -501,7 +506,7 @@ struct TransitSearch {
         var steps: [TransitStep] = [.move(TransitMove(
             from: end.spot, to: query.to, toward: "", miles: exitMiles, minutes: minutes(travel(exitMiles)),
             station: minutes(stairs(winner.stop)), walking: walking,
-            entrance: network.entrance(of: winner.stop, from: query.to, exit: true)?.entrance))]
+            entrance: network.entrance(of: winner.stop, from: query.to, exit: true)?.entrance, leavesStation: true))]
         var fares = 0
         var round = winner.round, stop = winner.stop
         while true {

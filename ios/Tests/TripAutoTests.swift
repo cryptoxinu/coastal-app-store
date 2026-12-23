@@ -25,6 +25,8 @@ final class FakePromises: TripPromising {
         reroutes += 1
         ways.append(skating)
     }
+    private(set) var rebases: [TripPromise.Rebase] = []
+    func rebased(trip: UUID, _ rebase: TripPromise.Rebase) { rebases.append(rebase) }
     func arrival(riding ride: Ride) -> Arrival? { nil }
 }
 
@@ -154,9 +156,9 @@ final class TripAutoTests: XCTestCase {
         return TripOption(id: "skate", kind: .skate, draft: Itinerary(steps: [.move(move)], extraFares: 0))
     }
 
-    private func guide(_ option: TripOption, live: LiveTransit = LiveTransit()) -> TripGuide {
+    private func guide(_ option: TripOption, alternatives: [TripOption] = [], live: LiveTransit = LiveTransit()) -> TripGuide {
         let clock = clock
-        return TripGuide(option: option, alternatives: [], destination: "North St", live: live, control: rides,
+        return TripGuide(option: option, alternatives: alternatives, destination: "North St", live: live, control: rides,
                          source: NoLiveTimes(), clock: { clock.now })
     }
 
@@ -1668,5 +1670,103 @@ final class TripAutoTests: XCTestCase {
         deliver(at(1000, 1000, 57))
         XCTAssertEqual(trip.state, .active)
         XCTAssertEqual(trip.fix?.time, Grid.start + 57)
+    }
+
+    // MARK: Arrival battery after a reroute
+
+    /// The board's odometer now, on the ride this trip records.
+    private func readOdometer() throws -> Ride {
+        var ride = try XCTUnwrap(Ride(board: .demo, source: "board/pack", setup: Setup(parts: Parts(mm: 105, teeth: 68)), at: Grid.start))
+        ride.id = try XCTUnwrap(rides.recording).id
+        ride.ticks += 5000
+        rides.rideAtBinding = ride
+        return ride
+    }
+
+    func testAnAcceptedRerouteCountsWhatIsLeftFromTheOdometer() async throws {
+        reroutes.extra = 250
+        startCorner()
+        let ride = try readOdometer()
+        XCTAssertNotNil(missTheLeft())
+        await settle()
+        let rebase = try XCTUnwrap(promises.rebases.last), route = try XCTUnwrap(trips.routes[0])
+        XCTAssertNotEqual(route, corner)
+        XCTAssertEqual(rebase, .init(leg: 0, miles: route.meters / 1609.344, ride: ride.id, ticks: ride.ticks))
+    }
+
+    /// After a resume nobody knows how far along the rider is, until the line is found again.
+    func testAResumeSuspendsTheCountUntilTheLineIsFound() throws {
+        resumeAfterAKill(at: 300)
+        XCTAssertEqual(promises.rebases.count, 1)
+        XCTAssertNil(try XCTUnwrap(promises.rebases.last).ticks)
+        let ride = try readOdometer()
+        feed([at(300, 0, 301), at(310, 0, 302), at(320, 0, 303)])
+        XCTAssertEqual(trips.follower?.phase, .following)
+        let found = try XCTUnwrap(promises.rebases.last)
+        XCTAssertEqual(found.ticks, ride.ticks)
+        XCTAssertEqual(found.miles, 1690 / 1609.344, accuracy: 0.03)
+    }
+
+    // MARK: Away from the route by choice
+
+    /// North 1000 m first, then east: the corner route's streets only at its two ends.
+    private let northFirst = FrozenRoute(
+        path: Grid.path([(0, 0), (0, 1000), (1000, 1000)]),
+        steps: [FrozenStep(instructions: "", notice: nil, meters: 1000, path: Grid.path([(0, 0), (0, 1000)])),
+                FrozenStep(instructions: "Turn right onto North St", notice: nil, meters: 1000, path: Grid.path([(0, 1000), (1000, 1000)])),
+                FrozenStep(instructions: "Arrive at North St", notice: nil, meters: 0, path: Grid.path([(1000, 1000)]))],
+        mode: .cycling, meters: 2000, notices: [])
+
+    private func startWithAnotherWay() -> TripOption {
+        let first = skate(to: (1000, 1000), meters: 2000, minutes: 8)
+        let other = TripOption(id: TripOption.alternateSkate, kind: .skate, draft: first.draft)
+        trips.start(guide(first, alternatives: [other]), routes: [0: corner], navigator: .coast)
+        feed(line(from: (0, 0), to: (300, 0), t: 0, steps: 30))
+        return other
+    }
+
+    func testSwitchingAwayFromTheOtherWaysStartAsksForARouteFromHere() async throws {
+        let other = startWithAnotherWay()
+        trips.choose(other, routes: [0: northFirst])
+        XCTAssertEqual(trips.guide?.option.id, other.id)
+        feed([at(310, 0, 31)])
+        await settle()
+        XCTAssertEqual(reroutes.requests.count, 1)
+        XCTAssertLessThan(try XCTUnwrap(reroutes.requests.first).meters(to: Grid.spot(310, 0)), 1)
+        XCTAssertNotEqual(trips.routes[0], northFirst, "Not stuck on Head to the route")
+    }
+
+    func testSwitchingToAWayUnderTheRiderAsksForNothing() async {
+        let other = startWithAnotherWay()
+        trips.choose(other, routes: [0: corner])
+        feed([at(310, 0, 31), at(320, 0, 32), at(330, 0, 33)])
+        await settle()
+        XCTAssertEqual(trips.follower?.phase, .following)
+        XCTAssertTrue(reroutes.requests.isEmpty)
+    }
+
+    func testComingBackFromMapsOnOtherStreetsAsksForARouteFromHere() async throws {
+        startCorner()
+        feed(line(from: (0, 0), to: (300, 0), t: 0, steps: 30))
+        await trips.handOff(to: .apple, opener: FakeOpener())
+        feed([at(300, 150, 45), at(300, 300, 60)])
+        trips.followInCoastal()
+        feed([at(300, 310, 61)])
+        await settle()
+        XCTAssertEqual(reroutes.requests.count, 1)
+        XCTAssertLessThan(try XCTUnwrap(reroutes.requests.first).meters(to: Grid.spot(300, 310)), 1)
+    }
+
+    func testComingBackFromMapsOnTheRouteAsksForNothing() async {
+        startCorner()
+        feed(line(from: (0, 0), to: (300, 0), t: 0, steps: 30))
+        await trips.handOff(to: .apple, opener: FakeOpener())
+        feed([at(450, 0, 45)])
+        trips.followInCoastal()
+        feed([at(600, 0, 60), at(610, 0, 61), at(620, 0, 62)])
+        await settle()
+        XCTAssertEqual(trips.follower?.phase, .following)
+        XCTAssertEqual(trips.routes[0], corner)
+        XCTAssertTrue(reroutes.requests.isEmpty)
     }
 }

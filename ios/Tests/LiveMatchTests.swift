@@ -135,8 +135,8 @@ final class LiveMatchTests: XCTestCase {
             let option = TripOption(id: "L", kind: .transit, draft: draft).timed(PlanRider(mode: 2), mode: nil, live: state, at: now)
             XCTAssertEqual(option.isLive, expected == .live)
             XCTAssertEqual(PlanStep.source(try XCTUnwrap(option.rides.first), now: now), expected.rawValue.capitalized)
-            XCTAssertTrue(TripTiming.line(run, now: now).lowercased().contains(expected.rawValue))
-            XCTAssertTrue(TripTiming.spoken(run, now: now).lowercased().contains(expected.rawValue))
+            XCTAssertTrue(TripTiming.line(run, now: now, in: newYorkZone).lowercased().contains(expected.rawValue))
+            XCTAssertTrue(TripTiming.spoken(run, now: now, in: newYorkZone).lowercased().contains(expected.rawValue))
             if expected != .live {
                 XCTAssertNil(option.leaveBy(from: now))
                 XCTAssertNil(TripTiming.plan(option, live: state, now: now)?.leaveBy)
@@ -325,8 +325,9 @@ final class LiveMatchTests: XCTestCase {
             await trip.refresh()
             XCTAssertEqual(trip.aimedRun?.departs, next, "Cancelled \(runs)")
             XCTAssertEqual(trip.board(for: 1, now: time)?.departures.first?.departs, next, "The step's times name the same run")
-            let cancelled = F.at(sunday, "01:45:30").formatted(date: .omitted, time: .shortened)
-            let then = next.map { " · next \($0.formatted(date: .omitted, time: .shortened)) · scheduled" } ?? ""
+            let cancelled = newYorkTime(F.at(sunday, "01:45:30"))
+            // With the line stopped for the night, the way on is Maps.
+            let then = next.map { " · next \(newYorkTime($0)) · scheduled" } ?? " · Rest of trip in Apple Maps"
             XCTAssertEqual(trip.takeNotice(now: time)?.text, "The \(cancelled) L is cancelled" + then, "Said")
             XCTAssertNil(trip.takeNotice(now: time), "Once")
         }
@@ -533,8 +534,8 @@ final class LiveMatchTests: XCTestCase {
         XCTAssertEqual(verified.source, .scheduled)
         XCTAssertEqual(verified.departs, F.at(sunday, "01:45:30"), "The run's own timetable departure")
         XCTAssertEqual(verified.arrives, F.at(sunday, "01:54:30"))
-        XCTAssertEqual(TripGuideView.rideTimes(verified, now: known.now).text,
-                       "Leaves \(F.at(sunday, "01:45:30").formatted(date: .omitted, time: .shortened)) · scheduled")
+        XCTAssertEqual(TripGuideView.rideTimes(verified, now: known.now, in: newYorkZone).text,
+                       "Leaves \(newYorkTime(F.at(sunday, "01:45:30"))) · scheduled")
         XCTAssertEqual(known.rideArrival(now: known.now), F.at(sunday, "01:54:30") + 240, "The trip still allows for the delay seen")
 
         let (added, expireAdded) = try boarded(train("01:43:00", late: 0, trip: "AFA23GEN-L047-Sunday-00_999999_L..N21R"))
@@ -544,8 +545,8 @@ final class LiveMatchTests: XCTestCase {
         XCTAssertEqual(aged.source, .live, "Never relabeled scheduled")
         XCTAssertEqual(aged.departs, F.at(sunday, "01:43:00"))
         XCTAssertNil(TripTiming.shownSource(aged, now: added.now))
-        XCTAssertEqual(TripGuideView.rideTimes(aged, now: added.now).text,
-                       "Leaves about \(F.at(sunday, "01:43:00").formatted(date: .omitted, time: .shortened)) · last seen 6 min ago")
+        XCTAssertEqual(TripGuideView.rideTimes(aged, now: added.now, in: newYorkZone).text,
+                       "Leaves about \(newYorkTime(F.at(sunday, "01:43:00"))) · last seen 6 min ago")
     }
 
     func testSkippedStopIsNotServed() throws {
@@ -776,7 +777,7 @@ final class LiveMatchTests: XCTestCase {
     /// arrival says "about" when it is inferred (delta audit R1).
     func testTheLiveBadgeSaysWhatIsLiveAndGoesWithItsReading() throws {
         let ride = loopRide(to: "L4", name: "End St", scheduled: 5), now = F.at(20261218, "08:10")
-        func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        func time(_ date: Date) -> String { newYorkTime(date) }
         func option(_ visit: LiveBus, then later: TransitStep? = nil) -> TripOption {
             var live = LiveTransit()
             live.set([visit], stop: "L1", fetched: now)
@@ -859,5 +860,67 @@ final class LiveMatchTests: XCTestCase {
         live = await relay().update(live, for: [ride], at: start + 610)
         XCTAssertEqual(live.alerts.count, 0, "Never more than 10 minutes after the last good fetch")
         AlertStub.fail = false
+    }
+
+    // MARK: Old bus reports
+
+    /// The list was fetched now, but the bus last reported ten minutes ago: its time is not live, and nothing says it left.
+    func testAnOldBusReportFallsBackToTheSchedule() throws {
+        let map = try F.map([F.b46()], at: F.at(20261218, "07:55")), ride = try busRide(map)
+        let now = F.at(20261218, "07:55")
+        var visit = LiveBus(line: "B46", to: "KINGS PLAZA", at: F.at(20261218, "08:09").timeIntervalSince1970, trip: "KP-0806")
+        visit.seen = (now - 600).timeIntervalSince1970
+        let old = buses(map, [visit], now: now)
+        guard case .at(let scheduled) = old.departure(for: ride, after: now, now: now) else { return XCTFail("No run") }
+        XCTAssertEqual(scheduled.source, .scheduled)
+        XCTAssertEqual(scheduled.departs, F.at(20261218, "08:06"))
+        XCTAssertEqual(old.visits("307026", at: now), [])
+        XCTAssertEqual(old.listed("307026", at: now)?.count, 1, "Still listed, so never called gone")
+
+        visit.seen = (now - 120).timeIntervalSince1970
+        guard case .at(let live) = buses(map, [visit], now: now).departure(for: ride, after: now, now: now) else { return XCTFail("No run") }
+        XCTAssertNotEqual(live.source, .scheduled)
+        XCTAssertEqual(live.departs, F.at(20261218, "08:09"))
+        XCTAssertEqual(live.fetched, now - 120, "As old as the bus's own report, not the fetch")
+    }
+
+    func testAnOlderRelaysBusHasNoReportTime() throws {
+        let json = #"[{"line":"B46","to":"KINGS PLAZA","at":1797598020},{"line":"B46","to":"KINGS PLAZA","at":1797598020,"seen":1797597900}]"#
+        XCTAssertEqual(try JSONDecoder().decode([LiveBus].self, from: Data(json.utf8)).map(\.seen), [nil, 1_797_597_900])
+    }
+
+    // MARK: The end of service
+
+    /// The 23:00 is the last bus. At 23:30 guidance used to offer tomorrow's 08:06 as the next one, with no day.
+    @MainActor
+    func testAfterTheLastBusTheGuideSaysServiceStoppedAndOffersAWayOn() async throws {
+        let evening = F.at(20261218, "22:30"), late = F.at(20261218, "23:30"), morning = F.at(20261219, "08:06")
+        let map = try F.map([F.b46()], at: evening), live = LiveTransit(schedule: map)
+        var query = TransitQuery(from: F.utica, to: F.kingsPlaza, date: evening, skating: false, hops: false, mph: 3, reach: 0.2)
+        query.maxRides = 1
+        let last = try XCTUnwrap(map.find(query)), ride = try XCTUnwrap(last.rides.first)
+        XCTAssertNil(live.stopped(ride, after: evening, now: evening))
+        XCTAssertEqual(live.runs(for: ride, after: late, now: late), [], "As Plan counts it, tomorrow's bus is not the next one")
+        XCTAssertEqual(live.stopped(ride, after: late, now: late)?.next?.departs, morning)
+
+        var time = evening
+        let trip = TripGuide(option: TripOption(id: "walk/B46", kind: .transit, draft: last), alternatives: [], destination: "Kings Plaza",
+                             live: live, control: FollowRides(), source: Answers(live: live), clock: { time })
+        trip.begin()
+        let leg = try XCTUnwrap(trip.nextRide)
+        XCTAssertEqual(trip.aimedRun?.departs, F.at(20261218, "23:00"))
+        XCTAssertNil(trip.stopped(now: time))
+        time = late
+        await trip.refresh()
+        XCTAssertEqual(trip.board(for: leg, now: late)?.departures, [])
+        let stopped = try XCTUnwrap(trip.stopped(now: late))
+        XCTAssertEqual(stopped.leg, leg)
+        XCTAssertEqual(stopped.next?.departs, morning)
+        XCTAssertEqual(trip.recovery?.from.id, ride.from.id, "The rest of the trip can go to Apple Maps from the stop")
+
+        let day = RegionClock.time(morning, in: newYorkZone, now: late)
+        XCTAssertTrue(day.hasPrefix("Sat "), day)
+        XCTAssertEqual(TripGuideView.stoppedText(ride, next: stopped.next, now: late),
+                       "The B46 isn’t running now. Next B46 \(day) · scheduled.")
     }
 }

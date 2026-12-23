@@ -120,8 +120,7 @@ final class CoastalState {
             forgetPlan?(board)
             watch?.forgetTrip()
         }
-        trips.promises = plan
-        trips.ranking = { [plan] in RerouteRanking(plan: plan) }
+        trips.follow(plan)
         trips.workouts = WatchTripWorkout()
         // Before boarding, Apple Maps' transit time is checked again (S21); only a tap opens it.
         trips.apple = TripAppleCheck.forLaunch
@@ -159,20 +158,34 @@ private struct CoastalRoot: View {
     @AppStorage(DashboardLayout.key) private var dashboardData = Data()
     @State private var link: CoastalRoute?
     @State private var trial: BoardSession?
+    /// Set while a demo shows, the trial's or one started from Board.
+    @State private var demo: DemoSpace?
     private var session: BoardSession { state.session }
-    private var plan: PlanModel { state.plan }
+    private var plan: PlanModel { demo?.plan ?? state.plan }
+    private var layoutData: Binding<Data> {
+        guard let demo else { return $dashboardData }
+        return Binding(get: { demo.dashboard }, set: { demo.dashboard = $0 })
+    }
     private var watch: WatchSender { state.watch }
     private var trips: TripSession { state.trips }
     private var access: RiderAccess { state.access }
 
     /// A trial has no saved peripheral to reconnect to when leaving the demo.
     private func tryDemo() {
-        guard let defaults = UserDefaults(suiteName: RiderData.trial) else { return }
-        defaults.removePersistentDomain(forName: RiderData.trial)
-        let demo = BoardSession(defaults: defaults)
-        demo.preview()
-        trial = demo
+        guard let defaults = DemoSpace.storage() else { return }
+        let session = BoardSession(defaults: defaults)
+        session.preview()
+        trial = session
         tab = 0
+    }
+
+    /// Either demo gets its own places and layout, and the rider's come back when it ends.
+    private func demoChanged(_ on: Bool) {
+        let space = on ? DemoSpace.storage().map {
+            DemoSpace(session: trial ?? session, trips: trips, dashboard: dashboardData, defaults: $0)
+        } : nil
+        demo = space
+        trips.follow(space?.plan ?? state.plan)
     }
 
     /// The trip shows over every tab, so the Live Activity and a resumed trip open it wherever Coastal was.
@@ -192,7 +205,7 @@ private struct CoastalRoot: View {
             .environment(access)
             .environment(state.health)
             .disabled(access.erasing)
-            .preferredColorScheme(.dark).tint(DashboardLayout.read(dashboardData).accent.color)
+            .preferredColorScheme(.dark).tint(DashboardLayout.read(layoutData.wrappedValue).accent.color)
             .background(Color.road.ignoresSafeArea())
             .sheet(isPresented: $access.reviewing) { NavigationStack { TermsView() }.environment(access) }
             .task { launched() }
@@ -208,6 +221,7 @@ private struct CoastalRoot: View {
                 if !access.allowed { trial = nil; tab = 0 }
             }
             .onChange(of: trial?.demo) { _, active in if active == false { trial = nil } }
+            .onChange(of: (trial ?? session).demo, initial: true) { _, on in demoChanged(on) }
             .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 session.retryRideStorage()
@@ -243,21 +257,21 @@ private struct CoastalRoot: View {
         return TabView(selection: $tab) {
             NavigationStack {
                 if access.permits(.pairing) || shown.demo || shown.active != nil {
-                    Dashboard(session: shown, plan: plan, layoutData: $dashboardData, link: $link)
+                    Dashboard(session: shown, plan: plan, layoutData: layoutData, link: $link)
                 } else { LimitedBoard() }
             }
                 .tabItem { Label("Board", systemImage: "gauge.with.dots.needle.50percent") }.tag(0)
             if access.allowed || shown.demo || shown.active != nil || trips.guide != nil {
                 NavigationStack { RideList(session: shown) }
                     .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
-                NavigationStack { PlanView(session: shown, model: plan) }
+                NavigationStack { PlanView(session: shown, model: plan).id(ObjectIdentifier(plan)) }
                     .tabItem { Label("Plan", systemImage: "map") }.tag(3)
             }
             NavigationStack { Garage(session: shown, state: state, reset: reset) { tab = 0 } }
                 .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
         }
         .preferredColorScheme(.dark)
-        .tint(DashboardLayout.read(dashboardData).accent.color)
+        .tint(DashboardLayout.read(layoutData.wrappedValue).accent.color)
         .environment(trips)
         .fullScreenCover(isPresented: tripCover) {
             if let guide = trips.guide {

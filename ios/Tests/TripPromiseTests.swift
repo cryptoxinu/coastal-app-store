@@ -567,4 +567,40 @@ final class TripPromiseTests: XCTestCase {
         XCTAssertNil(relaunched.promise)
         XCTAssertTrue(relaunched.checks(for: "board").isEmpty)
     }
+
+    // MARK: Miles off the route
+
+    /// 1.4 miles ridden, some of them the wrong way, and the new route has 1.5 miles left. The arrival battery is for
+    /// those 1.5 miles, and only miles ridden after the reroute shorten them.
+    func testMilesOffTheRouteNeverRaiseTheArrivalBattery() async throws {
+        let store = try store()
+        let model = model(store, miles: 2)
+        try await plan(model)
+        let option = try XCTUnwrap(model.option), battery = try XCTUnwrap(option.battery)
+        let rides = FollowRides()
+        let recording = UUID()
+        rides.recording = (recording, nil)
+        var current = try ride(recording, miles: 0, spent: 0, mode: battery.mode, trip: UUID())
+        rides.rideAtBinding = current
+        let trips = session(store, promises: model)
+        let start = try XCTUnwrap(PlanView.tripStart(option, model: model, control: rides, board: "board"))
+        await start.begin(in: trips, choosing: .coast, opener: FakeOpener())
+        let trip = try XCTUnwrap(trips.guide?.id), miles = try XCTUnwrap(model.promise?.miles)
+        func expected(_ left: Double, charge: Int) -> Arrival {
+            Arrival(charge: charge, usage: TripUsage(percent: battery.usage.percent / miles * left, spread: battery.usage.spread), reserve: 15)
+        }
+
+        current.tripID = trip
+        current.ticks += UInt32(setup.ticks(miles: 1.4).rounded())
+        current.remaining -= 1
+        model.rerouted(trip: trip, skating: (0, LegReroute(left: 1.1 * 1609.344, meters: 1.5 * 1609.344, base: 300, exposure: 0, predicted: 330)))
+        model.rebased(trip: trip, .init(leg: 0, miles: 1.5, ride: recording, ticks: current.ticks))
+        XCTAssertEqual(trips.arrival(riding: current), expected(1.5, charge: 89))
+        var onward = current
+        onward.ticks += UInt32(setup.ticks(miles: 0.5).rounded())
+        XCTAssertEqual(try XCTUnwrap(trips.arrival(riding: onward)).middle, expected(1, charge: 89).middle, accuracy: 1)
+
+        model.rebased(trip: trip, .init(leg: 0, miles: 2, ride: recording, ticks: nil))
+        XCTAssertNil(trips.arrival(riding: onward), "Progress unknown, as after Resume: no confident figure")
+    }
 }

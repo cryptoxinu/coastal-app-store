@@ -238,6 +238,8 @@ struct LiveBus: Decodable, Equatable, Sendable {
     var trip: String?
     var dir: String?
     var onward: [Onward]?
+    /// When the bus last reported to Bus Time, seconds since 1970. Nil from an older relay.
+    var seen: Double?
     var departs: Date { Date(timeIntervalSince1970: at) }
 }
 
@@ -410,8 +412,19 @@ struct LiveTransit: Equatable, Sendable {
     /// When Bus Time's list for `stop` was fetched. Nil before one.
     func busesFetched(at stop: String) -> Date? { busesFetched[stop] }
 
-    /// A stop's visits, only while as fresh as a subway feed must be. Older ones fall back to the schedule.
+    /// How old what is known of `visit` is: the older of the bus's own report and the list for `stop` that gave it.
+    func reported(_ visit: LiveBus, at stop: String) -> Date? {
+        let seen = visit.seen.map { Date(timeIntervalSince1970: $0) }
+        return [busesFetched[stop], seen].compactMap { $0 }.min()
+    }
+
+    /// The buses at a stop whose own report is as fresh as a subway feed must be. Older ones fall back to the schedule.
     func visits(_ stop: String, at now: Date) -> [LiveBus]? {
+        listed(stop, at: now)?.filter { bus in reported(bus, at: stop).map { now.timeIntervalSince($0) < Self.staleAfter } ?? true }
+    }
+
+    /// Every bus in a stop's current list, whatever its report's age. An old report still says the bus was not ruled out.
+    func listed(_ stop: String, at now: Date) -> [LiveBus]? {
         guard let fetched = busesFetched[stop], abs(now.timeIntervalSince(fetched)) < Self.staleAfter else { return nil }
         return buses[stop]
     }
@@ -456,8 +469,22 @@ struct LiveTransit: Equatable, Sendable {
         return runs || ready.timeIntervalSince(now) > 1200 ? .unknown : .notRunning
     }
 
-    /// The next few runs of the ride's own line the rider can catch, live first where a live run replaces its
-    /// scheduled one. Runs within a minute of each other count once.
+    /// A line with nothing left to catch for now, and the run it starts again with, when the timetable has one.
+    struct Stopped: Equatable, Sendable { let next: RideDeparture? }
+
+    /// Set when no run of the ride's line leaves within `horizon` of reaching its stop at `arrival`, as Plan counts it:
+    /// last night's service is over, not late. Nil while one does, and when no timetable says.
+    func stopped(_ ride: TransitRide, after arrival: Date, now: Date) -> Stopped? {
+        guard let schedule, runs(for: ride, after: arrival, now: now, limit: 1).isEmpty else { return nil }
+        let skipped = superseded(ride, now: now)
+        let next = schedule.runs(for: ride, after: arrival + Self.margin, limit: 8).first { run in
+            run.run.map { !skipped.contains(Self.mark($0.day, $0.match)) } ?? true
+        }
+        return next == nil && ride.calls.isEmpty ? nil : Stopped(next: next)
+    }
+
+    /// The next few runs of the ride's own line the rider can catch within `horizon`, live first where a live run
+    /// replaces its scheduled one. Runs within a minute of each other count once.
     func runs(for ride: TransitRide, after arrival: Date, now: Date, limit: Int = 3) -> [RideDeparture] {
         let ready = arrival + Self.margin
         let live = liveRuns(for: ride, now: now, ownRoute: true)
@@ -465,7 +492,7 @@ struct LiveTransit: Equatable, Sendable {
         if let schedule {
             let skipped = superseded(ride, now: now)
             all += schedule.runs(for: ride, after: ready, limit: limit + 4).filter { run in
-                run.run.map { !skipped.contains(Self.mark($0.day, $0.match)) } ?? true
+                run.departs.timeIntervalSince(ready) <= Self.horizon && run.run.map { !skipped.contains(Self.mark($0.day, $0.match)) } ?? true
             }
         }
         var result: [RideDeparture] = []
@@ -532,7 +559,7 @@ struct LiveTransit: Equatable, Sendable {
     /// boarding pass. Only a timed onward call makes the arrival live; an inferred one is labeled boarding-only.
     private func busRun(_ visit: LiveBus, ride: TransitRide) -> RideDeparture? {
         guard visit.line == ride.route else { return nil }
-        let fetched = busesFetched[ride.from.id]
+        let fetched = reported(visit, at: ride.from.id)
         let downstream = Self.downstream(visit, ride: ride)
         let onward = downstream?.arrives
         guard let network, let from = network.stop(id: ride.from.id, bus: true), let to = network.stop(id: ride.to.id, bus: true) else {

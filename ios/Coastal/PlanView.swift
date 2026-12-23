@@ -28,6 +28,7 @@ struct PlanView: View {
     @Environment(\.scenePhase) private var scene
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var rangeSize: CGFloat = 44
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var prefs: Preferences { session.prefs }
@@ -441,17 +442,20 @@ struct PlanView: View {
         let mode = min(rider.mode ?? 2, max(0, (rider.energy?.modeCount ?? 1) - 1))
         let charge = rider.charge?.percent
         if let range = rider.energy?.range(mode: mode, charge: charge ?? 100, reserve: charge == nil ? 0 : rider.reserve) {
-            HStack(alignment: .lastTextBaseline) {
+            // At accessibility sizes the battery goes under the range, so neither squeezes the other.
+            let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .lastTextBaseline))
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(prefs.number(range.miles)).font(.system(size: 44, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text(prefs.number(range.miles)).font(.system(size: rangeSize, weight: .bold, design: .rounded)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.5)
                             .contentTransition(.numericText(value: range.miles))
                         Text(prefs.unit).font(.title3.weight(.semibold)).foregroundStyle(Color.quiet)
                     }
                     Text(charge == nil ? "Your range in \(Snapshot.modes[mode]), full battery" : "Your range in \(Snapshot.modes[mode])")
                         .font(.subheadline).foregroundStyle(Color.quiet)
                 }.accessibilityElement(children: .combine)
-                Spacer()
+                if !stacked { Spacer() }
                 batteryButton
             }
             BatteryTrail(charge: charge ?? 100, arrival: nil, reserve: rider.reserve)
@@ -514,7 +518,7 @@ struct PlanView: View {
                 .accessibilityElement(children: .ignore).accessibilityLabel(hills.spoken).accessibilityIdentifier("planHills")
         }
         if option.skateMinutes > 0.5, let later = plan.context(for: option).weather?.later {
-            Label(Self.wayBack(RideWeather.when(later, now: plan.updated)), systemImage: "cloud.sun.rain.fill")
+            Label(Self.wayBack(RideWeather.when(later, now: plan.updated, in: option.zone)), systemImage: "cloud.sun.rain.fill")
                 .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("laterRain")
         }
         let smoothest = plan.smoothest
@@ -572,9 +576,10 @@ struct PlanView: View {
     nonisolated static func arrival(_ option: TripOption, at updated: Date) -> String? {
         guard option.kind != .apple else { return PlanMaps.arrival(option, from: updated) }
         guard !option.estimated else { return nil }
-        let arrives = updated.addingTimeInterval(option.minutes * 60).formatted(date: .omitted, time: .shortened)
-        // A live departure with the ride's own timetable minutes: the arrival is inferred (delta audit R1).
-        if option.rides.first?.source.advisory != nil || (option.isLive && !option.liveArrival) { return "Arrive about \(arrives)" }
+        let arrives = RegionClock.time(updated.addingTimeInterval(option.minutes * 60), in: option.zone)
+        // A live departure with the ride's own timetable minutes: the arrival is inferred (delta audit R1). A straight-line
+        // stretch makes it one too.
+        if option.unverified || option.rides.first?.source.advisory != nil || (option.isLive && !option.liveArrival) { return "Arrive about \(arrives)" }
         return "Arrive \(arrives)"
     }
 
@@ -744,7 +749,7 @@ struct PlanView: View {
         switch weather?.road {
         case .ice where !banner: parts.append("Ice risk"); icon = "snowflake"
         case .rain(let date) where !banner:
-            parts.append("Rain " + RideWeather.when(date, now: plan.updated))
+            parts.append("Rain " + RideWeather.when(date, now: plan.updated, in: option.zone))
             icon = "cloud.rain.fill"
         case .ice, .rain: break
         case .wet: parts.append("Wet streets"); icon = "drop.fill"
@@ -752,7 +757,7 @@ struct PlanView: View {
             parts.append("Dry")
             // A skate shows later rain on its own line, with the way back.
             if let later = weather?.later, option.skateMinutes <= 0.5 {
-                parts.append("Rain " + RideWeather.when(later, now: plan.updated))
+                parts.append("Rain " + RideWeather.when(later, now: plan.updated, in: option.zone))
                 icon = "cloud.sun.rain.fill"
             }
         case nil: break

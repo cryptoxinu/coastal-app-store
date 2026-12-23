@@ -810,7 +810,7 @@ final class PlanIntelligenceTests: XCTestCase {
         plan.apple = .known(minutes: 30)
         plan.appleAsked = asked
         plan.update(rider(95), mode: nil, live: LiveTransit(), at: asked)
-        let expected = "Arrive \(asked.addingTimeInterval(30 * 60).formatted(date: .omitted, time: .shortened))"
+        let expected = "Arrive \(newYorkTime(asked.addingTimeInterval(30 * 60)))"
         func apple() throws -> TripOption { try XCTUnwrap(plan.options.first { $0.kind == .apple }) }
         XCTAssertEqual(PlanMaps.arrival(try apple(), from: plan.updated), expected)
         plan.update(rider(95), mode: nil, live: LiveTransit(), at: asked + 5 * 60)
@@ -1287,7 +1287,7 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(plan.context(for: board).weather?.later, now + 3600)
         XCTAssertEqual(plan.context(for: bus).weather?.road, .rain(now + 3600))
         XCTAssertNil(plan.banner(for: board))
-        XCTAssertEqual(plan.banner(for: bus), "Rain \(RideWeather.when(now + 3600, now: now)). Skating recommended.", "The skate arrives before the rain")
+        XCTAssertEqual(plan.banner(for: bus), "Rain \(RideWeather.when(now + 3600, now: now, in: newYork)). Skating recommended.", "The skate arrives before the rain")
         XCTAssertEqual(plan.best, "skate")
     }
 
@@ -1304,5 +1304,53 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertNotNil(plan.context(for: skate).weather?.later, "Rain later today, for the ride home")
         XCTAssertNil(plan.banner(for: skate))
         XCTAssertEqual(plan.best, "skate")
+    }
+
+    // MARK: Ways no street route confirmed
+
+    private struct NoStreets: RouteSource {
+        func routes(from: Spot, to: Spot, walking: Bool) async throws -> [PlannedRoute] { throw PlanFailure.noRoute }
+    }
+
+    private func guessed(_ id: String, miles: Double) -> TripOption {
+        var move = TransitMove(from: bedford, to: unionSquare, toward: "", miles: miles, minutes: 0)
+        move.unverified = true
+        return TripOption(id: id, kind: .skate, draft: Itinerary(steps: [.move(move)], extraFares: 0))
+    }
+
+    /// Bedford to Union Square crosses a river: a straight line there is quick, and no way at all.
+    func testAConfirmedWayComesBeforeAQuickerStraightLine() throws {
+        let now = try date(16, 12)
+        let subway = TripOption(id: "L", kind: .transit, draft: Itinerary(steps: [ride("L", "L08", "L03", minutes: 30)], extraFares: 0))
+        let plan = plan([guessed("skate", miles: 1), subway], rider: rider(95), at: now)
+        let guess = try XCTUnwrap(plan.options.first { $0.id == "skate" }, "Still shown, as an estimate")
+        XCTAssertLessThan(guess.minutes, try XCTUnwrap(plan.recommended).minutes)
+        XCTAssertEqual(plan.best, "L")
+        XCTAssertNil(plan.fastest, "Nor called the fastest")
+        XCTAssertNil(guess.battery, "No arrival battery from a guessed distance")
+        XCTAssertTrue(guess.modes.isEmpty)
+        XCTAssertTrue(PlanView.arrival(guess, at: now)?.hasPrefix("Arrive about ") ?? false)
+    }
+
+    func testWithOnlyStraightLinesTheEstimatesStillShow() throws {
+        let now = try date(16, 12)
+        let plan = plan([guessed("skate", miles: 1)], rider: rider(95), at: now)
+        XCTAssertEqual(plan.best, "skate")
+        XCTAssertNil(plan.recommended?.battery)
+    }
+
+    func testAPlanWithNoStreetRoutesMarksItsEstimates() async throws {
+        let planner = TripPlanner(routes: NoStreets(), forecast: Forecast(change: { _ in }), live: NoLiveTimes())
+        let plan = try await planner.plan(from: bedford, to: bryantPark, rider: rider(95), data: bundled(), at: date(16, 12))
+        let ways = plan.options.filter { $0.kind == .transit }
+        XCTAssertTrue(ways.contains(where: \.unverified))
+        for option in ways where option.unverified {
+            XCTAssertTrue(option.routeNote?.contains(TripPlanner.legEstimate) ?? false, option.id)
+            guard option.unverifiedSkate else { continue }
+            XCTAssertNil(option.battery, option.id)
+            XCTAssertTrue(option.routeNote?.hasSuffix(TripPlanner.noBattery) ?? false, option.id)
+        }
+        let best = try XCTUnwrap(plan.recommended)
+        XCTAssertTrue(!best.unverified || ways.filter(\.running).allSatisfy(\.unverified))
     }
 }

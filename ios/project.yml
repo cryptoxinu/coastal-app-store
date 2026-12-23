@@ -98,6 +98,7 @@ targets:
       - Coastal/HeartRate.swift
       - Coastal/WatchLayout.swift
       - Coastal/WatchNav.swift
+      - Coastal/RegionClock.swift
       - Coastal/WatchTripDesk.swift
     entitlements:
       path: Watch/CoastalWatch.entitlements

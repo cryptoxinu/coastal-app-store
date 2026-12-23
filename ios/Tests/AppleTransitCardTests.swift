@@ -322,7 +322,7 @@ final class AppleTransitCardTests: XCTestCase {
         let appleRow = try XCTUnwrap(plan.options.first { $0.kind == .apple })
         XCTAssertNil(PlanPair.badge(coast, pair))
         XCTAssertNil(PlanPair.badge(appleRow, pair))
-        func clockTime(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+        func clockTime(_ date: Date) -> String { newYorkTime(date) }
         XCTAssertEqual(PlanPair.arrival(appleRow, from: plan.updated), "Arrive \(clockTime(noon + 25 * 60))", "Apple's from when it was asked")
         XCTAssertEqual(PlanPair.arrival(coast, from: plan.updated), "Arrive \(clockTime(noon + 300 + coast.minutes * 60))")
         XCTAssertNil(plan.comparison(appleRow), "An old arrival is not a current comparison")
@@ -390,7 +390,7 @@ final class AppleTransitCardTests: XCTestCase {
         XCTAssertEqual(pair.coast, plan.options.first { $0.kind == .transit }?.id, "Coastal's best transit way")
         for option in [plan.options[coastAt], plan.options[appleAt]] {
             let arrive = try XCTUnwrap(PlanPair.arrival(option, from: plan.updated), option.id)
-            let expected = plan.updated.addingTimeInterval(option.minutes * 60).formatted(date: .omitted, time: .shortened)
+            let expected = newYorkTime(plan.updated.addingTimeInterval(option.minutes * 60))
             XCTAssertEqual(arrive, "Arrive \(expected)")
             let line = PlanPair.line(option, from: plan.updated)
             XCTAssertTrue(line.contains("\(Int(option.minutes.rounded())) min"), line)

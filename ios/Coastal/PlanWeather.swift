@@ -75,17 +75,17 @@ struct RideWeather: Equatable, Sendable {
     }
 
     /// "Rain now." or "Snow from 3 PM." or "Icy streets.", the start of the plan's banner. Nil when dry or only wet.
-    func warning(at now: Date) -> String? {
+    func warning(at now: Date, in zone: TimeZone = .current) -> String? {
         switch road {
         case .ice: return "Icy streets."
-        case .rain(let date): return "\(snow ? "Snow" : "Rain") \(Self.when(date, now: now))."
+        case .rain(let date): return "\(snow ? "Snow" : "Rain") \(Self.when(date, now: now, in: zone))."
         case .wet, .dry: return nil
         }
     }
 
     /// "now" within five minutes, otherwise "from 3 PM".
-    static func when(_ date: Date, now: Date) -> String {
-        date <= now.addingTimeInterval(300) ? "now" : "from " + date.formatted(.dateTime.hour())
+    static func when(_ date: Date, now: Date, in zone: TimeZone = .current) -> String {
+        date <= now.addingTimeInterval(300) ? "now" : "from " + RegionClock.hour(date, in: zone)
     }
 
     func headwind(bearing: Double) -> Double { windMPH * cos((windFrom - bearing) * .pi / 180) }
