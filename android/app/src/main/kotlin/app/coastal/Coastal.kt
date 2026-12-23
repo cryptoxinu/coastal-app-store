@@ -158,11 +158,12 @@ class Coastal : Application(), RideHost {
         val identity = snapshot.identity().takeIf { state.ready }
         val ticks = snapshot.ticks
         val now = elapsedRealtime()
-        val updated = board.copy(identity = board.identity ?: identity)
-        val next = if (ticks != null && (board.mileage == null || now - lastMileage >= 5000 ||
-                ticks < board.mileage.ticks)) {
+        val updated = if (board.model == model) board.copy(identity = board.identity ?: identity)
+            else board.copy(model = model, identity = identity, mileage = null, finish = Finish.Stock, kit = null)
+        val next = if (ticks != null && (updated.mileage == null || now - lastMileage >= 5000 ||
+                ticks < updated.mileage.ticks)) {
             lastMileage = now
-            updated.copy(mileage = board.mileage?.advance(ticks) ?: Mileage(model, ticks))
+            updated.copy(mileage = updated.mileage?.advance(ticks) ?: Mileage(model, ticks))
         } else updated
         if (current.board != next) save(current.save(next))
     }
@@ -225,9 +226,10 @@ class Coastal : Application(), RideHost {
         val ride = active.value ?: return null
         val now = elapsedRealtime()
         val state = live.value
-        val snapshot = state.snapshot.current(now)
-        if (state.reset || state.phase == Phase.Changed || snapshot.charging == true) return null
-        val updated = if (state.address == ride.board && (ride.board == DEMO ||
+        val snapshot = state.snapshot.current(now, parked = ride.start == ride.end && gap == null)
+        if (state.reset || state.phase == Phase.Changed || snapshot.charging == true ||
+            (state.phase == Phase.Live && snapshot.packId != ride.packId)) return null
+        val updated = if (state.address == ride.board && snapshot.stockMph != null && (ride.board == DEMO ||
                 snapshot.identity()?.let { it == garage.value?.board?.identity } == true))
             ride.observe(snapshot, System.currentTimeMillis()) else null
         if (updated == null) {

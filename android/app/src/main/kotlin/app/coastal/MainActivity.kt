@@ -19,7 +19,9 @@ import android.Manifest.permission.*
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.ui.graphics.graphicsLayer
+import android.animation.ValueAnimator
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -64,8 +66,8 @@ fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, content: @C
             NavigationBar(containerColor = surface, windowInsets = WindowInsets(0)) {
                 tabs.forEachIndexed { i, screen ->
                     NavigationBarItem(selected = tab == screen, onClick = { navigate(screen) },
-                        icon = { Icon(painterResource(icons[i]), if (largeText) screen.name else null) },
-                        label = if (largeText) null else ({ Text(screen.name, style = label) }),
+                        icon = { Icon(painterResource(icons[i]), null) },
+                        label = { Text(screen.name, style = label) },
                         colors = NavigationBarItemDefaults.colors(selectedIconColor = ember, selectedTextColor = ember,
                             indicatorColor = raised, unselectedIconColor = quiet, unselectedTextColor = quiet))
                 }
@@ -128,7 +130,15 @@ private fun Home(app: Coastal) {
         tab = Screen.Customize
     }
     fun find() { app.prepareSearch(); tab = Screen.Find }
-    BackHandler(tab != Screen.Board) { back() }
+    var progress by remember { mutableFloatStateOf(0f) }
+    PredictiveBackHandler(tab != Screen.Board) { events ->
+        try {
+            events.collect { progress = it.progress }
+            back()
+        } finally {
+            progress = 0f
+        }
+    }
     LaunchedEffect(live.phase, tab) {
         if (tab == Screen.Find && live.phase == Phase.Live && !search.scanning) tab = Screen.Board
     }
@@ -149,52 +159,57 @@ private fun Home(app: Coastal) {
     }
 
     Frame(tab, { tab = it }, ::back) {
-        when (tab) {
-            Screen.Board -> Dashboard(garage, live, rides, active, paused, ::edit, ::find,
-                { access(profile?.id) }, app::pair, {
-                    when {
-                        active != null -> app.stopRide()
-                        Build.VERSION.SDK_INT >= 33 && !app.allowed(POST_NOTIFICATIONS) && profile?.id != DEMO ->
-                            notifications.launch(POST_NOTIFICATIONS)
-                        else -> app.startRide()
-                    }
-                }, {
-                    val setup = garage.setup
-                    val ticks = live.snapshot.ticks
-                    if (profile != null && setup != null && ticks != null)
-                        app.save(garage.save(profile.copy(mileage = Mileage(setup.model, ticks).restart(setup))))
-                })
-            Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair)
-            Screen.Rides -> Rides(rides, garage.metric, { route(it) },
-                { detail = it.id; tab = Screen.Detail }, { tab = Screen.Board })
-            Screen.Detail -> rides.find { it.id == detail }?.let { item ->
-                val points = route(item.id)
-                RideDetail(item, garage.metric, points, {
-                    scope.launch {
-                        try { context.shareRoute(points) }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { app.storage.report("Couldn’t share this route.", e) }
-                    }
-                }, { app.delete(item.id); back() })
-            }
-            Screen.Garage -> GarageScreen(garage, active != null, { app.choose(it); tab = Screen.Board },
-                ::edit, ::find, {
-                    if (garage.routes) app.save(garage.copy(routes = false))
-                    else location.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
-                }, app::save)
-            Screen.Customize -> (draft ?: profile)?.let { board ->
-                YourBoard(garage, board, { draft = it },
-                    { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                    { original = it; tab = Screen.Setup }, {
-                        app.save(garage.save(board.copy(name = board.name.trim(), mileage = profile?.mileage)))
-                        back()
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            alpha = 1f - 0.35f * progress
+            if (ValueAnimator.areAnimatorsEnabled()) translationX = 32.dp.toPx() * progress
+        }) {
+            when (tab) {
+                Screen.Board -> Dashboard(garage, live, rides, active, paused, ::edit, ::find,
+                    { access(profile?.id) }, app::pair, {
+                        when {
+                            active != null -> app.stopRide()
+                            Build.VERSION.SDK_INT >= 33 && !app.allowed(POST_NOTIFICATIONS) && profile?.id != DEMO ->
+                                notifications.launch(POST_NOTIFICATIONS)
+                            else -> app.startRide()
+                        }
+                    }, {
+                        val setup = garage.setup
+                        val ticks = live.snapshot.ticks
+                        if (profile != null && setup != null && ticks != null)
+                            app.save(garage.save(profile.copy(mileage = Mileage(setup.model, ticks).restart(setup))))
                     })
-            }
-            Screen.Setup -> profile?.model?.let { model ->
-                SetupEditor(model, original) { kit ->
-                    app.save(garage.save(kit))
-                    draft = (draft ?: profile).copy(kit = kit.id)
-                    back()
+                Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair)
+                Screen.Rides -> Rides(rides, garage.metric, { route(it) },
+                    { detail = it.id; tab = Screen.Detail }, { tab = Screen.Board })
+                Screen.Detail -> rides.find { it.id == detail }?.let { item ->
+                    val points = route(item.id)
+                    RideDetail(item, garage.metric, points, {
+                        scope.launch {
+                            try { context.shareRoute(points) }
+                            catch (e: CancellationException) { throw e }
+                            catch (e: Exception) { app.storage.report("Couldn’t share this route.", e) }
+                        }
+                    }, { app.delete(item.id); back() })
+                }
+                Screen.Garage -> GarageScreen(garage, active != null, { app.choose(it); tab = Screen.Board },
+                    ::edit, ::find, {
+                        if (garage.routes) app.save(garage.copy(routes = false))
+                        else location.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
+                    }, app::save)
+                Screen.Customize -> (draft ?: profile)?.let { board ->
+                    YourBoard(garage, board, { draft = it },
+                        { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                        { original = it; tab = Screen.Setup }, {
+                            app.save(garage.save(board.copy(name = board.name.trim(), mileage = profile?.mileage)))
+                            back()
+                        })
+                }
+                Screen.Setup -> profile?.model?.let { model ->
+                    SetupEditor(model, original) { kit ->
+                        app.save(garage.save(kit))
+                        draft = (draft ?: profile).copy(kit = kit.id)
+                        back()
+                    }
                 }
             }
         }

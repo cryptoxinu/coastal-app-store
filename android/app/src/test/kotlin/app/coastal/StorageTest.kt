@@ -43,4 +43,12 @@ class StorageTest {
         assertEquals(25, restored.board!!.reserve)
         assertEquals(1.1, restored.copy(selected = DEMO).setup!!.calibration, 0.0)
     }
+
+    @Test fun gpxDoesNotJoinAReadingGapOrIncludeBoardIdentity() {
+        val points = listOf(Point("private", 0, 0.0, 0.0, 0), Point("private", 60000, 0.01, 0.0, 1))
+        val export = gpx(points)
+        assertEquals(2, export.lines().count { it == "<trkseg>" })
+        assertTrue(export.contains("1970-01-01T00:01:00Z"))
+        assertFalse(export.contains("private"))
+    }
 }

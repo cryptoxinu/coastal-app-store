@@ -44,6 +44,8 @@ val title = lead.copy(fontSize = 28.sp)
 val heading = lead.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
 val body = heading.copy(fontWeight = FontWeight.Normal)
 val label = heading.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+val windowWidth: Dp @Composable get() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+val windowHeight: Dp @Composable get() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
 val largeText: Boolean @Composable get() = LocalDensity.current.fontScale > 1.35f
 
 fun metric(choice: Boolean?) = choice ?: (Locale.getDefault().country !in setOf("US", "GB", "LR", "MM"))
@@ -82,6 +84,7 @@ fun Action(text: String, primary: Boolean = false, enabled: Boolean = true, dang
     Button(click, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled,
         shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) ember else raised,
+            disabledContainerColor = surface, disabledContentColor = quiet,
             contentColor = when { primary -> onEmber; danger -> stop; else -> ink }
         ), contentPadding = PaddingValues(12.dp)) { Text(text, style = heading) }
 }
@@ -112,7 +115,7 @@ fun Choices(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 }
 
 @Composable
-fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier) {
+fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier, flip: Boolean = true) {
     val context = LocalContext.current
     var under by remember(profile.id) { mutableStateOf(false) }
     val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, profile.photo) {
@@ -134,8 +137,9 @@ fun BoardArt(profile: Profile, height: Int, modifier: Modifier = Modifier) {
         model == BoardModel.Stealth -> R.drawable.board_stealth_top to R.drawable.board_stealth_under
         else -> R.drawable.board_dual_plus_top to R.drawable.board_dual_plus_under
     }
-    Crossfade(under, modifier.fillMaxWidth().height(height.dp)
-        .clickable(onClickLabel = "Flip board") { under = !under }, animationSpec = tween(280), label = "Board") { underside ->
+    val gesture = if (flip) Modifier.clickable(onClickLabel = "Flip board") { under = !under } else Modifier
+    Crossfade(under, modifier.fillMaxWidth().height(height.dp).then(gesture),
+        animationSpec = tween(280), label = "Board") { underside ->
         val image = photo
         val description = "${model.title}, " + if (underside) "underside" else "top"
         if (!underside && profile.finish == Finish.Photo && image != null)

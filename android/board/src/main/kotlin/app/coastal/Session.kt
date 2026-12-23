@@ -39,6 +39,16 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     var generation = 0L
         private set
     var recording = false
+        set(value) {
+            field = value
+            if (value) {
+                // Parked readings may have been taken before the rider set off.
+                for (input in listOf(Field.Odometer, Field.Speed, Field.Battery, Field.Charging)) {
+                    if (input in readable && pending?.field != input && queue.none { it.field == input })
+                        queue.add(Operation(input))
+                }
+            }
+        }
     var foreground = false
     val phase get() = link.phase
     val address get() = target?.address
@@ -124,7 +134,6 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     }
 
     fun pairing() = hold(Phase.Pairing, "Pair in Android to read this board.")
-    fun unavailable() = hold(Phase.Idle, "Turn on Bluetooth and allow access to your board.")
 
     fun tick(now: Long) {
         if (!foreground && !recording) return

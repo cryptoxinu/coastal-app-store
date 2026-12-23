@@ -29,7 +29,7 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Text("Your board", style = title)
-            BoardArt(board, if (largeText || LocalConfiguration.current.screenHeightDp < 640) 96 else 164)
+            BoardArt(board, if (largeText || windowHeight < 640.dp) 96 else 164)
             if (setup != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 kit?.let { Box(Modifier.size(16.dp).background(it.wheel.paint, CircleShape)) }
                 Label("${setup.fitted.detail} · ${kit?.wheel?.name ?: "Stock"}")
@@ -59,9 +59,11 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                     Action("New setup") { edit(null) }
                     if (setup != null) {
                         Label("Distance calibration · ${(setup.calibration * 100).roundToInt()}%")
-                        Slider(value = setup.calibration.toFloat(), onValueChange = {
+                        val calibration = remember(setup.key) { SliderState(setup.calibration.toFloat(), 0, 0.6f..1.5f) }
+                        Slider(calibration, {
+                            calibration.value = it
                             update(board.copy(calibration = board.calibration + (setup.key to (it * 100).roundToInt() / 100.0)))
-                        }, valueRange = 0.6f..1.5f, modifier = Modifier.semantics { contentDescription = "Distance calibration" })
+                        }, modifier = Modifier.semantics { contentDescription = "Distance calibration" })
                     }
                 }
                 Panel {
@@ -71,8 +73,11 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                     Detail("Model", board.model?.label ?: "Unknown")
                     Label("The controller reports the model.")
                     Label("Reserve · ${board.reserve}%")
-                    Slider(value = board.reserve.toFloat(), onValueChange = { update(board.copy(reserve = it.roundToInt())) },
-                        valueRange = 0f..50f, modifier = Modifier.semantics { contentDescription = "Battery reserve" })
+                    val reserve = remember { SliderState(board.reserve.toFloat(), 0, 0f..50f) }
+                    Slider(reserve, {
+                        reserve.value = it
+                        update(board.copy(reserve = it.roundToInt()))
+                    }, modifier = Modifier.semantics { contentDescription = "Battery reserve" })
                 }
             }
         }

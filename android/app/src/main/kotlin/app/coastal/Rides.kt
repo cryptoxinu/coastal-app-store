@@ -59,7 +59,7 @@ private fun RideSummary(ride: Ride, metric: Boolean?, points: List<Point>, lates
     Route(points)
     Label(date(ride) + if (ride.board == DEMO) " · Demo" else "")
     Text(formatDistance(ride.miles, metric), style = if (latest && !largeText && ride.miles < 10 &&
-        LocalConfiguration.current.screenWidthDp >= 390) lead else title)
+        windowWidth >= 390.dp) lead else title)
     Text("${elapsed(ride.seconds)}  ·  ${ride.setup.model.label}", style = heading)
     if (ride.interrupted) Label("Partial ride · Readings were interrupted", caution)
 }

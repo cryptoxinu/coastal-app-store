@@ -28,9 +28,9 @@ fun Welcome(demo: () -> Unit, find: () -> Unit) {
             Image(painterResource(R.drawable.mark), null, Modifier.size(48.dp))
             Text("Coastal", style = title)
         }
-        BoardArt(demoBoard, if (largeText) 140 else 248)
-        Text("Your Boosted board, at a glance", style = title)
-        Text("See charge, speed and estimated range. Record rides on this phone, even without a route.", color = quiet)
+        BoardArt(demoBoard, when { largeText -> 160; windowHeight < 700.dp -> 172; else -> 248 })
+        Text("Your board at a glance", style = title)
+        Text("Check your Boosted board’s charge, speed and range. Save rides on this phone.", color = quiet)
         Action("Find my board", primary = true, click = find)
         Action("Try the demo", click = demo)
     }
@@ -134,11 +134,11 @@ fun Dashboard(
                 Label("Estimated range")
                 Text(distance, style = title)
             } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         Label(chargeLabel)
-                        Text(percent, style = if (active == null && LocalConfiguration.current.screenWidthDp >= 370 &&
+                        Text(percent, style = if (active == null && windowWidth >= 370.dp &&
                             LocalDensity.current.fontScale <= 1.05f) lead else title)
                     }
                     Column(Modifier.weight(1f)) {
@@ -166,6 +166,9 @@ fun Dashboard(
             if (active == null && !canStart) Label(if (board.charging == true) "Unplug the charger first." else "Waiting for complete board readings.")
         }
         Panel {
+            if (active == null && (speed ?: 0.0) <= 0.1) {
+                Detail("Speed", speed?.let { number(it, metric) + if (metric(metric)) " km/h" else " mph" } ?: "—")
+            }
             Detail("Ride mode", mode?.let { modes[it] } ?: "—")
             Detail("Beams", board.lights ?: "—")
             Label("Modes and lights are read-only.")

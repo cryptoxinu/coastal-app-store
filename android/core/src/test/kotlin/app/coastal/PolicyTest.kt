@@ -50,4 +50,23 @@ class PolicyTest {
         assertEquals(0.0, RangeModel(setup).estimate(1, 10, 15).miles, 0.0)
         assertEquals(1.1, setup.calibrated(2.2, 2.0)!!.factor, 1e-6)
     }
+
+    @Test fun rideRejectsGapsResetsChargingAndPackChanges() {
+        val start = Snapshot().ingest(Field.Model, byteArrayOf(6), 0)
+            .ingest(Field.Odometer, byteArrayOf(100,0,0,0), 0)
+            .ingest(Field.Mode, byteArrayOf(1), 0).ingest(Field.Count, byteArrayOf(3), 0)
+            .ingest(Field.Charging, byteArrayOf(0), 0).ingest(Field.Battery, byteArrayOf(87), 0)
+        val ride = requireNotNull(Ride.start("deck", Setup(BoardModel.MiniX), start, 0))
+        assertNull(ride.observe(start.current(11000), 11000))
+        assertNull(ride.observe(start.ingest(Field.Odometer, byteArrayOf(1,0,0,0), 100), 100))
+        assertNull(ride.observe(start.ingest(Field.Odometer, byteArrayOf(1,0,1,0), 100), 100))
+        assertNull(ride.observe(start.ingest(Field.Charging, byteArrayOf(2), 100), 100))
+        assertNull(ride.observe(start.ingest(Field.PackId, byteArrayOf(1,0,0,0), 100), 100))
+        val next = start.ingest(Field.Speed, byteArrayOf(64,-14), 1000)
+            .ingest(Field.Mode, byteArrayOf(2), 1000).ingest(Field.Odometer, byteArrayOf(-56,0,0,0), 1000)
+        val observed = requireNotNull(ride.observe(next, 1000))
+        assertEquals(10.0, observed.peak, 1e-6)
+        assertEquals(2, observed.segments.size)
+        assertEquals(0.0036128, observed.miles, 1e-7)
+    }
 }
