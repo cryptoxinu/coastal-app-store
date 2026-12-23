@@ -219,19 +219,20 @@ final class UIFixesTests: XCTestCase {
 
 /// Fixes on Board and in the Beams sheet.
 final class RangeAndBeamsUITests: XCTestCase {
-    /// Review S4: range stays under the ring and next to Speed, but VoiceOver hears it only from the Range metric.
-    func testTheBatteryRingNeverSpeaksTheRange() {
-        XCTAssertEqual(BatteryRing.spoken(percent: 82, charging: false, full: nil), "82 percent")
-        XCTAssertEqual(BatteryRing.spoken(percent: 82, charging: true, full: "40 min"), "82 percent, charging, full in 40 min")
-        XCTAssertEqual(BatteryRing.spoken(percent: nil, charging: false, full: nil), "Unavailable")
+    /// Charge and range share a single accessibility value.
+    func testTheChargePanelNeverSpeaksTheRange() {
+        XCTAssertEqual(ChargePanel.spoken(percent: 82, charging: false, full: nil), "82 percent")
+        XCTAssertEqual(ChargePanel.spoken(percent: 82, charging: true, full: "40 min"), "82 percent, charging, full in 40 min")
+        XCTAssertEqual(ChargePanel.spoken(percent: nil, charging: false, full: nil), "Unavailable")
     }
 
     /// Review nit: "Rated" carries the unit like the estimate above it.
     func testRatedRangeHasItsUnit() {
         var prefs = Preferences()
-        XCTAssertEqual(RangeMetric.rated(7.9, prefs: prefs), "Rated 7.9 mi")
+        prefs.metric = false
+        XCTAssertEqual(BatteryView.rated(7.9, prefs: prefs), "Rated 7.9 mi")
         prefs.metric = true
-        XCTAssertTrue(RangeMetric.rated(7.9, prefs: prefs).hasSuffix(" km"))
+        XCTAssertTrue(BatteryView.rated(7.9, prefs: prefs).hasSuffix(" km"))
     }
 
     /// N2: "Automatic" only for lights and startup. Any byte a toggle can't show is shown as reported.

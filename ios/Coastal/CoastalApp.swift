@@ -100,7 +100,7 @@ struct CoastalApp: App {
                     .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
                 NavigationStack { PlanView(session: session, model: plan) }
                     .tabItem { Label("Plan", systemImage: "map") }.tag(3)
-                NavigationStack { Garage(session: session) }
+                NavigationStack { Garage(session: session) { tab = 0 } }
                     .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
             }
             .preferredColorScheme(.dark)
@@ -151,6 +151,9 @@ struct CoastalApp: App {
                    let model = Int(args[flag + 1]).flatMap(BoardModel.init(rawValue:)) {
                     session.preview(model: model)
                 } else if args.contains("-demo") { session.preview() }
+                if session.demo, args.contains("-long-board-name") {
+                    session.prefs.profile.name = "The early morning waterfront run"
+                }
                 if args.contains("-garage") { tab = 2 }
                 if args.contains("-rides") { tab = 1 }
                 if args.contains("-plan") { tab = 3 }
@@ -245,26 +248,6 @@ extension View {
     }
 }
 
-struct Brand: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            Canvas { context, size in
-                let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                var path = Path()
-                for r in [0.42, 0.225] {
-                    path.move(to: CGPoint(x: center.x + size.width * r * 0.7071, y: center.y + size.width * r * 0.7071))
-                    path.addArc(center: center, radius: size.width * r, startAngle: .degrees(45),
-                                endAngle: .degrees(315), clockwise: false)
-                }
-                path.move(to: center)
-                path.addLine(to: CGPoint(x: size.width * 0.97, y: center.y))
-                context.stroke(path, with: .color(.ember), style: StrokeStyle(lineWidth: 3.1, lineCap: .round))
-            }.frame(width: 25, height: 25)
-            Text("COASTAL").font(.system(size: 18, weight: .black, design: .rounded)).italic().tracking(2)
-        }.accessibilityElement(children: .combine)
-    }
-}
-
 struct Deck: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let prefs: Preferences
@@ -282,15 +265,17 @@ struct Deck: View {
 
     var body: some View {
         Button {
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { underside.toggle() }
+            withAnimation(.easeInOut(duration: 0.3)) { underside.toggle() }
         } label: {
             BoardArtwork(setup: prefs.setup, underside: underside, look: prefs.profile.look, color: prefs.activeSetup?.color ?? .charcoal)
+                .rotation3DEffect(.degrees(underside && !reduceMotion ? 180 : 0), axis: (0, 1, 0))
                 .id(underside).transition(.opacity)
+                .rotation3DEffect(.degrees(underside && !reduceMotion ? 180 : 0), axis: (0, 1, 0))
                 .shadow(color: Color.shadowInk.opacity(0.65), radius: 12, y: 13)
                 .background(Ellipse().fill(Color.ember.opacity(0.18)).padding(20).blur(radius: 42))
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.caption.bold()).frame(width: 34, height: 34)
+                        .font(.caption.bold()).frame(width: 44, height: 44)
                         .background(Color.raised, in: Capsule())
                 }.contentShape(Rectangle())
         }

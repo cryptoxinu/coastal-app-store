@@ -25,9 +25,13 @@ final class ReviewScreens: XCTestCase {
         app.launch()
         let demo = app.buttons["Try the demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 8))
+        capture(app, "Board-disconnected")
         demo.tap()
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 6))
+        capture(app, "Board-demo")
         app.buttons["Start ride"].tap()
-        sleep(3)
+        XCTAssertTrue(app.buttons["Finish ride"].waitForExistence(timeout: 5))
+        capture(app, "Board-recording")
         app.buttons["Finish ride"].tap()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 4))
         capture(app, "Board-after-ride")
@@ -38,6 +42,8 @@ final class ReviewScreens: XCTestCase {
         app.swipeUp()
         capture(app, "Rides-bottom")
         app.tabBars.buttons["Garage"].tap()
+        XCTAssertTrue(app.buttons["Leave demo"].waitForExistence(timeout: 4))
+        capture(app, "Garage")
         app.buttons["Leave demo"].tap()
 
         app.terminate()
@@ -57,11 +63,54 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments = ["-garage"]
         app.launch()
         let watch = app.buttons["Apple Watch"]
-        XCTAssertTrue(watch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 8))
+        for _ in 0..<5 where !watch.exists || !watch.isHittable { app.swipeUp() }
+        XCTAssertTrue(watch.isHittable)
         watch.tap()
         XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 4))
         capture(app, "Watch-settings")
         app.swipeUp()
         capture(app, "Watch-settings-2")
+    }
+
+    @MainActor
+    func testBoardLooks() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launch()
+        let art = app.buttons["boardArtwork"]
+        XCTAssertTrue(art.waitForExistence(timeout: 8))
+        art.tap()
+        let camo = app.buttons["Orange camo"]
+        XCTAssertTrue(camo.waitForExistence(timeout: 5))
+        capture(app, "Your-board-stock")
+        camo.tap()
+        XCTAssertTrue(camo.wait(for: \.isSelected, toEqual: true, timeout: 4))
+        capture(app, "Your-board-camo")
+        let new = app.buttons["newSetup"]
+        for _ in 0..<4 where !new.isHittable { app.swipeUp() }
+        new.tap()
+        let name = app.textFields["Setup name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        capture(app, "New-setup")
+        app.buttons["Orange"].tap()
+        app.steppers.firstMatch.buttons["Increment"].tap()
+        name.tap()
+        name.typeText("Evening")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        capture(app, "Your-board-custom")
+    }
+
+    @MainActor
+    func testLargestBoard() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-long-board-name", "-UIPreferredContentSizeCategoryName",
+                               "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 8))
+        capture(app, "Board-largest-text")
+        app.swipeUp()
+        capture(app, "Board-largest-controls")
     }
 }

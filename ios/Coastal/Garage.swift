@@ -26,66 +26,95 @@ struct Garage: View {
     @State private var deleteRoutes = false
     @State private var deleteFailed = false
 
+    let openBoard: () -> Void
+    @State private var guide = false
+    @State private var widgets = false
+
+    private var p: Preferences { session.prefs }
+
     var body: some View {
         List {
             Section {
-                BoardModelPicker(prefs: $session.prefs).disabled(session.active != nil || session.awaitingMileage)
-            } header: { Text("Board") } footer: {
-                Text("Pick a model only if your board reports the wrong one. It changes stock wheels and range, never the board.")
+                NavigationLink { WheelSettings(session: session) } label: {
+                    card(p.profile, selected: true)
+                }.accessibilityIdentifier("yourBoard")
+                ForEach(p.profiles.filter { $0.id != p.selected }) { profile in
+                    if let id = profile.peripheral {
+                        Button {
+                            session.selectBoard(id)
+                            openBoard()
+                        } label: { card(profile, selected: false) }
+                        .disabled(!session.canSwitchBoard)
+                    }
+                }
+                if !session.demo {
+                    Button {
+                        guard session.canSwitchBoard else { return }
+                        session.disconnect()
+                        openBoard()
+                        session.scan()
+                    } label: { Label("Add board", systemImage: "plus") }
+                    .disabled(!session.canSwitchBoard)
+                    if session.savedID != nil {
+                        Toggle("Connect automatically", isOn: $session.autoConnect)
+                        if session.connected {
+                            Button("Disconnect") { session.disconnect() }.disabled(!session.canSwitchBoard)
+                        }
+                    }
+                }
+            } header: { Text("Boards") } footer: {
+                if session.active != nil { Text("Finish your ride to switch boards.") }
             }
             Section {
-                NavigationLink { WheelSettings(session: session) } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Wheels")
-                            Text(session.prefs.setupTitle).font(.caption).foregroundStyle(.secondary)
-                        }
-                    } icon: { HubDetail(setup: session.prefs.setup).frame(width: 30, height: 30) }
-                }
-                NavigationLink { BatteryView(session: session) } label: { Label("Battery & range", systemImage: "battery.75percent") }
                 NavigationLink { MileageView(session: session) } label: {
                     Label("Odometer & trip", systemImage: "gauge.with.dots.needle.67percent")
                 }
+                Toggle("GPS speed", isOn: $session.prefs.useGPS)
+                    .disabled(!session.canSwitchBoard || session.demo)
+                Toggle("Save ride routes", isOn: $session.prefs.keepRoutes)
+                    .disabled(session.active != nil || session.demo || !p.useGPS)
+                Button("Delete all routes", role: .destructive) { deleteRoutes = true }
+                    .disabled(session.active != nil || session.demo)
+            } header: { Text("Riding & location") } footer: { Text(Self.locationNote) }
+            Section("Watch & widgets") {
                 NavigationLink {
-                    DashboardSettings(session: session)
-                } label: { Label("Name & dashboard", systemImage: "pencil") }
-            }
-            Section("Devices") {
-                NavigationLink {
-                    WatchSettings(dashboard: $session.prefs.watchLayout, setup: session.ridingSetup.watchLabel, preferences: session.prefs)
+                    WatchSettings(dashboard: $session.prefs.watchLayout, setup: p.activeSetup?.name ?? p.setup.watchLabel, preferences: p)
                 } label: { Label("Apple Watch", systemImage: "applewatch") }.disabled(session.demo)
+                DisclosureGroup("Home Screen widgets", isExpanded: $widgets) {
+                    Text("Touch and hold the Home Screen. Choose Edit, then Add Widget and search for Coastal. Widgets show your selected board and its last readings.")
+                }
             }
-            Section {
+            Section("Units & alerts") {
                 Picker("Units", selection: $session.prefs.metric) {
                     Text("Miles").tag(false)
                     Text("Kilometers").tag(true)
-                }
-                .disabled(session.active != nil || session.awaitingMileage)
-                Toggle("GPS speed", isOn: $session.prefs.useGPS)
-                    .disabled(session.active != nil || session.awaitingMileage || session.demo)
-                Toggle("Save ride routes", isOn: $session.prefs.keepRoutes)
-                    .disabled(session.active != nil || session.demo || !session.prefs.useGPS)
+                }.disabled(!session.canSwitchBoard)
                 LowBatteryAlertToggle(session: session)
-                Button("Delete all routes", role: .destructive) { deleteRoutes = true }
-                    .disabled(session.active != nil || session.demo)
-            } header: { Text("Riding") } footer: { Text(Self.locationNote) }
-            if session.savedID != nil && !session.demo {
-                Section("Connection") {
-                    if session.status.title != nil { LabeledContent(session.boardName, value: session.status.title ?? "") }
-                    Toggle("Connect automatically", isOn: $session.autoConnect)
-                    if session.connected { Button("Disconnect") { session.disconnect() }.disabled(session.active != nil) }
-                    Button("Forget board", role: .destructive) { forget = true }.disabled(session.active != nil)
-                }
             }
-            Section("Advanced") {
+            Section("Help & advanced") {
+                Button("How to pair") { guide = true }.disabled(session.demo || !session.canSwitchBoard)
                 NavigationLink("Readings") { Diagnostics(session: session) }
                 NavigationLink("Remote") { ControllerView(session: session) }
                 NavigationLink("Battery log") { BatteryLog(session: session) }
+                if session.savedID != nil && !session.demo {
+                    Button("Forget board", role: .destructive) { forget = true }.disabled(!session.canSwitchBoard)
+                }
             }
-        }.navigationTitle("Garage")
+        }
+        .scrollContentBackground(.hidden).background(Color.road)
+        .navigationTitle("Garage")
+        .sheet(isPresented: $guide) {
+            PairingGuide(guide: session.pairingSteps) {
+                guide = false
+                guard session.canSwitchBoard else { return }
+                session.disconnect()
+                openBoard()
+                session.scan()
+            }
+        }
         .confirmationDialog("Forget this board?", isPresented: $forget, titleVisibility: .visible) {
-            Button("Forget board", role: .destructive) { session.disconnect(forget: true) }
-        } message: { Text("Your rides stay on this iPhone.") }
+            Button("Forget board", role: .destructive) { if session.canSwitchBoard { session.disconnect(forget: true) } }
+        } message: { Text("This removes the board’s photo and settings. Your setups and rides stay on this iPhone.") }
         .confirmationDialog("Delete all saved routes?", isPresented: $deleteRoutes, titleVisibility: .visible) {
             Button("Delete all routes", role: .destructive) {
                 guard session.active == nil else { return }
@@ -101,6 +130,26 @@ struct Garage: View {
             }
         }
     }
+    private func card(_ profile: BoardProfile, selected: Bool) -> some View {
+        let wheels = p.setups.first { $0.id == profile.activeSetup }
+        let setup = Setup(model: profile.model, parts: wheels?.parts, id: wheels?.id)
+        return HStack(spacing: 12) {
+            BoardArtwork(setup: setup, underside: profile.underneath, look: profile.look, color: wheels?.color ?? .charcoal)
+                .frame(width: 88, height: 64)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(profile.title).font(.headline).foregroundStyle(Color.ink)
+                Text(wheels?.name ?? (profile.model == nil ? "Model unknown" : "Stock"))
+                    .font(.footnote).foregroundStyle(Color.quiet)
+                if selected {
+                    Label(session.demo ? "Demo" : (session.connected ? "Connected" : "Your board"), systemImage: "checkmark")
+                        .font(.footnote.weight(.medium)).foregroundStyle(Color.charge)
+                } else {
+                    Text("Switch board").font(.footnote).foregroundStyle(Color.ember)
+                }
+            }
+        }.padding(.vertical, 4)
+    }
+
 }
 
 /// The model Coastal shows: detected by default, or the rider's pick when the controller reports another
@@ -116,7 +165,7 @@ struct BoardModelPicker: View {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(prefs.shownModel?.name ?? "Not detected yet")
-                    Text(note).font(.caption).foregroundStyle(.secondary)
+                    Text(note).font(.caption).foregroundStyle(Color.quiet)
                 }
             } icon: { Image(systemName: "skateboard") }
         }
@@ -173,7 +222,7 @@ struct Diagnostics: View {
                 LabeledContent("Firmware", value: board.display(.firmware))
                 LabeledContent("Modes", value: board.display(.modeCount))
                 if let count = board.byte(.modeCount), count < 3 {
-                    Label(ControlLock.modes(count).text, systemImage: "exclamationmark.triangle").foregroundStyle(.yellow)
+                    Label(ControlLock.modes(count).text, systemImage: "exclamationmark.triangle").foregroundStyle(Color.caution)
                 }
                 LabeledContent("Stock odometer", value: session.prefs.number(board.stockMiles) + " " + session.prefs.unit)
                 if let id = session.savedID, !session.demo { LabeledContent("Board ID", value: String(id.uuidString.suffix(4))) }
@@ -189,7 +238,7 @@ struct Diagnostics: View {
                         .disabled(session.active != nil || session.pending != nil)
                 } footer: { Text("Saved on this iPhone only.") }
             }
-            if !session.connected { Text("Connect to load readings.").foregroundStyle(.secondary) }
+            if !session.connected { Text("Connect to load readings.").foregroundStyle(Color.quiet) }
             ForEach(["Board", "Battery", "Beams", "Device"], id: \.self) { title in
                 let available = Field.allCases.filter {
                     session.discovered.contains($0) && group($0) == title
