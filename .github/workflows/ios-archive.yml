@@ -1,0 +1,81 @@
+# Builds the iPhone and Watch apps for TestFlight without signing them. Started by hand, from main only.
+# No Apple key or certificate is ever here: the maintainer signs and uploads the result from their own Mac.
+# The app's real identifiers and relay address live in the `ios-release` environment, which no other branch or
+# pull request can use. Anyone signed in to GitHub can download an artifact, so this one is encrypted.
+name: iOS archive
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build number. It must be higher than the last one uploaded.
+        type: number
+        required: true
+permissions: { contents: read }
+concurrency: { group: ios-archive, cancel-in-progress: false }
+defaults: { run: { shell: bash } }
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  XCODEGEN: 2.49.1
+  XCODEGEN_SHA: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+jobs:
+  archive:
+    name: Unsigned archive
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 40
+    environment: ios-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Fill in the private settings
+        env:
+          BUNDLE: ${{ secrets.IOS_BUNDLE_ID }}
+          RELAY: ${{ secrets.IOS_RELAY }}
+        run: |
+          [[ "$BUNDLE" =~ ^[A-Za-z0-9.-]+$ && "$RELAY" =~ ^https://[a-z0-9./-]+$ ]] || { echo "::error::Set IOS_BUNDLE_ID and IOS_RELAY."; exit 1; }
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN/xcodegen.zip"
+          echo "$XCODEGEN_SHA  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd ios
+          grep -rlIF org.example.coastal . | while read -r file; do sed -i '' "s/org\.example\.coastal/$BUNDLE/g" "$file"; done
+          sed -i '' "s|CoastalTransitRelay: \"\"|CoastalTransitRelay: $RELAY|" project.yml
+          grep -q "CoastalTransitRelay: https" project.yml
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate --quiet
+      - name: Archive
+        env:
+          BUILD: ${{ inputs.build }}
+          PUBLISHER: ${{ secrets.IOS_PUBLISHER }}
+          CONTACT: ${{ secrets.IOS_CONTACT }}
+        run: |
+          [[ "$BUILD" =~ ^[1-9][0-9]*$ ]] || { echo "::error::The build number must be a whole number."; exit 1; }
+          cd ios
+          # The full log names private settings, so it stays here. Only errors are shown.
+          xcodebuild archive -project Coastal.xcodeproj -scheme Coastal -configuration Release \
+            -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/Coastal.xcarchive" \
+            CURRENT_PROJECT_VERSION="$BUILD" COASTAL_PUBLISHER="$PUBLISHER" COASTAL_CONTACT="$CONTACT" \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > "$RUNNER_TEMP/archive.log" 2>&1 \
+            || { grep -E "error:|\*\* " "$RUNNER_TEMP/archive.log" | sort -u | head -40; exit 1; }
+      - name: Check what was built
+        env:
+          BUILD: ${{ inputs.build }}
+        run: |
+          app="$RUNNER_TEMP/Coastal.xcarchive/Products/Applications/Coastal.app"
+          count=0
+          while read -r plist; do
+            [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$plist")" = "$BUILD" ] || { echo "::error::A bundle has another build number."; exit 1; }
+            if /usr/libexec/PlistBuddy -c Print "$plist" | grep -q org.example; then echo "::error::A sample identifier is left."; exit 1; fi
+            count=$((count + 1))
+          done < <(find "$app" -name Info.plist \( -path '*/Coastal.app/Info.plist' -o -path '*/CoastalWatch.app/Info.plist' -o -path '*.appex/Info.plist' \))
+          [ "$count" = 4 ] || { echo "::error::Expected 4 bundles, found $count."; exit 1; }
+          echo "App, widgets, Watch app and complications are all build $BUILD." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Encrypt
+        env:
+          PASSWORD: ${{ secrets.IOS_ARCHIVE_PASSWORD }}
+        run: |
+          [ "${#PASSWORD}" -ge 32 ] || { echo "::error::Set IOS_ARCHIVE_PASSWORD."; exit 1; }
+          mkdir "$RUNNER_TEMP/out"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/archive.tgz" Coastal.xcarchive
+          echo "Archive SHA-256: $(shasum -a 256 "$RUNNER_TEMP/archive.tgz" | cut -d' ' -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:PASSWORD -in "$RUNNER_TEMP/archive.tgz" -out "$RUNNER_TEMP/out/archive.enc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: ios-archive, path: '${{ runner.temp }}/out', retention-days: 1, if-no-files-found: error }
