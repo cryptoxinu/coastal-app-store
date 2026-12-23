@@ -138,6 +138,13 @@ final class RiderAccess {
         defaults.removeObject(forKey: Self.adultKey)
     }
 
+    /// Someone who agreed before iOS asked about age, or on an older iOS, has now passed the check. Without a record each
+    /// launch would wait for it again, and a launch by the Watch has no screen to ask on. A new rider's agreement records its own.
+    func ageChecked() {
+        guard decision?.agreed == true, !switchingRider else { return }
+        defaults.set(true, forKey: Self.adultKey)
+    }
+
     func decide(_ agreed: Bool, terms: Bool, risks: Bool, at now: Date = .now) {
         guard !documents.isEmpty, !agreed || (terms && risks) else { return }
         let info = Bundle.main.infoDictionary

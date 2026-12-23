@@ -63,6 +63,28 @@ final class ReadyTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: RiderAccess.adultKey))
     }
 
+    /// Someone who agreed on an iOS that didn't ask about age passes the check once, not at every launch.
+    @MainActor func testPassingTheAgeCheckIsRememberedOnlyForARiderWhoAgreed() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = RiderAccess(defaults: defaults, arguments: [])
+        access.ageChecked()
+        XCTAssertFalse(defaults.bool(forKey: RiderAccess.adultKey), "The agreement comes next and records it")
+        access.decide(false, terms: false, risks: false)
+        access.ageChecked()
+        XCTAssertFalse(defaults.bool(forKey: RiderAccess.adultKey))
+        access.decide(true, terms: true, risks: true)
+        defaults.removeObject(forKey: RiderAccess.adultKey)
+        let updated = RiderAccess(defaults: defaults, arguments: [])
+        XCTAssertTrue(updated.allowed)
+        updated.ageChecked()
+        XCTAssertTrue(defaults.bool(forKey: RiderAccess.adultKey))
+        updated.newRider()
+        updated.ageChecked()
+        XCTAssertFalse(defaults.bool(forKey: RiderAccess.adultKey), "The next rider answers for themselves")
+    }
+
     func testBundledFilesMatchManifestAndVersionHistory() throws {
         let legal = try LegalDocuments(bundle: .main)
         // Append a pin for each new version. An existing version must keep its original bytes.
@@ -208,7 +230,7 @@ final class ReadyTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = RiderData(support: root, caches: root, defaults: defaults, domain: suite, temporary: root, widget: root)
-        let history = ["Rides.json", "Rides.json.unreadable-old",
+        let history = ["Rides.json", "Rides.json.next", "Rides-\(UUID()).json.next", "Rides.json.unreadable-old",
                        "Rides-\(UUID()).json", "Rides-\(UUID()).json.unreadable-old", "Routes/old.journal", "Routes/old.heart.json",
                        "CoastalExport/archive.json", "widget.json", "RouteThumbnails/old.png", "trip.json", "Plan/transitComparisons.json"]
         let other = ["Garage.open", "Plan/recent.json.unreadable", "Board-\(UUID()).png", "Plan/recent.json", "Timetable/active.json", "Timetable-sf/active.json"]

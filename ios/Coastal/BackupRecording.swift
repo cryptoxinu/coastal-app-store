@@ -4,7 +4,7 @@ extension Ride {
     init(importing item: RiderArchive.Recording) throws {
         let summary = item.summary
         guard item.end >= item.start, item.ticks >= item.startTicks, item.setup.valid,
-              (item.setupName?.count ?? 0) <= 32, (1...2).contains(item.pack ?? 1),
+              (item.setupName?.count ?? 0) <= 32, (1...2).contains(item.pack ?? 1), (1...2).contains(item.inferredPack ?? 1),
               (1...5).contains(summary.modeSlot ?? 1), (0...50).contains(summary.peakMPH),
               (0...100).contains(summary.batteryStart), (0...100).contains(summary.batteryEnd),
               Ride.temperatures.contains(summary.celsius ?? 0), (0...1_000_000).contains(summary.gpsMiles ?? 0),
@@ -45,6 +45,7 @@ extension Ride {
         gpsReliable = summary.gpsReliable
         gpsCheck = item.gpsCheck
         pack = item.pack
+        inferredPack = item.inferredPack
         tripID = item.trip
         segments = item.segments
         celsius = summary.celsius

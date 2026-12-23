@@ -1856,15 +1856,32 @@ final class BoardSession: NSObject {
         }
     }
 
-    /// Both restore and transfer write the history before publishing new settings.
+    /// Restore and transfer save the history and the settings as one step before showing either.
     func installGarage(_ candidate: Preferences) throws {
         guard garageOpened, !demo, !garage.blocked, !archivePending, canSwitchBoard else {
             throw CocoaError(.fileWriteNoPermission)
         }
+        try keep(candidate)
+    }
+
+    private func keep(_ candidate: Preferences) throws {
         try garage.save(candidate, requireHistory: true)
         garageOpened = false
         prefs = candidate
         garageOpened = true
+    }
+
+    /// Shows a deletion only once it's on disk. Unlike a restore it may run beside a recording ride.
+    func keepDeletion(_ candidate: Preferences) -> Bool {
+        guard !historyUnavailable else { return false }
+        guard !demo else { prefs = candidate; return true }
+        do {
+            try keep(candidate)
+            return true
+        } catch {
+            logger.error("Deletion not saved, code \((error as NSError).code)")
+            return false
+        }
     }
 
     @discardableResult

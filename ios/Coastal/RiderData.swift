@@ -19,7 +19,7 @@ struct RiderData {
     }
 
     private static let history: [Store] = [
-        .support("Rides.json"), .support("Rides-*.json"),
+        .support("Rides.json"), .support("Rides-*.json"), .support("Rides.json.next"), .support("Rides-*.json.next"),
         .support("Rides.json.unreadable-*"), .support("Rides-*.json.unreadable-*"),
         .support("Routes"), .cache("RouteThumbnails"), .support("trip.json"),
         .support("Plan/transitComparisons.json"), .temporary("CoastalExport"), .widget("widget.json"),

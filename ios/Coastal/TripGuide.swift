@@ -398,13 +398,15 @@ extension BoardSession: TripRideControl {
     }
 
     /// Deletes a saved ride, and its trip's destination once no saved or recording ride belongs to that trip.
-    /// Route files and caches are the caller's to remove.
-    func deleteRide(_ id: UUID) {
-        guard !historyUnavailable else { return }
+    /// Returns false, with nothing changed, when that couldn't be saved. The ride's files are the caller's to remove
+    /// once it's true.
+    @discardableResult
+    func deleteRide(_ id: UUID) -> Bool {
+        guard !historyUnavailable else { return false }
         var next = prefs
         next.rides.removeAll { $0.id == id }
         next.trips = next.trips.map { TripRecord.referenced($0, rides: next.rides, active: active?.tripID) }
-        prefs = next
+        return keepDeletion(next)
     }
 }
 

@@ -7,19 +7,19 @@ struct Garage: View {
 
     @discardableResult
     static func deleteLocationHistory(routes: RouteStore = .shared, legacyFile: URL = LegacyTransitHistory.file) async -> Bool {
-        routes.deleteAllRoutes()
+        let removed = routes.deleteAllRoutes()
         RideAnalysisCache.removeAll()
         // Retry a legacy cleanup that may have failed while the phone was locked.
         do {
             try LegacyTransitHistory.remove(legacyFile)
-            return true
+            return removed
         } catch {
             Logger(subsystem: "Coastal", category: "Garage").error("Legacy location history not deleted, code \((error as NSError).code).")
             return false
         }
     }
 
-    static let notDeleted = "Some trip history couldn’t be deleted. Try again."
+    static let notDeleted = "Some routes or trip history couldn’t be deleted. Unlock your iPhone and try again."
 
     @Bindable var session: BoardSession
     @State private var deleteFailed = false

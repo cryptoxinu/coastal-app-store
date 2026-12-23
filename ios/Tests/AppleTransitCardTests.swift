@@ -671,7 +671,7 @@ final class AppleTransitCardTests: XCTestCase {
         let deleted = await Garage.deleteLocationHistory(routes: routes, legacyFile: file)
         XCTAssertFalse(deleted)
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
-        XCTAssertEqual(Garage.notDeleted, "Some trip history couldn’t be deleted. Try again.")
+        XCTAssertEqual(Garage.notDeleted, "Some routes or trip history couldn’t be deleted. Unlock your iPhone and try again.")
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent)
         _ = try model(ScriptedApple([:]), clock: Clock(noon), legacy: file)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))

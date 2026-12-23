@@ -10,6 +10,7 @@ struct RideDetail: View {
     @State private var metric = RouteMetric.energy
     @State private var selection: Double?
     @State private var confirmDelete = false
+    @State private var routeLeft = false
     @State private var showEvents = true
     @State private var more = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -45,12 +46,18 @@ struct RideDetail: View {
         .task(id: "\(ride.id)\(p.metric)\(RideAnalysisCache.generation)\(ride.heartSummary?.count ?? 0)") { await load() }
         .confirmationDialog("Delete this route?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete route", role: .destructive) {
-                RouteStore.shared.deleteRoute(ride.id)
+                let deleted = RouteStore.shared.deleteRoute(ride.id)
                 RideAnalysisCache.invalidate(ride.id)
                 selection = nil
-                Task { await load() }
+                Task {
+                    await load()
+                    routeLeft = !deleted
+                }
             }
         } message: { Text("Ride stats stay.") }
+        .alert("Couldn’t delete the whole route", isPresented: $routeLeft) {
+            Button("OK", role: .cancel) {}
+        } message: { Text("Unlock your iPhone and try again.") }
     }
 
     private func load() async {

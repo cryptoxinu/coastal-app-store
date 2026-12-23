@@ -274,7 +274,14 @@ struct WatchNavInbox: Sendable {
         if let end = ended[nav.trip], nav.sequence <= end { return nav.sequence == end ? play(nav, now: now) : nil }
         if let current {
             if current.trip == nav.trip, nav.sequence < current.sequence { return nil }
-            if current.trip == nav.trip, nav.sequence == current.sequence { return play(nav, now: now) }
+            if current.trip == nav.trip, nav.sequence == current.sequence {
+                // The context came first, without the streets and turns only a live message carries.
+                if nav != current, current == nav.contextEntry {
+                    self.current = nav
+                    latest = nav
+                }
+                return play(nav, now: now)
+            }
             if current.trip != nav.trip, nav.sentAt <= current.sentAt { return nil }
         }
         // An end too old to matter: the Watch forgot the trip by then.

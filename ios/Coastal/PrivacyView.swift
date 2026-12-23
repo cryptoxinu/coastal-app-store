@@ -12,7 +12,7 @@ struct PrivacyView: View {
     let reset: () -> Void
     @State private var problem: String?
     @State private var status: String?
-    @State private var sharing: ExportFile?
+    @State private var sharing: ExportFiles?
     @State private var exportTask: Task<Void, Never>?
     private var exporting: Bool { exportTask != nil }
     @Environment(\.scenePhase) private var scene
@@ -40,7 +40,7 @@ struct PrivacyView: View {
             Button("OK", role: .cancel) {}
         }
         .sheet(item: $sharing, onDismiss: RiderArchive.cleanUp) { file in
-            ShareFile(url: file.url) { sharing = nil }
+            ShareFiles(urls: file.urls) { sharing = nil }
         }
         .onDisappear {
             exportTask?.cancel()
@@ -60,7 +60,7 @@ struct PrivacyView: View {
                 .disabled(!canDelete || shown.demo || !state.access.allowed)
             if let status { Text(status) }
         } header: { Text("On this iPhone") } footer: {
-            Text("One JSON file includes your boards, setups, photos, saved rides, routes, heart rate, trips, places and terms decision. It also includes trips and charges estimated from board readings. Share it only with someone you trust.")
+            Text("Your export includes your boards, setups, photos, saved rides, routes, heart rate, trips, places and terms decision. It also includes trips and charges estimated from board readings. A large export comes as several files. Share it only with someone you trust.")
         }
     }
 
@@ -138,12 +138,16 @@ struct PrivacyView: View {
                 guard !state.session.riderDataUnavailable, UIApplication.shared.isProtectedDataAvailable else { throw CocoaError(.fileReadNoPermission) }
                 let file = try await RiderArchive.write(prefs, decision: state.access.decision)
                 try Task.checkCancellation()
-                status = switch file.leftOut {
+                let missing: String? = switch file.leftOut {
                 case 0: nil
                 case 1: "1 photo or ride file couldn’t be read, so your export doesn’t include it."
                 default: "\(file.leftOut) photos or ride files couldn’t be read, so your export doesn’t include them."
                 }
-                sharing = ExportFile(url: file.url)
+                let parts = file.urls.count > 1
+                    ? "Your export has \(file.urls.count) files. Keep them all. To restore everything, import each one." : nil
+                let lines = [parts, missing].compactMap { $0 }
+                status = lines.isEmpty ? nil : lines.joined(separator: " ")
+                sharing = ExportFiles(urls: file.urls)
             } catch {
                 RiderArchive.cleanUp()
                 Logger(subsystem: "Coastal", category: "Privacy").error("Export failed, code \((error as NSError).code)")
@@ -195,17 +199,17 @@ private enum Deletion: String, CaseIterable {
     }
 }
 
-private struct ExportFile: Identifiable {
-    let url: URL
-    var id: URL { url }
+private struct ExportFiles: Identifiable {
+    let id = UUID()
+    let urls: [URL]
 }
 
-private struct ShareFile: UIViewControllerRepresentable {
-    let url: URL
+private struct ShareFiles: UIViewControllerRepresentable {
+    let urls: [URL]
     let finished: @MainActor @Sendable () -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
         controller.view.accessibilityIdentifier = "riderShare"
         controller.completionWithItemsHandler = { _, _, _, _ in
             Task { @MainActor in finished() }

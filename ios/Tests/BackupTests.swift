@@ -1,5 +1,16 @@
+import UIKit
 import XCTest
 @testable import Coastal
+
+extension RiderArchive {
+    /// An export that fits in one file.
+    static func data(prefs: Preferences, recent: [PlanPlace], routes: RouteStore = .shared) throws -> (data: Data, leftOut: Int) {
+        var files: [Data] = []
+        let leftOut = try export(prefs, recent: recent, routes: routes) { files.append($0) }
+        XCTAssertEqual(files.count, 1)
+        return (try XCTUnwrap(files.first), leftOut)
+    }
+}
 
 @MainActor
 final class BackupTests: XCTestCase {
@@ -117,6 +128,118 @@ final class BackupTests: XCTestCase {
         let recording = try XCTUnwrap((json["rides"] as? [[String: Any]])?.first)
         XCTAssertNil(recording["route"])
         XCTAssertNotNil(recording["log"], "One broken file doesn't take the others with it")
+    }
+
+    private func picture(side: CGFloat) -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).pngData { context in
+            UIColor.orange.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        }
+    }
+
+    private func session(_ name: String, in root: URL) throws -> BoardSession {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        return BoardSession(defaults: defaults, ridesURL: root.appending(path: name + "/Rides.json"), protectedDataAvailable: { true })
+    }
+
+    func testALargeExportComesInPartsThatEachImportAlone() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        var photos = [UUID()]
+        defer {
+            for photo in photos { try? FileManager.default.removeItem(at: BoardPhoto.file(photo)) }
+            try? FileManager.default.removeItem(at: root)
+        }
+        try FileManager.default.createDirectory(at: BoardPhoto.file(photos[0]).deletingLastPathComponent(), withIntermediateDirectories: true)
+        try picture(side: 8).write(to: BoardPhoto.file(photos[0]))
+        let source = RouteStore(directory: root.appending(path: "Source"), thumbnails: root.appending(path: "SourceThumbs"))
+        var prefs = Preferences()
+        prefs.profile = BoardProfile(id: prefs.selected, reported: .miniX, name: "Day", look: .photo(photos[0]))
+        prefs.saveSetup(WheelSetup(name: "City", mm: 90, teeth: 66, color: .orange))
+        prefs.profiles.append(BoardProfile(id: UUID(), reported: .plus, name: "Night"))
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        prefs.rides = try (0..<12).map { index in
+            let ride = try XCTUnwrap(Ride(board: .demo, source: prefs.profiles[index % 2].historyKey, setup: prefs.setup,
+                                          at: start.addingTimeInterval(Double(-index) * 3600)))
+            try source.save(RideLog(rideID: ride.id, start: ride.start,
+                                    board: (0..<100).map { BoardSample(time: ride.start.addingTimeInterval(Double($0)), battery: 82) }))
+            return ride
+        }
+        let whole = try RiderArchive.data(prefs: prefs, recent: [], routes: source).data
+        let limit = whole.count / 4
+        var parts: [Data] = []
+        XCTAssertEqual(try RiderArchive.export(prefs, recent: [], routes: source, limit: limit) { parts.append($0) }, 0)
+        XCTAssertGreaterThan(parts.count, 3)
+        XCTAssertTrue(parts.allSatisfy { $0.count <= limit }, "\(parts.map(\.count)) over \(limit)")
+
+        // Any one of them, on a new phone.
+        for (index, part) in parts.enumerated() {
+            let alone = try session("Alone\(index)", in: root)
+            let backup = try BackupImport(data: part), preview = backup.preview(in: alone.prefs)
+            try alone.restore(backup, preview: preview, store: RouteStore(directory: root.appending(path: "Routes\(index)"), thumbnails: root.appending(path: "Thumbs\(index)")))
+            photos += alone.prefs.profiles.compactMap(\.look.photoID)
+            XCTAssertEqual(alone.prefs.rides.count, preview.rides)
+            XCTAssertGreaterThan(preview.rides + preview.boards, 0)
+            let boards = Set(alone.prefs.profiles.map(\.historyKey))
+            XCTAssertTrue(alone.prefs.rides.allSatisfy { boards.contains($0.source) }, "Each ride comes with its board")
+        }
+
+        // All of them, in the wrong order.
+        let target = RouteStore(directory: root.appending(path: "Target"), thumbnails: root.appending(path: "TargetThumbs"))
+        let together = try session("Together", in: root)
+        for part in parts.reversed() {
+            let backup = try BackupImport(data: part)
+            try together.restore(backup, preview: backup.preview(in: together.prefs), store: target)
+        }
+        photos += together.prefs.profiles.compactMap(\.look.photoID)
+        XCTAssertEqual(together.prefs.rides.map(\.id), prefs.rides.map(\.id))
+        XCTAssertEqual(Set(together.prefs.profiles.map(\.name)), ["Day", "Night"])
+        XCTAssertEqual(together.prefs.setups, prefs.setups)
+        XCTAssertNotNil(together.prefs.profiles.first { $0.name == "Day" }?.look.photoID)
+        for ride in prefs.rides { XCTAssertEqual(try target.loadLog(ride.id), try source.loadLog(ride.id)) }
+    }
+
+    func testManyFullSizePhotosImportTogether() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: example()) as? [String: Any])
+        let board = try XCTUnwrap((json["boards"] as? [[String: Any]])?.first)
+        let photo = picture(side: BoardPhoto.maxSide).base64EncodedString()
+        json["rides"] = [[String: Any]]()
+        json["boards"] = try (0..<8).map { _ in
+            var copy = board
+            copy["id"] = UUID().uuidString
+            copy["look"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(BoardLook.photo(UUID())))
+            copy["photoPNG"] = photo
+            return copy
+        }
+        XCTAssertEqual(try BackupImport(data: JSONSerialization.data(withJSONObject: json)).preview(in: Preferences()).boards, 8)
+    }
+
+    func testAnEstimatedPackComesBackAsAnEstimate() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let routes = RouteStore(directory: root.appending(path: "Routes"), thumbnails: root.appending(path: "Thumbs"))
+        var prefs = Preferences()
+        prefs.profile.reported = .miniX
+        var ride = try XCTUnwrap(Ride(board: .demo, source: prefs.profile.historyKey, setup: prefs.setup, at: Date(timeIntervalSince1970: 1_800_000_000)))
+        ride.pack = nil
+        ride.inferredPack = 1
+        prefs.rides = [ride]
+        let exported = try RiderArchive.data(prefs: prefs, recent: [], routes: routes).data
+        let restoredTo = try session("Restored", in: root)
+        let backup = try BackupImport(data: exported)
+        try restoredTo.restore(backup, preview: backup.preview(in: restoredTo.prefs), store: routes)
+        let restored = try XCTUnwrap(restoredTo.prefs.rides.first)
+        XCTAssertNil(restored.pack, "Never a reported pack")
+        XCTAssertEqual(restored.inferredPack, 1)
+        XCTAssertEqual(restored.packWattHours, ride.packWattHours)
+        let text = String(decoding: exported, as: UTF8.self)
+        let wrong = text.replacingOccurrences(of: #""inferredPack":1"#, with: #""inferredPack":3"#)
+        XCTAssertNotEqual(wrong, text)
+        XCTAssertThrowsError(try BackupImport(data: Data(wrong.utf8)))
     }
 
     func testOptionalPassiveHistoryIsCompatibleWithTheSameBackupVersion() throws {
