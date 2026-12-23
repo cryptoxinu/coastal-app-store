@@ -80,6 +80,7 @@ struct LiveTrain: Equatable, Sendable {
     /// Stations the feed explicitly says this train now skips (SKIPPED stop updates), N or S removed.
     var skipped: Set<String> = []
 
+    var source: TimeSource = .live
     var matchKey: String? { LiveTransit.feed(route) == "bart" ? trip : trip.flatMap(Self.key) }
 
     /// The part of an NYCT trip id that live and timetable ids share: `<origin hundredths>_<route>..<N|S>`.
@@ -121,6 +122,7 @@ struct SubwayFeed: Equatable, Sendable {
     init?(_ data: Data) {
         var updated: Date?
         var trains: [LiveTrain] = [], cancelled: [LiveTrain] = []
+        var delayed = Set<String>()
         var reader = ProtoReader([UInt8](data)[...])
         while let (field, value) = reader.next() {
             guard case .bytes(let bytes) = value else { continue }
@@ -129,14 +131,31 @@ struct SubwayFeed: Equatable, Sendable {
                 while let (field, value) = header.next() {
                     if field == 3, case .number(let time) = value { updated = Date(timeIntervalSince1970: Double(time)) }
                 }
-            } else if field == 2, let (train, isCancelled) = Self.train(bytes) {
-                if isCancelled { cancelled.append(train) } else { trains.append(train) }
+            } else if field == 2 {
+                if let (train, isCancelled) = Self.train(bytes) {
+                    if isCancelled { cancelled.append(train) } else { trains.append(train) }
+                } else if let alert = ProtoReader(bytes).message(5) {
+                    Self.delays(alert, into: &delayed)
+                }
             }
         }
         guard let updated else { return nil }
+        for index in trains.indices {
+            if let trip = trains[index].trip, delayed.contains(trip) { trains[index].source = .delayed }
+        }
         self.updated = updated
         self.trains = trains
         self.cancelled = cancelled
+    }
+
+    /// NYCT sends train-specific delays as separate alert entities, in either order.
+    private static func delays(_ alert: ProtoReader, into ids: inout Set<String>) {
+        guard alert.number(7) == 3 || alert.message(10)?.message(1)?.text(1)?.lowercased() == "train delayed" else { return }
+        var reader = alert
+        while let (field, value) = reader.next() {
+            if field == 5, case .bytes(let selector) = value,
+               let id = ProtoReader(selector).message(4)?.text(1) { ids.insert(id) }
+        }
     }
 
     private static func string(_ bytes: ArraySlice<UInt8>) -> String { String(decoding: bytes, as: UTF8.self) }
@@ -148,6 +167,7 @@ struct SubwayFeed: Equatable, Sendable {
             guard field == 3, case .bytes(let bytes) = value else { continue }
             var update = ProtoReader(bytes), route = "", tripID: String?, start: String?, cancelled = false, calls: [LiveTrain.Call] = []
             var skipped: Set<String> = []
+            var assigned = false
             while let (field, value) = update.next() {
                 guard case .bytes(let bytes) = value else { continue }
                 if field == 1 {
@@ -156,6 +176,7 @@ struct SubwayFeed: Equatable, Sendable {
                         if field == 1, case .bytes(let id) = value { tripID = string(id) }
                         if field == 3, case .bytes(let date) = value { start = string(date) }
                         if field == 5, case .bytes(let name) = value { route = string(name) }
+                        if field == 1001, case .bytes(let nyct) = value { assigned = ProtoReader(nyct).number(2) == 1 }
                         // 3 is a cancelled trip.
                         if field == 4, case .number(3) = value { cancelled = true }
                     }
@@ -169,7 +190,7 @@ struct SubwayFeed: Equatable, Sendable {
             }
             if cancelled { return tripID == nil ? nil : (LiveTrain(route: route, calls: [], trip: tripID, start: start), true) }
             return route.isEmpty || calls.isEmpty ? nil
-                : (LiveTrain(route: route, calls: calls, trip: tripID, start: start, skipped: skipped), false)
+                : (LiveTrain(route: route, calls: calls, trip: tripID, start: start, skipped: skipped, source: assigned ? .live : .expected), false)
         }
         return nil
     }
@@ -500,7 +521,7 @@ struct LiveTransit: Equatable, Sendable {
                 toward = part.string(part.trip(found.trip).headsign)
             }
         }
-        return RideDeparture(departs: departs, arrives: train.calls[last].arrives, source: .live, route: train.route, toward: toward,
+        return RideDeparture(departs: departs, arrives: train.calls[last].arrives, source: train.source, route: train.route, toward: toward,
                              run: run, calls: calls, fetched: fetched)
     }
 

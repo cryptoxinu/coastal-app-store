@@ -1450,7 +1450,7 @@ final class TripSession {
             : placed ?? calls.dropFirst().first { (latest[$0.stop] ?? $0.arrives) > now }
         let known = stopsPassed > 0 || placed != nil
         let shown = run.flatMap { TripTiming.shownSource($0, now: now) }
-        let source = shown.map { $0 == .scheduled ? "scheduled" : $0 == .live ? "live" : "live boarding" }
+        let source = shown.map { $0 == .liveBoarding ? "live boarding" : $0.rawValue }
         return WatchNav.Transit(line: WatchNav.clip(ride.line), board: WatchNav.clip(ride.from.name), exit: WatchNav.clip(ride.to.name),
                                 stops: ride.stops, stopsLeft: stopsLeft, action: action,
                                 // A swapped line or an unknown sign: the stop to get off, as the phone says.

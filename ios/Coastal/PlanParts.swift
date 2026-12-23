@@ -316,7 +316,9 @@ struct OptionCard: View {
                 HStack(spacing: 6) {
                     // Checked against the clock, so the badge goes when its reading is too old, refreshed or not.
                     TimelineView(.periodic(from: .now, by: 15)) { _ in
-                        if let mark = Self.liveMark(option, at: clock()) { LiveMark(label: mark) }
+                        if let ride = option.rides.first, let label = ride.source.advisory, PlanStep.aged(ride, now: clock()) == nil {
+                            Text(label).font(.caption.weight(.semibold)).foregroundStyle(Color.ember)
+                        } else if let mark = Self.liveMark(option, at: clock()) { LiveMark(label: mark) }
                     }
                     Text(summary).font(.subheadline).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
                 }
@@ -785,7 +787,7 @@ enum PlanStep {
         if let age = aged(ride, now: now) { return ride.scheduledDeparts == nil ? "Last seen \(age) min ago" : "Scheduled" }
         guard ride.source != .scheduled, let fetched = ride.fetched else { return "Scheduled" }
         let age = now.timeIntervalSince(fetched)
-        let live = ride.source == .live ? "Live" : "Live departure · arrival scheduled"
+        let live = ride.source.advisory ?? (ride.source == .live ? "Live" : "Live departure · arrival scheduled")
         return age >= 60 ? "\(live) · \(Int(age / 60)) min ago" : live
     }
 

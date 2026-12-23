@@ -107,7 +107,7 @@ struct WatchNav: Codable, Equatable, Sendable {
                 rows.append(arrives == nil ? about : "Arrive \(about)")
             } else if action == "Ride" || action == "Exit", let arrives {
                 rows.append("Arrive \(arrives.formatted(date: .omitted, time: .shortened))"
-                            + (source.map { $0 == "live" ? " · live" : " · scheduled" } ?? ""))
+                            + (source.map { $0 == "live boarding" ? " · scheduled" : " · \($0)" } ?? ""))
             } else if let departs {
                 rows.append("\(departs.formatted(date: .omitted, time: .shortened))"
                             + (source.map { $0 == "live boarding" ? " · live · arrival scheduled" : " · \($0)" } ?? ""))

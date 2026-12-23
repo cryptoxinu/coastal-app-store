@@ -63,7 +63,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     var walkMiles: Double { draft.moves.reduce(0) { $0 + ($1.walking ? $1.miles : 0) } }
     var skateMinutes: Double { itinerary.moves.reduce(0) { $0 + ($1.walking ? 0 : $1.minutes) } }
     /// The first ride leaves at a time from a live feed: a live departure, or live boarding with a scheduled arrival.
-    var isLive: Bool { rides.first.map { $0.departs != nil && $0.source != .scheduled } ?? false }
+    var isLive: Bool { rides.first.map { $0.departs != nil && $0.source.confirmed } ?? false }
     /// Every ride's departure and arrival come from a live feed, so the arrival is live too.
     var liveArrival: Bool { !rides.isEmpty && rides.allSatisfy { $0.departs != nil && $0.source == .live } }
     /// False for Apple's transit card when MapKit gave no time. It is still offered, without minutes.
@@ -119,7 +119,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// When to set off for the first live departure, by the same rule as trip guidance. Nil once that is
     /// under a minute away, when the card says when the train leaves instead.
     func leaveBy(from now: Date) -> Date? {
-        guard let departs = rides.first?.departs, let first = TripTiming.firstRide(self) else { return nil }
+        guard let ride = rides.first, ride.source.advisory == nil, let departs = ride.departs, let first = TripTiming.firstRide(self) else { return nil }
         let leave = TripTiming.leaveBy(departs, minutesToPlatform: first.minutes)
         return leave.timeIntervalSince(now) >= 60 ? leave : nil
     }
@@ -219,7 +219,7 @@ extension TransitRide {
         // A live run keeps the scheduled times only when it is the same run. Bus Time's arrival without onward calls
         // is the scheduled one.
         scheduledDeparts = next.source == .scheduled ? next.departs : sameRun ? scheduledDeparts : nil
-        scheduledArrives = next.source == .live ? (sameRun ? scheduledArrives : nil) : next.arrives
+        scheduledArrives = next.source == .scheduled || next.source == .liveBoarding ? next.arrives : (sameRun ? scheduledArrives : nil)
         // A timetable run found for the re-timed trip is catchable by construction, so it is named.
         timetableDeparts = next.source == .scheduled ? next.departs : nil
         if !next.calls.isEmpty { calls = next.calls }
