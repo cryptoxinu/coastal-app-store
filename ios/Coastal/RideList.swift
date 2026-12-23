@@ -85,6 +85,7 @@ struct RideList: View {
             get: { deletion != nil }, set: { if !$0 { deletion = nil } }
         ), titleVisibility: .visible, presenting: deletion) { id in
             Button("Delete ride", role: .destructive) {
+                guard !session.historyUnavailable else { return }
                 session.deleteRide(id)
                 RouteStore.shared.delete(id)
                 RideAnalysisCache.invalidate(id)
