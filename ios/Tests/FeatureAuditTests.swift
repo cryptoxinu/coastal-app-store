@@ -71,7 +71,7 @@ extension FeatureAuditTests {
         evidence.reset()
         XCTAssertEqual((1...3).map { _ in evidence.observe(encryption) }, [false, false, true])
         evidence.reset()
-        XCTAssertEqual((1...2).map { _ in evidence.observeMissingService() }, [false, true])
+        XCTAssertFalse(evidence.observe(nil), "No radio error proves the board removed a pairing")
         evidence.reset()
         for other in [range, CocoaError(.fileReadUnknown) as NSError, nil] {
             for _ in 1...10 { XCTAssertFalse(evidence.observe(other)) }

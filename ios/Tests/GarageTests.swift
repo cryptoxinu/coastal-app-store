@@ -159,12 +159,15 @@ extension GarageTests {
         let session = BoardSession(defaults: defaults, ridesURL: url)
         let a = UUID(), b = UUID()
         session.simulateConnection(board: .demo, id: a)
+        // This test switches offline. RadioReplay covers auto-connecting on selection.
+        session.autoConnect = false
         session.prefs.profile.name = "Evenings"
         session.prefs.profile.look = .finish(.orangeCamo)
         session.prefs.reserve = 30
         session.prefs.choose(ChosenRange(miles: 12, mode: 2))
         session.disconnect()
         session.simulateConnection(board: .demo, id: b)
+        session.autoConnect = false
         XCTAssertEqual(session.prefs.profile.look, .stock)
         XCTAssertNil(session.prefs.chosenRange)
         session.beginRide()

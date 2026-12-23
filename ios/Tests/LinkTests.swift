@@ -18,7 +18,7 @@ final class LinkTests: XCTestCase {
             (.bluetoothOff, nil), (.noPermission, "Open Settings"), (.noBluetooth, nil), (.newRider, "Connect"),
             (.searching, "Cancel"), (.choosing, "Cancel"), (.pairingPrompt, "Cancel"), (.connecting, "Cancel"),
             (.looking("Board"), nil), (.disconnected("Board"), "Connect"), (.notFound, "Try Again"), (.noReply, "Try Again"),
-            (.unsupported, "Try Again"), (.pairAgain, "Pair Again"), (.changed, "Review"), (.missing, "Refresh"),
+            (.unsupported, "Try Again"), (.pairAgain, "Pair Again"), (.pairingHelp, "How to pair"), (.changed, "Review"), (.missing, "Refresh"),
             (.live, nil), (.demo, nil)
         ]
         for (status, action) in actions {
@@ -83,6 +83,35 @@ extension LinkTests {
 
     /// The replay tool checks the same rules against a fake radio. Here nothing may even create one.
     @MainActor
+    func testLegacyBoardPreferencesStayWithTheirBoards() throws {
+        let (seed, store) = try session()
+        let a = UUID(), b = UUID()
+        seed.simulateConnection(board: .demo, id: a)
+        seed.disconnect()
+        seed.simulateConnection(board: .demo, id: b)
+        seed.disconnect()
+        store.set(b.uuidString, forKey: "paired")
+        store.set(b.uuidString, forKey: "pairingLost")
+        store.set(a.uuidString, forKey: "autoConnectOff")
+        let restored = BoardSession(defaults: store)
+        XCTAssertEqual(restored.hold, .pairing)
+        XCTAssertTrue(restored.autoConnect)
+        restored.autoConnect = false
+        restored.selectBoard(a)
+        XCTAssertFalse(restored.autoConnect)
+        XCTAssertEqual(restored.state, .offline)
+        XCTAssertNotEqual(restored.hold, .pairing)
+        let again = BoardSession(defaults: store)
+        XCTAssertFalse(again.autoConnect)
+        again.disconnect(forget: true)
+        again.selectBoard(b)
+        XCTAssertFalse(again.autoConnect)
+        XCTAssertEqual(again.hold, .pairing)
+        XCTAssertEqual(again.status, .pairingHelp)
+        XCTAssertFalse(again.pairingSteps.steps.contains(PairingSteps.forget))
+    }
+
+    @MainActor
     func testEveryReasonToStopLookingHolds() throws {
         let (none, _) = try session()
         none.ensureConnection()
@@ -115,10 +144,10 @@ extension LinkTests {
         XCTAssertTrue(lost.hold == .pairing && lost.savedID == id)
         XCTAssertEqual(lost.status, .pairAgain)
         XCTAssertFalse(lost.canConnectForRide)
-        XCTAssertEqual(store.string(forKey: "pairingLost"), id.uuidString)
+        XCTAssertEqual(store.stringArray(forKey: "pairingLost"), [id.uuidString])
         lost.disconnect(forget: true)
         XCTAssertEqual(lost.status, .newRider)
-        XCTAssertNil(store.string(forKey: "pairingLost"))
+        XCTAssertNil(store.object(forKey: "pairingLost"))
     }
 
     @MainActor

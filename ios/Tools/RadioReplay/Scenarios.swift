@@ -744,7 +744,7 @@ extension BoardSession {
             r.discover()
             r.respond()
             precondition(r.s.hold == .none && r.s.autoConnect && r.s.trust == .verified)
-            precondition(r.defaults.string(forKey: "pairingLost") == nil)
+            precondition(r.defaults.object(forKey: "pairingLost") == nil)
             r.assertNothingReplayed()
         }
         run("P0-10 a second lost pairing puts iPhone Settings first") { r in
@@ -778,7 +778,7 @@ extension BoardSession {
             r.s.centralManager(r.central, didFailToConnect: other, error: err(.peerRemovedPairingInformation))
             precondition(r.s.status == .pairAgain && r.s.pairingSteps == PairingSteps(again: true, forgetFirst: false),
                          "Another board: \(r.s.status), \(r.s.pairingSteps)")
-            precondition(r.s.savedID == nil && r.s.baseline == nil && r.defaults.string(forKey: "pairingLost") == nil)
+            precondition(r.s.savedID == nil && r.s.baseline == nil && r.defaults.object(forKey: "pairingLost") == nil)
             // The first board pairs at last and is saved read-only, as any first link.
             r.s.scan()
             r.advertise(r.peer)
@@ -822,29 +822,66 @@ extension BoardSession {
                 precondition(r.s.hold == .none && r.s.state == .connecting)
             }
         }
-        run("a board that hides its services twice needs pairing") { r in
-            r.firstLink()
-            r.s.disconnect()
-            r.closed()
-            r.s.connect()
-            let all = r.peer.services
-            r.peer.services = []
-            for _ in 0..<2 {
-                precondition(r.s.hold == .none)
-                r.peer.state = .connected
-                r.s.centralManager(r.central, didConnect: r.peer)
-                r.s.peripheral(r.peer, didDiscoverServices: nil)
-                r.closed()
-                r.advance(3, answering: false)
+        for saved in [false, true] {
+            for problem in ["hidden", "unknown model", "duplicate field", "duplicate service"] {
+                run("pairing help only for hidden services, \\(problem), saved = \\(saved)") { r in
+                    if saved {
+                        r.firstLink()
+                        r.s.disconnect()
+                        r.closed()
+                        r.s.connect()
+                    }
+                    switch problem {
+                    case "hidden": r.peer.services = []
+                    case "unknown model": r.set(.model, [255])
+                    case "duplicate field":
+                        let service = r.handle(.model).service!
+                        let other = CBCharacteristic(.model, [6])
+                        other.service = service
+                        service.characteristics!.append(other)
+                    default: r.peer.services!.append(CBService(Field.vehicle))
+                    }
+                    r.discover()
+                    r.respond()
+                    r.closed()
+                    r.advance(20)
+                    precondition(r.s.status == (problem == "hidden" ? .pairingHelp : .unsupported))
+                    precondition(r.s.needsPairing(r.peer.identifier) == (saved && problem == "hidden"))
+                    precondition(r.s.pairingSteps == PairingSteps() && !r.s.forgetDeviceFirst)
+                    precondition(r.s.state == .offline)
+                }
             }
-            r.peer.services = all
-            precondition(r.s.needsPairing(r.peer.identifier))
+        }
+        run("selecting a saved board starts one connection and restores only its own settings") { r in
+            r.firstLink()
+            let a = r.peer.identifier
+            let b = CBPeripheral()
+            r.central.peers.append(b)
+            r.s.prefs.profiles.append(BoardProfile(id: UUID(), peripheral: b.identifier))
+            r.s.autoConnect = false
+            r.drop(.peerRemovedPairingInformation)
+            let before = r.connects
+            r.s.selectBoard(b.identifier)
+            precondition(r.connects == before + 1 && r.central.attempts.last == b.identifier && r.s.autoConnect)
+            b.state = .disconnected
+            r.s.centralManager(r.central, didFailToConnect: b, error: err(.peerRemovedPairingInformation))
+            r.s.autoConnect = false
+            r.s.selectBoard(a)
+            precondition(!r.s.autoConnect && r.s.status == .pairAgain && r.s.state == .offline)
+            r.s.scan()
+            r.advertise(r.peer)
+            r.s.pair(a)
+            r.discover()
+            r.respond()
+            precondition(!r.s.autoConnect && r.s.hold == .none)
+            r.s.selectBoard(b.identifier)
+            precondition(!r.s.autoConnect && r.s.status == .pairAgain && r.s.state == .offline)
         }
         run("P2-2 forget clears the pairing flag") { r in
             r.firstLink()
             r.drop(.peerRemovedPairingInformation)
             r.s.disconnect(forget: true)
-            precondition(r.defaults.string(forKey: "pairingLost") == nil && r.s.status == .newRider)
+            precondition(r.defaults.object(forKey: "pairingLost") == nil && r.s.status == .newRider)
         }
     }
 

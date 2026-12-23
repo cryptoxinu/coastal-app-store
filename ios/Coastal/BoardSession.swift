@@ -110,6 +110,7 @@ final class BoardSession: NSObject {
     private var relinkUsed = false
     private var asked = false
     private var autoConnectOff = false
+    private(set) var pairingRemoved = false
     private var retryAt: Date?
     private var ladder = RetryLadder()
     private var evidence = PairingEvidence()
@@ -288,10 +289,12 @@ final class BoardSession: NSObject {
             return
         }
         savedID = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
-        if let saved = savedID?.uuidString {
-            autoConnectOff = defaults.string(forKey: "autoConnectOff") == saved
-            if defaults.string(forKey: "pairingLost") == saved { hold = .pairing }
+        for flag in BoardFlag.allCases {
+            if let old = defaults.string(forKey: flag.rawValue), let id = UUID(uuidString: old) {
+                setFlag(flag, for: id, true)
+            }
         }
+        if let savedID { loadConnectionSettings(for: savedID) }
         confirmedLights = Set(defaults.stringArray(forKey: "confirmedBeamsPower") ?? [])
         lastReading = defaults.data(forKey: "lastReading")
             .flatMap { try? JSONDecoder().decode(LastReading.self, from: $0) }
@@ -325,18 +328,40 @@ final class BoardSession: NSObject {
 
     // MARK: Who needs the link
 
+    /// Each key used to hold just one identifier. Migrate even when that board isn't selected.
+    private enum BoardFlag: String, CaseIterable {
+        case autoConnectOff, pairingLost, pairingRemoved
+    }
+
+    private func hasFlag(_ flag: BoardFlag, for id: UUID) -> Bool {
+        defaults.stringArray(forKey: flag.rawValue)?.contains(id.uuidString) == true
+    }
+
+    private func setFlag(_ flag: BoardFlag, for id: UUID, _ enabled: Bool) {
+        var ids = Set(defaults.stringArray(forKey: flag.rawValue) ?? [])
+        if enabled { ids.insert(id.uuidString) } else { ids.remove(id.uuidString) }
+        if ids.isEmpty { defaults.removeObject(forKey: flag.rawValue) }
+        else { defaults.set(ids.sorted(), forKey: flag.rawValue) }
+    }
+
+    private func loadConnectionSettings(for id: UUID) {
+        autoConnectOff = hasFlag(.autoConnectOff, for: id)
+        pairingRemoved = hasFlag(.pairingRemoved, for: id)
+        hold = hasFlag(.pairingLost, for: id) ? .pairing : (autoConnectOff ? .disconnected : .none)
+        forgetDeviceFirst = pairingRemoved && pairingTarget == id && pairingFailures > 1
+    }
+
     /// On by default once a board is saved. Closing a link never changes it.
     var autoConnect: Bool {
         get { savedID != nil && !autoConnectOff }
         set {
             guard !demo, let savedID else { return }
             autoConnectOff = !newValue
+            setFlag(.autoConnectOff, for: savedID, autoConnectOff)
             if newValue {
-                defaults.removeObject(forKey: "autoConnectOff")
                 if hold == .disconnected { hold = .none }
                 ensureConnection()
             } else {
-                defaults.set(savedID.uuidString, forKey: "autoConnectOff")
                 // A pending connect stays with iOS until cancelled. Live links and explicit requests stay.
                 if state != .live, !asked, !rideNeedsLink, chosen == nil {
                     closeLink()
@@ -1314,6 +1339,7 @@ final class BoardSession: NSObject {
         closeLink()
         chosen = nil
         if hold != .pairing { hold = .none }
+        if let savedID { pairingRemoved = hasFlag(.pairingRemoved, for: savedID) }
         failure = nil
         remote = nil
         scanWanted = true
@@ -1471,15 +1497,16 @@ final class BoardSession: NSObject {
         pairingFailures = 0
         forgetDeviceFirst = false
         if hold == .pairing || hold == .changed && id != savedID { hold = .none }
-        if savedID != id || defaults.string(forKey: "pairingLost") != nil {
+        if savedID != id || hasFlag(.pairingLost, for: id) {
             notice = "Connected. You can turn on the remote."
         }
-        defaults.removeObject(forKey: "pairingLost")
+        pairingRemoved = false
+        setFlag(.pairingLost, for: id, false)
+        setFlag(.pairingRemoved, for: id, false)
         if savedID != id {
             finished = nil
             savedID = id
-            autoConnectOff = false
-            defaults.removeObject(forKey: "autoConnectOff")
+            autoConnectOff = hasFlag(.autoConnectOff, for: id)
             lastReading = nil
         }
         defaults.set(id.uuidString, forKey: "paired")
@@ -1599,27 +1626,45 @@ final class BoardSession: NSObject {
             ladder.reset()
             evidence.reset()
         }
-        let pairingLost = evidence.observe(error) || (reason == .unsupported && evidence.observeMissingService())
+        let needsHelp = reason == .pairing || evidence.observe(error)
         closeLink()
         chosen = nil
         // Never leave a parked "checking" dashboard waiting on a link that ended.
         unlocking = false
         failureDetail = step.compactMap { $0 }.joined(separator: " · ")
-        if pairingLost {
+        if reason == .unsupported {
             evidence.reset()
+            failure = .unsupported
+            forgetDeviceFirst = false
+            if saved {
+                if hold == .none { hold = .disconnected }
+                cancelRideRequest(nil, watch: "No ride. Board not supported")
+                if active != nil {
+                    endRide(interrupted: true)
+                    finished?.note = "Board not supported."
+                }
+            }
+            return
+        }
+        if needsHelp {
+            evidence.reset()
+            pairingRemoved = error.flatMap(PairingIssue.init) == .removed
             if pairingTarget != target { pairingFailures = 0 }
             pairingTarget = target
-            pairingFailures += 1
+            pairingFailures = pairingRemoved ? pairingFailures + 1 : 0
             forgetDeviceFirst = pairingFailures > 1
             failure = .pairing
             // In the background this also ends the task that held the process for the request.
             cancelRideRequest(nil, watch: "No ride. Pair again on iPhone")
-            guard saved, let savedID else { return }
+            if let target, saved || prefs.profiles.contains(where: { $0.peripheral == target }) {
+                setFlag(.pairingLost, for: target, true)
+                setFlag(.pairingRemoved, for: target, pairingRemoved)
+            }
+            guard saved else { return }
             hold = .pairing
-            defaults.set(savedID.uuidString, forKey: "pairingLost")
             if active != nil {
                 endRide(interrupted: true)
-                finished?.note = "Pairing was lost."
+                finished?.note = pairingRemoved ? "Pairing was lost." : "Couldn’t confirm the pairing."
             }
             return
         }
@@ -1655,9 +1700,9 @@ final class BoardSession: NSObject {
         defaults.removeObject(forKey: "lastReading")
         savedID = id
         defaults.set(id.uuidString, forKey: "paired")
-        autoConnectOff = defaults.string(forKey: "autoConnectOff") == id.uuidString
-        hold = defaults.string(forKey: "pairingLost") == id.uuidString ? .pairing : .disconnected
+        loadConnectionSettings(for: id)
         publishReadings()
+        ensureConnection()
     }
 
     /// The rider's Disconnect, the end of the demo, or Forget board.
@@ -1687,6 +1732,7 @@ final class BoardSession: NSObject {
         if savedID != nil, hold != .pairing { hold = .disconnected }
         if forget {
             if let key = savedID?.uuidString {
+                if let savedID { for flag in BoardFlag.allCases { setFlag(flag, for: savedID, false) } }
                 prefs.controllerRecords[key] = nil
                 // Everything passive calibration learned from this board.
                 prefs.calibration?.forget(board: key)
@@ -1707,7 +1753,8 @@ final class BoardSession: NSObject {
             autoConnectOff = false
             pairingFailures = 0
             forgetDeviceFirst = false
-            for key in ["paired", "autoBoard", "autoConnectOff", "pairingLost", "lastReading"] { defaults.removeObject(forKey: key) }
+            pairingRemoved = false
+            for key in ["paired", "autoBoard", "lastReading"] { defaults.removeObject(forKey: key) }
             // The packet now reports no saved board, so the Watch drops the old board's readings.
             publishReadings()
         }
@@ -2426,7 +2473,11 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         }
         if let error { linkEnded(error: error); return }
         guard let found = services.select(device.services ?? []) else {
-            linkEnded(.unsupported, detail: "No board service")
+            if device.services?.contains(where: { $0.uuid.uuidString == Field.vehicle }) == true {
+                linkEnded(.unsupported, detail: "Duplicate or invalid board services")
+            } else {
+                linkEnded(.pairing, detail: "No board service")
+            }
             return
         }
         phase = .fields(deadline: clock() + 30)
