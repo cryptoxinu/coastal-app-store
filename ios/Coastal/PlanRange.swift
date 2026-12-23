@@ -54,7 +54,7 @@ struct ModePlan: Identifiable, Equatable, Sendable {
     static func advice(_ plans: [ModePlan], current: Int?) -> String? {
         guard !plans.isEmpty else { return nil }
         let there = plans.last { $0.oneWay.reach == .ok }
-        let back = plans.last { $0.roundTrip.reach == .ok }
+        let back = plans.last { $0.oneWay.reach == .ok && $0.roundTrip.reach == .ok }
         guard let there else {
             guard let tight = plans.last(where: { $0.oneWay.reach == .tight }) else { return "Not enough battery in any mode." }
             return "Tight, even in \(tight.name)."
@@ -64,7 +64,9 @@ struct ModePlan: Identifiable, Equatable, Sendable {
             return "\(selected.name) \(verb). Use \(there.name)" + (back?.mode == there.mode ? ", round trip OK." : ".")
         }
         guard let back else { return "One way only. Charge before heading back." }
-        if back.mode == plans.last?.mode { return "Round trip OK in every mode." }
+        if plans.allSatisfy({ $0.oneWay.reach == .ok && $0.roundTrip.reach == .ok }) {
+            return "Round trip OK in every mode."
+        }
         if back.mode == there.mode { return "Round trip OK in \(back.name)." }
         return "Round trip OK in \(back.name). One way only in \(there.name)."
     }

@@ -6,15 +6,15 @@ struct Garage: View {
     static let locationNote = "Location runs during rides, while you follow a trip and when you plan one. Routes stay on this iPhone. While you follow a trip, your Apple Watch gets your position and the route ahead."
 
     @discardableResult
-    static func deleteLocationHistory(routes: RouteStore = .shared, comparisons: TransitComparisons = .shared) async -> Bool {
+    static func deleteLocationHistory(routes: RouteStore = .shared, legacyFile: URL = LegacyTransitHistory.file) async -> Bool {
         routes.deleteAllRoutes()
         RideAnalysisCache.removeAll()
-        // Plan's Apple Maps comparisons hold start and end cells.
+        // Retry a legacy cleanup that may have failed while the phone was locked.
         do {
-            try comparisons.removeAll()
+            try LegacyTransitHistory.remove(legacyFile)
             return true
         } catch {
-            Logger(subsystem: "Coastal", category: "Garage").error("Apple Maps comparisons not deleted, code \((error as NSError).code).")
+            Logger(subsystem: "Coastal", category: "Garage").error("Legacy location history not deleted, code \((error as NSError).code).")
             return false
         }
     }
@@ -70,7 +70,7 @@ struct Garage: View {
                 guard session.active == nil else { return }
                 Task { deleteFailed = !(await Self.deleteLocationHistory()) }
             }
-        } message: { Text("Apple Maps comparisons are deleted too. Ride stats and heart rate stay.") }
+        } message: { Text("Ride stats and heart rate stay.") }
         .alert(Self.notDeleted, isPresented: $deleteFailed) { Button("OK", role: .cancel) {} }
         .toolbar {
             if session.demo {

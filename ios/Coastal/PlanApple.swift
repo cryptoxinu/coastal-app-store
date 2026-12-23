@@ -111,7 +111,16 @@ actor AppleTransitLimit {
     /// for the same places.
     func claim(from: Spot, to: Spot, at now: Date) -> Bool { claim(Self.places(from, to), at: now) }
 
-    static func places(_ from: Spot, _ to: Spot) -> String { TransitComparison.cell(from) + ">" + TransitComparison.cell(to) }
+    static let cellMeters = 150.0
+
+    /// About 150 m on a side: latitude in fixed steps, longitude in steps as wide at that latitude.
+    static func cell(_ spot: Spot) -> String {
+        let row = (spot.lat * 111_320 / cellMeters).rounded(.down)
+        let width = cellMeters / (111_320 * max(0.1, cos((row + 0.5) * cellMeters / 111_320 * .pi / 180)))
+        return "\(Int(row)),\(Int((spot.lon / width).rounded(.down)))"
+    }
+
+    static func places(_ from: Spot, _ to: Spot) -> String { cell(from) + ">" + cell(to) }
 }
 
 /// Apple Maps' door-to-door transit arrival, for comparing with Coastal's. The Plan's pair uses it, and so can a guided
@@ -141,104 +150,23 @@ struct AppleTransitCheck: Sendable {
     }
 }
 
-/// One comparison, kept on this iPhone only. Comparisons never feed a score.
-struct TransitComparison: Codable, Equatable, Sendable {
-    /// Start and end, each rounded to a cell about 150 m across.
-    let from: String
-    let to: String
-    /// Local hour of the week, 0 (Sunday midnight) to 167.
-    let hour: Int
-    /// Minutes to arrive from Apple's leave time, as the badge compared them: Coastal's way from then, Apple's answer.
-    let coast: Double
-    let apple: Double
-    /// Coastal's first ride left on a current feed's time.
-    let live: Bool
-    /// The plan this came from, by a random id, never a time. A plan keeps its latest comparison only.
-    let plan: UUID
+/// Retired on-device history. Nothing writes this file anymore. Try again on the next launch if protected.
+enum LegacyTransitHistory {
+    static let file = URL.applicationSupportDirectory.appending(path: "Plan/transitComparisons.json")
 
-    var appleWon: Bool { if case .apple = TransitPair.lead(coast: coast, apple: apple) { true } else { false } }
-
-    static let cellMeters = 150.0
-
-    /// About 150 m on a side: latitude in fixed steps, longitude in steps as wide at that latitude.
-    static func cell(_ spot: Spot) -> String {
-        let row = (spot.lat * 111_320 / cellMeters).rounded(.down)
-        let width = cellMeters / (111_320 * max(0.1, cos((row + 0.5) * cellMeters / 111_320 * .pi / 180)))
-        return "\(Int(row)),\(Int((spot.lon / width).rounded(.down)))"
+    static func remove(_ url: URL) throws {
+        do { try FileManager.default.removeItem(at: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile { return }
     }
 
-    static func hour(_ date: Date, calendar: Calendar = TransitMap.calendar) -> Int {
-        let parts = calendar.dateComponents([.weekday, .hour], from: date)
-        return ((parts.weekday ?? 1) - 1) * 24 + (parts.hour ?? 0)
-    }
-}
-
-/// The comparisons, in one file on this iPhone, kept out of iCloud and computer backups. Cleared with the rest of the
-/// location-derived history (Garage, "Delete all routes").
-struct TransitComparisons: Sendable {
-    let url: URL
-    /// Deletions so far. An answer asked before one never writes after it, and Plan's "usually faster" line,
-    /// which reads this, goes with the history it came from.
-    let clears: ComparisonClears
-
-    init(url: URL) {
-        self.url = url
-        clears = ComparisonClears()
-    }
-
-    static let shared = TransitComparisons(url: URL.applicationSupportDirectory.appending(path: "Plan/transitComparisons.json"))
-    static let kept = 200
-    /// Apple wins on one pair of cells before Plan says it is usually faster there.
-    static let usually = 3
-
-    func all() -> [TransitComparison] {
-        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([TransitComparison].self, from: $0) } ?? []
-    }
-
-    /// Which deletion the history is on. Taken when Apple is asked, and handed back to `record`.
-    @MainActor var mark: Int { clears.count }
-
-    /// Adds `comparison`, replacing an earlier one from the same plan, and keeps the newest `kept`. False, writing
-    /// nothing, when the history was deleted since `mark`.
-    @MainActor @discardableResult
-    func record(_ comparison: TransitComparison, since mark: Int) -> Bool {
-        guard mark == clears.count else { return false }
-        var list = all().filter { !($0.plan == comparison.plan && $0.from == comparison.from && $0.to == comparison.to) }
-        list.append(comparison)
+    static func cleanUp(_ url: URL, defaults: UserDefaults) {
+        let key = "plan.removedLegacyTransitHistory"
+        guard !defaults.bool(forKey: key) else { return }
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(Array(list.suffix(Self.kept))).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            // An atomic write replaces the file, so the flag is set after each one.
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            var file = url
-            try file.setResourceValues(values)
+            try remove(url)
+            defaults.set(true, forKey: key)
         } catch {
-            // Only the "usually faster" line depends on it; the plan itself is unaffected.
-            Logger(subsystem: "Coastal", category: "Plan").error("Transit comparison not saved, code \((error as NSError).code).")
+            Logger(subsystem: "Coastal", category: "Plan").error("Legacy file removal failed, code \((error as NSError).code).")
         }
-        return true
     }
-
-    /// Apple has beaten Coastal by 3 minutes or more at least 3 times between these cells.
-    func appleUsuallyFaster(from: Spot, to: Spot) -> Bool {
-        let a = TransitComparison.cell(from), b = TransitComparison.cell(to)
-        return all().filter { $0.from == a && $0.to == b && $0.appleWon }.count >= Self.usually
-    }
-
-    /// Deletes every comparison, and stops any answer still on its way from writing one. Throws when the file is
-    /// there and can't be removed.
-    @MainActor func removeAll() throws {
-        clears.count += 1
-        do {
-            try FileManager.default.removeItem(at: url)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {}
-    }
-}
-
-/// How many times the comparisons were deleted, observed so the Plan screen redraws at once.
-@MainActor @Observable
-final class ComparisonClears {
-    fileprivate(set) var count = 0
-    nonisolated init() {}
 }
