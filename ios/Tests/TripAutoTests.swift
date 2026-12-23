@@ -989,6 +989,8 @@ final class TripAutoTests: XCTestCase {
         feed([at(1000, 990, 400, accuracy: 8)])
         XCTAssertEqual(trip.state, .active, "One good fix cannot finish the trip")
         feed([at(1000, 995, 401, accuracy: 8)])
+        XCTAssertEqual(trip.state, .active, "Two good fixes put the rider back on the route after a gap")
+        feed([at(1000, 997, 402, accuracy: 8)])
         XCTAssertEqual(trip.state, .arrived)
     }
 
