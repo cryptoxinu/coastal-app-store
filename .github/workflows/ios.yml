@@ -38,7 +38,9 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
             -IDEBuildingContinueBuildingAfterErrors=YES | tee "$RUNNER_TEMP/build.log" | xcbeautify --renderer github-actions
       - name: Pack the test build
-        run: tar -C "$RUNNER_TEMP/dd/Build" -czf "$RUNNER_TEMP/products.tgz" Products
+        run: |
+          cp ios/UITests/CoastalUITests.swift "$RUNNER_TEMP/dd/Build/Products/"
+          tar -C "$RUNNER_TEMP/dd/Build" -czf "$RUNNER_TEMP/products.tgz" Products
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: ios-products, path: '${{ runner.temp }}/products.tgz', retention-days: 1, compression-level: 0 }
       - if: failure()
@@ -54,7 +56,9 @@ jobs:
       matrix:
         include:
           - { name: Unit tests, id: unit, only: '-only-testing:CoastalTests' }
-          - { name: UI tests (app), id: ui-app, only: '-only-testing:CoastalUITests/CoastalUITests' }
+          # The app's screen tests take most of an hour, so two Macs take every other one.
+          - { name: 'UI tests (app, 1 of 2)', id: ui-app-1, half: 1 }
+          - { name: 'UI tests (app, 2 of 2)', id: ui-app-2, half: 0 }
           - { name: UI tests (trips and screens), id: ui-trips, only: '-only-testing:CoastalUITests -skip-testing:CoastalUITests/CoastalUITests' }
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -64,7 +68,13 @@ jobs:
           set -o pipefail
           cd "$RUNNER_TEMP" && tar xzf products.tgz
           run=$(find Products -maxdepth 1 -name "*.xctestrun" -print -quit)
-          xcodebuild test-without-building -xctestrun "$run" -destination "$DEVICE" ${{ matrix.only }} \
+          only=(${{ matrix.only }})
+          if [ -n "${{ matrix.half }}" ]; then
+            tests=$(sed -nE 's/^ *func (test[A-Za-z0-9_]+)\(.*/\1/p' Products/CoastalUITests.swift | awk 'NR % 2 == ${{ matrix.half }}')
+            [ -n "$tests" ] || { echo "::error::No screen tests found."; exit 1; }
+            for name in $tests; do only+=("-only-testing:CoastalUITests/CoastalUITests/$name"); done
+          fi
+          xcodebuild test-without-building -xctestrun "$run" -destination "$DEVICE" "${only[@]}" \
             -resultBundlePath result.xcresult | tee test.log | xcbeautify --renderer github-actions
       - name: Export screenshots
         if: always()
