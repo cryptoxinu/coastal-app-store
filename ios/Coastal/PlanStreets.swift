@@ -1,6 +1,8 @@
 import Compression
 import Foundation
 
+typealias StreetBridge = (middle: Spot, deck: Double, reach: Double, level: (Spot, Spot)?)
+
 /// A coordinate that can cross actors.
 struct Spot: Hashable, Codable, Sendable {
     var lat: Double
@@ -393,7 +395,7 @@ struct Terrain: Sendable {
     private let columns, rows: Int
     private let cells: [UInt8]
 
-    private let bridges: [RegionPack.Bridge]
+    private let bridges: [StreetBridge]
 
     /// How far a route point may sit from a level deck's centre line and still be on it: half the deck, the walkway
     /// and a sampling step's slack.
@@ -402,7 +404,7 @@ struct Terrain: Sendable {
     /// (a jog in the route's geometry) doesn't drop the rest of the crossing to the river.
     private static let offDeckPoints = 2
 
-    init?(data: Data, bridges: [RegionPack.Bridge]) {
+    init?(data: Data, bridges: [StreetBridge]) {
         self.bridges = bridges
         guard let file = try? JSONDecoder().decode(File.self, from: data),
               let packed = Data(base64Encoded: file.deflate) else { return nil }
