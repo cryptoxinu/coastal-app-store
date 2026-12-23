@@ -7,7 +7,7 @@ final class ReviewScreens: XCTestCase {
         ProcessInfo.processInfo.environment["COASTAL_SHOTS"].map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
-    private func capture(_ app: XCUIApplication, _ name: String) {
+    @MainActor func capture(_ app: XCUIApplication, _ name: String) {
         let shot = app.screenshot()
         let attachment = XCTAttachment(screenshot: shot)
         attachment.name = name
