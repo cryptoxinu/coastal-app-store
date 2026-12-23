@@ -37,14 +37,7 @@ struct PlanView: View {
     private var current: PlanRider {
         let rider = PlanRider(session, saved: model.savedCharge(boardKey ?? "none"), timing: model.timing(for: checkBoard))
         #if DEBUG
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-plan-sample"), args.contains("-plan-xr") {
-            // A disconnected Mini X with stock wheels. Keep the test's manual charge and no live board.
-            let model = BoardModel.miniX
-            let setup = Setup(model: model)
-            let energy = RangeModel(history: [], source: "sample", setup: setup, modes: model.modeCount, model: model)
-            return PlanRider(charge: rider.charge, energy: energy, setup: setup)
-        }
+        if !session.demo { return rider.forSample(ProcessInfo.processInfo.arguments) }
         #endif
         return rider
     }
@@ -403,8 +396,9 @@ struct PlanView: View {
         if let ride = session.active, let promise = model.promise, promise.ride == ride.id {
             riding(ride, promise)
             if let plan = model.plan, let option = model.option {
-                OptionCard(option: option, selected: true, updated: plan.updated, shortcut: nil, distance: distance,
-                           riding: true, progress: model.arrival(option, riding: ride), clock: model.clock)
+                OptionCard(option: option, selected: true, updated: plan.updated, distance: distance,
+                           riding: true, progress: model.arrival(option, riding: ride), clock: model.clock,
+                           destination: model.destination?.name ?? "your destination")
             }
         } else if case .needsStart(let text) = model.phase {
             Text(text).font(.headline)
@@ -420,7 +414,7 @@ struct PlanView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Using your earlier location").font(.headline)
                     if model.locator.state == .approximate { Text("Precise Location is off.").foregroundStyle(Color.quiet) }
-                    Button("Retry") { model.retry() }.frame(minHeight: 44).disabled(model.phase == .locating)
+                    Button("Retry") { model.retry() }.frame(minHeight: 44).disabled(model.phase != .ready)
                 }
             }
             results(plan, option).transition(.opacity.combined(with: .move(edge: .bottom)))
@@ -501,19 +495,22 @@ struct PlanView: View {
         VStack(spacing: 10) {
             ForEach(plan.options) { item in
                 let paired = plan.pair != nil && (item.kind == .apple || item.id == plan.pair?.coast)
-                HStack(spacing: 8) {
+                ZStack(alignment: .bottomTrailing) {
                     Button { withAnimation(motion) { model.selected = item.id } } label: {
                         // The hero already says why for the selected option.
                         OptionCard(option: item, selected: item.id == option.id, updated: plan.updated,
-                                   shortcut: item.id == plan.best ? nil : plan.shortcut(item), distance: distance,
+                                   distance: distance,
                                    smoothest: item.id == smoothest, transit: transit,
                                    tag: item.id == plan.best ? .recommended : item.id == plan.fastest ? .fastest : nil,
-                                   note: item.id == option.id ? nil : item.id == plan.best ? plan.headline : plan.notes[item.id],
-                                   clock: model.clock, pair: paired ? plan.pair : nil, checking: item.kind == .apple && plan.apple == .checking)
+                                   note: item.id == option.id || item.id == plan.best ? nil : plan.cardReason(item),
+                                   clock: model.clock, pair: paired ? plan.pair : nil, checking: item.kind == .apple && plan.apple == .checking,
+                                   destination: model.destination?.name ?? "your destination", skateName: plan.skateName(item),
+                                   comparison: plan.comparison(item), hasAction: true)
                     }
                     .buttonStyle(PressStyle()).accessibilityAddTraits(item.id == option.id ? .isSelected : [])
                     .accessibilityIdentifier("option-" + item.id)
                     quickStart(item, blocker: plan.verdicts[item.id]?.blocker, now: plan.updated)
+                        .padding(.trailing, 12).padding(.bottom, 10)
                 }
                 // Under the lower row of the pair, after enough of Apple's wins here.
                 if model.appleUsuallyFaster, paired, item.id == (plan.pair?.appleFirst == true ? plan.pair?.coast : "apple") {
@@ -543,7 +540,7 @@ struct PlanView: View {
                 if option.timeKnown {
                     VStack(alignment: .leading, spacing: 2) {
                         bigNumber(Int(option.minutes.rounded()), unit: "min")
-                        if let arrival = Self.arrival(option, at: plan.updated) {
+                        if !stacked, let arrival = Self.arrival(option, at: plan.updated) {
                             Text(arrival).font(.subheadline).foregroundStyle(Color.quiet)
                         }
                     }.accessibilityElement(children: .combine)
@@ -554,9 +551,20 @@ struct PlanView: View {
                 if let battery = option.battery {
                     VStack(alignment: .trailing, spacing: 2) {
                         bigNumber(battery.oneWay.middle, unit: "%", color: battery.oneWay.reach.color)
-                        Text(battery.oneWay.caption)
-                            .font(.subheadline).foregroundStyle(Color.quiet)
+                        if !stacked {
+                            Text("\(battery.oneWay.caption), \(battery.name)")
+                                .font(.subheadline).foregroundStyle(Color.quiet)
+                        }
                     }.accessibilityElement(children: .combine)
+                }
+            }
+            if stacked {
+                actions(option, blocked: plan.isBlocked(option))
+                if let arrival = Self.arrival(option, at: plan.updated) {
+                    Text(arrival).font(.subheadline).foregroundStyle(Color.quiet)
+                }
+                if let battery = option.battery {
+                    Text(battery.arrivalLabel).font(.subheadline).foregroundStyle(battery.oneWay.reach.color)
                 }
             }
             if let charge = model.rider.charge, let battery = option.battery {
@@ -577,8 +585,10 @@ struct PlanView: View {
                 if !reason.isEmpty {
                     Text(reason).font(.headline).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
                 }
-                if !stacked { Spacer(minLength: 0) }
-                actions(option, blocked: plan.isBlocked(option))
+                if !stacked {
+                    Spacer(minLength: 0)
+                    actions(option, blocked: plan.isBlocked(option))
+                }
             }
             if let problem = handoff.problem, problem == option.id {
                 Label(PlanMaps.failure, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))
@@ -716,7 +726,7 @@ struct PlanView: View {
                 "Climbs \(height(conditions.climb)) \(word), descends \(height(conditions.descent)) \(word)")
     }
 
-    private func distance(_ miles: Double) -> String { "\(prefs.number(miles)) \(prefs.unit)" }
+    private func distance(_ miles: Double) -> String { TurnWords.distance(miles * 1609.344, metric: prefs.metric) }
 
     @ViewBuilder private func footnotes(_ plan: TripPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -789,31 +799,31 @@ struct PlanView: View {
                     handoff.openTransit(option, from: origin, to: destination)
                 } label: {
                     Image(systemName: Self.actionIcon(maps: true)).font(.title3.weight(.semibold))
-                        .frame(width: 48, height: 48).background(Color.surface, in: Circle())
+                        .dynamicTypeSize(...Self.chromeGlyphs).frame(width: 48, height: 48).background(Color.surface, in: Circle())
                 }.buttonStyle(PressStyle()).accessibilityLabel("Open Apple Maps")
                 .accessibilityHint(Self.transitHint)
             } else if option.kind != .apple, session.connected, session.active == nil, option.skateMiles > 0, !blocked {
                 Button { model.expectRide(); session.requestBoundary(.start) } label: {
                     Image(systemName: session.awaitingMileage ? "hourglass" : "record.circle").font(.title3.weight(.semibold))
-                        .frame(width: 48, height: 48).background(Color.surface, in: Circle())
+                        .dynamicTypeSize(...Self.chromeGlyphs).frame(width: 48, height: 48).background(Color.surface, in: Circle())
                 }
                 .buttonStyle(PressStyle()).accessibilityLabel(session.awaitingMileage ? "Starting…" : "Start ride")
                 .disabled(session.awaitingMileage || session.limited)
             }
             if PlanMaps.opens(option, blocked: blocked) {
                 Button { openMaps(option) } label: {
-                    Label(PlanMaps.button, systemImage: Self.actionIcon(maps: true)).font(.headline).foregroundStyle(blocked ? .white : .black)
-                        .padding(.horizontal, 20).frame(minHeight: 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
+                    Label(PlanMaps.button, systemImage: Self.actionIcon(maps: true)).font(.headline).foregroundStyle(blocked ? Color.ink : Color.onEmber)
+                        .padding(.horizontal, 20).frame(maxWidth: stacked ? .infinity : nil, minHeight: stacked ? 56 : 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
                 }.buttonStyle(PressStyle()).accessibilityLabel(PlanMaps.label(option)).accessibilityIdentifier("openMaps")
             } else {
                 Button { startTrip(option) } label: {
-                    Label("Start", systemImage: Self.actionIcon(maps: false)).font(.headline).foregroundStyle(blocked ? .white : .black)
-                        .padding(.horizontal, 20).frame(minHeight: 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
+                    Label("Start", systemImage: Self.actionIcon(maps: false)).font(.headline).foregroundStyle(blocked ? Color.ink : Color.onEmber)
+                        .padding(.horizontal, 20).frame(maxWidth: stacked ? .infinity : nil, minHeight: stacked ? 56 : 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
                 }
                 .buttonStyle(PressStyle()).accessibilityLabel("Start trip").accessibilityIdentifier("startTrip")
                 .accessibilityHint(Self.startHint(option, recording: session.connected || session.active != nil))
             }
-        }.fixedSize()
+        }.fixedSize(horizontal: !stacked, vertical: true)
     }
 
     /// One symbol per meaning: every Coastal trip starts with the arrow, every handoff to Apple Maps shows the map.
@@ -844,8 +854,9 @@ struct PlanView: View {
     /// The hero's line for the selected option. When the weather banner already names the recommended way, it says why.
     private func why(_ plan: TripPlan, _ option: TripOption) -> String {
         guard plan.best != nil else { return plan.reason }
-        guard option.id == plan.best else { return plan.shortcut(option) ?? plan.notes[option.id] ?? "" }
-        return plan.headline == plan.banner(for: option) ? plan.reason : plan.headline
+        guard option.id == plan.best else { return plan.cardReason(option) ?? plan.comparison(option) ?? "" }
+        if let banner = plan.banner(for: option), banner == plan.headline || plan.headline.hasPrefix("Rain ") { return plan.reason }
+        return plan.headline
     }
 
     /// One tap from any card: the trip, which starts a skate leg's ride the usual way, or Apple Maps for Apple's
@@ -858,8 +869,8 @@ struct PlanView: View {
             if maps { openMaps(option) } else { startTrip(option) }
         } label: {
             Image(systemName: Self.actionIcon(maps: maps))
-                .font(.body.weight(.semibold)).foregroundStyle(blocked ? .white : .black).dynamicTypeSize(...Self.chromeGlyphs)
-                .frame(width: 44, height: 44).background(blocked ? Color.surface : Color.ember, in: Circle())
+                .font(.body.weight(.semibold)).foregroundStyle(Color.ink).dynamicTypeSize(...Self.chromeGlyphs)
+                .frame(width: 44, height: 44).background(Color.raised, in: Circle())
         }
         .buttonStyle(PressStyle()).accessibilityShowsLargeContentViewer()
         .accessibilityLabel(maps ? PlanMaps.label(option) : Self.startLabel(option))
