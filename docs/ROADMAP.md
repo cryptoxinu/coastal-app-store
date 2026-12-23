@@ -31,6 +31,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | 🔨 | Wheel and pulley setups that riders name, reuse, edit and delete | Rides keep the setup they were ridden on, even after it's deleted |
 | 🔨 | Looks: stock, finishes such as Orange camo, or the rider's own photo | The preview shows the rider's wheels, color and pulley |
 | 🔨 | Protect the garage at first unlock | An early launch waits for pairing, settings and history before saving or connecting |
+| 🔨 | Keep recovery copies for 30 days | The next garage opening after expiry removes only the set-aside copies. Ride history stays in the phone backup |
 | 🔨 | Open older iPhone files | The version 1 fixtures open and a damaged board or setup leaves the others intact |
 | 🔨 | Rides in their own file | Changing a setting never rewrites ride history |
 | 🔨 | Cleaner Board, Your board and Garage screens | Reviewed on the smallest phone and at the largest text |

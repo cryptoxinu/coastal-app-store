@@ -249,7 +249,7 @@ final class GarageStore {
         }
     }
 
-    func load(fallback: Preferences? = nil) -> Preferences {
+    func load(fallback: Preferences? = nil, at now: Date = .now) -> Preferences {
         // Only check when opening. After first authentication a recorded ride must still
         // checkpoint when the rider turns off the screen.
         guard canOpen() else {
@@ -258,6 +258,9 @@ final class GarageStore {
             return Preferences()
         }
         blocked = false
+        let copies = RecoveryCopies(history: ridesURL, now: now)
+        do { try copies.prune(in: defaults) }
+        catch { log.error("Could not expire recovery copies, code \((error as NSError).code)") }
         var prefs = fallback ?? Preferences()
         let data = defaults.data(forKey: "garage")
         if let data {
@@ -267,7 +270,7 @@ final class GarageStore {
                 prefs = decoded
                 if decoded.recovered {
                     recoveryNeeded = true
-                    defaults.set(data, forKey: "garageBackup-\(UUID())")
+                    copies.keep(data, in: defaults)
                     log.error("Damaged garage entries set aside")
                 }
             } catch Preferences.StorageError.newerVersion {
@@ -278,10 +281,10 @@ final class GarageStore {
             } catch {
                 recoveryNeeded = true
                 log.error("Unreadable garage, code \((error as NSError).code)")
-                defaults.set(data, forKey: "garageBackup-\(UUID())")
+                copies.keep(data, in: defaults)
             }
         }
-        if let rides = readHistory() { prefs.rides = rides }
+        if let rides = readHistory(at: now) { prefs.rides = rides }
         // Before first unlock both protected history and defaults may be inaccessible.
         settingsUnavailable = blocked && data == nil
         if !blocked, !recoveryNeeded { markOpened() }
@@ -299,7 +302,8 @@ final class GarageStore {
         if pending.isEmpty && !historyPending { savedRevision = prefs.rideRevision }
     }
 
-    private func readHistory() -> [Ride]? {
+    private func readHistory(at now: Date = .now) -> [Ride]? {
+        let backupURL = RecoveryCopies(history: ridesURL, now: now).historyCopy
         do {
             let data: Data
             do { data = try Data(contentsOf: ridesURL) }
@@ -335,8 +339,6 @@ final class GarageStore {
             return nil
         }
     }
-
-    private var backupURL: URL { ridesURL.appendingPathExtension("unreadable-\(UUID())") }
 
     private struct History: Decodable {
         var rides: [Ride] = []
