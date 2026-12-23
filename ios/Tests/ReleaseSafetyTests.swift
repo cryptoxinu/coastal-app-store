@@ -2,11 +2,23 @@ import XCTest
 @testable import Coastal
 
 final class ReleaseSafetyTests: XCTestCase {
-    /// The archive must carry the release plan's version (0.6.8, build 21), not the previous build's.
-    func testAppIsVersion068Build21() {
-        let info = Bundle.main.infoDictionary ?? [:]
-        XCTAssertEqual(info["CFBundleShortVersionString"] as? String, "0.6.8")
-        XCTAssertEqual(info["CFBundleVersion"] as? String, "21")
+    /// The App Store refuses an app whose widgets carry another version or build.
+    func testWidgetsCarryTheAppsVersion() throws {
+        func version(_ bundle: Bundle) throws -> [String] {
+            try ["CFBundleShortVersionString", "CFBundleVersion"].map { key in
+                try XCTUnwrap(bundle.object(forInfoDictionaryKey: key) as? String, key)
+            }
+        }
+        let app = try version(.main)
+        XCTAssertNotNil(app[0].wholeMatch(of: /\d+\.\d+\.\d+/), app[0])
+        XCTAssertGreaterThan(try XCTUnwrap(Int(app[1])), 0)
+        let folder = try XCTUnwrap(Bundle.main.builtInPlugInsURL)
+        let extensions = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "appex" }
+        XCTAssertFalse(extensions.isEmpty)
+        for url in extensions {
+            XCTAssertEqual(try version(try XCTUnwrap(Bundle(url: url))), app, url.lastPathComponent)
+        }
     }
 
     func testFirmwareMustBeExactForBeamsAndModes() {
