@@ -22,6 +22,8 @@ final class GarageRecoveryTests: XCTestCase {
 
     func testEmptyDefaultsBeforeFirstUnlockCannotReplaceGarage() throws {
         let (defaults, url) = try storage()
+        let marker = url.deletingLastPathComponent().appending(path: "Garage.open")
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
         var available = false
         let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { available })
         session.prefs.reserve = 40
@@ -46,6 +48,7 @@ final class GarageRecoveryTests: XCTestCase {
         XCTAssertTrue(session.writable.isEmpty)
         XCTAssertTrue(session.prefs.controllerRecords.isEmpty)
         XCTAssertEqual(defaults.data(forKey: "garage"), original)
+        try FileManager.default.removeItem(at: marker)
         available = true
         session.retryRideStorage()
         XCTAssertEqual(session.savedID, id)
@@ -57,6 +60,55 @@ final class GarageRecoveryTests: XCTestCase {
         XCTAssertTrue(session.writable.isEmpty)
         session.prefs.reserve = 22
         XCTAssertEqual(BoardSession(defaults: defaults, ridesURL: url).prefs.boardName, "Weekend")
+    }
+
+    func testAfterFirstUnlockALockedLaunchOpensWithoutWaitingForTheScene() throws {
+        let (defaults, url) = try storage()
+        let marker = url.deletingLastPathComponent().appending(path: "Garage.open")
+        let first = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { true })
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        let id = UUID()
+        first.simulateConnection(board: .demo, id: id)
+        defaults.set(id.uuidString, forKey: "paired")
+        first.prefs.profile.name = "Night"
+        first.disconnect()
+        let locked = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { false })
+        XCTAssertEqual(locked.savedID, id)
+        XCTAssertEqual(locked.prefs.boardName, "Night")
+        XCTAssertTrue(locked.canConnectForRide)
+        XCTAssertNil(locked.message)
+    }
+
+    func testUpdatingBeforeAMarkerExistsUsesReadableProtectedHistory() throws {
+        let (defaults, url) = try storage()
+        let marker = url.deletingLastPathComponent().appending(path: "Garage.open")
+        var prefs = Preferences()
+        let id = UUID()
+        prefs.profile.peripheral = id
+        prefs.profile.name = "Day"
+        defaults.set(id.uuidString, forKey: "paired")
+        defaults.set(try JSONEncoder().encode(prefs), forKey: "garage")
+        let ride = try ride()
+        try JSONEncoder().encode([ride]).write(to: url)
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { false })
+        XCTAssertEqual(session.prefs.rides, [ride])
+        XCTAssertEqual(session.prefs.boardName, "Day")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    func testFreshInstallWaitsWhenLockedAndWritesMarkerAfterOpening() throws {
+        let (defaults, url) = try storage()
+        let marker = url.deletingLastPathComponent().appending(path: "Garage.open")
+        var unlocked = false
+        let session = BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { unlocked })
+        session.prefs.reserve = 18
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertNil(defaults.data(forKey: "garage"))
+        unlocked = true
+        session.becameActive()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        session.prefs.reserve = 21
+        XCTAssertEqual(BoardSession(defaults: defaults, ridesURL: url).prefs.reserve, 21)
     }
 
     private func fixture(_ name: String) throws -> Data {

@@ -1289,6 +1289,39 @@ extension BoardSession {
             s.centralManager(central, didDisconnectPeripheral: r.peer, error: nil)
             precondition(UIApplication.shared.expirations.isEmpty && central.attempts.count == 1)
         }
+        run("a Watch start cold-launches a locked phone after first unlock") { r in
+            r.verified()
+            r.s.disconnect()
+            r.closed()
+            let url = FileManager.default.temporaryDirectory.appending(path: r.key).appending(path: "Rides.json")
+            defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            _ = BoardSession(defaults: r.defaults, ridesURL: url)
+            let s = BoardSession(defaults: r.defaults, ridesURL: url, protectedDataAvailable: { false })
+            s.clock = { r.now }
+            s.enteredBackground()
+            precondition(s.startRideFromWatch() == .connecting)
+            let central = CBCentralManager.current!
+            central.peers = [r.peer]
+            s.centralManagerDidUpdateState(central)
+            precondition(central.attempts == [r.peer.identifier])
+            r.peer.state = .connected
+            s.centralManager(central, didConnect: r.peer)
+            s.peripheral(r.peer, didDiscoverServices: nil)
+            for service in r.peer.queries { s.peripheral(r.peer, didDiscoverCharacteristicsFor: service, error: nil) }
+            r.peer.queries.removeAll()
+            for _ in 0..<200 where s.active == nil {
+                if let (c, enabled) = r.peer.switching.first {
+                    r.peer.switching.removeFirst()
+                    c.isNotifying = enabled
+                    s.peripheral(r.peer, didUpdateNotificationStateFor: c, error: nil)
+                } else if let c = r.peer.reads.first {
+                    r.peer.reads.removeFirst()
+                    s.peripheral(r.peer, didUpdateValueFor: c, error: nil)
+                } else { break }
+            }
+            precondition(s.active != nil && s.pending == nil && r.peer.writes.isEmpty)
+            s.disconnect()
+        }
         run("a Watch start says why it can't connect") { r in
             precondition(r.s.startRideFromWatch() == .refused("Pair your board on iPhone"))
             r.verified()
