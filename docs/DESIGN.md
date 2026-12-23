@@ -1,0 +1,79 @@
+# Coastal design
+
+One product on two platforms. Colors, type scale, spacing, wording and screen structure match. Controls, navigation and gestures follow each platform: a tab bar with SF Symbols and sheets on iPhone, a navigation bar with Material symbols and predictive back on Android.
+
+## What it should feel like
+
+A well-made instrument for your own board. The board is the hero. One number leads each screen, and everything else steps back. If a screen could belong to any scooter app, it isn't done.
+
+- **The rider's board is always recognizable.** Their look, their name, their setup.
+- **Glance first.** The answer reads at arm's length, in sunlight, in under two seconds.
+- **Quiet until needed.** Color means something. Decoration doesn't earn a place.
+- **Honest.** An estimate looks like an estimate. Unknown is said plainly, never shown as zero.
+
+## Color
+
+Dark only for now. Always use a token, never a raw color, so a light theme can follow.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `road` | `#0C0D0F` | Screen background |
+| `surface` | `#1B1C1E` | Cards |
+| `raised` | `#26282B` | A card's control, a selected row, a pressed state |
+| `line` | white 8% | Hairlines and card edges |
+| `ink` | `#FFFFFF` | Main text and numbers |
+| `quiet` | `#B3B3B3` | Labels and secondary text |
+| `ember` | `#FF671D` | The one main action, the selected item, the rider's own route |
+| `onEmber` | `#000000` | Text on ember |
+| `charge` | `#00C7BE` | Battery and "you'll make it" |
+| `caution` | `#FFD60A` | Needs attention, still usable |
+| `stop` | `#FF453A` | Destructive or unsafe |
+
+One ember action per screen. Text needs 4.5:1 against what is behind it, large numbers 3:1. Never tell states apart by color alone.
+
+## Type
+
+The system font on each platform. Numbers use the rounded design on iPhone and tabular figures on both.
+
+| Role | Size / weight | Use |
+| --- | --- | --- |
+| Lead | 62 bold rounded | The one number |
+| Title | 28 bold rounded | Board name, destination |
+| Heading | 17 semibold | Card titles, buttons |
+| Body | 17 regular | Sentences |
+| Label | 13 medium, `quiet` | What a number is |
+
+Everything scales with the rider's text size. At accessibility sizes, side by side becomes stacked. Nothing is cut off.
+
+## Space and shape
+
+Steps of 4: 4, 8, 12, 16, 20, 24, 32. Screen edge 20. Card padding 16, radius 22. Buttons radius 18, height 56. Touch targets at least 44 pt / 48 dp. Main actions sit in the lower third, in reach of a thumb.
+
+## Motion
+
+Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from where they were. The board flips, a setup slides into place, the charge bar fills once when readings arrive. With Reduce Motion on, use a cross-fade. Nothing loops.
+
+## Words
+
+- Say what it is and what to do. "Park the board to change modes."
+- Name buttons after the result: "Start ride", "Save setup".
+- One idea per sentence. No exclamation marks, no "please", no "successfully".
+- Numbers carry their unit. Miles or kilometers follow the phone's region until the rider picks.
+
+## Screens
+
+**Board.** Name and connection at the top. The board, large, with the active setup under it. Charge and miles left with one bar and a mark at the reserve. Ride mode and Beams. One line for trip and odometer. Start ride at the bottom, never covering anything.
+
+**Your board.** A live preview stays pinned while the rider changes things under it.
+- *Look:* stock art for the model, a finish that has art for that board shape, or their own photo.
+- *Wheels and pulley:* Stock first, then the setups they made. Coastal ships none. A setup has a name, wheel size, pulley teeth and a wheel color. Nothing applies until Save.
+
+**Rides.** The latest ride leads. Each ride's map comes before its numbers.
+
+**Plan.** From and To are always there and always editable. Works with no board and no location permission.
+
+**Garage.** Boards first, then riding, devices, units and alerts, and help last.
+
+## Before a screen is done
+
+Look at real screenshots of: smallest phone, largest text, a 32-character board name, no data yet, disconnected, and mid-ride.
