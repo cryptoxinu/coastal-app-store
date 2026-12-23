@@ -31,6 +31,14 @@ jobs:
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
           git diff --exit-code -- . || { echo "::error::Generated plists differ. Run xcodegen generate in ios/ and commit."; exit 1; }
+      # A fresh Mac sometimes starts before its simulators are listed, and xcodebuild then gives up at once.
+      - name: Wait for the simulator
+        run: &wait |
+          for _ in {1..24}; do
+            xcrun simctl list devices available | grep -q "iPhone 17 (" && exit 0
+            sleep 5
+          done
+          echo "::error::This Mac has no iPhone 17 simulator."; exit 1
       - name: Build the app, Watch app, widgets and tests
         run: |
           set -o pipefail
@@ -63,6 +71,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: ios-products, path: '${{ runner.temp }}' }
+      - name: Wait for the simulator
+        run: *wait
       - name: Test
         run: |
           set -o pipefail
@@ -94,6 +104,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      - name: Wait for the simulator
+        run: *wait
       - name: Build and test
         run: |
           set -o pipefail
