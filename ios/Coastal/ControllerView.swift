@@ -2,63 +2,86 @@ import SwiftUI
 
 struct ControllerView: View {
     @Bindable var session: BoardSession
+    @State private var scanner = RemoteScanner()
+    @Environment(\.scenePhase) private var scene
 
     var body: some View {
-        List {
-            Section {
-                if let remote = session.remote, !session.demo {
-                    Label("Remote signal seen", systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(.mint)
-                    LabeledContent("Last sighting", value: remote.time.formatted(date: .abbreviated, time: .standard))
-                    if let dbm = remote.signal { LabeledContent("Signal at scan", value: "\(dbm) dBm") }
-                    LabeledContent("Service IDs", value: remote.services.sorted().map { String($0.prefix(8)) }.joined(separator: " · "))
-                } else {
-                    Label("No remote signal seen", systemImage: "antenna.radiowaves.left.and.right.slash")
-                }
-                if !session.connected {
-                    if session.state == .scanning {
-                        Button("Stop") { session.cancelConnection() }
-                    } else {
-                        Button("Look for remote") { session.scan() }.disabled(session.active != nil)
-                    }
-                }
-            } footer: { Text("Coastal can’t read the remote’s battery.") }
-            Section {
+        ScrollView { guideContent }
+        .background(Color.road.ignoresSafeArea())
+        .tint(.ember)
+        .navigationTitle("Remote").navigationBarTitleDisplayMode(.inline)
+        .onChange(of: scene) { _, phase in if phase != .active { scanner.stop() } }
+        .onDisappear { scanner.stop() }
+    }
+
+    var guideContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            guide("Check the connection") {
+                Text("The remote’s connection light is solid blue when it’s paired and connected.")
+                Text("Coastal can’t check this for you.").foregroundStyle(Color.quiet)
+            }
+            guide("Pair a new remote") {
+                step(1, "Park the board and turn both on.")
+                step(2, "Press the remote’s button 5 times quickly.")
+                step(3, "Press the board’s power button 5 times quickly.")
+                step(4, "Wait for solid blue.")
+                if !session.demo { search }
+            }
+            guide("Change mode") {
+                Text("Stop completely. Tap the remote’s button 3 times. The beeps count the mode.")
+            }
+            guide("Remote battery light") {
                 ForEach(RemoteCheck.Light.allCases, id: \.self) { light in
                     Button {
                         session.prefs.remoteCheck = RemoteCheck(light: light, date: .now)
                     } label: {
-                        HStack(spacing: 14) {
-                            Circle().fill(color(light)).frame(width: 10, height: 10)
-                            Text(light.rawValue).foregroundStyle(.primary)
+                        HStack {
+                            Text(light.title)
                             Spacer()
-                            Text(description(light)).font(.subheadline).foregroundStyle(.secondary)
+                            if session.prefs.remoteCheck?.light == light {
+                                Image(systemName: "checkmark").foregroundStyle(Color.ember)
+                            }
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
                 }
                 if let check = session.prefs.remoteCheck {
-                    LabeledContent("Last logged", value: check.light.rawValue)
-                    Text(check.date.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(.secondary)
-                    Button("Clear") { session.prefs.remoteCheck = nil }
+                    Text("Last logged \(check.date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(.footnote).foregroundStyle(Color.quiet)
+                    Button("Clear") { session.prefs.remoteCheck = nil }.frame(minHeight: 44)
                 }
-            } header: { Text("Remote battery light") } footer: {
-                Text("Don’t ride when the light flashes red.")
+                Text("Charge the remote before you ride if it’s orange or red.").foregroundStyle(Color.quiet)
             }
-        }.navigationTitle("Remote").navigationBarTitleDisplayMode(.inline)
+        }.padding(20)
     }
 
-    private func color(_ light: RemoteCheck.Light) -> Color {
-        switch light {
-        case .green: .green
-        case .amber: .orange
-        case .red: .red
+    @ViewBuilder private var search: some View {
+        switch scanner.state {
+        case .scanning:
+            Button("Stop looking") { scanner.stop() }.frame(minHeight: 44)
+        case .pairing:
+            Text("A Boosted remote nearby is ready to pair. It could be another rider’s.")
+        case .unavailable:
+            Text("Bluetooth is unavailable. Check Settings.").foregroundStyle(Color.quiet)
+        case .ended:
+            Text("Scan ended. Check for a solid blue light on the remote.").foregroundStyle(Color.quiet)
+        case .idle: EmptyView()
+        }
+        if scanner.state != .scanning {
+            Button("Look for remote") { scanner.start() }.frame(minHeight: 44)
         }
     }
 
-    private func description(_ light: RemoteCheck.Light) -> String {
-        switch light {
-        case .green: "Full"
-        case .amber: "30–60 min"
-        case .red: "Under 30 min"
-        }
+    private func guide(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            content()
+        }.frame(maxWidth: .infinity, alignment: .leading).panel()
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("\(number)").font(.headline.monospacedDigit()).foregroundStyle(Color.quiet)
+            Text(text)
+        }.accessibilityElement(children: .combine)
     }
 }

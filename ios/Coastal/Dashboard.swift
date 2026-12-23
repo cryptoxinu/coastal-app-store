@@ -397,12 +397,37 @@ struct ChargePanel: View {
                         .offset(x: (space.size.width - 3) * CGFloat(p.reserve) / 100)
                 }.frame(height: 8)
             }.frame(height: 8)
+            if charging { Text("Charge the remote too.").font(.footnote).foregroundStyle(Color.quiet) }
         }
         .padding(.bottom, 4).panel()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery and Range")
         .accessibilityValue(Self.spoken(percent: percent, charging: charging, full: session.fullIn)
-            + ", " + estimate + ", \(p.reserve) percent reserve")
+            + ", " + estimate + ", \(p.reserve) percent reserve" + (charging ? ". Charge the remote too." : ""))
+    }
+}
+
+struct LiveMode: View {
+    let name: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text(name ?? "Mode unavailable")
+            .font(.headline)
+            .id(name)
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: name)
+            .accessibilityIdentifier("liveMode")
+            .onChange(of: name) { before, after in
+                if let message = Self.announcement(from: before, to: after) {
+                    AccessibilityNotification.Announcement(message).post()
+                }
+            }
+    }
+
+    static func announcement(from before: String?, to after: String?) -> String? {
+        guard let before, let after, before != after else { return nil }
+        return "Ride mode, " + after
     }
 }
 
@@ -421,6 +446,7 @@ private struct RecordingPanel: View {
                 Spacer()
                 Label(session.board.byte(.battery).map { "\($0)%" } ?? "\(ride.remaining)%", systemImage: "battery.75percent")
             }.font(.headline)
+            LiveMode(name: session.rideGap == nil ? session.board.modeName : nil)
             if session.rideGap != nil {
                 Label("Reconnecting. Your ride is still recording.", systemImage: "antenna.radiowaves.left.and.right")
                     .font(.subheadline).foregroundStyle(Color.caution).accessibilityIdentifier("rideGap")
@@ -507,7 +533,12 @@ private struct ConnectPanel: View {
                     Text(title).font(.system(.title, design: .rounded, weight: .bold))
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("statusTitle")
                 }
-                if let line = status.line { Text(line).font(.body).foregroundStyle(Color.quiet) }
+                if let line = status.line, session.unsupportedBoards.isEmpty || status != .notFound {
+                    Text(line).font(.body).foregroundStyle(Color.quiet)
+                }
+                ForEach(session.unsupportedBoards, id: \.self) { message in
+                    Text(message).foregroundStyle(Color.quiet)
+                }
                 if working { ProgressView().tint(.ember).padding(.top, 6) }
             }.multilineTextAlignment(.center)
             if session.savedID != nil, session.nearby.isEmpty, let last = session.lastReading {

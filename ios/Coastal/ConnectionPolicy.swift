@@ -31,6 +31,7 @@ struct PollPolicy {
     let lowPower: Bool
     let inspecting: Bool
     var controlScreen = false
+    var lightingScreen = false
 
     func interval(_ field: Field) -> TimeInterval? {
         if background && !recording { return nil }
@@ -41,7 +42,7 @@ struct PollPolicy {
         switch field {
         case .speed: return !background && (controlScreen || (recording && !lowPower)) ? 1 : 2
         case .odometer: return recording ? 3 : 30
-        case .mode: return recording ? 4 : (controlScreen ? 8 : (economy ? 30 : 25))
+        case .mode: return background ? 4 : (lowPower && (!controlScreen || lightingScreen) ? 30 : 5)
         case .modeCount: return recording ? 24 : 30
         case .charging: return recording ? 10 : (economy ? 22 : 18)
         case .battery: return recording ? 15 : 30
@@ -59,30 +60,17 @@ struct PollPolicy {
         case .odometer: return recording ? 7 : 30
         case .battery, .modeCount: return 30
         case .charging: return 20
-        case .mode: return 25
+        case .mode: return background ? 25 : period
         default: return period
         }
-    }
-}
-
-/// Evidence of a nearby advertisement only. The phone never connects to the remote.
-struct RemoteSighting {
-    let time: Date
-    let signal: Int?
-    let services: Set<String>
-
-    init?(services: Set<String>, rssi: Int, time: Date = .now) {
-        guard !services.contains(BoardAdvertisement.vehicle),
-              !services.isDisjoint(with: BoardAdvertisement.remoteServices) else { return nil }
-        self.services = services.intersection(BoardAdvertisement.remoteServices)
-        self.time = time
-        signal = (-127 ... -1).contains(rssi) ? rssi : nil
     }
 }
 
 struct RemoteCheck: Codable {
     enum Light: String, Codable, CaseIterable {
         case green = "Green", amber = "Amber", red = "Flashing red"
+
+        var title: String { self == .amber ? "Orange or steady red" : rawValue }
     }
     let light: Light
     let date: Date

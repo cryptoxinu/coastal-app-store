@@ -21,6 +21,8 @@ A companion for Boosted boards: charge, speed, miles left, rides, and trips that
 
 ## Phase 1: Boards, setups and looks
 
+iPhone identifies advertised first-generation boards and the Rev without offering a connection. The Remote guide scans separately for 15 seconds and uses only the advertised pairing flag. Confirm the flag, light guide and mode timing with real remotes. Coastal Check uses the reported Beginner and Expert slots on two-mode boards.
+
 Speed and trip distance use the same wheel scale, including model overrides. The speed scale is inferred and needs a GPS ride on a Plus or Stealth.
 
 For riders with one board or five. Nothing comes preset: riders make their own setups.

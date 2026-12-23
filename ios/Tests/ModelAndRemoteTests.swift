@@ -31,7 +31,25 @@ final class ModelAndRemoteTests: XCTestCase {
         XCTAssertNil(BoardAdvertisement(name: "BoostedRmt00000000", services: [Field.vehicle], remembered: true))
     }
 
+    @MainActor
+    func testRemoteGuideNeedsAPairingFlagAndKeepsLegacyLight() throws {
+        let service = BoardAdvertisement.handheld
+        let frame: [UInt8] = [2, 0, 3, 3, 2, 255, 255, 255]
+        XCTAssertTrue(RemoteScanner.pairingSignal(services: [service], manufacturer: frame))
+        XCTAssertFalse(RemoteScanner.pairingSignal(services: [service, Field.vehicle], manufacturer: frame))
+        XCTAssertFalse(RemoteScanner.pairingSignal(services: ["180F"], manufacturer: frame))
+        XCTAssertFalse(RemoteScanner.pairingSignal(services: [service], manufacturer: [0] + frame.dropFirst()))
+        XCTAssertFalse(RemoteScanner.pairingSignal(services: [service], manufacturer: []))
+        let light = try JSONDecoder().decode(RemoteCheck.Light.self, from: Data(#""Amber""#.utf8))
+        XCTAssertEqual(light.title, "Orange or steady red")
+        XCTAssertEqual(try JSONEncoder().encode(light), Data(#""Amber""#.utf8))
+        XCTAssertNil(LiveMode.announcement(from: nil, to: "Eco"))
+        XCTAssertNil(LiveMode.announcement(from: "Eco", to: nil))
+        XCTAssertEqual(LiveMode.announcement(from: "Expert", to: "Eco"), "Ride mode, Eco")
+    }
+
     func testForegroundModePollAndSilentSubscription() {
+        XCTAssertFalse(SubscriptionPlan(trust: .verified, recording: false).wants(.mode, readable: false))
         for recording in [true, false] {
             for lowPower in [true, false] {
                 var policy = PollPolicy(recording: recording, background: false, lowPower: lowPower, inspecting: false)

@@ -31,6 +31,7 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Board-demo")
         app.buttons["Start ride"].tap()
         XCTAssertTrue(app.buttons["Finish ride"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["liveMode"].firstMatch.waitForExistence(timeout: 15))
         capture(app, "Board-recording")
         app.buttons["Finish ride"].tap()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
@@ -79,6 +80,7 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Watch-settings")
         app.swipeUp()
         capture(app, "Watch-settings-2")
+        reviewRemote(app, size: "standard")
     }
 
     @MainActor
@@ -150,6 +152,27 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(mileage.isHittable)
         XCTAssertLessThanOrEqual(mileage.frame.maxY, start.frame.minY)
         capture(app, "Board-smallest-controls")
+        reviewRemote(app, size: "smallest")
+    }
+
+    @MainActor
+    private func reviewRemote(_ app: XCUIApplication, size: String) {
+        app.terminate()
+        app.launchArguments = ["-garage"]
+        if size == "largest" {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
+        let remote = app.buttons["Remote"]
+        for _ in 0..<10 where !remote.isHittable { app.swipeUp() }
+        remote.tap()
+        XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 20))
+        capture(app, "Remote-" + size)
+        let orange = app.buttons["Orange or steady red"]
+        for _ in 0..<10 where !orange.isHittable { app.swipeUp() }
+        XCTAssertTrue(orange.isHittable)
+        capture(app, "Remote-light-" + size)
     }
 
     @MainActor
@@ -195,5 +218,6 @@ final class ReviewScreens: XCTestCase {
         guide.tap()
         XCTAssertTrue(app.buttons["guideConnect"].waitForExistence(timeout: 15))
         capture(app, "Pairing-largest-text")
+        reviewRemote(app, size: "largest")
     }
 }
