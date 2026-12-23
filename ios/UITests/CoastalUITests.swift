@@ -845,10 +845,7 @@ extension CoastalUITests {
             return XCTFail("Plan shows neither Go nor Start")
         }
         XCTAssertLessThanOrEqual(go.frame.maxX, screen.maxX + 1, "The main action is cut off: \(go.frame) in \(screen)")
-        // At this size the action can start below the fold. Scrolling must bring it into reach.
-        // Short drags: a full swipe can carry it past the visible band under the search field.
-        for _ in 0..<16 where !go.isHittable { nudge(app) }
-        XCTAssertTrue(go.isHittable, "The main action can't be reached: \(go.frame) in \(screen)")
+        XCTAssertTrue(go.isHittable, "The main action should be visible without scrolling: \(go.frame) in \(screen)")
         XCTAssertLessThanOrEqual(quality.frame.maxX, screen.maxX + 1, "\(quality.frame)")
         attach(app, "Plan at AX5")
 
@@ -877,7 +874,7 @@ extension CoastalUITests {
         let banner = app.descendants(matching: .any)["weatherWarning"]
         XCTAssertTrue(banner.waitForExistence(timeout: 60))
         XCTAssertTrue(banner.label.hasPrefix("Rain now."), banner.label)
-        XCTAssertTrue(banner.label.hasSuffix(" recommended.") || banner.label.hasSuffix("Skate with care."), banner.label)
+        XCTAssertTrue(banner.label.hasSuffix(" recommended.") || banner.label.hasSuffix(" min of skating.") || banner.label.hasSuffix("Skate with care."), banner.label)
         XCTAssertTrue(labelled(app, "out of the rain.").exists || labelled(app, "Less skating in the rain.").exists,
                       "Under the banner, the hero says why rather than repeating it")
         // Screens L6: the banner already says rain, so the conditions line doesn't.
@@ -939,8 +936,9 @@ extension CoastalUITests {
         let other = app.buttons["option-skate/alternate"]
         for _ in 0..<6 where !(other.exists && other.isHittable) { app.swipeUp() }
         XCTAssertTrue(other.isHittable, "Both skate routes are offered, whichever the battery favours")
-        // Screens H1: each skate route gives the minutes against the other one, and no card contradicts itself.
-        XCTAssertTrue([" min quicker · ", " min longer · ", "Same time · "].contains { other.label.contains($0) }, other.label)
+        XCTAssertTrue(labelled(app, "Skate, fastest").exists)
+        XCTAssertTrue(labelled(app, "Skate, calmer").exists)
+        XCTAssertTrue(other.label.contains("recommended") || other.label.hasPrefix("Recommended"), other.label)
         for card in app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-'")).allElementsBoundByIndex {
             XCTAssertFalse(card.label.contains("Faster route") || card.label.contains("Busier route"), card.label)
             XCTAssertFalse(card.label.contains("quicker") && card.label.contains("slower"), card.label)
@@ -1040,7 +1038,7 @@ extension CoastalUITests {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: known, evaluatedWith: apple)], timeout: 10), .completed, apple.label)
         let coast = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-skate/' AND (label BEGINSWITH 'Coastal' OR label BEGINSWITH 'Recommended, Coastal' OR label BEGINSWITH 'Fastest, Coastal')")).firstMatch
         XCTAssertTrue(coast.waitForExistence(timeout: 20), "Coastal's best transit is named in the pair")
-        let words = ["Faster", " min slower", "About the same"]
+        let words = ["Recommended", "recommended"]
         for card in [apple, coast] {
             XCTAssertTrue(words.contains { card.label.contains($0) }, card.label)
             XCTAssertTrue(card.label.contains("Arrive "), card.label)

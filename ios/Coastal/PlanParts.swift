@@ -4,7 +4,7 @@ import SwiftUI
 extension Reach {
     var color: Color {
         switch self {
-        case .ok: .mint
+        case .ok: .charge
         case .tight: .yellow
         case .short: Color(red: 1, green: 0.38, blue: 0.36)
         }
@@ -36,6 +36,16 @@ extension Arrival {
         case .ok: "arrive with \(middle) percent"
         case .tight: "arrive with \(middle) percent, tight"
         case .short: "below reserve"
+        }
+    }
+}
+
+extension ModePlan {
+    var arrivalLabel: String {
+        switch oneWay.reach {
+        case .short: "Below reserve, \(name)"
+        case .tight: "\(oneWay.middle)% on arrival, \(name) · tight"
+        case .ok: "\(oneWay.middle)% on arrival, \(name)"
         }
     }
 }
@@ -259,7 +269,6 @@ struct OptionCard: View {
     let option: TripOption
     let selected: Bool
     let updated: Date
-    let shortcut: String?
     let distance: (Double) -> String
     var smoothest = false
     /// Another way there exists, so rough pavement can point to it.
@@ -277,6 +286,10 @@ struct OptionCard: View {
     var pair: TransitPair?
     /// Apple's row while MapKit hasn't answered.
     var checking = false
+    var destination = "your destination"
+    var skateName = "Skate"
+    var comparison: String?
+    var hasAction = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var arrival: Arrival? { riding ? progress : option.battery?.oneWay }
@@ -312,14 +325,17 @@ struct OptionCard: View {
                     Text(arrive).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Color.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let arrival {
-                    Text(arrival.label)
-                        .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(arrival.reach.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .contentTransition(.numericText(value: Double(arrival.middle))).accessibilityLabel(arrival.spoken)
-                }
             }
-            if let routeNote = option.routeNote {
+            if let arrival {
+                let mode = riding ? nil : option.battery
+                Text(mode?.arrivalLabel ?? arrival.label)
+                    .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(arrival.reach.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.numericText(value: Double(arrival.middle)))
+                    .accessibilityLabel(arrival.spoken + (mode.map { ", \($0.name)" } ?? ""))
+            }
+            if let comparison { Text(comparison).font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
+            if let routeNote = option.routeNote?.components(separatedBy: " · ").last {
                 Label(routeNote, systemImage: "arrow.triangle.branch").font(.footnote).foregroundStyle(Color.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -327,7 +343,6 @@ struct OptionCard: View {
             if let note {
                 Text(note).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet).lineLimit(2)
             }
-            if let shortcut { Label(shortcut, systemImage: "bolt.fill").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ember) }
             if selected, option.kind == .transit { steps.transition(.opacity) }
             if selected, let alert = option.alert {
                 Label(alert.header, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.yellow).lineLimit(4)
@@ -337,6 +352,7 @@ struct OptionCard: View {
             }
         }
         .multilineTextAlignment(.leading).padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, hasAction ? 48 : 0)
         .background(selected ? Color(white: 0.145) : Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(selected ? Color.ember.opacity(0.9) : .white.opacity(0.05), lineWidth: selected ? 1.5 : 1))
         .contentShape(RoundedRectangle(cornerRadius: 22))
@@ -358,18 +374,9 @@ struct OptionCard: View {
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(tag == .recommended ? Color.ember : Color.white.opacity(0.14), in: Capsule())
             }
-            if let pair {
+            if pair != nil {
                 Text(PlanPair.name(option)).font(.caption.weight(.bold)).foregroundStyle(.white)
                     .padding(.horizontal, 8).padding(.vertical, 3).background(Color.white.opacity(0.14), in: Capsule())
-                if let badge = PlanPair.badge(option, pair) {
-                    // Words first: Faster gets a bolt as well, never colour alone.
-                    Label(badge, systemImage: badge == PlanPair.faster ? "bolt.fill" : badge == PlanPair.same ? "equal" : "tortoise.fill")
-                        .font(.caption.weight(.bold)).foregroundStyle(badge == PlanPair.faster ? .black : .white)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(badge == PlanPair.faster ? Color.mint : Color.white.opacity(0.14), in: Capsule())
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("pairBadge-\(option.id)")
-                }
             }
             if let impact = option.impact {
                 Label(impact.label, systemImage: "exclamationmark.triangle.fill").font(.caption.weight(.bold)).foregroundStyle(.black)
@@ -452,7 +459,7 @@ struct OptionCard: View {
                     }
                 }
             }
-            if option.kind == .skate { Text("Skate").font(.headline) }
+            if option.kind == .skate { Text(skateName).font(.headline) }
             if option.kind == .walk { Text("Walk").font(.headline) }
         }.dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
@@ -485,10 +492,10 @@ struct OptionCard: View {
         func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
         guard let first = option.rides.first else { return "" }
         // Selected, the departure line above the cards says when to leave.
-        if selected, option.isLive { return "\(first.line) from \(first.from.name)" }
+        if selected { return "\(first.line) from \(first.from.name)" }
         if let leave = option.leaveBy(from: updated) { return "Leave by \(time(leave)) for the \(first.line) at \(first.from.name)" }
         if let departs = first.departs { return "\(first.line) leaves \(first.from.name) at \(time(departs))" }
-        if let departs = first.timetableDeparts { return "\(first.line) leaves \(first.from.name) at \(time(departs)), timetable" }
+        if let departs = first.timetableDeparts { return "\(first.line) leaves \(first.from.name) at \(time(departs)), scheduled" }
         // No frequency is made up from one wait (delta audit R1).
         return "\(first.line) from \(first.from.name)"
     }
@@ -521,6 +528,10 @@ struct OptionCard: View {
                             }
                         } else {
                             Text(title(step, isLast)).font(.subheadline.weight(.semibold))
+                            if case .move(let move) = step, index > 0, case .ride(let ride) = option.itinerary.steps[index - 1],
+                               let exit = TripLeg.exitWords(move.entrance, station: ride.to.spot) {
+                                Text(exit).font(.footnote).foregroundStyle(Color.quiet)
+                            }
                             Text(detail(step)).font(.footnote).foregroundStyle(Color.quiet)
                         }
                     }.padding(.top, 3).padding(.bottom, isLast ? 0 : 12).fixedSize(horizontal: false, vertical: true)
@@ -551,7 +562,7 @@ struct OptionCard: View {
         case .ride(let ride): PlanStep.board(ride, now: updated)
         case .move(let move):
             move.inStation ? "Change at \(move.toward)"
-                : "\(move.walking ? "Walk" : "Skate") to \(isLast || move.toward.isEmpty ? "your destination" : move.toward)"
+                : "\(move.walking ? "Walk" : "Skate") to \(isLast || move.toward.isEmpty ? destination : move.toward)"
         }
     }
     /// "Scheduled · 12 min ride", "Live · 2 min ago · 12 min ride", or the usual gap when no run is known.
