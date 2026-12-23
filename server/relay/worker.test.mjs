@@ -252,3 +252,17 @@ test('BART requires opt-in even on cache hits and shares one fixed upstream', as
   assert.equal((await serve(request, env, cache)).status, 503)
   assert.equal(upstream.mock.callCount(), 1)
 })
+
+test('asks for feeds in a way Cloudflare accepts and never uses a redirect', async t => {
+  const { env } = cluster()
+  env.BART_ENABLED = 'true'
+  // Cloudflare throws on redirect 'error' at the date in wrangler.toml. Node accepts it, so say so here.
+  const calls = t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (options.redirect !== 'manual') throw new TypeError('Invalid redirect value')
+    return url.includes('bart') ? new Response('moved', { status: 302, headers: { location: 'https://elsewhere.example' } }) : new Response('train')
+  })
+  const ask = path => worker.fetch(new Request('https://relay.example/v1/' + path), env)
+  assert.equal((await ask('subway/gtfs-l')).status, 200)
+  assert.equal((await ask('bart')).status, 502)
+  assert.equal(calls.mock.callCount(), 2)
+})

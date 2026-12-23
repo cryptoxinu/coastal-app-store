@@ -99,7 +99,7 @@ async function upstream(path, env) {
       MaximumStopVisits: '20', StopMonitoringDetailLevel: 'calls', MaximumNumberOfCallsOnwards: String(ONWARD_LIMIT) })
     url = BUS + '?' + query
   }
-  const response = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: 'error', cache: 'no-store' })
+  const response = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: 'manual', cache: 'no-store' })
   if (!response.ok) return null
   if (kind === 'subway' || kind === 'bart') {
     const body = await response.arrayBuffer()
