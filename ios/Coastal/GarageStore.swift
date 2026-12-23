@@ -157,12 +157,18 @@ extension Preferences {
 final class GarageStore {
     private let defaults: UserDefaults
     let ridesURL: URL
+    private let writeFile: (Data, URL) throws -> Void
     private var savedRevision: UUID?
+    private(set) var settingsUnavailable = false
+    private(set) var historyPending = false
     private(set) var blocked = false
     private let log = Logger(subsystem: "Coastal", category: "Garage")
     private(set) var recoveryNeeded = false
 
-    init(defaults: UserDefaults, ridesURL: URL? = nil) {
+    init(defaults: UserDefaults, ridesURL: URL? = nil, writeFile: @escaping (Data, URL) throws -> Void = { data, url in
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }) {
+        self.writeFile = writeFile
         self.defaults = defaults
         // Independent defaults suites (including radio replay) must never touch the rider's history.
         let file = defaults.string(forKey: "historyID").flatMap(UUID.init(uuidString:)) ?? UUID()
@@ -191,9 +197,11 @@ final class GarageStore {
         }
     }
 
-    func load() -> Preferences {
-        var prefs = Preferences()
-        if let data = defaults.data(forKey: "garage") {
+    func load(fallback: Preferences? = nil) -> Preferences {
+        blocked = false
+        var prefs = fallback ?? Preferences()
+        let data = defaults.data(forKey: "garage")
+        if let data {
             do {
                 let decoded = try JSONDecoder().decode(Preferences.self, from: data)
                 guard decoded.valid else { throw CocoaError(.fileReadCorruptFile) }
@@ -205,7 +213,9 @@ final class GarageStore {
             }
         }
         if let rides = readHistory() { prefs.rides = rides }
-        savedRevision = prefs.rideRevision
+        // Before first unlock both protected history and defaults may be inaccessible.
+        settingsUnavailable = blocked && data == nil
+        savedRevision = historyPending ? nil : prefs.rideRevision
         return prefs
     }
 
@@ -216,7 +226,7 @@ final class GarageStore {
         let ids = Set(stored.map(\.id))
         let pending = prefs.rides.filter { !ids.contains($0.id) }
         prefs.rides = pending + stored
-        if pending.isEmpty { savedRevision = prefs.rideRevision }
+        if pending.isEmpty && !historyPending { savedRevision = prefs.rideRevision }
     }
 
     private func readHistory() -> [Ride]? {
@@ -236,9 +246,16 @@ final class GarageStore {
             }
             if history.damaged {
                 // Keep the original intact until the recovered array has been written atomically.
-                try FileManager.default.copyItem(at: ridesURL, to: backupURL)
-                try writeHistory(history.rides)
+                do {
+                    try FileManager.default.copyItem(at: ridesURL, to: backupURL)
+                } catch {
+                    blocked = true
+                    log.error("Could not back up the damaged history, code \((error as NSError).code)")
+                    return history.rides
+                }
                 recoveryNeeded = true
+                do { try writeHistory(history.rides) }
+                catch { log.error("Recovered rides still need saving, code \((error as NSError).code)") }
                 log.error("Damaged ride entries set aside")
             }
             return history.rides
@@ -271,12 +288,14 @@ final class GarageStore {
     }
 
     private func writeHistory(_ rides: [Ride]) throws {
+        historyPending = true
         try FileManager.default.createDirectory(at: ridesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(rides).write(to: ridesURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try writeFile(JSONEncoder().encode(rides), ridesURL)
+        historyPending = false
     }
 
     func save(_ prefs: Preferences) throws {
-        guard prefs.valid else { throw CocoaError(.fileWriteUnknown) }
+        guard !settingsUnavailable, prefs.valid else { throw CocoaError(.fileWriteUnknown) }
         let settings = try JSONEncoder().encode(prefs)
         // Settings remain writable even if a ride must stay in its recovery checkpoint.
         defer { defaults.set(settings, forKey: "garage") }

@@ -334,6 +334,21 @@ extension PairingTests {
     }
 
     @MainActor
+    func testFirstInterruptionDoesNotClearLiveWatchReadings() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: defaults)
+        session.simulateConnection(board: .demo, id: UUID())
+        XCTAssertNotNil(session.watchPacket(at: .now).readings[.battery])
+        session.resignedActive()
+        let next = session.watchPacket(at: .now)
+        XCTAssertFalse(next.connected)
+        XCTAssertNil(next.noBoard)
+        XCTAssertEqual(session.lastReading?.battery, 82)
+    }
+
+    @MainActor
     func testSwitchClearsWatchReadingsUntilTheSelectedBoardIsLive() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

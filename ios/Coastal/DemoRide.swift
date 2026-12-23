@@ -37,7 +37,10 @@ enum DemoRoute {
             v = target > v ? min(target, v + rise) : max(target, v - fall)
             speeds.append(v)
         }
-        let total = speeds.reduce(0, +)
+        // The integral of one-second readings must equal the recorded odometer distance.
+        let scale = ride.miles * 3600 / speeds.reduce(0, +)
+        speeds = speeds.map { $0 * scale }
+        let total = max(1, speeds.reduce(0, +))
         let drop = max(1, ride.initial - ride.remaining)
         var used = 0.0, battery: [Int] = []
         for (t, speed) in speeds.enumerated() {
@@ -78,9 +81,7 @@ enum DemoRoute {
         var heading = 80.0
         for (t, mph) in profile.speeds.enumerated() {
             let time = profile.start.addingTimeInterval(Double(t))
-            // One noisy reading mid-ride shows the filter ignoring single spikes.
-            let spike = t == profile.speeds.count / 2 ? 9.0 : 0
-            log.board.append(BoardSample(time: time, stockMPH: (mph + spike) / ride.setup.factor,
+            log.board.append(BoardSample(time: time, stockMPH: mph / ride.setup.factor,
                                          battery: profile.battery[t], mode: ride.mode, charging: false, power: nil))
             heading += 360 / Double(profile.speeds.count) + profile.noise[t] * 4
             log.gps.append(GPSSpeedSample(

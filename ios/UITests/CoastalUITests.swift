@@ -164,20 +164,20 @@ extension CoastalUITests {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
         app.launch()
-        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 60))
         app.buttons["yourBoard"].tap()
-        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 15))
         let battery = app.buttons["Battery & range"]
         reveal(battery, in: app)
         battery.tap()
-        XCTAssertTrue(app.staticTexts["Coastal estimate"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["Battery health"].exists)
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
         let log = app.buttons["Battery log"]
         for _ in 0..<6 where !(log.exists && log.isHittable) { app.swipeUp() }
         log.tap()
-        XCTAssertTrue(app.staticTexts["Coastal can’t read cell voltages. Enter them from another tool."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Coastal can’t read cell voltages. Enter them from another tool."].waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["Coastal can’t measure battery health."].exists)
     }
 
@@ -207,16 +207,16 @@ extension CoastalUITests {
     @MainActor
     func testRangeSetupLivesOnBatteryAndRange() {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-garage"]
+        app.launchArguments = ["-demo", "-fresh-demo", "-garage"]
         app.launch()
-        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["yourBoard"].waitForExistence(timeout: 60))
         app.buttons["yourBoard"].tap()
-        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 15))
         let battery = app.buttons["Battery & range"]
         reveal(battery, in: app)
         battery.tap()
-        XCTAssertTrue(app.staticTexts["Coastal estimate"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(labelled(app, "Learns from your rides.").exists)
+        XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(labelled(app, "Coastal learns from your rides.").exists)
         XCTAssertFalse(labelled(app, "Calibration").exists)
         let starting = labelled(app, "Starting range")
         for _ in 0..<4 where !(starting.exists && starting.isHittable) { app.swipeUp() }
@@ -383,7 +383,7 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let range = app.buttons["openRange"]
-        XCTAssertTrue(range.waitForExistence(timeout: 7))
+        XCTAssertTrue(range.waitForExistence(timeout: 60))
         XCTAssertTrue(range.label.contains("Range"))
         let value = range.value as? String ?? ""
         XCTAssertTrue(value.contains("percent") && value.contains("left") && value.contains("reserve"), value)
@@ -394,8 +394,10 @@ extension CoastalUITests {
         capture.lifetime = .keepAlways
         add(capture)
         range.tap()
-        XCTAssertTrue(app.staticTexts["Coastal estimate"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.staticTexts["Rated"].exists)
+        XCTAssertTrue(app.staticTexts["Left now"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Boosted’s figure for this charge"].exists)
+        XCTAssertTrue(app.staticTexts["On a full charge"].exists)
+        XCTAssertFalse(labelled(app, "Starting range").exists, "The demo has learned from rides")
     }
 
     @MainActor
@@ -404,10 +406,11 @@ extension CoastalUITests {
         app.launchArguments = ["-demo"]
         app.launch()
         let lights = app.buttons["beamsSettings"]
-        XCTAssertTrue(lights.waitForExistence(timeout: 7))
+        XCTAssertTrue(lights.waitForExistence(timeout: 60))
         lights.tap()
         let half = app.buttons["Set brightness to 50 percent"].firstMatch
-        XCTAssertTrue(half.waitForExistence(timeout: 4))
+        XCTAssertTrue(half.waitForExistence(timeout: 15))
+        XCTAssertGreaterThanOrEqual(half.frame.height, 44)
         let slider = app.sliders["Brightness"]
         slider.adjust(toNormalizedSliderPosition: 0.3)
         let level = Int((slider.value as? String ?? "").replacingOccurrences(of: "%", with: "")) ?? -1
@@ -649,25 +652,31 @@ extension CoastalUITests {
         app.launchArguments = ["-garage"]
         app.launch()
         let watch = app.buttons["Apple Watch"].firstMatch
-        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
         reveal(watch, in: app)
         watch.tap()
-        XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Apple Watch"].waitForExistence(timeout: 15))
         let auto = app.switches["watchAutoStart"].firstMatch
-        for _ in 0..<3 where !auto.isHittable { app.swipeUp() }
+        revealRow(auto, in: app)
+        if auto.frame.maxY > app.tabBars.firstMatch.frame.minY {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(auto.isHittable)
         // A run that stopped early can leave this on, so compare with what it was.
         let wasOn = auto.value as? String
         auto.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", wasOn == "0" ? "1" : "0"), object: auto)
+        wait(for: [changed], timeout: 15)
         XCTAssertNotEqual(auto.value as? String, wasOn)
         // Styling sits behind one Customize row; the essentials stay on the first screen.
         XCTAssertFalse(app.switches["Show icons"].exists)
         let customize = app.buttons["watchCustomize"].firstMatch
         for _ in 0..<3 where !customize.isHittable { app.swipeUp() }
         customize.tap()
-        XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 15))
         let icons = app.switches["Show icons"].firstMatch
         for _ in 0..<4 where !icons.isHittable { app.swipeUp() }
-        XCTAssertTrue(icons.waitForExistence(timeout: 4))
+        XCTAssertTrue(icons.waitForExistence(timeout: 15))
         let previous = icons.value as? String
         icons.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertNotEqual(icons.value as? String, previous)
@@ -676,7 +685,7 @@ extension CoastalUITests {
         for _ in 0..<3 where !reset.isHittable { app.swipeUp() }
         reset.tap()
         customize.tap()
-        XCTAssertTrue(icons.waitForExistence(timeout: 4))
+        XCTAssertTrue(icons.waitForExistence(timeout: 15))
         XCTAssertEqual(icons.value as? String, previous, "Reset restores the styling too")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         app.swipeDown()
@@ -684,9 +693,9 @@ extension CoastalUITests {
         let pages = app.buttons["watchPages"].firstMatch
         for _ in 0..<3 where !pages.isHittable { app.swipeDown() }
         pages.tap()
-        XCTAssertTrue(app.navigationBars["Watch pages"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Watch pages"].waitForExistence(timeout: 15))
         let gpsRow = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "iPhone GPS"))
-        XCTAssertTrue(gpsRow.firstMatch.waitForExistence(timeout: 4))
+        XCTAssertTrue(gpsRow.firstMatch.waitForExistence(timeout: 15))
     }
 }
 

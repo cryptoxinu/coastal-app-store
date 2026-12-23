@@ -350,13 +350,21 @@ struct RideAnalysis: Sendable {
     var hasBoardGap: Bool { segments.contains(where: \.boardGap) }
 
     static func trace(_ points: [RoutePoint], along: [Double], altitudes: [Double?], limit: Int = 500) -> [TracePoint] {
+        guard !points.isEmpty else { return [] }
+        func speed(_ point: RoutePoint) -> Double? {
+            point.boardMPH ?? point.gpsSpeed.map { $0 * mphPerMetersPerSecond }
+        }
         let stride = max(1, Int((Double(points.count) / Double(limit)).rounded(.up)))
         var indices = Array(Swift.stride(from: 0, to: points.count, by: stride))
         if indices.last != points.count - 1 { indices.append(points.count - 1) }
+        if stride > 1, let peak = points.indices.max(by: { (speed(points[$0]) ?? 0) < (speed(points[$1]) ?? 0) }),
+           !indices.contains(peak), let after = indices.firstIndex(where: { $0 > peak }) {
+            indices.insert(peak, at: after)
+        }
         return indices.map { i in
             let point = points[i]
             return TracePoint(id: i, miles: along[i] / metersPerMile,
-                              mph: point.boardMPH ?? point.gpsSpeed.map { $0 * mphPerMetersPerSecond },
+                              mph: speed(point),
                               battery: point.battery, altitude: altitudes[i], coordinate: point.coordinate)
         }
     }

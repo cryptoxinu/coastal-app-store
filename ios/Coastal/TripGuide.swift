@@ -361,7 +361,8 @@ extension BoardSession: TripRideControl {
 
     func saveTrip(_ record: TripRecord) {
         // Trips whose rides were all deleted go too.
-        var trips = TripRecord.referenced(prefs.trips ?? [], rides: prefs.rides, active: active?.tripID)
+        var trips = prefs.trips ?? []
+        if !historyUnavailable { trips = TripRecord.referenced(trips, rides: prefs.rides, active: active?.tripID) }
         trips.removeAll { $0.id == record.id }
         trips.insert(record, at: 0)
         prefs.trips = Array(trips.prefix(TripRecord.kept))
@@ -370,6 +371,7 @@ extension BoardSession: TripRideControl {
     /// Deletes a saved ride, and its trip's destination once no saved or recording ride belongs to that trip.
     /// Route files and caches are the caller's to remove.
     func deleteRide(_ id: UUID) {
+        guard !historyUnavailable else { return }
         var next = prefs
         next.rides.removeAll { $0.id == id }
         next.trips = next.trips.map { TripRecord.referenced($0, rides: next.rides, active: active?.tripID) }
