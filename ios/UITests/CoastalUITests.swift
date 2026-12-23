@@ -684,6 +684,7 @@ extension CoastalUITests {
         XCTAssertTrue(looking.firstMatch.waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["Turn it on and keep it nearby."].exists)
         XCTAssertTrue(app.buttons["Scan"].exists)
+        XCTAssertTrue(app.buttons["How to pair"].exists)
         XCTAssertFalse(app.buttons["Connect"].exists)
         XCTAssertFalse(app.buttons["Pair Again"].exists)
         app.tabBars.buttons["Garage"].tap()

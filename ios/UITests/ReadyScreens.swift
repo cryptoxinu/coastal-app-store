@@ -4,6 +4,47 @@ extension ReviewScreens {
     @MainActor func testFirstRunAndPrivacy() { readyScreens(large: false) }
     @MainActor func testFirstRunAndPrivacyLargestText() { readyScreens(large: true) }
 
+    @MainActor func testBoardCheck() { boardCheck(large: false) }
+    @MainActor func testBoardCheckLargestText() { boardCheck(large: true) }
+
+    /// A board from an earlier version is confirmed first, and a swapped controller doesn't decide its name.
+    @MainActor func boardCheck(large: Bool, small: Bool = false) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-check-board", "-skip-first-run"]
+        if large {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        let size = (small ? "-small" : "") + (large ? "-largest" : "")
+        let connect = app.buttons["checkConnect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 60))
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
+        capture(app, "Check-reported" + size)
+        let model = app.buttons.matching(identifier: "checkModel").firstMatch
+        for _ in 0..<6 where !model.isHittable || model.frame.maxY > connect.frame.minY { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(model.label.hasPrefix("Boosted Stealth"))
+        model.tap()
+        let mini = app.buttons["Boosted Mini X"]
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        capture(app, "Check-models" + size)
+        for _ in 0..<6 where !mini.isHittable { app.swipeUp(velocity: .slow) }
+        mini.tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Boosted Mini X. Your pick")).firstMatch.waitForExistence(timeout: 15))
+        capture(app, "Check-picked" + size)
+        let guide = app.buttons["How to pair"]
+        for _ in 0..<6 where !guide.isHittable || guide.frame.maxY > connect.frame.minY { app.swipeUp(velocity: .slow) }
+        capture(app, "Check-end" + size)
+        guide.tap()
+        XCTAssertTrue(app.buttons["guideConnect"].waitForExistence(timeout: 15))
+        app.buttons["Close"].tap()
+        XCTAssertTrue(connect.waitForExistence(timeout: 15))
+        connect.tap()
+        XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 20))
+        XCTAssertEqual(app.buttons["boardTitle"].label, "Boosted Mini X")
+        capture(app, "Check-done" + size)
+        app.terminate()
+    }
+
     /// The Garage asks before deleting routes, and leaving the question deletes nothing.
     @MainActor func testGarageAsksBeforeDeletingRoutes() {
         let app = XCUIApplication()

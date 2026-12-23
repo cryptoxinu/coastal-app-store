@@ -58,6 +58,7 @@ extension Preferences {
         moved.restored = false
         moved.declinedMatches = []
         moved.reported = current.reported
+        moved.checked = true
         profiles.removeAll { $0.id == current.id }
         for i in profiles.indices { profiles[i].declinedMatches.remove(current.id) }
         selected = moved.id

@@ -263,6 +263,12 @@ final class BoardSession: NSObject {
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     /// Privacy always describes the rider’s garage, even while the demo is showing.
     var riderPreferences: Preferences { savedPrefs ?? prefs }
+    /// The saved board comes from an earlier version, which never asked which model it is.
+    var needsBoardCheck: Bool {
+        garageOpened && !demo && state != .live && canSwitchBoard && savedID != nil
+            && prefs.profile.peripheral == savedID && prefs.profile.checked != true
+    }
+
     var riderDataUnavailable: Bool { !garageOpened || garage.blocked }
     func retireStorage() {
         garageOpened = false

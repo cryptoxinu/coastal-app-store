@@ -36,6 +36,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | --- | --- | --- |
 | ✅ | Fix saved boards taking another board's model or wheels | Switching boards mid-connection never changes the saved one, with a test that failed first |
 | ✅ | A profile for each board: name, look, setup, calibration, reserve | A second board inherits nothing from the first |
+| 🔨 | Riders with a swapped controller say which board they ride | A board from an earlier version is checked once before Coastal connects, and a first connection offers the choice. What the controller reports is still kept |
 | ✅ | Wheel and pulley setups that riders name, reuse, edit and delete | Rides keep the setup they were ridden on, even after it's deleted |
 | ✅ | Looks: stock, finishes such as Orange camo, or the rider's own photo | The preview shows the rider's wheels, color and pulley |
 | ✅ | Protect the garage at first unlock | An early launch waits for pairing, settings and history before saving or connecting |

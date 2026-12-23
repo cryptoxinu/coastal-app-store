@@ -204,6 +204,7 @@ final class ReviewScreens: XCTestCase {
         app.terminate()
         readyScreens(large: false, small: true)
         readyScreens(large: true, small: true)
+        boardCheck(large: false, small: true)
         reviewRemote(app, size: "smallest")
     }
 

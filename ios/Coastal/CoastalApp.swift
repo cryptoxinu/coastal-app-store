@@ -201,6 +201,16 @@ private struct CoastalRoot: View {
         session.onWatchPacket?(packet ?? session.watchPacket(at: .now))
     }
     @Environment(\.scenePhase) private var scene
+    /// Boards from an earlier version are shown to the rider before Coastal connects to one.
+    @State private var checkingBoards = false
+
+    private func boardsChecked() {
+        session.prefs.boardsChecked()
+        checkingBoards = false
+        tab = 0
+        sceneChanged(scene)
+        session.connect()
+    }
 
     var body: some View {
         @Bindable var access = access
@@ -223,6 +233,10 @@ private struct CoastalRoot: View {
             .onChange(of: access.decision?.date) {
                 if !access.allowed { trial = nil; tab = 0 }
             }
+            // A ride started from the Watch comes first. The question waits for the next opening.
+            .onChange(of: session.active?.id) {
+                if checkingBoards, session.active != nil { checkingBoards = false; sceneChanged(scene) }
+            }
             .onChange(of: trial?.demo) { _, active in if active == false { trial = nil } }
             .onChange(of: (trial ?? session).demo, initial: true) { _, on in demoChanged(on) }
             .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
@@ -240,6 +254,8 @@ private struct CoastalRoot: View {
             else { Introduction(demo: tryDemo) }
         } else if !access.firstRun && !access.updates.isEmpty && session.active == nil && trips.guide == nil {
             PolicyNotice()
+        } else if checkingBoards && session.active == nil && trips.guide == nil {
+            BoardCheck(session: session, connect: boardsChecked)
         } else { tabs }
     }
 
@@ -360,6 +376,11 @@ private struct CoastalRoot: View {
         }
         if args.contains("-lost-pairing") { session.simulateSavedBoard(UUID(), lostPairing: true) }
         if args.contains("-remembered-board") { session.simulateLooking() }
+        if args.contains("-check-board") {
+            session.simulateSavedBoard(UUID())
+            session.prefs.setModel(.stealth, reported: true)
+            checkingBoards = true
+        }
         if args.contains("-expired-board") { session.simulateFoundBoard() }
         #endif
         // `-demo-model 5` previews a Mini S, and so on for each model code.
@@ -385,7 +406,8 @@ private struct CoastalRoot: View {
         guard access.permits(entry, continuing: session.active != nil || trips.guide != nil) else { return }
         switch phase {
         case .active:
-            session.becameActive()
+            if !access.fixture { checkingBoards = session.needsBoardCheck }
+            if !checkingBoards { session.becameActive() }
             trips.becameActive()
             Task {
                 #if DEBUG

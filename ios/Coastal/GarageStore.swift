@@ -45,6 +45,8 @@ struct BoardProfile: Codable, Identifiable, Equatable, Sendable {
     /// The battery pack the rider checked against the 2017 recall, or "unknown" when the board didn't report it.
     var recallPack: String?
     var override: BoardModel?
+    /// The rider has seen which model Coastal shows for it. Nil for a board saved by an earlier version.
+    var checked: Bool?
     var name = ""
     var look = BoardLook.stock
     var underneath = false
@@ -207,9 +209,10 @@ final class GarageStore {
             prefs.selected = existing.id
         } else if let id, prefs.profile.isDraft {
             prefs.profile.peripheral = id
+            prefs.profile.checked = true
         } else {
             prefs.selected = UUID()
-            if let id { prefs.profile = BoardProfile(id: prefs.selected, peripheral: id) }
+            if let id { prefs.profile = BoardProfile(id: prefs.selected, peripheral: id, checked: true) }
         }
     }
 
@@ -538,6 +541,7 @@ extension BoardProfile {
         fullChargeDismissed = try c.decodeIfPresent(Bool.self, forKey: .fullChargeDismissed)
         recallPack = try c.decodeIfPresent(String.self, forKey: .recallPack)
         override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
+        checked = try c.decodeIfPresent(Bool.self, forKey: .checked)
         name = try c.saved(.name, default: "")
         look = try c.saved(.look, default: .stock)
         underneath = try c.saved(.underneath, default: false)

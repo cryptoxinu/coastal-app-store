@@ -90,6 +90,39 @@ final class NamedWheelsTests: XCTestCase {
         XCTAssertEqual(reopened.profiles, prefs.profiles)
     }
 
+    /// A swapped controller reports its own model, so the rider says which board it is, once.
+    func testAMovedBoardIsCheckedOnce() throws {
+        let (defaults, url) = try storage()
+        let open = { BoardSession(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }) }
+        let session = open(), miles = session.prefs.rides.map(\.miles), calibration = session.prefs.setup.calibration
+        XCTAssertTrue(session.needsBoardCheck)
+        let ids = session.prefs.profiles.map(\.id)
+        session.prefs.pick(.miniX, for: ids[0])
+        session.prefs.pick(.stealth, for: ids[1])
+        XCTAssertEqual(session.prefs.selected, ids[0])
+        XCTAssertEqual(session.prefs.profiles.map(\.model), [.miniX, .stealth])
+        XCTAssertEqual(session.prefs.profiles.map(\.reported), [.miniS, .miniS])
+        XCTAssertEqual(session.prefs.setup.calibration, calibration)
+        session.prefs.pick(.miniS, for: ids[1])
+        XCTAssertNil(session.prefs.profiles[1].override, "What the board reports needs no pick")
+        XCTAssertTrue(session.needsBoardCheck)
+        session.prefs.boardsChecked()
+        XCTAssertFalse(session.needsBoardCheck)
+        XCTAssertTrue(session.writable.isEmpty)
+        let reopened = open()
+        XCTAssertFalse(reopened.needsBoardCheck)
+        XCTAssertEqual(reopened.prefs.shownModel, .miniX)
+        XCTAssertEqual(reopened.prefs.rides.map(\.miles), miles)
+    }
+
+    func testABoardPairedInCoastalIsntCheckedAgain() {
+        var prefs = Preferences()
+        GarageStore.scope(&prefs, to: UUID())
+        XCTAssertEqual(prefs.profile.checked, true)
+        GarageStore.scope(&prefs, to: UUID())
+        XCTAssertEqual(prefs.profiles.map(\.checked), [true, true])
+    }
+
     /// The old version's own sum, for every wheel it knew, two pulleys and every model.
     func testNoRideChangesDistance() throws {
         let sizes = ["Boosted 105s": 105, "Orangatang Dad Bod": 105, "Orangatang Bee’s Knees": 90, "Orangatang Caguama": 85,

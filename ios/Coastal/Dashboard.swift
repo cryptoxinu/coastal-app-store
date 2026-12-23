@@ -52,6 +52,9 @@ struct Dashboard: View {
                         }
                         if session.firstConnection, session.discoveryComplete, !session.boardChanged {
                             BoardFindingsCard(board: board, discovered: session.discovered)
+                            NavigationLink { WheelSettings(session: session) } label: {
+                                Text("Wrong model? Choose your board").font(.headline).foregroundStyle(Color.ember).tapArea()
+                            }.accessibilityIdentifier("wrongModel")
                         }
                     } else {
                         ConnectPanel(session: session, showSetup: layout.shows(.setup), perform: perform, showGuide: { sheet = .guide })
@@ -657,7 +660,7 @@ private struct ConnectPanel: View {
             if case .looking = status { secondary("Scan") { session.scan() } }
             if status == .searching || status == .choosing { secondary("Scan again") { session.scan() } }
             switch status {
-            case .newRider, .searching, .notFound, .noReply, .unsupported: secondary("How to pair", color: .ember, showGuide)
+            case .newRider, .searching, .looking, .notFound, .noReply, .unsupported: secondary("How to pair", color: .ember, showGuide)
             default: EmptyView()
             }
             if session.savedID == nil, !working { secondary("Try the demo") { session.preview() } }
