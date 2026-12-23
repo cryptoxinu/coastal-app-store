@@ -1,0 +1,259 @@
+{
+ "dashboard": {
+  "title": "Weekend",
+  "underneath": true,
+  "distance": "odometer"
+ },
+ "mileage": {
+  "11111111-2222-4333-8444-555555555501": {
+   "model": 5,
+   "ticks": 1100000,
+   "date": 819000000,
+   "origin": 1000000,
+   "originFactor": 1.071,
+   "originSetup": {
+    "wheel": "Orangatang Bee’s Knees",
+    "teeth": 60,
+    "calibration": 1.02
+   },
+   "discontinuity": false
+  },
+  "11111111-2222-4333-8444-555555555502": {
+   "model": 3,
+   "ticks": 1040000,
+   "date": 818000000,
+   "discontinuity": false
+  }
+ },
+ "controllerRecords": {},
+ "wheel": "Orangatang Bee’s Knees",
+ "pulleys": [
+  "Orangatang Bee’s Knees",
+  60,
+  "Lunar • Stock",
+  56
+ ],
+ "favorites": [
+  {
+   "wheel": "Orangatang Kegel",
+   "teeth": 64,
+   "calibration": 1.0
+  },
+  {
+   "wheel": "Orangatang Caguama",
+   "teeth": 68,
+   "calibration": 1.0,
+   "customMM": 97
+  }
+ ],
+ "tuning": {
+  "Orangatang Bee’s Knees-60": 1.02
+ },
+ "boardTuning": {
+  "11111111-2222-4333-8444-555555555501": {
+   "Orangatang Bee’s Knees-60": 1.02,
+   "Lunar • Stock-56": 0.98,
+   "Orangatang Caguama-68-97mm": 1.05
+  },
+  "11111111-2222-4333-8444-555555555502": {
+   "Orangatang Caguama-56": 1.01
+  }
+ },
+ "tuningBoard": "11111111-2222-4333-8444-555555555501",
+ "baselines": {
+  "Orangatang Bee’s Knees-60": 7.5,
+  "Lunar • Stock-56": 8,
+  "Orangatang Kegel-64": 9
+ },
+ "baselineModes": {
+  "Orangatang Bee’s Knees-60": 3
+ },
+ "reserve": 25,
+ "metric": true,
+ "useGPS": true,
+ "saveRoutes": false,
+ "calibrationHistory": [
+  {
+   "date": 817000000,
+   "wheel": "Orangatang Bee’s Knees",
+   "teeth": 60,
+   "from": 1,
+   "to": 1.02
+  },
+  {
+   "date": 817000000,
+   "wheel": "Orangatang Bee’s Knees",
+   "teeth": 60,
+   "from": 1,
+   "to": 1.02,
+   "board": "11111111-2222-4333-8444-555555555501"
+  }
+ ],
+ "calibrationDismissals": {
+  "11111111-2222-4333-8444-555555555501": 817500000
+ },
+ "rides": [
+  {
+   "id": "11111111-2222-4333-8444-555555555510",
+   "start": 819000000,
+   "end": 819001200,
+   "setup": {
+    "wheel": "Orangatang Bee’s Knees",
+    "teeth": 60,
+    "calibration": 1.02
+   },
+   "source": "11111111-2222-4333-8444-555555555501/pack-a",
+   "mode": 2,
+   "startTicks": 1000000,
+   "ticks": 1100000,
+   "initial": 90,
+   "remaining": 60,
+   "peak": 17.5,
+   "interrupted": false,
+   "gpsReliable": false,
+   "clean": true,
+   "tripID": "11111111-2222-4333-8444-555555555590",
+   "celsius": 12.5
+  },
+  {
+   "id": "11111111-2222-4333-8444-555555555511",
+   "start": 818500000,
+   "end": 818501200,
+   "setup": {
+    "wheel": "Lunar • Stock",
+    "teeth": 56,
+    "calibration": 1.0
+   },
+   "source": "11111111-2222-4333-8444-555555555501/pack-a",
+   "mode": 2,
+   "startTicks": 1000000,
+   "ticks": 1050000,
+   "initial": 80,
+   "remaining": 65,
+   "peak": 17.5,
+   "interrupted": false,
+   "gpsReliable": false,
+   "clean": true,
+   "pack": 2
+  },
+  {
+   "id": "11111111-2222-4333-8444-555555555512",
+   "start": 818000000,
+   "end": 818001200,
+   "setup": {
+    "wheel": "Orangatang Caguama",
+    "teeth": 56,
+    "calibration": 1.0
+   },
+   "source": "11111111-2222-4333-8444-555555555502",
+   "mode": 2,
+   "startTicks": 1000000,
+   "ticks": 1040000,
+   "initial": 70,
+   "remaining": 55,
+   "peak": 17.5,
+   "interrupted": false,
+   "gpsReliable": false,
+   "clean": true
+  },
+  {
+   "id": "11111111-2222-4333-8444-555555555513",
+   "start": 817500000,
+   "end": 817501200,
+   "setup": {
+    "wheel": "Orangatang Caguama",
+    "teeth": 68,
+    "calibration": 1.0,
+    "customMM": 97
+   },
+   "source": "11111111-2222-4333-8444-555555555501",
+   "mode": 2,
+   "startTicks": 1000000,
+   "ticks": 1030000,
+   "initial": 60,
+   "remaining": 50,
+   "peak": 17.5,
+   "interrupted": false,
+   "gpsReliable": false,
+   "clean": true
+  }
+ ],
+ "trips": [
+  {
+   "id": "11111111-2222-4333-8444-555555555590",
+   "destination": "Harbor Cafe",
+   "start": 819000000,
+   "end": 819002000
+  }
+ ],
+ "calibration": {
+  "chains": {
+   "11111111-2222-4333-8444-555555555501": {
+    "anchor": {
+     "source": "11111111-2222-4333-8444-555555555501/pack-a",
+     "setup": {
+      "wheel": "Orangatang Bee’s Knees",
+      "teeth": 60,
+      "calibration": 1.02
+     },
+     "mode": 2,
+     "battery": 64,
+     "ticks": 1090000,
+     "discontinuity": false,
+     "date": 819000900,
+     "link": "11111111-2222-4333-8444-555555555580"
+    },
+    "last": {
+     "source": "11111111-2222-4333-8444-555555555501/pack-a",
+     "setup": {
+      "wheel": "Orangatang Bee’s Knees",
+      "teeth": 60,
+      "calibration": 1.02
+     },
+     "mode": 2,
+     "battery": 60,
+     "ticks": 1100000,
+     "discontinuity": false,
+     "date": 819001200,
+     "link": "11111111-2222-4333-8444-555555555580"
+    }
+   }
+  },
+  "trips": [
+   {
+    "source": "11111111-2222-4333-8444-555555555501/pack-a",
+    "setup": {
+     "wheel": "Orangatang Bee’s Knees",
+     "teeth": 60,
+     "calibration": 1.02
+    },
+    "mode": 2,
+    "miles": 3.5,
+    "initial": 90,
+    "remaining": 60,
+    "start": 816000000,
+    "end": 816001200,
+    "hidden": 0
+   }
+  ],
+  "charges": [],
+  "chargeRate": {
+   "points": [
+    0,
+    0
+   ],
+   "minutes": [
+    0,
+    0
+   ]
+  }
+ },
+ "balanceNotes": [
+  {
+   "id": "11111111-2222-4333-8444-555555555595",
+   "date": 817000000,
+   "millivolts": 12,
+   "source": "11111111-2222-4333-8444-555555555501"
+  }
+ ]
+}

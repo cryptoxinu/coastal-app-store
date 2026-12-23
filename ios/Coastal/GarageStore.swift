@@ -314,10 +314,13 @@ final class GarageStore {
     /// The first version's settings also held the rides. They stay in place, with a recovery copy beside them, until the
     /// history file and today's settings are both written and read back.
     private func migrate(_ copies: RecoveryCopies) throws {
-        guard let data = defaults.data(forKey: "garage"), let first = FirstGarage(data) else { return }
+        guard let data = defaults.data(forKey: "garage") else { return }
+        let paired = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
+        let named = NamedWheels(data, unfinished: defaults.data(forKey: "inProgress"), paired: paired)
+        guard let first = FirstGarage(try named?.firstGarage() ?? data) else { return }
         copies.keep(data, in: defaults)
         let moved: (prefs: Preferences, damaged: Bool)
-        do { moved = try first.converted(paired: defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))) }
+        do { moved = try first.converted(paired: paired) }
         catch {
             // Never open today's settings from it: they would leave its rides out, and the next save would replace them.
             log.error("First garage unreadable, code \((error as NSError).code)")
@@ -330,6 +333,8 @@ final class GarageStore {
         try commit(JSONEncoder().encode(prefs), rides: prefs.rides)
         // Opening now would read the old format again. The next opening finishes the move first.
         guard !unfinished else { throw CocoaError(.fileWriteUnknown) }
+        // Its checkpoint names wheels too, so nothing later could read it. The ride itself has just been saved.
+        if let ride = named?.unfinishedID, ids.contains(ride) { defaults.removeObject(forKey: "inProgress") }
         if moved.damaged { recoveryNeeded = true }
     }
 

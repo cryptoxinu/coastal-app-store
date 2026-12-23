@@ -154,9 +154,14 @@ struct AppleTransitCheck: Sendable {
 enum LegacyTransitHistory {
     static let file = URL.applicationSupportDirectory.appending(path: "Plan/transitComparisons.json")
 
+    /// Takes the other retired files with it: an early test version learned trip times by place and hour beside it.
     static func remove(_ url: URL) throws {
-        do { try FileManager.default.removeItem(at: url) }
-        catch let error as CocoaError where error.code == .fileNoSuchFile { return }
+        let plan = url.deletingLastPathComponent()
+        let traffic = plan.deletingLastPathComponent().appending(path: "Traffic/traffic.json")
+        for file in [url, plan.appending(path: "corridors.json"), plan.appending(path: "corridors-pending.json"), traffic] {
+            do { try FileManager.default.removeItem(at: file) }
+            catch let error as CocoaError where error.code == .fileNoSuchFile { continue }
+        }
     }
 
     static func cleanUp(_ url: URL, defaults: UserDefaults) {
