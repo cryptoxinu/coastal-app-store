@@ -104,13 +104,13 @@ struct PlanView: View {
         .onChange(of: scene) { _, phase in
             if phase == .background { model.close() }
             // Back in front: live times and Apple's time now, not at the next tick (S23).
-            if Self.refreshes(visible: visible, active: phase == .active, plan: model.plan != nil, guiding: trips.guide != nil) {
+            if visible, phase == .active, trips.guide == nil {
                 Task { await model.reappeared() }
             }
         }
         .onAppear {
             // The first appearance has no plan yet, so this only refreshes a plan coming back into view.
-            if !visible, Self.refreshes(visible: true, active: scene == .active, plan: model.plan != nil, guiding: trips.guide != nil) {
+            if !visible, scene == .active, trips.guide == nil {
                 Task { await model.reappeared() }
             }
             visible = true
@@ -317,13 +317,19 @@ struct PlanView: View {
         } else if case .needsStart(let text) = model.phase {
             Text(text).font(.headline)
             HStack {
-                Button("Choose start") { choosingStart = true; searching = true }.buttonStyle(.borderedProminent)
+                Button("Try again") { model.retry() }.buttonStyle(.borderedProminent)
                 Button(Self.settingsTitle) { URL(string: UIApplication.openSettingsURLString).map { openURL($0) } }.buttonStyle(.bordered)
             }
         } else if case .failed(let text) = model.phase {
             Text(text).font(.headline)
             Button("Try again") { model.retry() }.buttonStyle(.bordered)
         } else if let plan = model.plan, let option = model.option {
+            if model.usingEarlierLocation {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Using your earlier location").font(.headline)
+                    Button("Retry") { model.retry() }.frame(minHeight: 44).disabled(model.phase == .locating)
+                }
+            }
             results(plan, option).transition(.opacity.combined(with: .move(edge: .bottom)))
         } else if model.phase == .empty {
             emptyState
