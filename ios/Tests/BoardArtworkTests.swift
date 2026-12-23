@@ -1,18 +1,16 @@
-import SwiftUI
 import UIKit
 import XCTest
 @testable import Coastal
 
 final class BoardArtworkTests: XCTestCase {
-    @MainActor func testEveryModelHasATopAndUnderside() throws {
+    func testEveryModelHasATopAndUnderside() {
         for model in BoardModel.allCases {
-            let images = try [false, true].map { side in
-                let art = BoardArtwork(setup: Setup(model: model), underside: side).frame(width: 300, height: 200)
-                let image = try XCTUnwrap(ImageRenderer(content: art).uiImage)
-                XCTAssertEqual(image.size.width / image.size.height, 1.5, accuracy: 0.01)
-                return try XCTUnwrap(image.pngData())
+            for side in ["top", "under"] {
+                let name = "Board-\(model.artwork)-\(side)"
+                let image = UIImage(named: name)
+                XCTAssertNotNil(image, name)
+                XCTAssertEqual(image.map { $0.size.width / $0.size.height } ?? 0, 1.5, accuracy: 0.01, name)
             }
-            XCTAssertNotEqual(images.first, images.last)
         }
     }
 

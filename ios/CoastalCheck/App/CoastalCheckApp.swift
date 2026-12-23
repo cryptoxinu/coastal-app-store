@@ -47,7 +47,7 @@ struct CheckView: View {
                     Text("\(radio.sample?.model ?? "Board") modes").font(.largeTitle.bold()).minimumScaleFactor(0.8)
                     Spacer()
                     Button { underside.toggle() } label: {
-                        BoardSilhouette(model: Self.artwork(radio.sample?.model), underside: underside)
+                        Image(decorative: "Board-\(Self.artwork(radio.sample?.model))-\(underside ? "under" : "top")").resizable().scaledToFit()
                             .frame(width: 120).contentShape(Rectangle())
                     }.accessibilityLabel(underside ? "Show top" : "Show underside")
                 }

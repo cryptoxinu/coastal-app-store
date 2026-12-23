@@ -11,7 +11,7 @@ struct Introduction: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    BoardSilhouette(model: "mini-s", underside: safety).frame(maxHeight: 220)
+                    BoardArtwork(setup: Setup(model: .miniS), underside: safety).frame(maxHeight: 220)
                         .frame(maxWidth: .infinity).accessibilityHidden(true)
                     Text(safety ? "Before you ride" : "Coastal")
                         .font(.system(.largeTitle, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
@@ -39,7 +39,7 @@ struct LimitedBoard: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                BoardSilhouette().frame(maxHeight: 196).frame(maxWidth: .infinity).accessibilityHidden(true)
+                BoardArtwork(setup: Setup(model: .miniX), underside: false).frame(maxHeight: 196).frame(maxWidth: .infinity).accessibilityHidden(true)
                 Text("Pairing, ride recording and trip guidance are off until you agree to the terms.")
                 Button { access.reviewing = true } label: { Text("Review terms").primaryAction() }.buttonStyle(.plain)
                 Button("Try the demo", action: demo).frame(maxWidth: .infinity, minHeight: 44)
