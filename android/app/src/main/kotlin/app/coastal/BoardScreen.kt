@@ -98,7 +98,8 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
                         if (known != null) Label("Saved · ${known.name}", charge)
                         if (result.hint.pairing == true) Label("Pairing signal", charge)
                         result.hint.version?.let { Label("Advertised v$it") }
-                        Action("Connect", enabled = !busy) { connect(result.address) }
+                        if (result.unsupported != null) Label(requireNotNull(result.unsupported), caution)
+                        else Action("Connect", enabled = !busy) { connect(result.address) }
                     }
                 }
             }
@@ -139,6 +140,7 @@ private fun ChargeCard(battery: Int, reserve: Int, charging: Boolean, estimate: 
             val x = size.width * reserve / 100f
             drawLine(ink, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
         }
+        if (charging) Label("Charge the remote too.")
         Label("$reserve% reserve" + when {
             estimate == null -> ""
             estimate.rides > 0 -> " · Based on recorded rides"
@@ -172,11 +174,15 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
     }
 }
 
+private const val fullWarning = "Battery is full. Braking downhill can shut the board off."
+private const val brakingDetail = "Ride on flat ground or uphill first. If the brakes cut out, foot brake or turn to slow down."
+
 @Composable
 fun Dashboard(
     garage: Garage, state: BoardState, rides: List<Ride>, active: Ride?, paused: Boolean,
     edit: () -> Unit, find: () -> Unit, reconnect: () -> Unit, pair: () -> Unit,
-    ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {}
+    ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {},
+    dismissBattery: () -> Unit = {}
 ) {
     val profile = garage.board ?: return
     val connected = state.phase in setOf(Phase.Live, Phase.Demo) && state.address == profile.id
@@ -204,6 +210,12 @@ fun Dashboard(
         else -> state.message ?: "Disconnected"
     }
     var confirm by remember { mutableStateOf(false) }
+    val warn = connected && board.fullBatteryRisk && !profile.fullBatterySeen && active == null
+    var beforeRide by remember(warn) { mutableStateOf(false) }
+    if (beforeRide && warn) AlertDialog(onDismissRequest = { beforeRide = false },
+        title = { Text(fullWarning) }, text = { Text(brakingDetail) },
+        confirmButton = { TextButton(onClick = { beforeRide = false; dismissBattery(); ride() }) { Text("Start ride") } },
+        dismissButton = { TextButton(onClick = { beforeRide = false }) { Text("Cancel") } })
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             Page {
@@ -263,6 +275,11 @@ fun Dashboard(
                         Action("Reconnect", primary = true, click = reconnect)
                         Action("Find a board", click = find)
                     }
+                    if (warn) Panel {
+                        Text(fullWarning, style = heading, color = caution)
+                        Text(brakingDetail)
+                        Action("Dismiss", click = dismissBattery)
+                    }
                     if (connected) Panel {
                         Detail("Ride mode", mode?.let { modes[it] } ?: "—")
                         Detail("Beams", board.lights ?: "—")
@@ -280,7 +297,7 @@ fun Dashboard(
             val enabled = state.canRecord
             if (active == null && !enabled) Label(if (board.charging == true) "Unplug to start a ride" else "Waiting for complete board readings.")
             Action(if (active != null) "Finish ride" else "Start ride", primary = true,
-                enabled = active != null || enabled, click = ride)
+                enabled = active != null || enabled) { if (warn) beforeRide = true else ride() }
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Forget this board?") },

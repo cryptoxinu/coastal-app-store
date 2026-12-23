@@ -157,7 +157,15 @@ class Coastal : Application(), RideHost {
         }
         search.value = Search(true)
         radio.scan({ result ->
-            search.update { it.copy(results = (it.results + result).distinctBy(Nearby::address)) }
+            search.update { prior ->
+                val found = prior.results
+                val index = found.indexOfFirst { it.address == result.address }
+                when {
+                    index < 0 -> prior.copy(results = found + result)
+                    result.unsupported != null -> prior.copy(results = found.map { if (it.address == result.address) result else it })
+                    else -> prior
+                }
+            }
         }, { note ->
             search.update { it.copy(scanning = false, note = note ?: if (it.results.isEmpty()) "No boards found. Try again." else null) }
         })
@@ -180,6 +188,7 @@ class Coastal : Application(), RideHost {
 
     fun connect(address: String) {
         if (active.value != null || !foreground) return
+        if (search.value.results.any { it.address == address && it.unsupported != null }) return
         stopSearch()
         connecting = address
         requestedAt = null
@@ -222,11 +231,13 @@ class Coastal : Application(), RideHost {
         } else board.last
         val updated = if (board.model == model) board.copy(identity = identity ?: board.identity, last = observed)
             else board.copy(model = model, identity = identity, mileage = null, finish = Finish.Stock, kit = null, last = observed)
+        val remembered = if (snapshot.charging == true || (snapshot.battery ?: 100) < FULL_BATTERY)
+            updated.copy(fullBatterySeen = false) else updated
         val next = if (ticks != null && (updated.mileage == null || now - lastMileage >= 5000 ||
                 ticks < updated.mileage.ticks)) {
             lastMileage = now
-            updated.copy(mileage = updated.mileage?.advance(ticks) ?: Mileage(model, ticks))
-        } else updated
+            remembered.copy(mileage = updated.mileage?.advance(ticks) ?: Mileage(model, ticks))
+        } else remembered
         if (current.board != next) save(current.save(next))
         requestedAt?.let { start ->
             if (snapshot.charging == true) {

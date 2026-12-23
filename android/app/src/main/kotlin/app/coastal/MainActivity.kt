@@ -202,6 +202,8 @@ private fun Home(app: Coastal) {
                     }, useDetails = { app.useDetails(live) }, forget = {
                         live.address?.let(app::forget)
                         tab = Screen.Board
+                    }, dismissBattery = {
+                        profile?.let { app.save(garage.save(it.copy(fullBatterySeen = true))) }
                     })
                 Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards)
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },

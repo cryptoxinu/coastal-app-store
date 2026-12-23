@@ -25,7 +25,7 @@ fun Context.needsLocationSwitch(): Boolean = when {
     else -> Settings.Secure.getInt(contentResolver, Settings.Secure.LOCATION_MODE, 0) == 0
 }
 
-data class Nearby(val address: String, val hint: Advertisement)
+data class Nearby(val address: String, val hint: Advertisement, val unsupported: String? = null)
 
 // Permission checks precede each operation. Revocation can still race a framework call.
 @SuppressLint("MissingPermission")
@@ -54,8 +54,18 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
                 val record = result.scanRecord ?: return
                 val services = record.serviceUuids.orEmpty().map { it.uuid.toString().uppercase() }.toSet()
                 val blocks = record.manufacturerSpecificData
-                val id = if (blocks.size() == 1) blocks.keyAt(0) else null
-                val ad = Advertisement.parse(record.deviceName.orEmpty(), services, result.isConnectable,
+                val name = record.deviceName.orEmpty()
+                val why = when (Advertisement.kind(name, services)) {
+                    "v1" -> "First-generation boards aren’t supported."
+                    "rev" -> "Coastal doesn’t support the Rev scooter."
+                    else -> null
+                }
+                if (why != null) {
+                    found(Nearby(result.device.address, Advertisement(name.take(48), null, null), why))
+                    return
+                }
+                val id = listOf(0, 2).firstOrNull { (blocks[it]?.size ?: 0) in setOf(6, 13) }
+                val ad = Advertisement.parse(name, services, result.isConnectable,
                     id, id?.let { blocks[it] }) ?: return
                 found(Nearby(result.device.address, ad))
             }
@@ -69,8 +79,8 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
         val started = session.foreground && attempt {
             val source = adapter?.bluetoothLeScanner ?: return@attempt false
             scanner = source
-            val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid.fromString(VEHICLE)).build()
-            source.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
+            // A Rev can advertise only a name. Filter locally during the foreground search.
+            source.startScan(emptyList<ScanFilter>(), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), callback)
             true
         }
         if (!started) {
