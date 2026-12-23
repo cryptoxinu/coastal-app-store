@@ -378,15 +378,21 @@ final class BoardSession: NSObject {
 
     var deletions: DeletedRides { DeletedRides(defaults: defaults) }
 
-    /// Heart rate of a deleted ride couldn't be removed at launch. Tried again when the rider comes back.
+    /// Something of a deleted ride couldn't be removed at launch. Tried again when the rider comes back.
     @ObservationIgnored private var deletionUnfinished = false
-    private static let heartRateLeftAlert = SessionAlert(
-        title: "Heart rate from a deleted ride is still on this iPhone. Unlock it and reopen Coastal to try again.")
+    private static let deletionLeftAlert = SessionAlert(
+        title: "Some data from a deleted ride is still on this iPhone. Unlock it and reopen Coastal to try again.")
+
+    /// Heart rate the Watch sent, once, while its file couldn't be written. Kept here until it can.
+    @ObservationIgnored var heldHeartRate: [WatchHeartRate] = []
 
     /// Finishes what a kill interrupted, before the checkpoint could bring a deleted ride back.
     private func finishDeletions() {
         let entries = deletions.entries
-        guard !entries.isEmpty else { return }
+        guard !entries.isEmpty else {
+            deletionUnfinished = false
+            return
+        }
         // Even with the history locked: archived now, the ride would be merged back once it opens.
         if let data = defaults.data(forKey: "inProgress"), let checkpoint = try? JSONDecoder().decode(Ride.self, from: data),
            entries.contains(where: { $0.id == checkpoint.id }) {
@@ -394,15 +400,17 @@ final class BoardSession: NSObject {
             defaults.removeObject(forKey: Self.endedKey)
         }
         guard !garage.blocked else { return }
-        deletionUnfinished = !forgetWaitingHeartRate(store: routes.store)
-        if deletionUnfinished { message = Self.heartRateLeftAlert }
-        else if message == Self.heartRateLeftAlert { message = nil }
+        let forgotten = forgetWaitingHeartRate(store: routes.store)
+        deletionUnfinished = !forgotten
         let saved = Set(prefs.rides.map(\.id))
         for ride in entries {
             // The deletion itself was never saved, or a backup brought the ride back.
             guard !saved.contains(ride.id) else { deletions.remove(ride.id); continue }
-            if routes.delete(ride.id), clock().timeIntervalSince(ride.end) >= DeletedRides.keptFor { deletions.remove(ride.id) }
+            guard routes.delete(ride.id) else { deletionUnfinished = true; continue }
+            if forgotten, clock().timeIntervalSince(ride.end) >= DeletedRides.keptFor { deletions.remove(ride.id) }
         }
+        if deletionUnfinished { message = Self.deletionLeftAlert }
+        else if message == Self.deletionLeftAlert { message = nil }
     }
 
     private func archiveInterrupted(_ checkpoint: Ride) {

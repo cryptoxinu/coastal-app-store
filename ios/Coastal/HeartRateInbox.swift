@@ -23,6 +23,8 @@ struct HeartRateInbox {
     private(set) var pending: [WatchHeartRate]
     /// The file is there but can't be read now, so it's neither replaced nor called empty.
     private let locked: Bool
+    /// False once something couldn't be saved.
+    private(set) var saved = true
 
     init(store: RouteStore = .shared) {
         self.store = store
@@ -68,7 +70,10 @@ struct HeartRateInbox {
 
     @discardableResult
     private mutating func update(_ kept: [WatchHeartRate]) -> Bool {
-        guard !locked else { return false }
+        guard !locked else {
+            saved = false
+            return false
+        }
         guard kept != pending else { return true }
         do {
             try store.saveHeartRateInbox(kept)
@@ -76,6 +81,7 @@ struct HeartRateInbox {
             return true
         } catch {
             Logger(subsystem: "Coastal", category: "Watch").error("Heart rate inbox not saved, code \((error as NSError).code).")
+            saved = false
             return false
         }
     }

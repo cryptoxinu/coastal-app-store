@@ -40,6 +40,7 @@ final class RideWorkout: NSObject {
     /// Read when the workout finishes: save it to Health, or discard it.
     var savesToHealth = true
     private var healthAllowed = false
+    /// Tells a start still under way that Health access or its session went, or that another start came.
     private var generation = 0
 
     /// End the Watch collection only. The phone can keep recording distance without a workout.
@@ -101,6 +102,7 @@ final class RideWorkout: NSObject {
     @discardableResult
     func start(_ configuration: HKWorkoutConfiguration = .coastalRide) async -> Bool {
         guard healthAllowed, phase == .idle else { return false }
+        generation += 1
         let attempt = generation
         phase = .starting
         endWhenStarted = nil
@@ -254,6 +256,8 @@ final class RideWorkout: NSObject {
         // Ended without finishing, so not saved: its readings go.
         deliverHeartRate(saved: false)
         detach()
+        // A start still waiting on this session fails unseen: the next one may be under way.
+        generation += 1
         phase = .idle
         onEnd?(reason)
     }

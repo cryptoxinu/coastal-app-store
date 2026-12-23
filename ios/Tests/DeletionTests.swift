@@ -254,10 +254,33 @@ final class DeletionTests: XCTestCase {
         relaunched.retryRideStorage()
         XCTAssertTrue(try routes.loadHeartRateInbox().isEmpty)
         XCTAssertNil(relaunched.message)
+        relaunched.receiveHeartRate(nil, store: routes)
+        XCTAssertEqual(try routes.loadHeartRateInbox(), [other], "The Watch sends once, so it waited")
+        XCTAssertTrue(relaunched.heldHeartRate.isEmpty)
         // Damaged for good: nothing can be read back, so it goes.
         try Data("x".utf8).write(to: routes.heartRateInboxURL)
         XCTAssertTrue(relaunched.forgetWaitingHeartRate(store: routes))
         XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+    }
+
+    /// Two days on, the last note of a deletion stays until everything of the ride is gone.
+    func testALaunchThatCannotDeleteSaysSoAndTriesAgain() throws {
+        var old = try ride()
+        old.start = .now.addingTimeInterval(-4 * 86400)
+        old.end = old.start.addingTimeInterval(600)
+        let routes = store()
+        let (board, reopen) = try session(with: [], routes: routes)
+        board.deletions.add(old)
+        try routes.save(RideRoute(rideID: old.id, start: old.start))
+        try lock("Routes", true)
+        let relaunched = reopen()
+        XCTAssertNotNil(relaunched.message)
+        XCTAssertEqual(relaunched.deletions.entries.map(\.id), [old.id])
+        try lock("Routes", false)
+        relaunched.retryRideStorage()
+        XCTAssertNil(try routes.load(old.id))
+        XCTAssertNil(relaunched.message)
+        XCTAssertTrue(relaunched.deletions.entries.isEmpty)
     }
 
     func testARouteLeftBehindByADeletedRideCanBeDeletedAgain() throws {

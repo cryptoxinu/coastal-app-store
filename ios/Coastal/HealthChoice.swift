@@ -42,7 +42,11 @@ final class HealthChoice {
         if enabled == false { defaults.removeObject(forKey: HeartRateInbox.legacyKey) }
         choice = enabled
         defaults.set(enabled, forKey: Self.permissionKey)
-        if enabled == true { defaults.removeObject(forKey: Self.deletionKey) }
+        if enabled == true, defaults.bool(forKey: Self.deletionKey) {
+            // Files that were locked the first time must not come back with the new choice.
+            onDisable?()
+            defaults.removeObject(forKey: Self.deletionKey)
+        }
         if turnedOff { deleteSaved() }
     }
 

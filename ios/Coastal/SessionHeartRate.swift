@@ -9,10 +9,17 @@ extension BoardSession {
         // Never deletes here: unreadable settings fall back to "off", which isn't the rider's choice.
         guard demo || prefs.watchLayout.showsHeartRate else { return }
         var inbox = HeartRateInbox(store: store)
-        guard payload != nil || !inbox.pending.isEmpty else { return }
-        var rides = demo ? [] : prefs.rides
+        let arrived = heldHeartRate + (payload.map { [$0] } ?? [])
+        guard !arrived.isEmpty || !inbox.pending.isEmpty else { return }
+        var rides = demo ? [] : prefs.rides, changed = false
         // With the history locked, a deletion that was never saved looks like one that was: everything waits.
-        if inbox.receive(payload, rides: &rides, deleted: historyUnavailable ? [] : deletions.entries, at: .now), !demo { prefs.rides = rides }
+        let deleted = historyUnavailable ? [] : deletions.entries
+        let items: [WatchHeartRate?] = arrived.isEmpty ? [nil] : arrived
+        for item in items {
+            if inbox.receive(item, rides: &rides, deleted: deleted, at: .now) { changed = true }
+        }
+        heldHeartRate = inbox.saved ? [] : Array(arrived.suffix(HeartRateInbox.capacity))
+        if changed, !demo { prefs.rides = rides }
     }
 
     /// Moves heart rate that early lane builds kept in defaults into files: readings saved inside
@@ -54,6 +61,7 @@ extension BoardSession {
     /// summaries in the rides. Routes and ride stats stay.
     func forgetHeartRate(store: RouteStore = .shared) {
         guard !demo else { return }
+        heldHeartRate = []
         if !store.deleteAllHeartRates() {
             message = SessionAlert(title: "Some heart rate readings couldn’t be deleted. Unlock your iPhone and reopen Coastal to retry.")
         }
