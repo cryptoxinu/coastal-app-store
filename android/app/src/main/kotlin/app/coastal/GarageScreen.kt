@@ -18,7 +18,8 @@ import app.coastal.core.*
 
 @Composable
 fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, edit: () -> Unit,
-                 find: () -> Unit, routes: () -> Unit, save: (Garage) -> Unit, forget: (String) -> Unit = {}) {
+                 find: () -> Unit, routes: () -> Unit, save: (Garage) -> Unit, forget: (String) -> Unit = {},
+                 privacy: () -> Unit = {}) {
     var removing by remember { mutableStateOf<Profile?>(null) }
     removing?.takeUnless { recording }?.let { board ->
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Forget ${board.name}?") },
@@ -29,6 +30,7 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
     }
     Page {
         Text("Garage", style = title)
+        Action("Settings and privacy", click = privacy)
         if (recording) Label("Finish your ride before switching boards or changing route recording.", caution)
         Panel {
             Text("Boards", style = heading)

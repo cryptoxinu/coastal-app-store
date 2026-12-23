@@ -27,7 +27,8 @@ import java.util.Date
 import kotlin.math.abs
 
 @Composable
-fun Welcome(demo: () -> Unit, find: () -> Unit) {
+fun Welcome(demo: () -> Unit, find: () -> Unit, action: String = "Continue", declined: Boolean = false,
+            settings: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -40,8 +41,10 @@ fun Welcome(demo: () -> Unit, find: () -> Unit) {
             Text("Check your Boosted board’s charge, speed and range. Save rides on this phone.", color = quiet)
         }
         Footer {
-            Action("Find my board", primary = true, click = find)
+            if (declined) Label("Review terms to connect a board and record rides.")
+            Action(action, primary = true, click = find)
             Action("Try the demo", click = demo)
+            Action("Garage and privacy", click = settings)
         }
     }
 }
@@ -174,8 +177,18 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
     }
 }
 
-private const val fullWarning = "Battery is full. Braking downhill can shut the board off."
-private const val brakingDetail = "Ride on flat ground or uphill first. If the brakes cut out, foot brake or turn to slow down."
+data class Notice(val id: String, val title: String, val detail: String)
+val fullBatteryNotice = Notice("full-battery", "Battery is full. Braking downhill can shut the board off.",
+    "Ride on flat ground or uphill first. If the brakes cut out, foot brake or turn to slow down.")
+
+@Composable
+fun RiskNotice(notice: Notice, dismiss: () -> Unit) {
+    Panel {
+        Text(notice.title, style = heading, color = caution)
+        Text(notice.detail)
+        Action("Dismiss", click = dismiss)
+    }
+}
 
 @Composable
 fun Dashboard(
@@ -210,10 +223,10 @@ fun Dashboard(
         else -> state.message ?: "Disconnected"
     }
     var confirm by remember { mutableStateOf(false) }
-    val warn = connected && board.fullBatteryRisk && !profile.fullBatterySeen && active == null
+    val warn = connected && board.fullBatteryRisk && fullBatteryNotice.id !in profile.seenNotices && active == null
     var beforeRide by remember(warn) { mutableStateOf(false) }
     if (beforeRide && warn) AlertDialog(onDismissRequest = { beforeRide = false },
-        title = { Text(fullWarning) }, text = { Text(brakingDetail) },
+        title = { Text(fullBatteryNotice.title) }, text = { Text(fullBatteryNotice.detail) },
         confirmButton = { TextButton(onClick = { beforeRide = false; dismissBattery(); ride() }) { Text("Start ride") } },
         dismissButton = { TextButton(onClick = { beforeRide = false }) { Text("Cancel") } })
     Column(Modifier.fillMaxSize()) {
@@ -275,11 +288,7 @@ fun Dashboard(
                         Action("Reconnect", primary = true, click = reconnect)
                         Action("Find a board", click = find)
                     }
-                    if (warn) Panel {
-                        Text(fullWarning, style = heading, color = caution)
-                        Text(brakingDetail)
-                        Action("Dismiss", click = dismissBattery)
-                    }
+                    if (warn) RiskNotice(fullBatteryNotice, dismissBattery)
                     if (connected) Panel {
                         Detail("Ride mode", mode?.let { modes[it] } ?: "—")
                         Detail("Beams", board.lights ?: "—")

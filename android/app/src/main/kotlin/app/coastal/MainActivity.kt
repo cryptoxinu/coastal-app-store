@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail }
+enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail, Agreement, Privacy, Location }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,6 +61,9 @@ fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Bo
     Column(Modifier.fillMaxSize().background(road).safeDrawingPadding().imePadding()) {
         if (tab !in tabs) {
             val caption = when (tab) {
+                Screen.Agreement -> "Agreement"
+                Screen.Privacy -> "Settings and privacy"
+                Screen.Location -> "Location"
                 Screen.Detail -> "Ride details"
                 Screen.Setup -> if (editing) "Edit setup" else "New setup"
                 Screen.Customize -> "Your board"
@@ -91,6 +94,9 @@ fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Bo
 private fun Home(app: Coastal) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val busy by app.busy.collectAsStateWithLifecycle()
+    val loading by app.loading.collectAsStateWithLifecycle()
+    val review by app.review.collectAsStateWithLifecycle()
     val error by app.storage.error.collectAsStateWithLifecycle()
     val settings by app.garage.collectAsStateWithLifecycle()
     val live by app.live.collectAsStateWithLifecycle()
@@ -108,12 +114,18 @@ private fun Home(app: Coastal) {
     val original = settings?.kits?.find { it.id == originalId }
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     var reconnect by rememberSaveable { mutableStateOf<String?>(null) }
+    var scanReason by rememberSaveable { mutableStateOf(false) }
+    var returnTo by rememberSaveable { mutableStateOf(Screen.Board) }
+    var fromReview by rememberSaveable { mutableStateOf(false) }
+    val export = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
+        if (uri != null) app.export(uri)
+    }
     val bluetooth = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         if (scanPermissions.all(app::allowed)) reconnect?.let { app.connect(it) } ?: app.scan()
         else app.problem("Bluetooth access is needed to find your board. You can still try the demo.")
     }
     val location = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
-        if (app.allowed(ACCESS_FINE_LOCATION)) app.garage.value?.let { value -> app.save(value.copy(routes = true)) }
+        if (app.permits(Entry.Connect) && app.allowed(ACCESS_FINE_LOCATION)) app.garage.value?.let { value -> app.save(value.copy(routes = true)) }
         else app.problem("Routes are off. You can record a ride without location.")
     }
     val notifications = rememberLauncherForActivityResult(RequestPermission()) { app.startRide() }
@@ -131,9 +143,14 @@ private fun Home(app: Coastal) {
     }
 
     fun access(address: String?) {
+        if (!app.permits(Entry.Connect, true)) return
         reconnect = address
         if (scanPermissions.all(app::allowed)) address?.let(app::connect) ?: app.scan()
-        else bluetooth.launch(scanPermissions)
+        else if (Build.VERSION.SDK_INT < 31) {
+            scanReason = true
+            returnTo = tab
+            tab = Screen.Location
+        } else bluetooth.launch(scanPermissions)
     }
     fun back() {
         if (tab == Screen.Find) app.cancelSearch()
@@ -142,6 +159,12 @@ private fun Home(app: Coastal) {
             draft = null
         }
         tab = when (tab) {
+            Screen.Location -> returnTo
+            Screen.Privacy -> Screen.Garage
+            Screen.Agreement -> {
+                app.review.value = false
+                Screen.Board
+            }
             Screen.Detail -> Screen.Rides
             Screen.Setup -> Screen.Customize
             else -> Screen.Board
@@ -151,7 +174,27 @@ private fun Home(app: Coastal) {
         draft = app.garage.value?.board
         tab = Screen.Customize
     }
-    fun find() { app.prepareSearch(); tab = Screen.Find }
+    fun find() {
+        if (!app.permits(Entry.Scan, true)) return
+        app.prepareSearch()
+        tab = Screen.Find
+    }
+    fun decide(terms: Boolean, risks: Boolean) {
+        fromReview = terms && risks
+        app.decide(terms, risks)
+        tab = Screen.Board
+    }
+    LaunchedEffect(review, active?.id, settings?.agreement, settings?.declined, busy) {
+        val local = settings ?: return@LaunchedEffect
+        if (busy || active != null) return@LaunchedEffect
+        val accepted = app.permits(Entry.Connect)
+        if (review || (local.agreement != null && !accepted && !local.declined)) {
+            if (tab != Screen.Agreement) tab = Screen.Agreement
+        } else if (fromReview && accepted) {
+            fromReview = false
+            if (local.board == null) find()
+        }
+    }
     var progress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(tab != Screen.Board) { events ->
         try {
@@ -168,10 +211,22 @@ private fun Home(app: Coastal) {
         text = { Text(error.orEmpty()) }, confirmButton = {
             TextButton(onClick = { app.storage.error.value = null }) { Text("OK") }
         })
-    val garage = settings ?: return
+    if (settings == null || busy || loading) {
+        Box(Modifier.fillMaxSize().background(road).safeDrawingPadding().padding(20.dp), contentAlignment = Alignment.Center) {
+            if (busy || loading) CircularProgressIndicator()
+            else Panel { Text("Couldn’t load your garage."); Action("Retry", click = app::loadGarage) }
+        }
+        return
+    }
+    val garage = requireNotNull(settings)
     val profile = garage.board
-    if (profile == null && tab != Screen.Find) {
-        Box(Modifier.fillMaxSize().background(road).safeDrawingPadding()) { Welcome({ app.choose(demoBoard) }, ::find) }
+    if (profile == null && tab == Screen.Board) {
+        val agreed = app.permits(Entry.Connect)
+        Box(Modifier.fillMaxSize().background(road).safeDrawingPadding()) {
+            Welcome({ app.choose(demoBoard) }, ::find,
+                if (agreed) "Find my board" else if (garage.declined) "Review terms" else "Continue",
+                garage.declined, { tab = Screen.Garage })
+        }
         return
     }
 
@@ -186,10 +241,30 @@ private fun Home(app: Coastal) {
             if (ValueAnimator.areAnimatorsEnabled()) translationX = 32.dp.toPx() * progress
         }) {
             when (tab) {
+                Screen.Agreement -> AgreementScreen(app.policies, ::decide)
+                Screen.Privacy -> PrivacyScreen(app.policies, garage, active != null, { tab = Screen.Agreement },
+                    { export.launch("Coastal.json") }, {
+                        app.erase(it)
+                        if (it) {
+                            draft = null
+                            reconnect = null
+                            detail = null
+                            originalId = null
+                            tab = Screen.Board
+                        }
+                    })
+                Screen.Location -> LocationScreen(scanReason, {
+                    tab = returnTo
+                    if (app.permits(Entry.Connect, true)) {
+                        if (scanReason) bluetooth.launch(scanPermissions)
+                        else location.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
+                    }
+                }, ::back)
                 Screen.Board -> Dashboard(garage, live, rides, active, paused, ::edit, ::find,
                     { access(live.address ?: profile?.id) }, app::pair, {
                         when {
                             active != null -> app.stopRide()
+                            !app.permits(Entry.Start, true) -> Unit
                             Build.VERSION.SDK_INT >= 33 && !app.allowed(POST_NOTIFICATIONS) && profile?.id != DEMO ->
                                 notifications.launch(POST_NOTIFICATIONS)
                             else -> app.startRide()
@@ -203,7 +278,7 @@ private fun Home(app: Coastal) {
                         live.address?.let(app::forget)
                         tab = Screen.Board
                     }, dismissBattery = {
-                        profile?.let { app.save(garage.save(it.copy(fullBatterySeen = true))) }
+                        profile?.let { app.save(garage.save(it.copy(seenNotices = it.seenNotices + fullBatteryNotice.id))) }
                     })
                 Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards)
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },
@@ -221,8 +296,15 @@ private fun Home(app: Coastal) {
                 Screen.Garage -> GarageScreen(garage, active != null, { app.choose(it); tab = Screen.Board },
                     ::edit, ::find, {
                         if (garage.routes) app.save(garage.copy(routes = false))
-                        else location.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
-                    }, app::save, app::forget)
+                        else if (app.permits(Entry.Connect, true)) {
+                            scanReason = false
+                            returnTo = Screen.Garage
+                            tab = Screen.Location
+                        }
+                    }, app::save, { id ->
+                        app.forget(id)
+                        if (app.garage.value?.board == null) tab = Screen.Board
+                    }, { tab = Screen.Privacy })
                 Screen.Customize -> (draft ?: profile)?.let { board ->
                     YourBoard(garage, board, { draft = it },
                         { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
