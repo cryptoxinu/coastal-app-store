@@ -1031,6 +1031,43 @@ extension BoardSession {
     // MARK: Rides
 
     static func rides() {
+        for watch in [false, true] {
+            run("a charger plugged in just before Start on \(watch ? "Watch" : "iPhone") prevents recording") { r in
+                r.firstLink()
+                r.s.prefs.useGPS = true
+                r.s.requestBoundary(.start)
+                if watch { r.s.watchRequestedBoundary() }
+                r.reply(.odometer)
+                precondition(r.s.active == nil && !r.s.gps.tracking && r.defaults.data(forKey: "inProgress") == nil)
+                r.set(.charging, [1])
+                r.reply(.charging)
+                precondition(!r.s.awaitingMileage && r.s.active == nil && !r.s.gps.tracking)
+                precondition(r.defaults.data(forKey: "inProgress") == nil)
+                precondition(r.s.startRideFromWatch() == .refused("No ride. Board is charging"))
+                let packet = r.s.watchPacket(at: r.now)
+                precondition(packet.isCharging(at: r.now) && !packet.isCharging(at: r.now + 26))
+            }
+        }
+        run("a charger poll already in flight cannot approve Start") { r in
+            r.firstLink()
+            r.advance(23, except: [.charging])
+            r.s.requestBoundary(.start)
+            r.reply(.odometer)
+            r.reply(.charging)
+            precondition(r.s.active == nil && r.s.awaitingMileage)
+            r.reply(.charging)
+            precondition(r.s.active != nil)
+        }
+        for late in [false, true] {
+            run("a missing or late charger reply cannot approve Start, late = \(late)") { r in
+                r.firstLink()
+                r.s.requestBoundary(.start)
+                r.reply(.odometer)
+                if late { r.now += 7 } else { r.set(.charging, []) }
+                r.reply(.charging)
+                precondition(r.s.active == nil && !r.s.awaitingMileage && r.defaults.data(forKey: "inProgress") == nil)
+            }
+        }
         run("ride subscriptions start and stop with the ride") { r in
             r.riding()
             precondition([Field.speed, .charging, .mode, .battery, .odometer].allSatisfy { r.handle($0).isNotifying })

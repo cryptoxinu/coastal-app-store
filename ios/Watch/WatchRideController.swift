@@ -74,6 +74,7 @@ final class WatchRideController {
 
     func startRide() {
         let phoneRecording = receiver.packet.map { $0.rideStart != nil && $0.isRecent(at: .now) } ?? false
+        guard phoneRecording || receiver.packet?.isCharging(at: .now) != true else { return }
         if !phoneRecording { receiver.send(.startRide) } else { receiver.clearCommandStatus() }
         phoneRide = nil
         phoneRideEnd = nil

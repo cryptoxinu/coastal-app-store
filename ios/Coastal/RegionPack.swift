@@ -10,8 +10,7 @@ struct RegionPack: Sendable, Identifiable {
     let transitParts: [TransitPart: String]
     let streets: String?
     let elevation: String?
-    typealias Bridge = (middle: Spot, deck: Double, reach: Double, level: (Spot, Spot)?)
-    let bridges: [Bridge]
+    let bridges: [StreetBridge]
     let live: (any LiveSource)?
     let legend: String
     let agency: String
@@ -98,7 +97,7 @@ struct RegionPack: Sendable, Identifiable {
     /// the Manhattan approach and the state line, which sit 7–10 m either side of it, bearing 284.7°. The NYC data
     /// stops at the state line, so the New Jersey half is the same line continued. The bike path in the same data
     /// runs 16 m north of it.
-    private static let riverCrossings: [Bridge] = [
+    private static let riverCrossings: [StreetBridge] = [
         (Spot(lat: 40.7064, lon: -73.9971), 39, 917, nil), (Spot(lat: 40.7037, lon: -73.9881), 41, 1045, nil),
         (Spot(lat: 40.7148, lon: -73.9759), 41, 1114, nil), (Spot(lat: 40.7557, lon: -73.9515), 40, 1135, nil),
         (Spot(lat: 40.7392, lon: -73.9525), 12, 430, nil), (Spot(lat: 40.7277, lon: -73.9291), 27, 918, nil),
