@@ -6,9 +6,11 @@ struct RecentPlaces {
     let file: URL
     static let local = RecentPlaces(file: URL.cachesDirectory.appending(path: "Plan/recent.json"))
 
-    func read() -> [PlanPlace] {
-        guard let data = try? Data(contentsOf: file),
-              let places = try? JSONDecoder().decode([PlanPlace].self, from: data) else { return [] }
+    func read() throws -> [PlanPlace] {
+        let data: Data
+        do { data = try Data(contentsOf: file) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return [] }
+        let places = try JSONDecoder().decode([PlanPlace].self, from: data)
         var seen: Set<Spot> = []
         return Array(places.filter {
             !$0.isHere && !$0.name.isEmpty && CLLocationCoordinate2DIsValid($0.spot.coordinate) && seen.insert($0.spot).inserted
@@ -17,7 +19,7 @@ struct RecentPlaces {
 
     func save(_ places: [PlanPlace]) throws {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(places).write(to: file, options: [.atomic, .completeFileProtection])
+        try JSONEncoder().encode(places).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     func clear() throws {

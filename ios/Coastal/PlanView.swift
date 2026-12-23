@@ -242,7 +242,7 @@ struct PlanView: View {
     private var suggestions: some View {
         List {
             if let field = editing, query.isEmpty {
-                if model.locationAllowed {
+                if model.canChooseLocation {
                     Button { endSearch(); model.useMyLocation(asStart: field == .from) } label: {
                         Label("My location", systemImage: "location")
                     }.listRowBackground(Color.surface)
@@ -418,6 +418,7 @@ struct PlanView: View {
             if model.usingEarlierLocation {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Using your earlier location").font(.headline)
+                    if model.locator.state == .approximate { Text("Precise Location is off.").foregroundStyle(Color.quiet) }
                     Button("Retry") { model.retry() }.frame(minHeight: 44).disabled(model.phase == .locating)
                 }
             }
@@ -480,7 +481,7 @@ struct PlanView: View {
         if !option.modes.isEmpty { modePicker(option) }
         if let text = conditions(plan, option) {
             Label(text.0, systemImage: text.1).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
-                .accessibilityIdentifier("planConditions")
+                .accessibilityLabel(text.0).accessibilityIdentifier("planConditions")
         }
         if model.region == nil {
             Label("Range is an estimate on flat ground.", systemImage: "mountain.2")
@@ -697,7 +698,7 @@ struct PlanView: View {
                 parts.append("Rain " + RideWeather.when(later, now: plan.updated))
                 icon = "cloud.sun.rain.fill"
             }
-        case nil: return nil
+        case nil: break
         }
         if let celsius = weather?.celsius, celsius <= 0, option.skateMinutes > 0.5 { parts.append("Freezing") }
         if let wind = weather?.windMPH, wind >= 15 { parts.append("Wind \(prefs.number(wind, digits: 0)) \(prefs.speedUnit)") }

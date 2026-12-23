@@ -56,14 +56,16 @@ extension ReviewScreens {
 
         for large in [false, true] {
             app.terminate()
-            app.launchArguments = ["-plan", "-plan-sample", "-plan-berlin", "-plan-clock", "12:00"]
+            app.launchArguments = ["-plan", "-plan-sample", "-plan-berlin", "-plan-clock", large ? "06:00" : "18:00"]
             if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
             app.launch()
             XCTAssertTrue(skate.waitForExistence(timeout: 20))
             XCTAssertTrue(app.descendants(matching: .any)["flatRange"].firstMatch.exists)
-            for id in ["planConditions", "scheduleWarning"] {
-                XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists)
-            }
+            // The sample clock is in the timetable zone. Berlin gets midday and midnight in every season.
+            let conditions = app.descendants(matching: .any)["planConditions"].firstMatch
+            if large { XCTAssertFalse(conditions.exists) }
+            else { XCTAssertEqual(conditions.label, "Dark, use Beams") }
+            XCTAssertFalse(app.descendants(matching: .any)["scheduleWarning"].firstMatch.exists)
             XCTAssertFalse(app.buttons["Street colors"].exists)
             XCTAssertTrue(app.buttons["option-apple"].exists)
             XCTAssertTrue(app.buttons["option-walk"].exists)

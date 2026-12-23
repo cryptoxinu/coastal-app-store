@@ -6,8 +6,12 @@ import XCTest
 final class PlanLocationTests: XCTestCase {
     private final class Manager: CLLocationManager {
         var allowed = true
-        override var authorizationStatus: CLAuthorizationStatus { allowed ? .authorizedWhenInUse : .denied }
-        override var accuracyAuthorization: CLAccuracyAuthorization { .fullAccuracy }
+        var undecided = false
+        var reduced = false
+        var prompts = 0
+        override func requestWhenInUseAuthorization() { prompts += 1 }
+        override var authorizationStatus: CLAuthorizationStatus { undecided ? .notDetermined : allowed ? .authorizedWhenInUse : .denied }
+        override var accuracyAuthorization: CLAccuracyAuthorization { reduced ? .reducedAccuracy : .fullAccuracy }
         override func requestLocation() {}
     }
 
@@ -24,6 +28,167 @@ final class PlanLocationTests: XCTestCase {
         planner.appleLimit = AppleTransitLimit()
         return PlanModel(planner: planner, defaults: UserDefaults(suiteName: suite)!,
                          locator: PlanLocator(makeManager: { [manager] in manager }), history: history)
+    }
+
+    private func fix(_ model: PlanModel, _ place: PlanPlace) {
+        model.locator.locationManager(manager, didUpdateLocations: [CLLocation(latitude: place.spot.lat, longitude: place.spot.lon)])
+    }
+
+    private func plan(_ model: PlanModel) async throws {
+        model.replan(PlanRider())
+        let deadline = Date.now.addingTimeInterval(15)
+        while model.phase == .planning, Date.now < deadline { await Task.yield() }
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertNotNil(model.plan)
+    }
+
+    func testFirstPermissionPromptIsOnlyOnTapAndPreciseLocationIsExplained() {
+        manager.undecided = true
+        let model = model()
+        model.go(to: end)
+        XCTAssertTrue(model.canChooseLocation)
+        XCTAssertEqual(manager.prompts, 0)
+        XCTAssertEqual(model.phase, .empty)
+        model.useMyLocation()
+        model.locator.locationManagerDidChangeAuthorization(manager)
+        XCTAssertEqual(manager.prompts, 1)
+        XCTAssertEqual(model.phase, .locating)
+        manager.undecided = false
+        manager.reduced = true
+        model.locator.locationManagerDidChangeAuthorization(manager)
+        guard case .needsStart(let reason) = model.phase else { return XCTFail("Expected a retry") }
+        XCTAssertTrue(reason.contains("Precise Location"))
+    }
+
+    func testNewEndpointsAndSwapRecheckAnOldFixOnEitherSide() {
+        let clock = TestClock()
+        clock.now = .now
+        let model = model(clock: { clock.now })
+        model.useMyLocation()
+        fix(model, start)
+        clock.now += 90
+        model.go(to: end)
+        XCTAssertEqual(model.phase, .locating)
+        XCTAssertNil(model.origin)
+        fix(model, start)
+        clock.now += 90
+        model.swap()
+        XCTAssertEqual(model.phase, .locating)
+        XCTAssertFalse(model.locatingStart)
+        XCTAssertEqual(model.origin, end)
+        fix(model, start)
+        clock.now += 90
+        model.start(from: end)
+        XCTAssertEqual(model.phase, .locating)
+        XCTAssertFalse(model.locatingStart)
+    }
+
+    func testSwapWhileFindingAndLateFixAfterEditing() {
+        let model = model()
+        model.go(to: end)
+        model.swap()
+        XCTAssertEqual(model.origin, end)
+        XCTAssertEqual(model.phase, .locating)
+        XCTAssertFalse(model.locatingStart)
+        model.go(to: start)
+        fix(model, end)
+        XCTAssertEqual(model.destination, start)
+        XCTAssertEqual(model.phase, .planning)
+    }
+
+    func testFailedReplacementOfTypedStartDoesNotCallItAnEarlierFix() async throws {
+        let model = model()
+        model.start(from: start)
+        model.go(to: end)
+        try await plan(model)
+        model.useMyLocation()
+        model.locator.locationManager(manager, didFailWithError: CLError(.locationUnknown))
+        XCTAssertNil(model.plan)
+        XCTAssertNil(model.origin)
+        XCTAssertFalse(model.usingEarlierLocation)
+        XCTAssertEqual(model.destination, end)
+    }
+
+    func testFailedReplacementRouteKeepsBothThePlanAndItsOrigin() async throws {
+        let model = model()
+        model.go(to: end)
+        fix(model, start)
+        try await plan(model)
+        let earlier = model.origin, id = model.plan?.id
+        for place in [end, PlanPlace(name: "Far", spot: Spot(lat: 52.52, lon: 13.405))] {
+            model.refresh()
+            fix(model, place)
+            XCTAssertEqual(model.origin, earlier)
+            try await plan(model)
+            XCTAssertEqual(model.plan?.id, id)
+            XCTAssertEqual(model.origin, earlier)
+            XCTAssertTrue(model.usingEarlierLocation)
+        }
+        model.retry()
+        let moved = PlanPlace(name: "Next block", spot: Spot(lat: 39.738, lon: -104.99))
+        fix(model, moved)
+        try await plan(model)
+        XCTAssertEqual(model.origin?.spot, moved.spot)
+        XCTAssertNotEqual(model.plan?.id, id)
+        XCTAssertFalse(model.usingEarlierLocation)
+    }
+
+    func testRefreshDoesNotCancelPlaceLookup() async throws {
+        let clock = TestClock()
+        clock.now = .now
+        let model = model(clock: { clock.now })
+        model.go(to: end)
+        fix(model, start)
+        try await plan(model)
+        clock.now += PlanModel.planLife + 1
+        var answered = false
+        model.choose(asStart: true, find: { self.start }, done: { _ in answered = true })
+        await model.refreshTimes()
+        let limit = Date.now.addingTimeInterval(2)
+        while model.resolving, Date.now < limit { await Task.yield() }
+        XCTAssertTrue(answered)
+        XCTAssertEqual(model.origin, start)
+    }
+
+    func testUnreadableRecentPlacesAreRetriedBeforeAnEdit() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        let history = RecentPlaces(file: folder.appending(path: "recent.json"))
+        try FileManager.default.createDirectory(at: history.file, withIntermediateDirectories: true)
+        let reopened = model(history: history)
+        XCTAssertNotNil(reopened.recentProblem)
+        try FileManager.default.removeItem(at: history.file)
+        try history.save([start])
+        reopened.pick(end, asStart: true)
+        XCTAssertEqual(model(history: history).recent, [end, start])
+    }
+
+    func testCrossingBoundaryDropsRegionalData() async {
+        let model = model()
+        model.start(from: PlanPlace(name: "West", spot: Spot(lat: 40.75, lon: -74.255)))
+        XCTAssertNotNil(model.region)
+        model.go(to: PlanPlace(name: "Across", spot: Spot(lat: 40.75, lon: -74.265)))
+        await model.load()
+        XCTAssertNil(model.region)
+        XCTAssertNil(model.data)
+        model.replan(PlanRider())
+        let limit = Date.now.addingTimeInterval(10)
+        while model.phase == .planning, Date.now < limit { await Task.yield() }
+        XCTAssertEqual(Set(model.plan?.options.map(\.id) ?? []), ["skate", "walk", "apple"])
+    }
+
+    func testLongWalkIsOfferedButNeverRecommended() {
+        let move = TransitMove(from: start.spot, to: end.spot, toward: "", miles: 3, minutes: 60, walking: true)
+        let walk = TripOption(id: "walk", kind: .walk, draft: Itinerary(steps: [.move(move)], extraFares: 0))
+        let window = TripWindow(hours: [], start: start.spot, end: end.spot, estimate: 60)
+        var plan = TripPlan(detailed: [walk], compared: [], window: window, credit: nil, created: .now,
+                            subwayExpired: false, busExpired: false)
+        plan.update(PlanRider(), mode: nil, live: LiveTransit(), at: .now)
+        XCTAssertNil(plan.best)
+        XCTAssertEqual(plan.options.first?.id, "walk")
+        let board = TransitMove(from: start.spot, to: end.spot, toward: "", miles: 3, minutes: 10)
+        let skate = TripOption(id: "skate", kind: .skate, draft: Itinerary(steps: [.move(board)], extraFares: 0))
+        XCTAssertTrue(TripScore.reason(skate, among: [skate] + plan.options, TripContext()).hasSuffix("faster than walking."))
     }
 
     func testRefreshFailureKeepsPlanAndLiveRefreshReady() async throws {
@@ -156,7 +321,7 @@ final class PlanLocationTests: XCTestCase {
     }
 
     func testSilentRequestTimesOut() async {
-        let locator = PlanLocator(timeout: .zero, makeManager: { self.manager })
+        let locator = PlanLocator(timeout: .milliseconds(20), makeManager: { self.manager })
         locator.find()
         let deadline = Date.now.addingTimeInterval(1)
         while locator.state == .finding, Date.now < deadline { await Task.yield() }
