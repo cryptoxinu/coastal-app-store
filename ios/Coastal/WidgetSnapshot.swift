@@ -126,9 +126,10 @@ extension WidgetSnapshot {
     /// Moments when the age text or status changes. Text is computed per entry, so these cost no reloads.
     func changes(after now: Date) -> [Date] {
         guard let asOf else { return [] }
-        let steps = (1..<12).map { Double($0) * 300 } + (1..<24).map { Double($0) * 3600 }
-            + (1...7).map { Double($0) * 86400 }
-        return steps.map(asOf.addingTimeInterval).filter { $0 > now }
+        var steps: [TimeInterval] = (1..<12).map { TimeInterval($0) * 300 }
+        steps += (1..<24).map { TimeInterval($0) * 3600 }
+        steps += (1...7).map { TimeInterval($0) * 86400 }
+        return steps.map { asOf.addingTimeInterval($0) }.filter { $0 > now }
     }
 }
 
