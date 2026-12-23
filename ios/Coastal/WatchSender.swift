@@ -6,7 +6,7 @@ import WatchConnectivity
 extension WatchPacket {
     /// A change the Watch must get through the application context, not just live messages.
     func stateChanged(since previous: WatchPacket?) -> Bool {
-        previous?.connected != connected || previous?.recording != recording ||
+        previous?.setupRevision != setupRevision || previous?.connected != connected || previous?.recording != recording ||
             previous?.dashboard != dashboard || previous?.setup != setup || previous?.rideStart != rideStart ||
             previous?.rideNotice != rideNotice
     }
@@ -85,8 +85,22 @@ final class WatchSender: NSObject, WCSessionDelegate {
     private var navDirty = false
     private let logger = Logger(subsystem: "Coastal", category: "Watch")
 
+    private var retired = false
+    func retireForDeletion() {
+        retired = true
+        resetDelivery()
+        snapshot.withLock { $0 = nil }
+        readings = nil
+        outbox = WatchNavOutbox()
+        onCommand = nil
+        onHeartRate = nil
+        onWorkoutAck = nil
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+        for transfer in WCSession.default.outstandingUserInfoTransfers { transfer.cancel() }
+    }
+
     func start() {
-        guard WCSession.isSupported() else { return }
+        guard !retired, WCSession.isSupported() else { return }
         let session = WCSession.default
         session.delegate = self
         if session.activationState == .notActivated {
@@ -146,13 +160,21 @@ final class WatchSender: NSObject, WCSessionDelegate {
     }
 
     private func sendLatest(requested: Bool = false, forceContext: Bool = false) {
-        guard let packet = snapshot.withLock({ $0 }), WCSession.isSupported() else { return }
+        guard !retired, WCSession.isSupported() else { return }
         let session = WCSession.default
         guard session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else {
             resetDelivery()
             return
         }
 
+        let cleared = WatchReset.date()
+        guard let packet = snapshot.withLock({ $0 }) else {
+            if let cleared, (session.applicationContext[WatchReset.key] as? Date) != cleared {
+                do { try session.updateApplicationContext([WatchReset.key: cleared]) }
+                catch { logger.error("Watch reset pending, code \((error as NSError).code).") }
+            }
+            return
+        }
         let now = ContinuousClock.now
         let cacheDue = contextTime.map { now - $0 >= .seconds(retryContext ? 10 : 60) } ?? true
         let cache = navDirty || (forceContext && contextAttempt != packet) || packet.stateChanged(since: contextAttempt) ||
@@ -172,6 +194,7 @@ final class WatchSender: NSObject, WCSessionDelegate {
             contextAttempt = packet
             contextTime = now
             var context: [String: Any] = ["coastal.snapshot": data]
+            context[WatchReset.key] = cleared
             if let readings, let saved = try? JSONEncoder().encode(readings) { context["coastal.readings"] = saved }
             if let navContext { context[WatchNav.key] = navContext }
             do {
@@ -325,7 +348,10 @@ extension WatchSender: NavSending {
         }
         guard navDirty else { return }
         if snapshot.withLock({ $0 }) == nil {
-            try? session.updateApplicationContext(navContext.map { [WatchNav.key: $0] } ?? [:])
+            var context: [String: Any] = [:]
+            context[WatchNav.key] = navContext
+            context[WatchReset.key] = WatchReset.date()
+            try? session.updateApplicationContext(context)
             navDirty = false
         } else { sendLatest() }
     }

@@ -29,8 +29,14 @@ struct CoastalWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Instruments(packet: bridge.packet ?? .placeholder, bridge: bridge, ride: ride)
-                .modifier(SampleDimming())
+            Group {
+                if bridge.setupComplete || ride.workout.running || bridge.nav != nil {
+                    Instruments(packet: bridge.packet ?? .placeholder, bridge: bridge, ride: ride)
+                        .modifier(SampleDimming())
+                } else {
+                    ScrollView { Text(SetupGate.instruction).multilineTextAlignment(.center).padding() }
+                }
+            }
                 .onAppear {
                     bridge.start()
                     ride.workout.recover()

@@ -239,6 +239,17 @@ final class BoardSession: NSObject {
         didSet { syncClock() }
     }
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    /// Privacy always describes the rider’s garage, even while the demo is showing.
+    var riderPreferences: Preferences { savedPrefs ?? prefs }
+    var historyUnavailable: Bool { garage.blocked }
+    func retireStorage() {
+        garageOpened = false
+        archivePending = false
+        onWatchPacket = nil
+        savedPrefs = nil
+        prefs = Preferences()
+    }
+
     @ObservationIgnored private var savedPrefs: Preferences?
     @ObservationIgnored private var garageOpened = false
     @ObservationIgnored private var demoTick = 0

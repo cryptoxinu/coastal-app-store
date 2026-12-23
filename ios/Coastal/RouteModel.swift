@@ -379,9 +379,21 @@ final class RouteStore: Sendable {
         }
     }
 
+    func eraseRecordings() throws {
+        try queue.sync {
+            for folder in [directory, thumbnails] {
+                do { try FileManager.default.removeItem(at: folder) }
+                catch CocoaError.fileNoSuchFile { continue }
+            }
+        }
+    }
+
     func saveThumbnail(_ data: Data, for id: UUID) throws {
-        try Self.prepare(thumbnails)
-        try data.write(to: thumbnailURL(for: id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try queue.sync {
+            guard exists(id) else { return }
+            try Self.prepare(thumbnails)
+            try data.write(to: thumbnailURL(for: id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
     }
 
     private static func prepare(_ folder: URL) throws {

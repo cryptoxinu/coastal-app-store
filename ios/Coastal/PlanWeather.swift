@@ -265,6 +265,12 @@ actor BestForecast: ForecastSource {
     static let deadline: Duration = .seconds(8)
     private let sources: [any ForecastSource]
     private let deadline: Duration
+    private var generation = 0
+    func clearForDeletion() {
+        saved = nil
+        generation += 1
+    }
+
     private var saved: (spot: Spot, date: Date, value: ([WeatherHour], WeatherCredit))?
 
     init(_ sources: [any ForecastSource] = [NationalWeather()], deadline: Duration = BestForecast.deadline) {
@@ -274,9 +280,11 @@ actor BestForecast: ForecastSource {
 
     func hours(at spot: Spot, around date: Date) async throws -> ([WeatherHour], WeatherCredit) {
         if let saved, saved.spot.miles(to: spot) < 2, abs(date.timeIntervalSince(saved.date)) < 900 { return saved.value }
+        let request = generation
         for source in sources {
             do {
                 let value = try await Self.limited(deadline) { try await source.hours(at: spot, around: date) }
+                guard request == generation else { throw CancellationError() }
                 saved = (spot, date, value)
                 return value
             } catch {

@@ -2,19 +2,31 @@ import SwiftUI
 
 @main
 struct CoastalApp: App {
-    @State private var session: BoardSession
-    @State private var tab = 0
-    @State private var watch: WatchSender
-    @State private var link: CoastalRoute?
-    @State private var trips: TripSession
-    /// Plan's model lives as long as the app, so a guided trip's promise is kept even when Plan was never opened.
-    @State private var plan: PlanModel
-    /// Settles Plan's promise from the rides and the trip, whatever tab shows.
-    @State private var promises: PromiseKeeper
+    @State private var state = CoastalState()
+
+    var body: some Scene {
+        WindowGroup {
+            CoastalRoot(state: state) { state = CoastalState() }
+                .id(ObjectIdentifier(state))
+        }
+    }
+}
+
+/// Replace the whole graph after erasure so a cached screen or a pending trip cannot restore deleted data.
+@MainActor
+final class CoastalState {
+    let session: BoardSession
+    let watch: WatchSender
+    let trips: TripSession
+    let plan: PlanModel
+    let promises: PromiseKeeper
+    let access: RiderAccess
 
     /// WatchConnectivity is activated at launch, before any scene, because a watch request can
     /// launch Coastal in the background. A request never writes a board setting.
     init() {
+        let access = RiderAccess()
+        self.access = access
         let session = BoardSession()
         session.weather = StartWeather.Source()
         let watch = WatchSender()
@@ -22,9 +34,11 @@ struct CoastalApp: App {
         /// Set below: it marks the trip's ride with the trip's workout choice.
         weak var guided: TripSession?
         session.onWatchPacket = { [weak session, weak watch] packet in
-            guard let session, !session.demo else { return }
+            guard let session, !session.demo, !access.erasing else { return }
             // The trip's workout choice for its ride rides along, to both gates.
             var packet = packet
+            guard access.permits(.background, continuing: session.active != nil || guided?.guide != nil) else { return }
+            if access.allowed { packet.setupRevision = SetupGate.revision }
             guided?.stampRide(&packet)
             watch?.publish(packet)
             WidgetBridge.shared.update(session, packet)
@@ -34,14 +48,27 @@ struct CoastalApp: App {
         }
         watch.onCommand = { [weak session] command in
             guard let session else { return .refused("Open Coastal on iPhone") }
+            let finishing = command.kind == .endRide && session.active != nil
+            guard access.permits(.watch, continuing: finishing), WatchReset.accepts(command.issuedAt) || finishing else {
+                return .refused(SetupGate.instruction)
+            }
             // Launched by the watch, Coastal has no scene to report that it's in the background.
             if UIApplication.shared.applicationState == .background { session.enteredBackground() }
             let reply = session.handleWatch(command)
             if command.kind == .startRide, reply.outcome == .starting { autoStart.watchRequestedStart(at: .now) }
             return reply
         }
-        watch.onHeartRate = { [weak session] payload in session?.receiveHeartRate(payload) }
+        watch.onHeartRate = { [weak session] payload in
+            guard !access.erasing, WatchReset.accepts(payload.rideStart ?? payload.trace.start) else { return }
+            session?.receiveHeartRate(payload)
+        }
         session.migrateHeartRate()
+        if !access.permits(.background) {
+            watch.publish(WatchPacket(sentAt: .now, connected: false, recording: false, dashboard: WatchDashboard(),
+                                      setup: "", readings: [:], noBoard: true))
+            do { try WidgetBridge.shared.clearForDeletion() }
+            catch { session.message = SessionAlert(title: "Couldn’t clear the old widget. Unlock your iPhone and reopen Coastal.") }
+        }
         watch.start()
         let trips = Self.trips(watch: watch, session: session)
         trips.metric = { [weak session] in session?.prefs.metric ?? false }
@@ -62,11 +89,11 @@ struct CoastalApp: App {
         // The Watch says whether the trip's workout runs or couldn't start.
         watch.onWorkoutAck = { [weak trips] ack in trips?.watchWorkout(ack) }
         guided = trips
-        _plan = State(initialValue: plan)
-        _promises = State(initialValue: PromiseKeeper(plan: plan, trips: trips, session: session))
-        _session = State(initialValue: session)
-        _watch = State(initialValue: watch)
-        _trips = State(initialValue: trips)
+        self.plan = plan
+        promises = PromiseKeeper(plan: plan, trips: trips, session: session)
+        self.session = session
+        self.watch = watch
+        self.trips = trips
     }
 
     @MainActor private static func trips(watch: WatchSender, session: BoardSession) -> TripSession {
@@ -80,51 +107,99 @@ struct CoastalApp: App {
                            watch: watch, store: .shared)
     }
 
+}
+
+private struct CoastalRoot: View {
+    let state: CoastalState
+    let reset: () -> Void
+    @State private var tab = 0
+    @State private var link: CoastalRoute?
+    @State private var trial: BoardSession?
+    private var session: BoardSession { state.session }
+    private var plan: PlanModel { state.plan }
+    private var watch: WatchSender { state.watch }
+    private var trips: TripSession { state.trips }
+    private var access: RiderAccess { state.access }
+
+    /// A trial has no saved peripheral to reconnect to when leaving the demo.
+    private func tryDemo() {
+        guard let defaults = UserDefaults(suiteName: "coastal.trial") else { return }
+        defaults.removePersistentDomain(forName: "coastal.trial")
+        let demo = BoardSession(defaults: defaults)
+        demo.preview()
+        trial = demo
+        tab = 0
+    }
+
     /// The trip shows over every tab, so the Live Activity and a resumed trip open it wherever Coastal was.
     private var tripCover: Binding<Bool> {
         Binding(get: { trips.guide != nil }, set: { if !$0 { trips.close() } })
     }
 
     private func publishWatch(_ packet: WatchPacket? = nil) {
-        guard !session.demo else { return }
+        guard !session.demo, access.allowed || session.active != nil else { return }
         session.onWatchPacket?(packet ?? session.watchPacket(at: .now))
     }
     @Environment(\.scenePhase) private var scene
 
-    var body: some Scene {
-        WindowGroup {
-            updatingWatch(reviewSize)
-                .task { launched() }
-                .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
-                    session.retryRideStorage()
+    var body: some View {
+        @Bindable var access = access
+        updatingWatch(reviewSize)
+            .environment(access)
+            .disabled(access.erasing)
+            .preferredColorScheme(.dark).tint(.ember)
+            .background(Color.road.ignoresSafeArea())
+            .sheet(isPresented: $access.reviewing) { NavigationStack { TermsView() }.environment(access) }
+            .task { launched() }
+            .onChange(of: access.allowed) { _, enabled in
+                if enabled {
+                    trial = nil
+                    tab = 0
+                    publishWatch()
+                    sceneChanged(scene)
                 }
-                .onOpenURL(perform: open)
-                .sessionAlerts(session)
-        }
+            }
+            .onChange(of: trial?.demo) { _, active in if active == false { trial = nil } }
+            .onChange(of: scene, initial: true) { _, phase in sceneChanged(phase) }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+                session.retryRideStorage()
+            }
+            .onOpenURL(perform: open)
+            .sessionAlerts(session)
+    }
+
+    @ViewBuilder private var content: some View {
+        if access.firstRun && trial == nil && session.active == nil && trips.guide == nil {
+            Introduction(demo: tryDemo)
+        } else { tabs }
     }
 
     // Exercise the smallest supported screen size on the shared CI simulator.
     @ViewBuilder private var reviewSize: some View {
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-compact-board") {
-            tabs.frame(width: 375, height: 667).clipped()
-        } else { tabs }
+            content.frame(width: 375, height: 667).clipped()
+        } else { content }
         #else
-        tabs
+        content
         #endif
     }
 
     // The screen is built in pieces because older Xcode versions give up on one long chain.
     private var tabs: some View {
-        TabView(selection: $tab) {
-            NavigationStack { Dashboard(session: session, link: $link) }
+        let shown = trial ?? session
+        return TabView(selection: $tab) {
+            NavigationStack {
+                if access.permits(.pairing) || shown.demo || shown.active != nil {
+                    Dashboard(session: shown, link: $link)
+                } else { LimitedBoard(demo: tryDemo) }
+            }
                 .tabItem { Label("Board", systemImage: "gauge.with.dots.needle.50percent") }.tag(0)
-            NavigationStack { RideList(session: session) }
+            NavigationStack { RideList(session: shown) }
                 .tabItem { Label("Rides", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath") }.tag(1)
-            NavigationStack { PlanView(session: session, model: plan) }
+            NavigationStack { PlanView(session: shown, model: plan) }
                 .tabItem { Label("Plan", systemImage: "map") }.tag(3)
-            NavigationStack { Garage(session: session) { tab = 0 } }
+            NavigationStack { Garage(session: shown, state: state, reset: reset) { tab = 0 } }
                 .tabItem { Label("Garage", systemImage: "slider.horizontal.3") }.tag(2)
         }
         .preferredColorScheme(.dark)
@@ -136,7 +211,7 @@ struct CoastalApp: App {
             }
         }
         .alert(trips.resumable.map { "Resume your trip to \($0.destination)?" } ?? "",
-               isPresented: Binding(get: { trips.resumable != nil && trips.guide == nil }, set: { _ in })) {
+               isPresented: Binding(get: { access.permits(.guidance) && trips.resumable != nil && trips.guide == nil }, set: { _ in })) {
             Button("Resume") { trips.resume(control: session, source: TripPlanner.forLaunch.live) }
             Button("End trip", role: .destructive) { trips.dropResumable() }
         }
@@ -168,9 +243,10 @@ struct CoastalApp: App {
     }
 
     private func launched() {
-        publishWatch()
+        RiderArchive.cleanUp()
         trips.loadResumable()
-        promises.start()
+        state.promises.start()
+        publishWatch()
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         #if targetEnvironment(simulator)
@@ -213,6 +289,8 @@ struct CoastalApp: App {
     }
 
     private func sceneChanged(_ phase: ScenePhase) {
+        let entry: SetupGate.Entry = phase == .active ? .reconnect : .background
+        guard access.permits(entry, continuing: session.active != nil || trips.guide != nil) else { return }
         switch phase {
         case .active:
             session.becameActive()
@@ -240,6 +318,12 @@ struct CoastalApp: App {
 
     private func open(_ url: URL) {
         guard let route = CoastalRoute(url) else { return }
+        guard access.permits(.link, continuing: session.active != nil || trips.guide != nil) else {
+            tab = 0
+            if !access.firstRun { access.reviewing = true }
+            return
+        }
+        if route == .beams && !access.permits(.controls) { return }
         // The trip activity opens the trip, which shows over any tab.
         guard route != .trip else { return }
         link = route

@@ -5,6 +5,7 @@ struct PlanView: View {
     let session: BoardSession
     /// Owned by the app, so a guided trip's promise is bound and closed whichever tab shows.
     let model: PlanModel
+    @Environment(RiderAccess.self) private var access
     @Environment(TripSession.self) private var trips
     @State private var starting: TripStart?
     private enum Field: String, Identifiable { case from = "From", to = "To"; var id: String { rawValue } }
@@ -359,7 +360,7 @@ struct PlanView: View {
         let low = min(restingHeight(height), high)
         let base = expanded && model.plan != nil ? high : low
         return VStack(spacing: 0) {
-            let grip = Capsule().fill(.white.opacity(0.25)).frame(width: 38, height: 5).frame(maxWidth: .infinity, minHeight: 26)
+            let grip = Capsule().fill(.white.opacity(0.25)).frame(width: 38, height: 5).frame(maxWidth: .infinity, minHeight: model.plan == nil ? 26 : 44)
             if model.plan == nil {
                 // With no plan it has nothing to show, so it isn't offered as a button.
                 grip.accessibilityHidden(true)
@@ -539,7 +540,8 @@ struct PlanView: View {
 
     private func hero(_ plan: TripPlan, _ option: TripOption) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
+            let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
                 if option.timeKnown {
                     VStack(alignment: .leading, spacing: 2) {
                         bigNumber(Int(option.minutes.rounded()), unit: "min")
@@ -779,8 +781,20 @@ struct PlanView: View {
     /// A blocked option keeps its main action, toned down, so nothing is hidden, but it doesn't offer to start a ride:
     /// a blocked skate opens Maps, as Apple's transit option does. Every other way starts the trip, which asks who
     /// navigates.
-    private func actions(_ option: TripOption, blocked: Bool) -> some View {
-        HStack(spacing: 8) {
+    @ViewBuilder private func actions(_ option: TripOption, blocked: Bool) -> some View {
+        if !access.permits(.guidance) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Trip guidance and ride recording are off until you agree to the terms.")
+                Button("Review terms") { access.reviewing = true }.frame(minHeight: 44)
+            }
+        } else {
+            availableActions(option, blocked: blocked)
+        }
+    }
+
+    private func availableActions(_ option: TripOption, blocked: Bool) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             if option.kind == .transit {
                 // Apple Maps has the full transit directions; Coastal guides the whole trip and records the skating.
                 Button {
@@ -792,7 +806,11 @@ struct PlanView: View {
                 }.buttonStyle(PressStyle()).accessibilityLabel("Open Apple Maps")
                 .accessibilityHint(Self.transitHint)
             } else if option.kind != .apple, session.connected, session.active == nil, option.skateMiles > 0, !blocked {
-                Button { model.expectRide(); session.requestBoundary(.start) } label: {
+                Button {
+                    guard access.permits(.recording) else { access.reviewing = true; return }
+                    model.expectRide()
+                    session.requestBoundary(.start)
+                } label: {
                     Image(systemName: session.awaitingMileage ? "hourglass" : "record.circle").font(.title3.weight(.semibold))
                         .frame(width: 48, height: 48).background(Color.surface, in: Circle())
                 }
@@ -812,7 +830,7 @@ struct PlanView: View {
                 .buttonStyle(PressStyle()).accessibilityLabel("Start trip").accessibilityIdentifier("startTrip")
                 .accessibilityHint(Self.startHint(option, recording: session.connected || session.active != nil))
             }
-        }.fixedSize()
+        }.fixedSize(horizontal: !stacked, vertical: true)
     }
 
     /// One symbol per meaning: every Coastal trip starts with the arrow, every handoff to Apple Maps shows the map.
@@ -853,6 +871,7 @@ struct PlanView: View {
         let blocked = blocker != nil
         let maps = PlanMaps.opens(option, blocked: blocked)
         return Button {
+            guard access.permits(.guidance) else { access.reviewing = true; return }
             model.selected = option.id
             if maps { openMaps(option) } else { startTrip(option) }
         } label: {
@@ -869,6 +888,7 @@ struct PlanView: View {
 
     /// Asks who navigates, then opens the step-by-step trip. A skate leg first starts a ride through the usual ride boundary.
     private func startTrip(_ option: TripOption) {
+        guard access.permits(.guidance) else { access.reviewing = true; return }
         guard trips.guide == nil else { return }
         // Go asks Apple again, within its 2 minute limit, so the pair is current for the trip's own check.
         model.checkApple()
