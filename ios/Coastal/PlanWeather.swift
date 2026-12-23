@@ -158,6 +158,17 @@ struct NationalWeather: ForecastSource {
         let features: [Feature]
     }
 
+    /// Skip requests far outside NWS service areas. The points endpoint determines actual coverage near borders.
+    static func mayCover(_ spot: Spot) -> Bool {
+        let lat = spot.lat, lon = spot.lon
+        return ((24...50).contains(lat) && (-126 ... -66).contains(lon))
+            || ((50...72).contains(lat) && (lon <= -129 || lon >= 170))
+            || ((18...23).contains(lat) && (-161 ... -154).contains(lon))
+            || ((17...19).contains(lat) && (-68 ... -64).contains(lon))
+            || ((13...21).contains(lat) && (144...146).contains(lon))
+            || ((-15 ... -10).contains(lat) && (-172 ... -168).contains(lon))
+    }
+
     static let host = "api.weather.gov"
     /// The requests name the rounded start, so nothing about them is cached, in memory or on disk. `BestForecast`
     /// keeps the answer for 15 minutes in memory instead.
@@ -214,6 +225,7 @@ struct NationalWeather: ForecastSource {
     }
 
     func hours(at spot: Spot, around date: Date) async throws -> ([WeatherHour], WeatherCredit) {
+        guard Self.mayCover(spot) else { throw URLError(.resourceUnavailable) }
         let place = String(format: "%.2f,%.2f", spot.lat, spot.lon)
         let points = try await Self.decode(Points.self, fetch(URL(string: "https://\(Self.host)/points/\(place)"))).properties
         async let past = try? observed(points.observationStations)

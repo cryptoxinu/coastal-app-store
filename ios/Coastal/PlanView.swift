@@ -72,8 +72,8 @@ struct PlanView: View {
         }
         .background(Color.road.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
+        .task(id: model.region?.id) { await model.load() }
         .task {
-            await model.load()
             #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
             // A fixed battery for UI tests, so one test's typed level never carries into the next.
@@ -89,7 +89,9 @@ struct PlanView: View {
                     model.go(to: PlanPlace(name: "Bryant Park", spot: Spot(lat: 40.7536, lon: -73.9832)))
                 }
             }
+            if arguments.contains("-plan") { return }
             #endif
+            await model.search.usePhoneRegion()
         }
         .task(id: refreshing) {
             while refreshing, !Task.isCancelled {
@@ -262,7 +264,7 @@ struct PlanView: View {
         HStack {
             Spacer()
             VStack(spacing: 10) {
-                mapButton("bicycle", "Street colors") { showLegend = true }
+                if model.data?.streets != nil { mapButton("bicycle", "Street colors") { showLegend = true } }
                 if model.plan != nil { mapButton("scope", "Show whole route") { recenter += 1 } }
             }
         }.padding(.horizontal, 16)
@@ -298,7 +300,7 @@ struct PlanView: View {
                         }
                     }
                 } footer: {
-                    Text(Self.legendFooter)
+                    Text(model.region?.legend ?? "")
                 }
             }
             .navigationTitle("Streets").navigationBarTitleDisplayMode(.inline)
@@ -306,7 +308,7 @@ struct PlanView: View {
         }.presentationDetents([.medium, .large]).preferredColorScheme(.dark)
     }
 
-    static let legendFooter = "Street data from NYC DOT and USGS. Subway and bus times from the MTA."
+    static let legendFooter = RegionPack.bundled.legend
 
     // MARK: Panel
 
@@ -436,7 +438,10 @@ struct PlanView: View {
             Label(text.0, systemImage: text.1).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
                 .accessibilityIdentifier("planConditions")
         }
-        if option.skateMiles > 0 {
+        if model.region == nil {
+            Label("Range is an estimate on flat ground.", systemImage: "mountain.2")
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("flatRange")
+        } else if option.skateMiles > 0 {
             let hills = Self.hills(option.conditions, prefs: prefs)
             Label(hills.text, systemImage: "mountain.2.fill").font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
                 .accessibilityElement(children: .ignore).accessibilityLabel(hills.spoken).accessibilityIdentifier("planHills")
@@ -553,7 +558,7 @@ struct PlanView: View {
         }
     }
     /// MTA terms, clause 2: say the times come through Coastal's server and may lag.
-    static let liveCredit = "Subway and bus times from the MTA, via Coastal. May lag."
+    static let liveCredit = RegionPack.bundled.liveCredit
 
     private func bigNumber(_ value: Int, unit: String, color: Color = .white) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: unit == "%" ? 1 : 5) {
@@ -648,7 +653,7 @@ struct PlanView: View {
                 parts.append("Rain " + RideWeather.when(later, now: plan.updated))
                 icon = "cloud.sun.rain.fill"
             }
-        case nil: parts.append("No forecast")
+        case nil: return nil
         }
         if let celsius = weather?.celsius, celsius <= 0, option.skateMinutes > 0.5 { parts.append("Freezing") }
         if let wind = weather?.windMPH, wind >= 15 { parts.append("Wind \(prefs.number(wind, digits: 0)) \(prefs.speedUnit)") }
@@ -669,7 +674,7 @@ struct PlanView: View {
 
     @ViewBuilder private func footnotes(_ plan: TripPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let warning = ScheduleStatus.shared.warning {
+            if model.region != nil, let warning = ScheduleStatus.shared.warning {
                 Text(warning.text).foregroundStyle(Color.ember).accessibilityIdentifier("scheduleWarning")
             } else {
                 if plan.subwayExpired { Text("Subway schedule is out of date.") }
@@ -679,7 +684,7 @@ struct PlanView: View {
             ForEach(plan.dataNotes, id: \.self) { Text($0) }
             if plan.mapsBusy { Text("Apple Maps is busy, so some street routes are missing. Try again in a few minutes.") }
             // MTA terms, clause 2: say the times come through Coastal's server and may lag.
-            if plan.options.contains(where: \.isLive) { Text(Self.liveCredit) }
+            if let credit = model.region?.liveCredit, plan.options.contains(where: \.isLive) { Text(credit) }
             let checks = model.checks(for: checkBoard)
             if let accuracy = Self.tripAccuracy(checks) { Text(accuracy) }
             if let accuracy = TimingCheck.accuracy(model.timing(for: checkBoard)) {

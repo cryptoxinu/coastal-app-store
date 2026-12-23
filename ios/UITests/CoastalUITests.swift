@@ -1036,10 +1036,11 @@ extension CoastalUITests {
     @MainActor
     func testEmptyPlanHasNoDeadHandleAndThePlainLegend() {
         let app = XCUIApplication()
-        app.launchArguments = ["-plan"]
+        app.launchArguments = ["-plan", "-plan-local"]
         app.launch()
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Show details"].exists, "Nothing to show yet")
+        XCTAssertTrue(app.buttons["Street colors"].waitForExistence(timeout: 20))
         app.buttons["Street colors"].tap()
         let footer = app.staticTexts["Street data from NYC DOT and USGS. Subway and bus times from the MTA."]
         XCTAssertTrue(app.navigationBars["Streets"].waitForExistence(timeout: 5))

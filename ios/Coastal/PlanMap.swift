@@ -68,6 +68,7 @@ struct PlanMap: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, MKMapViewDelegate {
+        var initialCenter: Spot?
         var hasStreets = false
         var paths: [TripPath] = []
         var places: [PlanPlace?] = []
@@ -178,6 +179,11 @@ struct PlanMap: UIViewRepresentable {
 
     func updateUIView(_ map: MKMapView, context: Context) {
         let state = context.coordinator
+        let center = Spot(lat: region.center.latitude, lon: region.center.longitude)
+        if state.initialCenter != center, origin == nil, destination == nil {
+            state.initialCenter = center
+            map.setRegion(region, animated: false)
+        }
         let wanted = showStreets && streets != nil
         if wanted != state.hasStreets {
             state.hasStreets = wanted

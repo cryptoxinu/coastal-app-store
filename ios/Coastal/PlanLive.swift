@@ -448,7 +448,7 @@ struct LiveTransit: Equatable, Sendable {
         // A train the timetable can't match has no known sign: the step names the stop to get off.
         var run: RunKey?, toward = ""
         if let key = train.trip.flatMap(LiveTrain.key) {
-            let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? Self.days(around: departs)
+            let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? daysAround(departs)
             if let found = match(key, part: .subway, days: days, near: departs), let network {
                 let part = network.parts[found.part]
                 run = RunKey(part: .subway, generation: part.generation, day: found.day, trip: UInt32(found.trip), match: part.key(found.trip))
@@ -477,7 +477,7 @@ struct LiveTransit: Equatable, Sendable {
                                  route: ride.route, toward: TransitMap.title(visit.to), run: nil, calls: [], fetched: fetched)
         }
         if let trip = visit.trip {
-            if let found = match(trip, part: .bus, days: Self.days(around: visit.departs), near: visit.departs),
+            if let found = match(trip, part: .bus, days: daysAround(visit.departs), near: visit.departs),
                let pattern = network.pattern(part: found.part, trip: found.trip),
                let (first, last) = network.positions(pattern, trip: found.trip, day: found.day, from: from, to: to, near: visit.departs) {
                 let scheduled = network.departure(TransitNetwork.Run(pattern: pattern, trip: found.trip, day: found.day, first: first, last: last,
@@ -540,7 +540,7 @@ struct LiveTransit: Equatable, Sendable {
         let timetable = network.parts[index]
         let found = network.trips(part: index, key: Timetable.fnv1a(live)).flatMap { trip in
             days.filter { day in
-                let start = day.origin + TimeInterval(timetable.start(ofTrip: trip))
+                let start = day.origin(in: network.calendar) + TimeInterval(timetable.start(ofTrip: trip))
                 return timetable.runs(service: timetable.service(ofTrip: trip), on: day)
                     && start <= near + Self.early && start >= near - Self.tripSpan
             }.map { (trip, $0) }
@@ -557,14 +557,14 @@ struct LiveTransit: Equatable, Sendable {
             for train in feed.trains + feed.cancelled {
                 guard let key = train.trip.flatMap(LiveTrain.key) else { continue }
                 let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] }
-                    ?? Self.days(around: train.calls.first?.departs ?? now)
+                    ?? daysAround(train.calls.first?.departs ?? now)
                 for day in days { marks.insert(Self.mark(day, Timetable.fnv1a(key))) }
             }
         }
         if ride.bus {
             for visit in visits(ride.from.id, at: now) ?? [] {
                 guard let trip = visit.trip else { continue }
-                for day in Self.days(around: visit.departs) { marks.insert(Self.mark(day, Timetable.fnv1a(trip))) }
+                for day in daysAround(visit.departs) { marks.insert(Self.mark(day, Timetable.fnv1a(trip))) }
             }
         }
         for kept in held where holds(kept, now: now) { marks.insert(Self.mark(kept.key.day, kept.key.match)) }
@@ -629,7 +629,7 @@ struct LiveTransit: Equatable, Sendable {
                 guard train.skipped.contains(ride.from.id) else { return false }
                 if let key {
                     guard let live = train.trip.flatMap(LiveTrain.key), Timetable.fnv1a(live) == key.match else { return false }
-                    let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? Self.days(around: now)
+                    let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? daysAround(now)
                     return days.contains(key.day)
                 }
                 return trip != nil && train.trip == trip
@@ -642,7 +642,7 @@ struct LiveTransit: Equatable, Sendable {
         feeds.contains { name, feed in
             isCurrent(name, at: now) && feed.cancelled.contains { train in
                 guard let live = train.trip.flatMap(LiveTrain.key), Timetable.fnv1a(live) == key.match else { return false }
-                let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? Self.days(around: now)
+                let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? daysAround(now)
                 return days.contains(key.day)
             }
         }
@@ -651,8 +651,8 @@ struct LiveTransit: Equatable, Sendable {
     private static func mark(_ day: ServiceDay, _ match: UInt64) -> String { "\(day.value)-\(match)" }
 
     /// A trip seen at `date` belongs to that day's service or, after midnight, the day before.
-    private static func days(around date: Date) -> [ServiceDay] {
-        let day = ServiceDay(containing: date)
+    private func daysAround(_ date: Date) -> [ServiceDay] {
+        let day = ServiceDay(containing: date, calendar: network?.calendar ?? ServiceDay.calendar)
         return [day.adding(-1), day]
     }
 

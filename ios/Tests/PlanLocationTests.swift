@@ -98,6 +98,26 @@ final class PlanLocationTests: XCTestCase {
         XCTAssertTrue(model.recent.isEmpty)
     }
 
+    func testOutsidePlansDoNotLoadStreetOrTimetableData() async throws {
+        for point in [start.spot, Spot(lat: 52.52, lon: 13.405)] {
+            let model = model()
+            let to = Spot(lat: point.lat + 0.03, lon: point.lon)
+            model.pick(PlanPlace(name: "Park", spot: point), asStart: true)
+            model.pick(PlanPlace(name: "Museum", spot: to), asStart: false)
+            await model.load()
+            XCTAssertNil(model.region)
+            XCTAssertEqual(model.search.region.center.latitude, to.lat, accuracy: 0.001)
+            model.replan(PlanRider())
+            let deadline = Date.now.addingTimeInterval(10)
+            while model.phase == .planning, Date.now < deadline { await Task.yield() }
+            let plan = try XCTUnwrap(model.plan)
+            XCTAssertNil(model.data)
+            XCTAssertFalse(plan.busExpired || plan.subwayExpired)
+            XCTAssertEqual(Set(plan.options.map(\.id)), ["skate", "walk", "apple"])
+            XCTAssertEqual(plan.credit != nil, point == start.spot)
+        }
+    }
+
     func testSilentRequestTimesOut() async {
         let locator = PlanLocator(timeout: .zero, makeManager: { self.manager })
         locator.find()

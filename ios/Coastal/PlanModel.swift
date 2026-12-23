@@ -207,8 +207,31 @@ final class PlanSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegate
     private(set) var results: [MKLocalSearchCompletion] = []
     private(set) var failed = false
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
-    private(set) var region = MKCoordinateRegion(center: .init(latitude: 40.73, longitude: -73.95),
-                                           span: .init(latitudeDelta: 0.45, longitudeDelta: 0.5))
+    private(set) var region = MKCoordinateRegion(.world)
+    private var focus: Spot?
+
+    func center(near spot: Spot?) {
+        guard focus != spot else { return }
+        focus = spot
+        if let spot {
+            region = RegionPack.covering(spot)?.searchRegion(near: spot)
+                ?? MKCoordinateRegion(center: spot.coordinate, latitudinalMeters: 30_000, longitudinalMeters: 30_000)
+        } else { region = MKCoordinateRegion(.world) }
+        completer.region = region
+    }
+
+    /// Use the phone's country as a broad hint only. A place chosen during the lookup wins.
+    func usePhoneRegion() async {
+        guard focus == nil, let code = Locale.current.region?.identifier,
+              let country = Locale.current.localizedString(forRegionCode: code) else { return }
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = country
+        request.resultTypes = .address
+        guard let result = try? await MKLocalSearch(request: request).start(),
+              focus == nil, !Task.isCancelled else { return }
+        region = result.boundingRegion
+        completer.region = region
+    }
 
     override init() {
         super.init()
@@ -245,14 +268,17 @@ struct PlanData: Sendable {
     let subwayExpired: Bool
     let busExpired: Bool
 
-    static func load(_ bundle: Bundle = .main, at date: Date = .now) async -> PlanData {
+    static let outside = PlanData(streets: nil, terrain: nil, transit: nil, subwayExpired: false, busExpired: false)
+
+    static func load(_ bundle: Bundle = .main, at date: Date = .now, pack: RegionPack = .bundled) async -> PlanData {
         await Task.detached(priority: .userInitiated) {
             func file(_ name: String) -> Data? { bundle.url(forResource: name, withExtension: "json").flatMap { try? Data(contentsOf: $0) } }
-            let transit = await TransitMap.load(at: date)
-            return PlanData(streets: file("PlanStreets").flatMap { try? StreetMap(data: $0) },
-                            terrain: file("PlanElevation").flatMap(Terrain.init),
+            let transit = await TransitMap.load(at: date, in: pack)
+            return PlanData(streets: file(pack.streets).flatMap { try? StreetMap(data: $0) },
+                            terrain: file(pack.elevation).flatMap(Terrain.init),
                             transit: transit,
-                            subwayExpired: transit?.covers(.subway, at: date) != true, busExpired: transit?.covers(.bus, at: date) != true)
+                            subwayExpired: pack.transitParts[.subway] != nil && transit?.covers(.subway, at: date) != true,
+                            busExpired: pack.transitParts[.bus] != nil && transit?.covers(.bus, at: date) != true)
         }.value
     }
 }
@@ -513,11 +539,11 @@ struct TripPlanner: Sendable {
     var now: @Sendable () -> Date = { .now }
     /// Fetches a newer timetable when one is due; true when one was activated. Nothing by default, so tests and
     /// samples stay off the network; the app's planner uses `refreshTimetable`, with or without a live relay.
-    var timetables: @Sendable () async -> Bool = { false }
+    var timetables: @Sendable (RegionPack) async -> Bool = { _ in false }
 
     /// The timetable server's check, and the schedule warning updated after a new timetable.
-    static let refreshTimetable: @Sendable () async -> Bool = {
-        guard await TransitMap.refreshIfDue() else { return false }
+    static let refreshTimetable: @Sendable (RegionPack) async -> Bool = { pack in
+        guard let base = pack.updates, await pack.store.refreshIfDue(base: base, at: .now) else { return false }
         await ScheduleStatus.shared.check()
         return true
     }
@@ -551,7 +577,7 @@ struct TripPlanner: Sendable {
         let scheduled = LiveTransit(schedule: data.transit)
         // Live times only refine the schedule, so a slow relay mustn't hold street routing. The live refresh catches up.
         let rides = drafts.flatMap(\.draft.rides)
-        let times = (try? await Deadline.race(liveDeadline, else: PlanFailure.timeout) { [live] in
+        let times = rides.isEmpty ? scheduled : (try? await Deadline.race(liveDeadline, else: PlanFailure.timeout) { [live] in
             await live.update(scheduled, for: rides, at: now)
         }) ?? scheduled
         // One more search without the lines that aren't running or are suspended where the rider would use them.
@@ -599,7 +625,9 @@ struct TripPlanner: Sendable {
                 detailed.append(skating(routed[index], id: TripOption.alternateSkate, from: start, to: end, data: data, weather: weather))
             }
             detailed.append(candidates[pick])
-            if straight <= Self.farthestWalk { detailed.append(await walking(routed[pick], from: start, to: end, apple)) }
+            if straight <= Self.farthestWalk || RegionPack.covering(start, to: end) == nil {
+                detailed.append(await walking(routed[pick], from: start, to: end, apple))
+            }
         }
         detailed += streets
         try Task.checkCancellation()
@@ -820,6 +848,22 @@ final class PlanModel {
     private var interrupted: Phase?
     let search = PlanSearch()
     private(set) var data: PlanData?
+    private(set) var region: RegionPack?
+    private var nearby: Spot?
+    @ObservationIgnored private var loading: Task<PlanData, Never>?
+    private func updateRegion() {
+        let from = origin?.spot, to = destination?.spot
+        search.center(near: nearby ?? recent.first?.spot ?? from ?? to)
+        let next = (from ?? to ?? nearby ?? recent.first?.spot).flatMap { RegionPack.covering($0, to: to) }
+        if next?.id != region?.id {
+            region = next
+            data = nil
+            loading = nil
+        }
+        if defaults === UserDefaults.standard, from != nil, to != nil {
+            ScheduleStatus.shared.planned(in: next)
+        }
+    }
     /// The schedule update `data` was loaded from.
     @ObservationIgnored private var dataUpdates = 0
     private(set) var phase = Phase.empty
@@ -867,6 +911,8 @@ final class PlanModel {
         } ?? []
         checks = TripCheckStore.all(in: defaults)
         promise = Self.read(TripPromise.self, "plan.promise", defaults)
+        nearby = defaults === UserDefaults.standard ? RegionPack.lastLocation : nil
+        updateRegion()
 
     }
 
@@ -882,17 +928,28 @@ final class PlanModel {
     /// Loads the timetable, and a newer one when it is due or was activated elsewhere (`ScheduleStatus.updates`).
     /// A plan already showing is made again on the new timetable.
     func load() async {
-        var changed = false
-        if data == nil || dataUpdates != ScheduleStatus.shared.updates {
-            changed = data != nil
-            dataUpdates = ScheduleStatus.shared.updates
-            data = await PlanData.load()
-        }
-        if await planner.timetables() {
-            data = await PlanData.load()
+        guard let region else { return }
+        var changed = data != nil && dataUpdates != ScheduleStatus.shared.updates
+        await loadData(region, replacing: changed)
+        guard !Task.isCancelled, region.id == self.region?.id else { return }
+        if await planner.timetables(region) {
+            guard !Task.isCancelled, region.id == self.region?.id else { return }
+            await loadData(region, replacing: true)
             changed = true
         }
-        if changed, plan != nil, phase == .ready { replan(rider) }
+        if changed, plan != nil, phase == .ready, region.id == self.region?.id { replan(rider) }
+    }
+
+    private func loadData(_ pack: RegionPack, replacing: Bool = false) async {
+        guard data == nil || replacing else { return }
+        let generation = ScheduleStatus.shared.updates
+        let request = loading ?? Task { await PlanData.load(pack: pack) }
+        loading = request
+        let result = await request.value
+        guard region?.id == pack.id, !Task.isCancelled else { return }
+        loading = nil
+        data = result
+        dataUpdates = generation
     }
 
     /// Looks up a search result, then plans to or from it. `done` gets nil when a place was found, otherwise
@@ -930,6 +987,7 @@ final class PlanModel {
     func clearRecent() {
         recent = []
         defaults.removeObject(forKey: "plan.recent")
+        updateRegion()
     }
 
     func cancelSearch() {
@@ -958,6 +1016,7 @@ final class PlanModel {
         usingEarlierLocation = false
         origin = from
         destination = to
+        updateRegion()
         plan = nil
         selected = nil
         preview = nil
@@ -1004,12 +1063,14 @@ final class PlanModel {
         guard phase == .locating else { return }
         switch locator.state {
         case .found(let spot):
+            nearby = spot
             let here = PlanPlace(name: "My location", spot: spot, isHere: true)
             let other = locatingStart ? destination : origin
             let fixed = other.map { $0.isHere ? PlanPlace(name: "Map point", spot: $0.spot) : $0 }
             if plan != nil, (locatingStart ? origin : destination)?.isHere == true {
                 if locatingStart { origin = here } else { destination = here }
                 usingEarlierLocation = false
+                updateRegion()
                 phase = .planning
             } else {
                 replace(locatingStart ? here : fixed, locatingStart ? fixed : here)
@@ -1033,10 +1094,11 @@ final class PlanModel {
         task?.cancel()
         if plan == nil { phase = .planning }
         task = Task { [planner] in
-            if data == nil { data = await PlanData.load() }
-            guard let data, !Task.isCancelled else { return }
+            if let region { await loadData(region) }
+            guard !Task.isCancelled, isCurrent(origin, destination) else { return }
+            let resources = data ?? .outside
             do {
-                var result = try await planner.plan(from: origin.spot, to: destination.spot, rider: rider, mode: preview, data: data,
+                var result = try await planner.plan(from: origin.spot, to: destination.spot, rider: rider, mode: preview, data: resources,
                                                     at: planner.now())
                 guard !Task.isCancelled, isCurrent(origin, destination) else { return }
                 // Apple's last time stays until a new one arrives, for the same places and only within its life, so an
@@ -1110,6 +1172,10 @@ final class PlanModel {
     /// The app came to the front or Plan appeared again: live times now, whatever the refresh timer says (S23), and
     /// Apple's time when its 2 minutes are up.
     func reappeared() async {
+        if defaults === UserDefaults.standard {
+            nearby = RegionPack.lastLocation
+            updateRegion()
+        }
         let granted = !locationAllowed && locator.allowed
         locationAllowed = locator.allowed
         let resume = interrupted
