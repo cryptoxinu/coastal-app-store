@@ -1281,7 +1281,8 @@ final class PlanModel {
               let basis = TransitPair.comparable(coast: coast, apple: plan.apple.minutes, asked: plan.appleAsked,
                                                  against: plan.appleAgainst, now: plan.updated) else { return }
         let comparison = TransitComparison(from: TransitComparison.cell(origin.spot), to: TransitComparison.cell(destination.spot),
-                                           hour: TransitComparison.hour(leaving), coast: basis.coast, apple: basis.apple,
+                                           hour: TransitComparison.hour(leaving, calendar: region?.calendar ?? .current),
+                                           coast: basis.coast, apple: basis.apple,
                                            live: coast.isLive, plan: plan.id)
         guard comparisons.record(comparison, since: mark) else { return }
         usuallyFaster = comparisons.appleUsuallyFaster(from: origin.spot, to: destination.spot) ? mark : nil

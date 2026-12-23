@@ -11,6 +11,7 @@ struct WeatherHour: Equatable, Sendable {
     /// Where the wind comes from, in degrees.
     var windFrom = 0.0
     var snow = false
+    var timeZone: TimeZone?
 
     var isWet: Bool { millimeters >= 0.2 || snow }
     var rainLikely: Bool { chance >= 0.4 || (chance >= 0.3 && millimeters >= 0.2) }
@@ -19,7 +20,7 @@ struct WeatherHour: Equatable, Sendable {
 struct RideWeather: Equatable, Sendable {
     enum Road: Equatable, Sendable { case dry, wet, rain(Date), ice }
     let road: Road
-    /// The first rain after arrival and before midnight in New York. It matters for the ride home.
+    /// The first rain after arrival and before midnight at the start. It matters for the ride home.
     let later: Date?
     let celsius: Double?
     let windMPH: Double
@@ -45,8 +46,10 @@ struct RideWeather: Equatable, Sendable {
         } else if past.contains(where: { $0.isWet && $0.date > start.addingTimeInterval(-3 * 3600) }) {
             road = .wet
         } else { road = .dry }
-        let midnight = TransitMap.calendar.startOfDay(for: end).addingTimeInterval(36 * 3600)
-        let later = hours.first { $0.date >= end && $0.date < TransitMap.calendar.startOfDay(for: midnight) && $0.rainLikely }?.date
+        var calendar = TransitMap.calendar
+        if let zone = now.timeZone { calendar.timeZone = zone }
+        let midnight = calendar.dateInterval(of: .day, for: end)?.end ?? end
+        let later = hours.first { $0.date >= end && $0.date < midnight && $0.rainLikely }?.date
         return RideWeather(road: road, later: later, celsius: now.celsius, windMPH: now.windMPH, windFrom: now.windFrom,
                            snow: during.contains { $0.snow && $0.rainLikely })
     }
@@ -124,7 +127,11 @@ protocol ForecastSource: Sendable {
 /// The National Weather Service. Free, US only, no key. It gets the location rounded to about half a mile.
 struct NationalWeather: ForecastSource {
     struct Points: Decodable {
-        struct Properties: Decodable { let forecastHourly: URL; let observationStations: URL }
+        struct Properties: Decodable {
+            let forecastHourly: URL
+            let observationStations: URL
+            let timeZone: String?
+        }
         let properties: Properties
     }
     struct Hourly: Decodable {
@@ -233,7 +240,13 @@ struct NationalWeather: ForecastSource {
         guard let first = next.first else { throw URLError(.cannotParseResponse) }
         // Observations can overlap the first forecast hour. Keep the forecast for that hour.
         let before = (await past ?? []).filter { $0.date < first.date }
-        return (before + next, WeatherCredit(name: "National Weather Service", page: URL(string: "https://www.weather.gov")!))
+        let zone = points.timeZone.flatMap(TimeZone.init(identifier:)) ?? RegionPack.covering(spot)?.timeZone ?? .current
+        let hours = (before + next).map { hour in
+            var local = hour
+            local.timeZone = zone
+            return local
+        }
+        return (hours, WeatherCredit(name: "National Weather Service", page: URL(string: "https://www.weather.gov")!))
     }
 
     private func observed(_ list: URL) async throws -> [WeatherHour] {

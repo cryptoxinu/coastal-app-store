@@ -144,7 +144,7 @@ struct TransitComparison: Codable, Equatable, Sendable {
     /// Start and end, each rounded to a cell about 150 m across.
     let from: String
     let to: String
-    /// New York hour of the week, 0 (Sunday midnight) to 167.
+    /// Local hour of the week, 0 (Sunday midnight) to 167.
     let hour: Int
     /// Minutes to arrive from Apple's leave time, as the badge compared them: Coastal's way from then, Apple's answer.
     let coast: Double
@@ -165,8 +165,8 @@ struct TransitComparison: Codable, Equatable, Sendable {
         return "\(Int(row)),\(Int((spot.lon / width).rounded(.down)))"
     }
 
-    static func hour(_ date: Date) -> Int {
-        let parts = TransitMap.calendar.dateComponents([.weekday, .hour], from: date)
+    static func hour(_ date: Date, calendar: Calendar = TransitMap.calendar) -> Int {
+        let parts = calendar.dateComponents([.weekday, .hour], from: date)
         return ((parts.weekday ?? 1) - 1) * 24 + (parts.hour ?? 0)
     }
 }

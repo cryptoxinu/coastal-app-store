@@ -136,6 +136,15 @@ final class PlanLocationTests: XCTestCase {
         }
     }
 
+    func testDenverReturnForecastUsesLocalMidnight() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Denver"))
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-15T21:00:00-07:00"))
+        let hours = (0...4).map { offset in
+            WeatherHour(date: start + Double(offset * 3600), chance: offset == 2 ? 0.9 : 0, timeZone: zone)
+        }
+        XCTAssertEqual(RideWeather.assess(hours, from: start, to: start + 1800)?.later, start + 7200)
+    }
+
     func testSilentRequestTimesOut() async {
         let locator = PlanLocator(timeout: .zero, makeManager: { self.manager })
         locator.find()
