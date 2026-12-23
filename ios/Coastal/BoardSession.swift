@@ -291,7 +291,7 @@ final class BoardSession: NSObject {
             autoConnectOff = defaults.string(forKey: "autoConnectOff") == saved
             if defaults.string(forKey: "pairingLost") == saved { hold = .pairing }
         }
-        confirmedLights = Set(defaults.stringArray(forKey: "confirmedLights") ?? [])
+        confirmedLights = Set(defaults.stringArray(forKey: "confirmedLights") ?? []).intersection(prefs.controllerRecords.keys)
         lastReading = defaults.data(forKey: "lastReading")
             .flatMap { try? JSONDecoder().decode(LastReading.self, from: $0) }
             .flatMap { $0.board == savedID && (0...100).contains($0.battery) ? $0 : nil }

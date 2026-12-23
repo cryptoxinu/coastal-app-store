@@ -220,6 +220,16 @@ final class GarageStore {
                 let decoded = try JSONDecoder().decode(Preferences.self, from: data)
                 guard decoded.valid else { throw CocoaError(.fileReadCorruptFile) }
                 prefs = decoded
+                if decoded.recovered {
+                    recoveryNeeded = true
+                    defaults.set(data, forKey: "garageBackup-\(UUID())")
+                    log.error("Damaged garage entries set aside")
+                }
+            } catch Preferences.StorageError.newerVersion {
+                blocked = true
+                settingsUnavailable = true
+                log.error("Garage requires a newer version of Coastal")
+                return Preferences()
             } catch {
                 recoveryNeeded = true
                 log.error("Unreadable garage, code \((error as NSError).code)")
@@ -287,17 +297,10 @@ final class GarageStore {
         var damaged = false
 
         init(from decoder: Decoder) throws {
-            var records = try decoder.unkeyedContainer()
+            let records = try SavedRecords<Ride>(from: decoder)
             var ids = Set<UUID>()
-            while !records.isAtEnd {
-                // Advance before decoding so a malformed element cannot stall the rest of the array.
-                let record = try records.superDecoder()
-                do {
-                    let ride = try Ride(from: record)
-                    guard ride.validSnapshot, ids.insert(ride.id).inserted else { damaged = true; continue }
-                    rides.append(ride)
-                } catch is DecodingError { damaged = true }
-            }
+            rides = records.values.filter { $0.validSnapshot && ids.insert($0.id).inserted }
+            damaged = records.damaged || rides.count != records.values.count
         }
     }
 
@@ -325,5 +328,33 @@ extension Ride {
     var validSnapshot: Bool {
         startTicks <= ticks && setup.valid && (0...100).contains(initial)
             && (0...100).contains(remaining) && setup.factor.isFinite
+    }
+}
+
+extension WheelSetup {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.saved(.name, default: "Wheels")
+        mm = try c.decode(Int.self, forKey: .mm)
+        teeth = try c.decode(Int.self, forKey: .teeth)
+        color = try c.saved(.color, default: .charcoal)
+    }
+}
+
+extension BoardProfile {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        peripheral = try c.decodeIfPresent(UUID.self, forKey: .peripheral)
+        reported = try c.decodeIfPresent(BoardModel.self, forKey: .reported)
+        override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
+        name = try c.saved(.name, default: "")
+        look = try c.saved(.look, default: .stock)
+        underneath = try c.saved(.underneath, default: false)
+        activeSetup = try c.decodeIfPresent(UUID.self, forKey: .activeSetup)
+        reserve = try c.saved(.reserve, default: 15)
+        tuning = try c.saved(.tuning, default: [:])
+        startingRange = try c.saved(.startingRange, default: [:])
     }
 }

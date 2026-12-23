@@ -81,6 +81,25 @@ final class GarageRecoveryTests: XCTestCase {
         XCTAssertEqual(saved?["version"] as? Int, 1)
     }
 
+    func testEveryMissingIdentityFieldLocksTheBoardAndLights() throws {
+        let (defaults, url) = try storage()
+        let id = UUID().uuidString
+        defaults.set(id, forKey: "paired")
+        defaults.set([id], forKey: "confirmedLights")
+        let encoded = try JSONEncoder().encode(XCTUnwrap(ControllerRecord(.demo)))
+        let record = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        for field in ["model", "modeCount", "firmware", "motorFirmware", "motorVersionBytes", "escVersionBytes", "motorID"] {
+            var damaged = record
+            damaged[field] = nil
+            let data = try JSONSerialization.data(withJSONObject: ["controllerRecords": [id: damaged]])
+            defaults.set(data, forKey: "garage")
+            let session = BoardSession(defaults: defaults, ridesURL: url)
+            XCTAssertNil(session.baseline, field)
+            XCTAssertTrue(session.lightsNeedConfirmation, field)
+            XCTAssertTrue(session.writable.isEmpty, field)
+        }
+    }
+
     func testOlderRides() throws {
         let rides = try JSONDecoder().decode([Ride].self, from: fixture("rides"))
         XCTAssertEqual(rides.first?.setup.calibration, 1)
