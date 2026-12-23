@@ -1,3 +1,86 @@
-# Privacy policy
+# Privacy Policy
 
-PLACEHOLDER — Privacy policy text is pending review.
+Updated December 2026.
+
+## The short version
+
+Coastal has no account, no ads and no tracking. We don't run a server that stores your rides, routes, places or heart rate, and we can't see them. Some features send information to the services listed below. Planning or following a trip can send your exact location to Apple Maps.
+
+"We" means the publisher of Coastal, named under Contact.
+
+## What stays on your devices
+
+We use this information only to run Coastal: to connect to your board, record and show rides, estimate range, plan and guide trips, and recover from errors.
+
+- **Location.** Used while you plan, follow a trip or record a ride, including with the screen locked. Coastal keeps it in two cases. A saved route stays with its ride. While you follow a trip, your iPhone also keeps the trip's route and about the last 20 minutes of your positions, so the trip can resume. That file is removed when the trip ends. If the trip was cut off, it is removed the next time you open Coastal after 6 hours.
+- **Rides.** Time, distance, battery use, top speed, temperature and the board setup. Kept until you delete them.
+- **Routes.** The path of a ride, if GPS speed and route saving are both on. On iPhone, route saving is already on when you turn on GPS speed. Kept until you delete the ride or its route.
+- **Ride log, on iPhone.** Speed, battery and mode during a ride. With GPS on, it also has GPS speed and direction. It has no map positions. It is kept even if route saving is off or you delete the route. Delete the ride to remove it.
+- **Riding and charging you didn't record, on iPhone.** To improve range estimates, Coastal works out up to 60 trips and 30 charges from your board's readings. It keeps times, distance and battery use, not location. They don't appear in your ride list. Delete all rides or forget the board to remove them.
+- **Places and trips, on iPhone.** Up to 8 recent places, and the names of destinations for up to 50 recorded trips. Trip names are removed when the last ride of that trip is deleted.
+- **Your board.** Its Bluetooth identity, motor ID, battery ID, firmware, mileage, last reading, settings and photo. Forgetting the board removes these from its profile. Your rides, battery notes and wheel setups stay. Rides and notes keep the board's Bluetooth identity and battery ID until you delete them.
+- **Heart rate, on iPhone and Apple Watch.** Only if you turn it on. The Consumer Health Data Privacy Policy covers it.
+- **Lock Screen, widgets and Apple Watch.** Your Lock Screen can show ride readings, street names and your next turn. Widgets can show your board and recent rides. Other people may see them. You can turn off Live Activities in iPhone Settings and remove widgets. Your Watch gets board readings and, during a trip, your position and the route ahead.
+- **Your decision about the terms.** Which versions you accepted, when, and in which version of the app.
+
+Copies of damaged files may be set aside so that rides can be recovered. On iPhone, **Delete everything** removes them too.
+
+## What leaves your iPhone
+
+- **Apple Maps** receives your searches, the map area, and the start and end of trips you plan. While you follow a trip, it can also receive your exact current location for new directions and transit checks.
+- **The National Weather Service** receives a location rounded to about 1 km when you plan a trip or start a ride.
+- **GitHub** hosts our schedule files. It receives your IP address and which region's file was requested, not your location.
+- **Live transit times**, if your version has them, come through our relay on Cloudflare. It receives your IP address and the train lines or bus stops requested, not your location. It passes the lines and stops to the transit agency without your IP address.
+- **Apple Maps or Google Maps** receives your start, destination and points between when you choose to open directions there.
+- **Anyone you share a file with.** Shared rides can show exact routes and times. Exported data can include everything Coastal has saved.
+
+These services see your IP address, and their own privacy policies apply. We don't control how long they keep information.
+
+**On Android,** Coastal has no internet access. Information leaves the phone only when you share a file.
+
+## Backups
+
+An iPhone backup can include ride history, riding and charging you didn't record, board settings and the names of places you followed a trip to. Coastal leaves saved routes, heart rate readings and board photos out of it. You and your backup provider control the backup. On Android, Coastal turns system backup off.
+
+## What we never do
+
+We don't sell personal data, share it for advertising, build profiles from it, or use it to train AI models.
+
+## Messages you send us
+
+If you contact us, we receive what you send and your contact details, and we use them to answer. We delete messages within 12 months, unless we need them for a legal or safety matter.
+
+## Your choices
+
+- **On iPhone,** delete one ride, all rides, recent places or everything, and export your data.
+- **On Android,** delete one ride or forget a board. To delete everything, including copies of damaged files and shared routes, use Clear storage in Android settings or uninstall Coastal.
+- Turn off location, Bluetooth, notifications or Health for Coastal in your phone's settings. Some features then stop working.
+- Deleting Coastal doesn't delete workouts in Apple Health, files you shared, or older backups. An Apple Watch that is out of reach clears its copy when it next connects.
+
+## Your requests
+
+You may ask us what we hold about you, get a copy, correct it, delete it, withdraw consent, or appeal our answer. We reply within 45 days. We hold only what you sent us, so we can't look up or delete what is on your phone. We don't treat anyone differently for asking.
+
+If we refuse an appeal, you can complain to your state's Attorney General.
+
+These choices are for everyone, whichever state you live in.
+
+## Adults only
+
+Coastal isn't for anyone under 18. Where the law requires it, Coastal asks the app store whether you are an adult, uses the answer once and doesn't keep your age or age range.
+
+## Tracking signals
+
+Coastal doesn't track you across other apps or websites, and it doesn't let others do so through the app. It therefore doesn't respond to Do Not Track or similar signals.
+
+## Security
+
+We limit what leaves your devices and use encrypted connections. On your devices, Coastal's data is protected by the system's built-in security, so use a passcode. No system is completely secure.
+
+## Changes
+
+The date at the top shows the last update. We will tell you in the app before a significant change, and ask for your consent again when the law requires it.
+
+## Contact
+
+This is a test build. The publisher's name, address and privacy email will be here before Coastal is released to the public. Until then, contact the person who gave you the app. Please don't post private details in public.
