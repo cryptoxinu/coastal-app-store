@@ -23,7 +23,10 @@ data class BoardState(
     val phase: Phase = Phase.Idle, val snapshot: Snapshot = Snapshot(), val message: String? = null,
     val address: String? = null, val ready: Boolean = false, val reset: Boolean = false,
     val forgetPairing: Boolean = false, val generation: Long = 0L, val rideStart: Long? = null
-)
+) {
+    val canRecord get() = (phase == Phase.Live || phase == Phase.Demo) && snapshot.model != null &&
+        snapshot.battery != null && snapshot.ticks != null && snapshot.charging == false
+}
 
 // Called on the main thread. The baseline is frozen for one GATT lifetime.
 class Session(private val radio: Radio, private val publish: (BoardState) -> Unit) {
@@ -33,6 +36,15 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     private var link = Link()
     private var snapshot = Snapshot()
     private var cursor: MileageCursor? = null
+    // Match the requests themselves. A reply from a poll already in flight at the tap cannot approve a start.
+    private class StartCheck(val tap: Long) {
+        val distance = Operation(Field.Odometer)
+        val charging = Operation(Field.Charging)
+        var distanceAt: Long? = null
+    }
+    private var check: StartCheck? = null
+    private var rideStart: Long? = null
+    private var blocked: Power? = null
     private var pending: Operation? = null
     private var started = 0L
     private val queue = ArrayDeque<Operation>()
@@ -40,6 +52,7 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     private var notifiable = emptySet<Field>()
     private val polled = mutableMapOf<Field, Long>()
     private val requested = mutableSetOf<Field>()
+    private val enabled = mutableSetOf<Field>()
     private var missing = 0
     private var reset = false
     private var bondingSince: Long? = null
@@ -50,6 +63,7 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
         set(value) {
             field = value
             if (value) {
+                reset = false
                 // Parked readings may have been taken before the rider set off.
                 for (input in listOf(Field.Odometer, Field.Speed, Field.Battery, Field.Charging)) {
                     if (input in readable && pending?.field != input && queue.none { it.field == input })
@@ -72,8 +86,10 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
 
     // Called only after storage acknowledges the new record. Never promote this link.
     fun saved(address: String, identity: Identity?) {
-        if (address == target?.address && target?.identity == null && snapshot.identity() == identity)
-            target = target?.copy(saved = true, identity = identity)
+        val device = target ?: return
+        if (address != device.address) return
+        val confirmed = identity?.takeIf { it.count >= 3 && snapshot.identity() == it }
+        target = device.copy(saved = true, identity = device.identity ?: confirmed)
     }
 
     fun suspendLink() {
@@ -90,6 +106,7 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
 
     private fun open(now: Long) {
         val device = target ?: return
+        if (pauseForPower()) return
         baseline = device.identity.takeIf { device.saved }
         link = Link(Phase.Connecting, now + 20000)
         show()
@@ -98,11 +115,15 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
 
     private fun close() {
         generation++
+        blocked = null
+        check = null
+        rideStart = null
         radio.close()
         pending = null
         bondingSince = null
         queue.clear()
         requested.clear()
+        enabled.clear()
         polled.clear()
         snapshot = Snapshot()
         cursor = null
@@ -119,6 +140,7 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     fun dropped(now: Long) {
         if (phase == Phase.Changed) return hold(Phase.Changed, "Reconnect to review the new details.")
         close()
+        if (target != null && pauseForPower()) return
         if (target?.saved == true && (foreground || recording)) {
             link = Link(Phase.Waiting, now + retry.next())
             show("Waiting for your board")
@@ -178,16 +200,40 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
         return false
     }
 
-    fun refreshOdometer(now: Long) {
-        if (phase == Phase.Live && Field.Odometer in readable) {
-            queue.removeAll { it.field == Field.Odometer && !it.notify }
-            queue.addFirst(Operation(Field.Odometer))
-            pump(now)
+    fun refreshForRide(now: Long) {
+        if (phase != Phase.Live || Field.Odometer !in readable || Field.Charging !in readable) return
+        val request = StartCheck(now)
+        check = request
+        rideStart = null
+        queue.removeAll { !it.notify && (it.field == Field.Odometer || it.field == Field.Charging) }
+        queue.addFirst(request.charging)
+        queue.addFirst(request.distance)
+        pump(now)
+    }
+
+    private fun pauseForPower(): Boolean {
+        val state = radio.power()
+        if (state == Power.On) return false
+        if (blocked != state) {
+            close()
+            blocked = state
+            link = Link(Phase.Waiting)
+            show(if (state == Power.Off) "Turn on Bluetooth" else "Allow Bluetooth access to reconnect.")
         }
+        return true
     }
 
     fun tick(now: Long) {
-        if (pausedForBonding(now) || (!foreground && !recording)) return
+        if (!foreground && !recording) return
+        if (phase in setOf(Phase.Waiting, Phase.Live, Phase.Connecting, Phase.Fields, Phase.Services)) {
+            if (pauseForPower()) return
+            if (blocked != null) {
+                blocked = null
+                if (target?.saved == true) open(now) else hold(Phase.Idle, "Search again to connect.")
+                return
+            }
+        }
+        if (pausedForBonding(now)) return
         if (link.expired(now)) {
             if (phase == Phase.Waiting) open(now) else dropped(now)
             return
@@ -244,8 +290,15 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     }
 
     fun complete(token: Long, op: Operation, status: Int, data: ByteArray, now: Long) {
-        if (token != generation || op != pending) return
+        val issued = pending ?: return
+        if (token != generation || op != issued) return
         pending = null
+        if (op.notify && status != 133) {
+            // A refused optional subscription leaves characteristic reads usable.
+            if (status == 0) enabled.add(op.field)
+            pump(now)
+            return
+        }
         when (status) {
             5, 8, 15, 137 -> return pairing()
             133 -> return dropped(now)
@@ -254,14 +307,25 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
             if (op.field == Field.Model && (status != 0 || data.size != 1)) return dropped(now)
             val fresh = status == 0 && (op.field != Field.Speed || now - started < 3000)
             if (!fresh) polled[op.field] = now - ((op.field.pollSeconds(recording) ?: 2) - 2) * 1000L
+            val before = snapshot
             accept(op.field, if (fresh) data else byteArrayOf(), now)
             if (generation != token) return
+            val request = check
+            if (request != null && fresh && snapshot !== before && phase == Phase.Live) {
+                if (issued === request.distance && snapshot.ticks != null) request.distanceAt = now
+                if (issued === request.charging && snapshot.charging == false &&
+                    now - request.tap in 0L until 12000L && request.distanceAt?.let { now - it <= 3000L } == true) {
+                    rideStart = request.tap
+                    check = null
+                    show()
+                }
+            }
         }
         pump(now)
     }
 
     fun notification(token: Long, field: Field, bytes: ByteArray, now: Long) {
-        if (token == generation && field in requested && phase == Phase.Live) accept(field, bytes, now)
+        if (token == generation && field in enabled && phase == Phase.Live) accept(field, bytes, now)
     }
 
     private fun accept(field: Field, bytes: ByteArray, now: Long) {
@@ -270,10 +334,11 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
             val model = next.model ?: return hold(Phase.Unsupported, "This controller isn’t supported.")
             cursor = MileageCursor(model, target?.mileage)
         }
+        if (field == Field.Count && (next.byte(field) ?: 0) < 3) baseline = null
         val expected = target?.identity
         if (expected != null && when (field) {
             Field.Model -> next.model != expected.model
-            Field.Count -> next.byte(field)?.let { it != expected.count } == true
+            Field.Count -> next.byte(field)?.let { it >= 3 && it != expected.count } == true
             Field.Firmware -> next.bytes(field)?.let { it != expected.firmware } == true
             Field.MotorId -> next.bytes(field)?.let { it != expected.motorId } == true
             Field.MotorFirmware -> next.bytes(field)?.let { it != expected.motor } == true
@@ -285,7 +350,7 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
         }
         if (field == Field.Odometer && next.ticks != null) {
             val mileage = cursor?.accept(requireNotNull(next.ticks), now) ?: return
-            if (mileage.ticks < (target?.mileage?.ticks ?: 0L)) reset = true
+            if (recording && mileage.ticks < (target?.mileage?.ticks ?: 0L)) reset = true
             target = target?.copy(mileage = mileage)
         }
         snapshot = next
@@ -297,6 +362,6 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
         val ready = phase == Phase.Live && identity != null && snapshot.battery != null
         if (ready && target?.saved == true) retry.reset()
         val message = reason ?: if (phase == Phase.Changed) "The controller changed." else null
-        publish(BoardState(phase, snapshot, message, address, ready, reset, forgetPairing, generation))
+        publish(BoardState(phase, snapshot, message, address, ready, reset, forgetPairing, generation, rideStart))
     }
 }

@@ -31,7 +31,7 @@ class RecordingTest {
             .ingest(Field.Battery, byteArrayOf(90), now).ingest(Field.Charging, byteArrayOf(0), now)
             .ingest(Field.Speed, byteArrayOf(0,0), now).ingest(Field.Odometer, byteArrayOf(2,0,0,0), now - age)
             .ingest(Field.PackId, byteArrayOf(2,0,0,0), now)
-        return BoardState(Phase.Live, data, address = profile.id, ready = true)
+        return BoardState(Phase.Live, data, address = profile.id, ready = true, rideStart = now)
     }
 
     private fun open(age: Long = 0) {
@@ -175,6 +175,19 @@ class RecordingTest {
             if (count == 1) assertFalse(app.active.value!!.clean)
             app.finish(false)
         }
+    }
+
+
+    @Test fun aGapLongerThanTenMinutesEndsRecording() {
+        open()
+        assertTrue(app.begin())
+        app.received(BoardState(Phase.Waiting, address = profile.id))
+        assertNotNull(app.sample())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(601))
+        app.received(board())
+        assertNull(app.sample())
+        app.finish(true)
+        assertNull(app.active.value)
     }
 
 }

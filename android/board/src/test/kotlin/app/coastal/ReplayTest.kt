@@ -160,8 +160,9 @@ class ReplayTest {
         reply()
         reply(bytes = byteArrayOf(2))
         drain()
-        assertTrue(state.ready)
-        session.saved("deck", requireNotNull(state.snapshot.identity()))
+        assertTrue(state.canRecord)
+        assertNull(state.snapshot.identity())
+        session.saved("deck", null)
         session.dropped(time)
         session.tick(1000)
         time = 1000
@@ -256,7 +257,8 @@ class ReplayTest {
         reply()
         reply(bytes = byteArrayOf(2))
         drain()
-        assertTrue(state.ready)
+        assertTrue(state.canRecord)
+        assertNull(state.snapshot.identity())
         assertTrue(notifications.isEmpty())
     }
 
@@ -281,7 +283,7 @@ class ReplayTest {
         exposeServices()
         drain()
         time++
-        session.refreshOdometer(time)
+        session.refreshForRide(time)
         assertEquals(Field.Odometer, pending?.field)
         reply()
         assertNull(state.rideStart)
@@ -295,16 +297,16 @@ class ReplayTest {
         session.select(Target("deck"), time)
         exposeServices()
         drain()
-        session.refreshOdometer(++time)
+        session.refreshForRide(++time)
         reply()
         reply(257)
         assertNull(state.rideStart)
-        session.refreshOdometer(++time)
+        session.refreshForRide(++time)
         reply()
         time += 12001
         reply()
         assertNull(state.rideStart)
-        session.refreshOdometer(++time)
+        session.refreshForRide(++time)
         reply()
         reply()
         assertEquals(time, state.rideStart)
@@ -322,6 +324,8 @@ class ReplayTest {
         drain()
         assertEquals(Phase.Live, state.phase)
         assertFalse(state.forgetPairing)
+        session.notification(session.generation, Field.Battery, byteArrayOf(5), time)
+        assertEquals(80, state.snapshot.battery)
         time += 30000
         session.tick(time)
         drain()
@@ -368,6 +372,40 @@ class ReplayTest {
         powerState = Power.On
         session.tick(++time)
         assertEquals(3, connections.size)
+    }
+
+
+    @Test fun chargerPollAlreadyInFlightDoesNotCount() = with(Fake()) {
+        session.select(Target("deck"), time)
+        exposeServices()
+        drain()
+        time = 18000
+        session.tick(time)
+        while (pending != null && pending?.field != Field.Charging) reply()
+        assertEquals(Field.Charging, pending?.field)
+        session.refreshForRide(time)
+        reply()
+        assertNull(state.rideStart)
+        reply()
+        assertNull(state.rideStart)
+        assertEquals(Field.Charging, pending?.field)
+        reply(bytes = byteArrayOf(1))
+        assertNull(state.rideStart)
+    }
+
+    @Test fun losingModesNeverEnablesSubscriptions() = with(Fake()) {
+        session.select(saved, time)
+        exposeServices()
+        reply()
+        reply(bytes = byteArrayOf(1))
+        drain()
+        assertEquals(Phase.Live, state.phase)
+        assertTrue(state.canRecord)
+        assertFalse(state.ready)
+        assertTrue(notifications.isEmpty())
+        session.tick(30000)
+        drain()
+        assertTrue(notifications.isEmpty())
     }
 
 }
