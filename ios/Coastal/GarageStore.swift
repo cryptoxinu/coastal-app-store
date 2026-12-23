@@ -39,6 +39,7 @@ struct BoardProfile: Codable, Identifiable, Equatable, Sendable {
     let id: UUID
     var peripheral: UUID?
     var reported: BoardModel?
+    var fullChargeDismissed: Bool?
     var override: BoardModel?
     var name = ""
     var look = BoardLook.stock
