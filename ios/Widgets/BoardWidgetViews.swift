@@ -210,7 +210,6 @@ struct BoardArt: View {
 
     private var picture: Image? {
         if let data = snapshot.picture, let image = UIImage(data: data) { return Image(uiImage: image) }
-        if let model = snapshot.art { return Image("Board-\(model)-top") }
         return nil
     }
 
@@ -231,7 +230,7 @@ struct BoardArt: View {
             if #available(iOS 18, *) {
                 picture.resizable().widgetAccentedRenderingMode(.desaturated)
             } else { picture.resizable() }
-        } else { BoardSilhouette() }
+        } else { BoardSilhouette(model: snapshot.art) }
     }
 }
 

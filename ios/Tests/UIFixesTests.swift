@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Coastal
 
@@ -75,7 +76,7 @@ final class UIFixesTests: XCTestCase {
         let away = TransitStop(index: 0, id: "1", name: "Park", spot: Spot(lat: 39.74, lon: -104.99), accessible: true, bus: false)
         let unknown = TransitRide(route: "L", toward: "", from: away, to: away, path: [], scheduledWait: 3, scheduled: 6, wait: 3, minutes: 6)
         XCTAssertNil(TripGuideView.timesFooter([unknown], live: true))
-        XCTAssertNotEqual(LineColor.ui(unknown), LineColor.ui(train))
+        XCTAssertEqual(LineColor.transit, UIColor(Color.quiet), "Transit ink is independent of agency")
         XCTAssertEqual(TripGuideView.timesFooter([train], live: false), "Times are from the MTA timetable, not live.")
         XCTAssertEqual(TripGuideView.timesFooter([bus], live: true), "Bus times are MTA data passed on by Coastal’s server and can lag behind.")
         XCTAssertEqual(TripGuideView.timesFooter([train, bus], live: true), "Times are MTA data passed on by Coastal’s server and can lag behind.")

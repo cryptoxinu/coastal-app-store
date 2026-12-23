@@ -13,7 +13,7 @@ targets:
   CoastalCheck:
     type: application
     platform: iOS
-    sources: [App, ../Shared]
+    sources: [App, ../Shared, ../Coastal/Colors.swift]
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1"

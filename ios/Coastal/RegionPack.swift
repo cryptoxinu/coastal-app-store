@@ -15,8 +15,6 @@ struct RegionPack: Sendable, Identifiable {
     let live: (any LiveSource)?
     let legend: String
     let agency: String
-    let lineColors: [String: Int]
-    let darkLabels: Set<String>
     let liveCredit: String?
     let updates: URL?
     let cache: String
@@ -66,14 +64,7 @@ struct RegionPack: Sendable, Identifiable {
         streets: "PlanStreets", elevation: "PlanElevation", bridges: riverCrossings,
         live: RelayTransit.configured.map { RelayTransit(base: $0) },
         legend: "Street data from NYC DOT and USGS. Subway and bus times from the MTA.",
-        agency: "MTA", lineColors: [
-            "1": 0xEE352E, "2": 0xEE352E, "3": 0xEE352E,
-            "4": 0x00933C, "5": 0x00933C, "6": 0x00933C, "7": 0xB933AD,
-            "A": 0x2850AD, "C": 0x2850AD, "E": 0x2850AD,
-            "B": 0xFF6319, "D": 0xFF6319, "F": 0xFF6319, "M": 0xFF6319,
-            "G": 0x6CBE45, "J": 0x996633, "Z": 0x996633, "L": 0xA7A9AC,
-            "N": 0xFCCC0A, "Q": 0xFCCC0A, "R": 0xFCCC0A, "W": 0xFCCC0A, "S": 0x808183
-        ], darkLabels: ["N", "Q", "R", "W", "L", "G"],
+        agency: "MTA",
         liveCredit: "Subway and bus times from the MTA, via Coastal. May lag.",
         updates: TimetableStore.configured, cache: "Timetable")
 

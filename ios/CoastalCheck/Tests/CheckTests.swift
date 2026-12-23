@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import CoastalCheck
 
@@ -182,7 +183,10 @@ extension CheckTests {
                      "Mini S": "mini-s", "Mini X": "mini-x"]
         for (model, stem) in names {
             XCTAssertEqual(CheckView.artwork(model), stem)
-            for side in ["top", "under"] { XCTAssertNotNil(UIImage(named: "Board-\(stem)-\(side)"), "\(stem) \(side)") }
+            for side in [false, true] {
+                let view = BoardSilhouette(model: stem, underside: side).frame(width: 120, height: 80)
+                XCTAssertNotNil(ImageRenderer(content: view).uiImage)
+            }
         }
         XCTAssertEqual(CheckView.artwork(nil), "mini-x")
     }
