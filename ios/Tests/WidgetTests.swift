@@ -58,9 +58,20 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(live.status(at: now.addingTimeInterval(299)), .riding)
         XCTAssertEqual(live.status(at: now.addingTimeInterval(300)), .recent)
         XCTAssertEqual(live.status(at: now.addingTimeInterval(WidgetSnapshot.oldAfter)), .old)
-        let charging = snapshot(charging: true)
-        XCTAssertEqual(charging.status(at: now.addingTimeInterval(1799)), .charging)
+        var charging = snapshot(charging: true)
+        XCTAssertFalse(charging.isCharging(at: now))
+        XCTAssertEqual(charging.statusText(at: now), "Charging at last reading")
+        charging.connected = true
+        charging.charging?.date = now.addingTimeInterval(-20)
+        XCTAssertEqual(charging.status(at: now), .charging)
+        XCTAssertTrue(charging.changes(after: now).contains(now.addingTimeInterval(5)))
+        XCTAssertEqual(charging.statusText(at: now.addingTimeInterval(5)), "Charging at last reading")
         XCTAssertEqual(charging.status(at: now.addingTimeInterval(1800)), .recent)
+        var policy = WidgetReloadPolicy()
+        let unplugged = snapshot(connected: true)
+        XCTAssertEqual(policy.next(unplugged, since: nil, at: now, foreground: false), .reload)
+        XCTAssertEqual(policy.next(charging, since: unplugged, at: now + 1, foreground: false), .reload)
+        XCTAssertEqual(policy.next(unplugged, since: charging, at: now + 2, foreground: false), .reload)
     }
 
     func testEveryTextChangeHasAnEntry() throws {

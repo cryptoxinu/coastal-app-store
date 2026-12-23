@@ -477,6 +477,27 @@ final class WatchTests: XCTestCase {
 
     // MARK: Delivery
 
+    func testChargerTransitionsSendImmediatelyAndExpireAtTheEarlierDeadline() {
+        let now = Date.now
+        let start = ContinuousClock.now
+        var delivery = WatchLiveDelivery()
+        let off = packet(at: now)
+        var on = packet(at: now + 0.1)
+        on.chargingUntil = now + 3
+        XCTAssertTrue(on.isCharging(at: now + 1))
+        XCTAssertFalse(on.isCharging(at: now + 3))
+        XCTAssertTrue(on.expirations.contains(now + 3))
+        for (index, value) in [off, on, packet(at: now + 0.2)].enumerated() {
+            XCTAssertEqual(delivery.next(value, at: start + .milliseconds(index * 100), reachable: true,
+                                         requested: false, lowPower: true), .send)
+        }
+        on.chargingUntil = now + 25
+        XCTAssertFalse(on.isCharging(at: now + 9))
+        XCTAssertEqual(on.chargingStatus(at: now + 9, last: nil), "Charging at last reading")
+        XCTAssertEqual(packet(at: now + 1, connected: false).chargingStatus(at: now + 1, last: on), "Charging at last reading")
+        XCTAssertNil(packet(at: now + 1).chargingStatus(at: now + 1, last: on))
+    }
+
     func testLiveDeliveryResetsWhenUnreachableAndSendsRideChangesAtOnce() {
         let now = Date.now
         let start = ContinuousClock.now

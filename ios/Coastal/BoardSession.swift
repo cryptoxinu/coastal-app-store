@@ -512,14 +512,20 @@ final class BoardSession: NSObject {
         ensureConnection()
     }
 
-    /// Coastal can reach a trusted board to record a ride, even from the background.
+    /// A reported model and saved peripheral are enough to request readings. This never
+    /// grants a controller record, a subscription or permission to change a setting.
+    private var hasRideProfile: Bool {
+        guard let savedID else { return false }
+        return hasBaseline(for: savedID) || (prefs.profile.peripheral == savedID && prefs.profile.reported != nil)
+    }
+
+    /// Coastal can reach the selected board to record a ride, even from the background.
     var canConnectForRide: Bool {
-        guard !demo, active == nil, rideRequest == nil, !archivePending, let savedID,
-              prefs.controllerRecords[savedID.uuidString] != nil else { return false }
+        guard !demo, active == nil, rideRequest == nil, !archivePending, hasRideProfile else { return false }
         return (hold == .none || hold == .disconnected) && scanIssue == nil
     }
 
-    /// Start a ride as soon as the saved board is verified. Returns false if Coastal can't try.
+    /// Request fresh ride readings from the saved board. Returns false if Coastal can’t try.
     @discardableResult
     func startRideWhenConnected() -> Bool {
         guard canConnectForRide, pending == nil, boundary == nil else { return false }
@@ -580,7 +586,7 @@ final class BoardSession: NSObject {
 
     /// One short line for the Watch.
     private var rideConnectionProblem: String {
-        guard let savedID else { return "Pair your board on iPhone" }
+        guard savedID != nil else { return "Pair your board on iPhone" }
         switch hold {
         case .pairing: return "Pair again on iPhone"
         case .changed: return "Review board on iPhone"
@@ -588,12 +594,14 @@ final class BoardSession: NSObject {
         }
         if scanIssue == .off { return "Turn on iPhone Bluetooth" }
         if scanIssue == .permission { return "Allow Bluetooth on iPhone" }
-        if !hasBaseline(for: savedID) { return "Connect once on iPhone" }
+        if !hasRideProfile { return "Connect once on iPhone" }
         return "Open Coastal on iPhone"
     }
 
     private func startRequestedRide(at now: Date) {
-        guard rideRequest != nil, active == nil, boundary == nil, state == .live, trust != .inspection,
+        guard rideRequest != nil, active == nil, boundary == nil, state == .live,
+              let savedID, linkBoard == savedID, let model = board.model, mileageAllowed, !boardChanged,
+              baseline != nil || prefs.profile.reported == model,
               board.fresh(.battery, at: now, seconds: 35), board.fresh(.charging, at: now, seconds: 25) else { return }
         if board.isCharging == true {
             cancelRideRequest("Unplug the charger. No ride started.", watch: "No ride. Board is charging")
@@ -869,7 +877,8 @@ final class BoardSession: NSObject {
     }
 
     var canSaveBaseline: Bool {
-        guard baseline == nil, active == nil, pending == nil, !awaitingMileage else { return false }
+        guard baseline == nil, active == nil, pending == nil, !awaitingMileage,
+              (board.byte(.modeCount) ?? 0) >= 3 else { return false }
         return demo || (state == .live && !limited && identityReady && linkBoard == savedID && !inactive && !background)
     }
 
@@ -888,7 +897,8 @@ final class BoardSession: NSObject {
     }
 
     var canUseNewDetails: Bool {
-        boardChanged && state == .live && identityReady && !limited && active == nil && pending == nil && !awaitingMileage
+        boardChanged && state == .live && identityReady && !limited && (board.byte(.modeCount) ?? 0) >= 3 &&
+            active == nil && pending == nil && !awaitingMileage
     }
 
     /// The rider reviewed the differences. This link stays read-only, like any link that saves a record.

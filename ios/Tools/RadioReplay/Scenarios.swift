@@ -1091,6 +1091,64 @@ extension BoardSession {
     // MARK: Rides
 
     static func rides() {
+        run("charger edges publish without a percentage change and outrank Unlock") { r in
+            r.firstLink()
+            var packets: [WatchPacket] = []
+            r.s.onWatchPacket = { packets.append($0) }
+            r.set(.charging, [1])
+            r.advance(23)
+            precondition(r.s.controlLock(for: .lights, at: r.now) == .charging)
+            let last = packets.last!
+            precondition(last.isCharging(at: r.now))
+            r.set(.charging, [0])
+            r.advance(23)
+            precondition(packets.last?.chargingUntil == nil && r.s.controlLock(for: .lights, at: r.now) == .unlock)
+            precondition(packets.last?.readings[.battery]?.value == last.readings[.battery]?.value)
+            r.drop()
+            precondition(packets.last?.isCharging(at: r.now) == false)
+        }
+        for count: UInt8 in [1, 2] {
+            run("a board with \\(count) modes can start from Watch or Plan without a controller record") { r in
+                r.set(.modeCount, [count])
+                r.set(.mode, [count == 1 ? 0 : 2])
+                r.discover()
+                r.respond()
+                r.s.saveBaseline()
+                precondition(r.s.canConnectForRide && r.s.baseline == nil && !r.s.canUnlock)
+                r.s.requestBoundary(.start)
+                r.respond()
+                precondition(r.s.active != nil)
+                r.s.tagActiveRide(trip: UUID())
+                precondition(r.s.active?.tripID != nil)
+                r.s.requestBoundary(.finish)
+                r.respond()
+                precondition(r.s.active == nil && r.s.prefs.rides.first?.interrupted == false)
+                r.rest()
+                precondition(r.s.startRideFromWatch() == .connecting)
+                r.discover()
+                for _ in 0..<50 where r.s.active == nil && !r.peer.reads.isEmpty {
+                    r.reply(r.peer.reads.first!.field)
+                }
+                precondition(r.s.active != nil && r.s.trust == .inspection && r.s.writable.isEmpty)
+                r.open()
+                r.respond()
+                r.s.requestBoundary(.finish)
+                r.respond()
+                precondition(r.s.prefs.rides.count == 2 && r.s.baseline == nil && r.peer.subscriptions.isEmpty)
+            }
+        }
+        run("an unknown mode never trains range or prevents recording") { r in
+            r.set(.modeCount, [4])
+            r.set(.mode, [4])
+            r.discover()
+            r.respond()
+            r.s.requestBoundary(.start)
+            r.respond()
+            precondition(r.s.active != nil && r.s.active?.mode == nil)
+            r.s.requestBoundary(.finish)
+            r.respond()
+            precondition(r.s.prefs.rides.first?.eligible == false && r.s.prefs.rides.first?.interrupted == false)
+        }
         for watch in [false, true] {
             run("a charger plugged in just before Start on \(watch ? "Watch" : "iPhone") prevents recording") { r in
                 r.firstLink()

@@ -28,10 +28,10 @@ struct WidgetReloadPolicy {
         guard urgent || changed || fresher || behind else { return .skip }
         let interval = foreground ? Self.foregroundInterval : Self.backgroundInterval
         // Foreground reloads don't count against the budget. In the background, only a ride
-        // starting or ending skips the spacing.
-        let rideEdge = old.map { $0.recording != new.recording } ?? true
+        // starting or ending and a charger transition skip the spacing.
+        let immediate = old.map { $0.recording != new.recording || $0.charging?.value != new.charging?.value } ?? true
         let spaced = now.timeIntervalSince(lastReload) >= Self.urgentSpacing
-        let urgentNow = (urgent || urgentBehind) && (foreground || rideEdge || spaced)
+        let urgentNow = (urgent || urgentBehind) && (foreground || immediate || spaced)
         if urgentNow || now.timeIntervalSince(lastReload) >= interval {
             lastWrite = now
             lastReload = now
@@ -92,6 +92,8 @@ extension WidgetSnapshot {
         // A range for other wheels or another reserve no longer applies.
         if !sameEstimate { range = nil }
         guard packet.connected else { return }
+        // A new link cannot make the preceding link's charger reading live again.
+        if previous?.connected != true { charging = nil }
         func sample<Value>(_ value: Value?, _ field: Field) -> Sample<Value>? {
             guard let value, let date = board.dates[field] else { return nil }
             return Sample(value: value, date: date)

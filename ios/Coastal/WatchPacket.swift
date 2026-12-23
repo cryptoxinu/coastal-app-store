@@ -231,6 +231,12 @@ struct WatchPacket: Codable, Equatable, Sendable {
         connected && isRecent(at: time) && time < (chargingUntil ?? .distantPast)
     }
 
+    func chargingStatus(at time: Date, last: Self?) -> String? {
+        guard noBoard != true else { return nil }
+        if isCharging(at: time) { return "Charging" }
+        return chargingUntil != nil || (!connected && last?.chargingUntil != nil) ? "Charging at last reading" : nil
+    }
+
     /// Complication transfers and application context can arrive after a board switch.
     func acceptsReadings(at date: Date) -> Bool {
         noBoard != true || date > sentAt
@@ -255,7 +261,7 @@ struct WatchPacket: Codable, Equatable, Sendable {
 
     var expiresAt: Date { sentAt.addingTimeInterval(8) }
     var expirations: [Date] {
-        let dates = readings.values.map(\.validUntil) + [gpsSpeed?.validUntil].compactMap { $0 }
+        let dates = readings.values.map(\.validUntil) + [gpsSpeed?.validUntil, chargingUntil].compactMap { $0 }
         return Array(Set([expiresAt] + dates.filter { $0 > sentAt && $0 < expiresAt })).sorted()
     }
 
