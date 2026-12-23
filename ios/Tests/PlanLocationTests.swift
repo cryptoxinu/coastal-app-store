@@ -136,6 +136,16 @@ final class PlanLocationTests: XCTestCase {
         }
     }
 
+    func testResumedTransitUsesTheStopsRegionEvenWhenThePhoneIsElsewhere() {
+        func ride(at spot: Spot) -> TransitRide {
+            let stop = TransitStop(index: 0, id: "A", name: "Park", spot: spot, accessible: true, bus: false)
+            return TransitRide(route: "1", toward: "", from: stop, to: stop, path: [],
+                               scheduledWait: 0, scheduled: 5, wait: 0, minutes: 5)
+        }
+        XCTAssertNil(RegionPack.transit(for: [ride(at: start.spot)]))
+        XCTAssertEqual(RegionPack.transit(for: [ride(at: TripPlanner.sampleStart)])?.id, RegionPack.bundled.id)
+    }
+
     func testDenverReturnForecastUsesLocalMidnight() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/Denver"))
         let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-15T21:00:00-07:00"))

@@ -300,7 +300,7 @@ struct PlanData: Sendable {
             func file(_ name: String) -> Data? { bundle.url(forResource: name, withExtension: "json").flatMap { try? Data(contentsOf: $0) } }
             let transit = await TransitMap.load(at: date, in: pack)
             return PlanData(streets: file(pack.streets).flatMap { try? StreetMap(data: $0) },
-                            terrain: file(pack.elevation).flatMap(Terrain.init),
+                            terrain: file(pack.elevation).flatMap { Terrain(data: $0, bridges: pack.bridges) },
                             transit: transit,
                             subwayExpired: pack.transitParts[.subway] != nil && transit?.covers(.subway, at: date) != true,
                             busExpired: pack.transitParts[.bus] != nil && transit?.covers(.bus, at: date) != true)
@@ -559,7 +559,7 @@ extension TransitRide {
 struct TripPlanner: Sendable {
     var routes: any RouteSource = AppleRoutes()
     var forecast: any ForecastSource = BestForecast.shared
-    var live: any LiveSource = RelayTransit.configured.map { RelayTransit(base: $0) } ?? NoLiveTimes()
+    var live: any LiveSource = RegionalTransit()
     /// The planner's clock. Always the real time in release builds; debug UI tests can start it at a set hour.
     var now: @Sendable () -> Date = { .now }
     /// Fetches a newer timetable when one is due; true when one was activated. Nothing by default, so tests and
