@@ -4,6 +4,7 @@ import Foundation
 /// Sent as a live message while the Watch is reachable, and without its tap in the application context,
 /// so the Watch app shows the leg when opened. Never saved to HealthKit or complications.
 struct WatchNav: Codable, Equatable, Sendable {
+    static let paused = "Turns paused. Stop safely."
     static let key = "coastal.nav"
     static let version = 1
     static let maximumBytes = 8_192
@@ -137,7 +138,7 @@ struct WatchNav: Codable, Equatable, Sendable {
     /// Watches that run the arm64_32 slice; the phone also keeps it small (tenths of a second since the trip began).
     let sequence: Int64
     let sentAt: Date
-    /// The distance is shown until then. After it the Watch says to check the phone.
+    /// The distance is shown until then. A turn expires at predicted passage.
     let validUntil: Date
     var ended = false
     var leg: Leg
@@ -169,7 +170,7 @@ struct WatchNav: Codable, Equatable, Sendable {
         return nav
     }
 
-    func isFresh(at now: Date) -> Bool { now <= validUntil }
+    func isFresh(at now: Date) -> Bool { now < validUntil }
 
     /// When the train or bus times stop holding: the live feed's expiry, or the phone's silence.
     var transitExpires: Date? { transit.map { ($0.fetched ?? sentAt) + Transit.feedLife } }
@@ -190,7 +191,7 @@ struct WatchNav: Codable, Equatable, Sendable {
     }
 
     /// What the Watch shows at a moment. Only a distance ages: once it is old, the arrow and instruction give way
-    /// to "Check iPhone", as the Live Activity's "Check Coastal" does, so an old turn is never taken as current. A leg,
+    /// to a pause warning, so an old turn is never taken as current. A leg,
     /// a train or a Maps step keep their words, so a train underground isn't flagged (Screens M7, RidesWatch M1).
     /// A stop count, counted from stops passed, is hidden once old.
     struct Shown: Equatable, Sendable {
@@ -208,7 +209,7 @@ struct WatchNav: Codable, Equatable, Sendable {
             return Shown(symbol: symbol, current: true, distance: distance, text: text, status: status, stopsLeft: transit?.stopsLeft)
         }
         guard distance != nil else { return Shown(symbol: symbol, current: true, text: text) }
-        return Shown(symbol: "location.slash", current: false, text: "Check iPhone")
+        return Shown(symbol: "location.slash", current: false, text: Self.paused)
     }
 
     func encoded() throws -> Data { try JSONEncoder().encode(self) }
@@ -234,8 +235,8 @@ struct WatchNav: Codable, Equatable, Sendable {
         case .walk: "Walking"
         case .transit: "On transit"
         }
-        quiet.symbol = "iphone"
-        quiet.text = "Check iPhone"
+        quiet.symbol = leg == .transit ? "iphone" : "location.slash"
+        quiet.text = leg == .transit ? "Check iPhone" : Self.paused
         return quiet
     }
 
@@ -308,6 +309,7 @@ struct WatchNavInbox: Sendable {
     /// Each cue's tap once, on time. An end's tap is its own each time, since a resumed trip ends again.
     private mutating func play(_ nav: WatchNav, now: Date) -> WatchNav.Tap.Kind? {
         guard let tap = nav.tap, now.timeIntervalSince(nav.sentAt) <= WatchNav.tapWindow else { return nil }
+        if !nav.ended, tap.kind == .turn, !nav.isFresh(at: now) { return nil }
         let key = nav.ended ? "\(nav.trip):end:\(nav.sequence)" : "\(nav.trip):\(tap.id)"
         guard !played.contains(key) else { return nil }
         played = Array((played + [key]).suffix(20))

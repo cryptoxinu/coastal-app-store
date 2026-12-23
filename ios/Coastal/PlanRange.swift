@@ -88,6 +88,20 @@ struct TripPromise: Codable, Equatable, Sendable {
     /// Each skate leg's predicted time, in order. A guided trip binds each recorded ride to its leg.
     var legs: [LegPrediction]?
     var bound: [UUID: Int]?
+    /// Only the part of an existing ride recorded under guidance belongs to this plan.
+    enum Baseline: Codable, Equatable, Sendable {
+        case start
+        case reading(ticks: UInt32, charge: Int, time: Date, mode: Int)
+        case unknown
+
+        static func existing(_ ride: Ride?, id: UUID) -> Self {
+            guard let ride, ride.id == id, ride.clean, !ride.interrupted, ride.segments == nil,
+                  let mode = ride.mode, (0...100).contains(ride.remaining) else { return .unknown }
+            return .reading(ticks: ride.ticks, charge: ride.remaining, time: ride.end, mode: mode)
+        }
+    }
+    var baselines: [UUID: Baseline]?
+
     /// Coastal rerouted the guided trip on its own. Its checks are kept and say so.
     var rerouted: Bool?
 
@@ -99,9 +113,27 @@ struct TripPromise: Codable, Equatable, Sendable {
         self.legs = legs
     }
 
-    mutating func bind(ride: UUID, leg: Int) {
-        guard legs?.indices.contains(leg) == true else { return }
+    mutating func bind(ride: UUID, leg: Int, baseline: Baseline = .start) {
+        guard legs?.indices.contains(leg) == true, bound?[ride] == nil else { return }
         bound = (bound ?? [:]).merging([ride: leg]) { _, new in new }
+        baselines = (baselines ?? [:]).merging([ride: baseline]) { _, new in new }
+    }
+
+    /// Slice a copy for both prediction and learning. Older bound rides have no trustworthy baseline.
+    private func portion(_ ride: Ride) -> Ride? {
+        guard ride.clean, !ride.interrupted, ride.segments == nil, ride.mode == mode else { return nil }
+        guard bound?[ride.id] != nil else { return ride }
+        switch baselines?[ride.id] {
+        case .start: return ride
+        case .unknown, nil: return nil
+        case .reading(let ticks, let charge, let time, let originalMode):
+            guard originalMode == mode, ride.startTicks <= ticks, ticks <= ride.ticks, time <= ride.end else { return nil }
+            var portion = ride
+            portion.startTicks = ticks
+            portion.initial = charge
+            portion.start = time
+            return portion
+        }
     }
 
     /// One check per leg whose ride is known: the promise's own ride for a plain trip, or a bound ride for a
@@ -118,7 +150,10 @@ struct TripPromise: Codable, Equatable, Sendable {
     func matched(_ rides: [Ride]) -> [(leg: LegPrediction, ride: Ride)] {
         guard let legs else { return [] }
         let pairs: [(leg: Int, ride: Ride)] = rides.compactMap { ride in
-            if let leg = bound?[ride.id] { return (leg, ride) }
+            if let leg = bound?[ride.id] {
+                guard legs.indices.contains(leg), let portion = portion(ride) else { return nil }
+                return (leg, portion)
+            }
             return ride.id == self.ride && legs.count == 1 ? (0, ride) : nil
         }
         return pairs.sorted { $0.leg < $1.leg }.map { (legs[$0.leg], $0.ride) }
@@ -126,8 +161,15 @@ struct TripPromise: Codable, Equatable, Sendable {
 
     /// Battery left at the destination, updated from this ride's own use. Needs no GPS. A guided trip's bound ride
     /// has its own leg and the skate legs after it still to go (Release20-Plan M5).
-    func arrival(_ ride: Ride, reserve: Int) -> Arrival {
-        let ahead = bound?[ride.id].flatMap { leg in legs.map { $0[leg...].reduce(0) { $0 + $1.miles } } } ?? miles
+    func arrival(_ ride: Ride, reserve: Int) -> Arrival? {
+        guard let ride = portion(ride) else { return nil }
+        let ahead: Double
+        if let leg = bound?[ride.id] {
+            guard let legs, legs.indices.contains(leg) else { return nil }
+            ahead = legs[leg...].reduce(0) { $0 + $1.miles }
+        } else {
+            ahead = miles
+        }
         let left = max(0, ahead - ride.miles)
         var logRate = log(max(0.01, usage.percent) / max(0.01, miles)), spread = usage.spread
         if ride.miles >= 0.3, ride.spent >= 2 {
@@ -142,8 +184,9 @@ struct TripPromise: Codable, Equatable, Sendable {
 
     /// Nil when the rides weren't the planned trip: another mode, a gap, or too far from the planned miles.
     func check(_ rides: [Ride]) -> TripCheck? {
-        let ridden = rides.reduce(0) { $0 + $1.miles }, used = rides.reduce(0) { $0 + $1.spent }
-        guard !rides.isEmpty, rides.allSatisfy({ $0.clean && !$0.interrupted && $0.mode == mode && $0.segments == nil }),
+        let portions = rides.compactMap(portion)
+        let ridden = portions.reduce(0) { $0 + $1.miles }, used = portions.reduce(0) { $0 + $1.spent }
+        guard !rides.isEmpty, portions.count == rides.count,
               used >= 3, miles > 0.2, (0.75...1.35).contains(ridden / miles) else { return nil }
         let expected = usage.percent * ridden / miles
         guard expected > 0 else { return nil }

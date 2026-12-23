@@ -93,6 +93,25 @@ final class RouteFollowerTests: XCTestCase {
         XCTAssertEqual(follower.toNext ?? 0, 70, accuracy: 2)
     }
 
+    func testTurnLeadTimeTracksBoardSpeedAtBothFixRates() {
+        for hz in [1, 2] {
+            for mph in [10.0, 24.0] {
+                let speed = mph * 0.44704
+                var follower = RouteFollower(route: Grid.routeA)
+                var leads: [Double] = []
+                for i in 0...Int(95 / speed * Double(hz)) {
+                    let t = Double(i) / Double(hz)
+                    let fix = TripFix(spot: Grid.spot(speed * t, 0), accuracy: 5, time: Grid.start + t)
+                    if !cues(feed(&follower, [fix])).isEmpty { leads.append(100 / speed - t) }
+                }
+                XCTAssertEqual(follower.speed, speed, accuracy: 0.01)
+                XCTAssertEqual(leads.count, 2)
+                XCTAssertGreaterThan(leads.first ?? 0, 8)
+                XCTAssertGreaterThanOrEqual(leads.last ?? 0, 3)
+            }
+        }
+    }
+
     func testAWalkCuesCloserToTheTurn() {
         let walk = FrozenRoute(path: Grid.routeA.path, steps: Grid.routeA.steps, mode: .walking, meters: 300, notices: [])
         var follower = RouteFollower(route: walk)

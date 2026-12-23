@@ -1,3 +1,4 @@
+import CoreBluetooth
 import SwiftUI
 import XCTest
 @testable import Coastal
@@ -8,6 +9,8 @@ import XCTest
 private final class FakeRides: TripRideControl {
     enum Start { case atOnce, waits, fails }
     var connected = true
+    var rideAtBinding: Ride?
+    var interruptedRide: UUID?
     var recording: (id: UUID, trip: UUID?)?
     var awaitingMileage = false
     var start = Start.atOnce
@@ -486,6 +489,70 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(trip.rides.count, 2)
         XCTAssertEqual(rides.tagged, trip.rides)
         XCTAssertNotNil(rides.saved.last?.end)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func testBoardGapEndsTheClaimedRecordingButNotGuidance() throws {
+        let suite = UUID().uuidString
+        let store = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: store)
+        let id = UUID()
+        session.prefs.useGPS = false
+        session.prefs.controllerRecords[id.uuidString] = ControllerRecord(.demo)
+        session.simulateConnection(board: .demo, id: id)
+        session.beginRide()
+        let trip = TripGuide(option: mixed(), alternatives: [], destination: "Bryant Park", live: LiveTransit(),
+                             control: session, source: NoLiveTimes())
+        trip.begin()
+        let ride = try XCTUnwrap(session.active)
+        XCTAssertEqual(ride.tripID, trip.id)
+        session.servicesChanged([CBMutableService(type: CBUUID(string: Field.vehicle), primary: true)])
+        let lost = try XCTUnwrap(session.rideGap)
+        session.tick(at: lost + 5)
+        trip.sync()
+        XCTAssertTrue(trip.recording)
+        XCTAssertNil(trip.notice)
+        session.tick(at: lost + 601)
+        trip.sync()
+        XCTAssertNil(session.active)
+        XCTAssertEqual(session.prefs.rides.first?.id, ride.id)
+        XCTAssertEqual(session.prefs.rides.first?.interrupted, true)
+        XCTAssertEqual(trip.state, .active)
+        XCTAssertEqual(trip.notice, "Recording stopped. Guidance continues.")
+        XCTAssertFalse(trip.offersSkate)
+    }
+    #endif
+
+    func testReconnectionOnlyOffersAnExplicitRestartAfterAnInterruption() throws {
+        let rides = FakeRides()
+        let trip = guide(rides: rides)
+        trip.begin()
+        let first = try XCTUnwrap(rides.recording?.id)
+        rides.connected = false
+        trip.sync()
+        rides.connected = true
+        trip.sync()
+        XCTAssertTrue(trip.recording)
+        XCTAssertFalse(trip.offersSkate)
+        XCTAssertNil(trip.notice)
+        rides.connected = false
+        rides.interruptedRide = first
+        rides.recording = nil
+        trip.sync()
+        XCTAssertFalse(trip.offersSkate)
+        rides.connected = true
+        trip.sync()
+        XCTAssertTrue(trip.offersSkate)
+        XCTAssertEqual(trip.skateButton, "Start again")
+        XCTAssertEqual(trip.notice, "Recording stopped. Guidance continues.")
+        XCTAssertEqual(rides.boundaries, [.start])
+        trip.startSkating()
+        trip.sync()
+        XCTAssertNil(trip.notice)
+        XCTAssertEqual(rides.boundaries, [.start, .start])
+        XCTAssertTrue(trip.recording)
+        XCTAssertNotEqual(rides.recording?.id, first)
     }
 
     func testBoardNotConnectedStillGuides() {
@@ -2214,7 +2281,7 @@ extension TripGuideTests {
         let rides = FakeRides()
         let trip = guide(rides: rides)
         var bound: [(ride: UUID, option: String, leg: Int)] = []
-        trip.claimed = { bound.append(($0, $1, $2)) }
+        trip.claimed = { ride, option, leg, _ in bound.append((ride, option, leg)) }
         trip.begin()
         trip.next()
         trip.next()
@@ -2231,7 +2298,7 @@ extension TripGuideTests {
         let other = mixed(id: "skate/L2")
         let trip = guide(rides: rides, alternatives: [other])
         var bound: [(ride: UUID, option: String, leg: Int)] = []
-        trip.claimed = { bound.append(($0, $1, $2)) }
+        trip.claimed = { ride, option, leg, _ in bound.append((ride, option, leg)) }
         trip.begin()
         trip.choose(other)
         XCTAssertEqual(bound.map(\.option), ["skate/L", "skate/L2"])

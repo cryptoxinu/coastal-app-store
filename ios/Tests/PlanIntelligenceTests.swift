@@ -442,10 +442,12 @@ final class PlanIntelligenceTests: XCTestCase {
         var path = PlannedRoute(path: laneAvenue, miles: 2, notices: [])
         path.walking = true
         let plan = try await plan(from: laneAvenue[0], to: laneAvenue[1], routes: CountedRoutes(cycling: [path]), data: try await choiceData())
-        let skate = try XCTUnwrap(plan.options.first { $0.kind == .skate })
-        XCTAssertEqual(skate.routeNote, "No bike route here; using a walking path.")
-        XCTAssertNil(skate.quality, "The protected lane beside the path isn't the rider's")
-        XCTAssertNil(skate.safety)
+        XCTAssertFalse(plan.options.contains { $0.kind == .skate })
+        let walk = try XCTUnwrap(plan.options.first { $0.kind == .walk })
+        XCTAssertEqual(walk.routeNote, TripPlanner.walkingPath)
+        XCTAssertEqual(walk.walkMiles, 2)
+        XCTAssertNil(walk.quality, "The protected lane beside the path isn't the rider's")
+        XCTAssertNil(walk.safety)
     }
 
     // MARK: Walking
