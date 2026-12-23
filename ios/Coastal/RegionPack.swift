@@ -105,8 +105,10 @@ struct RegionPack: Sendable, Identifiable {
 
 /// Use only the relay configured for the same region as the timetable.
 struct RegionalTransit: LiveSource {
+    var resolve: @Sendable ([TransitRide]) -> (any LiveSource)? = { RegionPack.transit(for: $0)?.live }
+
     func update(_ live: LiveTransit, for rides: [TransitRide], at now: Date) async -> LiveTransit {
-        guard let source = RegionPack.transit(for: rides)?.live else { return live }
+        guard let source = resolve(rides) else { return live }
         return await source.update(live, for: rides, at: now)
     }
 }
