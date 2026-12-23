@@ -179,6 +179,26 @@ class FixtureTests(unittest.TestCase):
         with self.assertRaisesRegex(CompileError, 'starts 20270103, after today'):
             build('bus', [fixtures.transition()[1:]], '20261230')
 
+    def test_overlap_keeps_holidays_and_exactly_one_run_per_day(self):
+        feeds = []
+        for start, end, hour in [('20261220', '20270103', 7), ('20270103', '20270110', 8)]:
+            b = fixtures.Builder(start, end)
+            fixtures.small_line(b, 'B96', ['a', 'b'], bus=True)
+            b.route('B96', 'B96')
+            b.service('regular', '1111111')
+            if hour == 7:
+                for holiday in ('20261225', '20270101'):
+                    b.date('regular', holiday, 2)
+                    b.date('holiday', holiday, 1)
+                b.run('special', 'B96', 'holiday', 0, 'SOUTH', ['a', 'b'], 9 * 3600, [0, 400])
+            b.run('daily', 'B96', 'regular', 0, 'SOUTH', ['a', 'b'], hour * 3600, [0, 400])
+            feeds.append(b.files())
+        view, _ = build('bus', [feeds], '20261230')
+        for offset in range(12):
+            date = ctt_compile.number(day(20261224) + datetime.timedelta(days=offset))
+            hour = 9 if date in (20261225, 20270101) else 8 if date >= 20270103 else 7
+            self.assertEqual(ctt.departures(view, 'a', 'B96', 0, date), [f'0{hour}:00:00'], date)
+
     def test_subway_transition_keeps_each_archive_shapes(self):
         feeds = []
         for start, end, shape in (('20261012', '20270102', '01R'), ('20270103', '20270515', '02R')):
@@ -499,6 +519,12 @@ class RealSliceTests(unittest.TestCase):
         self.assertEqual(self.bus['plannedThrough'], 0)
         self.assertEqual((self.bus['validFrom'], self.bus['validThrough']), (20261217, 20270102))
         self.assertEqual((self.subway['validFrom'], self.subway['validThrough']), (20261217, 20270515))
+
+    def test_b46_sunday_runs_on_both_holidays(self):
+        # Brooklyn stop_times.txt, FB_D6-Sunday at Utica. Both Fridays are exceptions.
+        for date in (20261225, 20270101):
+            self.assertEqual(ctt.departures(self.bus, '307026', 'B46', 1, date, '06:00:00', '06:30:00'),
+                             ['06:07:00', '06:25:00'])
 
     def test_e4_b46_variants_share_utica_and_the_next_three_stops(self):
         run = ['307026', '307027', '308799', '306479']
