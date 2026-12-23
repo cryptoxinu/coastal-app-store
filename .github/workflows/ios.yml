@@ -16,6 +16,10 @@ on:
         description: Rerun just these screen tests, as Class/test separated by spaces.
         type: string
         default: ''
+      phone:
+        description: The phone for that rerun, such as iPhone SE (3rd generation). Empty uses the usual one.
+        type: string
+        default: ''
 permissions: { contents: read }
 concurrency:
   group: ios-${{ github.ref }}
@@ -155,7 +159,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: Chosen screen tests, id: chosen }
+          - { name: Chosen screen tests, id: chosen, phone: '${{ inputs.phone }}' }
     steps: *test
   check-app:
     name: Coastal Check

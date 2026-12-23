@@ -40,7 +40,8 @@ struct DocumentView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            // Not lazy: at the largest text on a small phone, guessing the height of rows this tall froze scrolling.
+            VStack(alignment: .leading, spacing: 16) {
                 Text("Effective \(document.effectiveDate) · \(document.version)").font(.footnote).foregroundStyle(Color.quiet)
                 ForEach(blocks.indices, id: \.self) { index in
                     block(blocks[index]).fixedSize(horizontal: false, vertical: true)
