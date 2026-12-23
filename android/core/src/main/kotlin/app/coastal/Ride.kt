@@ -44,8 +44,9 @@ data class Ride(
             if (snapshot.model != setup.model || snapshot.charging != false) return null
             val ticks = snapshot.ticks ?: return null
             val battery = snapshot.battery ?: return null
-            val mode = snapshot.mode ?: return null
-            return Ride(board, setup, now, ticks, battery, snapshot.packId, listOf(Segment(mode, ticks, battery)))
+            val mode = snapshot.mode
+            val segments = mode?.let { listOf(Segment(it, ticks, battery)) }.orEmpty()
+            return Ride(board, setup, now, ticks, battery, snapshot.packId, segments, clean = mode != null)
         }
     }
 }

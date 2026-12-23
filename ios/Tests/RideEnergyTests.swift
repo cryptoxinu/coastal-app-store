@@ -131,6 +131,21 @@ final class RideEnergyTests: XCTestCase {
         XCTAssertNil(a.coordinate(at: ride.start.addingTimeInterval(3000)))
     }
 
+    func testNinetySecondGPSGapSplitsShortSegmentsAndAddsNoDistance() throws {
+        let ride = F.ride(seconds: 100, initial: 80, remaining: 78, miles: 0.1)
+        let points = [F.point(0, at: 0, battery: 80, altitude: 10), F.point(40, at: 5, battery: 79, altitude: 10),
+                      F.point(1040, at: 95, battery: 79, altitude: 100), F.point(1080, at: 100, battery: 78, altitude: 100)]
+        let analysis = RideAnalysis(ride: ride, route: route(points, ride: ride))
+        XCTAssertEqual(analysis.segments.map { $0.coordinates.count }, [2, 2])
+        XCTAssertEqual(analysis.segments.map(\.seconds), [5, 5])
+        XCTAssertEqual(analysis.segments.reduce(0) { $0 + $1.meters }, 80, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(analysis.gpsMiles) * RideAnalysis.metersPerMile, 80, accuracy: 1)
+        XCTAssertEqual(analysis.elevationGain, 0)
+        XCTAssertNil(analysis.coordinate(at: ride.start + 50))
+        let gapOnly = RideAnalysis(ride: ride, route: route(Array(points[1...2]), ride: ride))
+        XCTAssertFalse(gapOnly.hasRoute)
+    }
+
     func testBoardGapSegmentsGetNoEnergy() throws {
         let ride = F.ride(seconds: 400, initial: 80, remaining: 70, miles: 1)
         var points = (0...30).map { F.point(Double($0) * 50, at: Double($0) * 10, battery: 80 - $0 / 3) }

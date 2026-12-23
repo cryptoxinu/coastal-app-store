@@ -28,6 +28,8 @@ protocol CBPeripheralDelegate {}
 @MainActor final class CBCentralManager {
     static let authorization = CBManagerAuthorization.allowedAlways
     static weak var current: CBCentralManager?
+    static weak var remote: CBCentralManager?
+    var scanServices: [CBUUID]?
     var state = CBManagerState.poweredOn
     var isScanning = false
     var peers: [CBPeripheral] = []
@@ -35,8 +37,9 @@ protocol CBPeripheralDelegate {}
     var cancellations: [UUID] = []
 
     init(delegate: BoardSession, queue: DispatchQueue) { Self.current = self }
+    init(delegate: RemoteScanner, queue: DispatchQueue) { Self.remote = self }
     func stopScan() { isScanning = false }
-    func scanForPeripherals(withServices: [CBUUID]?) { isScanning = true }
+    func scanForPeripherals(withServices: [CBUUID]?) { scanServices = withServices; isScanning = true }
     func retrievePeripherals(withIdentifiers ids: [UUID]) -> [CBPeripheral] {
         peers.filter { ids.contains($0.identifier) }
     }

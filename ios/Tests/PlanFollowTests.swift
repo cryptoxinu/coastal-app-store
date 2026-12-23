@@ -144,6 +144,7 @@ final class PlanFollowTests: XCTestCase {
         let routes = TurnRoutes([planned(fallback)])
         let plan = try await planner(routes).plan(from: start, to: end, rider: PlanRider(), data: noData, at: Grid.start)
         let walk = try XCTUnwrap(plan.options.first { $0.kind == .walk })
+        XCTAssertFalse(plan.options.contains { $0.kind == .skate })
         XCTAssertEqual(walk.followRoutes[0]?.steps, footRoute.steps)
         XCTAssertEqual(walk.followRoutes[0]?.mode, .walking)
         XCTAssertEqual(routes.requests, [false], "Apple already walked it")
@@ -211,6 +212,36 @@ final class PlanFollowTests: XCTestCase {
                 let route = try XCTUnwrap(routes[leg.id], "\(option.id) leg \(leg.id)")
                 XCTAssertEqual(route.mode, leg.kind == .walk ? .walking : .cycling)
             }
+        }
+    }
+
+    func testRestoringAnOlderWalkingFallbackCannotStartASkate() throws {
+        let old = TripOption(id: "skate", kind: .skate, draft: Itinerary(steps: [
+            .move(TransitMove(from: start, to: end, toward: "", miles: 1, minutes: 4))
+        ], extraFares: 0))
+        let restored = old.restoringRoutes([0: footRoute])
+        XCTAssertEqual(restored.kind, .walk)
+        let leg = try XCTUnwrap(TripLeg.build(restored, destination: "Park").first)
+        XCTAssertFalse(leg.skates)
+        XCTAssertEqual(leg.minutes, footRoute.miles / TransitOptions.walkingMPH * 60, accuracy: 0.01)
+    }
+
+    func testWalkingOnlyStationRoutesAreRetimedBeforeBoarding() async throws {
+        struct Footpaths: RouteSource {
+            func routes(from: Spot, to: Spot, walking: Bool) async throws -> [PlannedRoute] {
+                [planned(FrozenRoute(path: [from, to], steps: [], mode: walking ? .walking : .walkingFallback,
+                                     meters: max(400, from.meters(to: to)), notices: []))]
+            }
+        }
+        let planner = TripPlanner(routes: Footpaths(), forecast: NoWeather(), live: NoLiveTimes())
+        let noon = try XCTUnwrap(TripPlanner.pinnedTime("12:00", today: .now))
+        let plan = try await planner.plan(from: TripPlanner.sampleStart, to: Spot(lat: 40.7536, lon: -73.9832),
+                                          rider: PlanRider(), data: await PlanData.load(), at: noon)
+        let paths = plan.options.filter { $0.kind == .transit }.flatMap(\.itinerary.moves).filter { $0.route?.walking == true }
+        XCTAssertFalse(paths.isEmpty)
+        for move in paths {
+            XCTAssertTrue(move.walking)
+            XCTAssertEqual(move.minutes, move.miles / TransitOptions.walkingMPH * 60, accuracy: 0.01)
         }
     }
 

@@ -39,7 +39,7 @@ final class CheckTests: XCTestCase {
         try sample.accept(.model, [4])
         for count: UInt8 in [0, 6, 255] { XCTAssertThrowsError(try sample.accept(.count, [count])) }
         try sample.accept(.count, [2])
-        XCTAssertThrowsError(try sample.accept(.selected, [2]))
+        XCTAssertThrowsError(try sample.accept(.selected, [1]))
         XCTAssertNil(sample.selectedName)
     }
 
@@ -47,9 +47,13 @@ final class CheckTests: XCTestCase {
         var sample = Sample()
         try sample.accept(.model, [6])
         try sample.accept(.count, [2])
-        try sample.accept(.selected, [1])
-        XCTAssertTrue(sample.needsReview(previous: nil))
-        XCTAssertEqual(sample.selectedName, "Eco")
+        XCTAssertEqual(sample.modeNames, ["Beginner", "Expert"])
+        for (slot, name) in [(UInt8(0), "Beginner"), (2, "Expert")] {
+            var reading = sample
+            try reading.accept(.selected, [slot])
+            XCTAssertTrue(reading.needsReview(previous: nil))
+            XCTAssertEqual(reading.selectedName, name)
+        }
     }
 
     func testNeverAutomaticallyLearnsLostModesAsNormal() throws {
@@ -184,6 +188,6 @@ extension CheckTests {
             XCTAssertEqual(CheckView.artwork(model), stem)
             for side in ["top", "under"] { XCTAssertNotNil(UIImage(named: "Board-\(stem)-\(side)"), "\(stem) \(side)") }
         }
-        XCTAssertEqual(CheckView.artwork(nil), "mini-x")
+        XCTAssertNil(CheckView.artwork(nil))
     }
 }

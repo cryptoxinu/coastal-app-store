@@ -18,7 +18,15 @@ import app.coastal.core.*
 
 @Composable
 fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, edit: () -> Unit,
-                 find: () -> Unit, routes: () -> Unit, save: (Garage) -> Unit) {
+                 find: () -> Unit, routes: () -> Unit, save: (Garage) -> Unit, forget: (String) -> Unit = {}) {
+    var removing by remember { mutableStateOf<Profile?>(null) }
+    removing?.takeUnless { recording }?.let { board ->
+        AlertDialog(onDismissRequest = { removing = null }, title = { Text("Forget ${board.name}?") },
+            text = { Text("Remove the saved board and its settings. Your rides and wheel setups will stay.") },
+            confirmButton = { TextButton(onClick = { removing = null; forget(board.id) }) {
+                Text("Forget board", color = stop)
+            } }, dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep board") } })
+    }
     Page {
         Text("Garage", style = title)
         if (recording) Label("Finish your ride before switching boards or changing route recording.", caution)
@@ -28,13 +36,16 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
                 Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(RoundedCornerShape(16.dp))
                     .background(if (board.id == garage.selected) raised else Color.Transparent)
                     .clickable(enabled = !recording) { choose(board) }.padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BoardArt(board, 60, Modifier.width(if (largeText) 64.dp else 80.dp), garage.kits.find { it.id == board.kit })
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BoardArt(board, 60, Modifier.width(if (largeText || windowWidth < 360.dp) 52.dp else 76.dp), garage.kits.find { it.id == board.kit })
                     Column(Modifier.weight(1f)) {
                         Text(board.name, style = heading)
                         Label(if (board.id == DEMO) "Demo" else board.model?.title ?: "Unknown model")
                     }
                     if (board.id == garage.selected) CheckMark()
+                    if (!recording) IconButton({ removing = board }) {
+                        Icon(painterResource(R.drawable.minus), "Forget ${board.name}", tint = quiet)
+                    }
                 }
             }
             Action("Customize ${garage.board?.name.orEmpty()}", enabled = !recording, click = edit)

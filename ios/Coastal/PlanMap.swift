@@ -25,18 +25,7 @@ extension StreetKind {
 }
 
 enum LineColor {
-    static func ui(_ line: String, in pack: RegionPack?) -> UIColor {
-        let hex = pack?.lineColors[line] ?? 0x1D6FD0
-        return UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
-    }
-
-    static func ui(_ ride: TransitRide) -> UIColor {
-        ui(ride.bus ? "bus" : ride.line, in: RegionPack.transit(for: [ride]))
-    }
-
-    static func text(_ ride: TransitRide) -> Color {
-        !ride.bus && RegionPack.transit(for: [ride])?.darkLabels.contains(ride.line) == true ? .black : .white
-    }
+    static let transit = UIColor(Color.quiet)
 }
 
 /// MKMapView draws each street type as one MKMultiPolyline, which SwiftUI’s Map can’t do.
@@ -61,7 +50,6 @@ struct PlanMap: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, MKMapViewDelegate {
-        var pack: RegionPack?
         var initialCenter: Spot?
         var hasStreets = false
         var paths: [TripPath] = []
@@ -86,7 +74,7 @@ struct PlanMap: UIViewRepresentable {
             let color: UIColor = switch line.style {
             case .skate: UIColor(Color.ember)
             case .walk: .white
-            case .ride(let name): LineColor.ui(name, in: pack)
+            case .ride: LineColor.transit
             }
             renderer.strokeColor = line.casing ? UIColor(white: 0.04, alpha: 0.9) : color
             renderer.lineWidth = line.casing ? 10 : 6
@@ -206,7 +194,6 @@ struct PlanMap: UIViewRepresentable {
             if resized || recenter != state.recenter { show(map, state) }
             return
         }
-        state.pack = RegionPack.transit(for: option?.rides ?? [])
         state.paths = paths
         state.places = [origin, destination]
         for overlay in map.overlays where overlay is StreetOverlay { map.renderer(for: overlay)?.alpha = paths.isEmpty ? 1 : 0.35 }
@@ -238,7 +225,7 @@ struct PlanMap: UIViewRepresentable {
         }
         if let origin { pin(origin.name, origin.spot, .white) }
         for ride in option?.draft.rides ?? [] {
-            for stop in [ride.from, ride.to] { pin(stop.name, stop.spot, LineColor.ui(ride)) }
+            for stop in [ride.from, ride.to] { pin(stop.name, stop.spot, LineColor.transit) }
         }
         if let destination { pin(destination.name, destination.spot, .white, end: true) }
         let spots = [origin?.spot, destination?.spot].compactMap { $0 } + paths.flatMap(\.spots)

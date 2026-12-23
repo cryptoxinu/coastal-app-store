@@ -1,0 +1,9 @@
+{
+  "fullBatteryPercent": 95,
+  "cases": [
+    {"percent": 94, "charging": false, "warn": false},
+    {"percent": 95, "charging": false, "warn": true},
+    {"percent": 100, "charging": false, "warn": true},
+    {"percent": 100, "charging": true, "warn": false}
+  ]
+}

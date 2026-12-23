@@ -30,12 +30,10 @@ extension IntegrationPolicyTests {
 
     func testRemoteIsNeverABoardOrAnInferredBattery() {
         for id in BoardAdvertisement.remoteServices {
-            XCTAssertNotNil(RemoteSighting(services: [id], rssi: -64))
-            XCTAssertNil(RemoteSighting(services: [id, Field.vehicle], rssi: -64))
+            XCTAssertNil(BoardAdvertisement(name: "Boosted", services: [id, Field.vehicle]))
             XCTAssertNil(BoardAdvertisement(name: "Boosted", services: [id]))
-            XCTAssertNil(RemoteSighting(services: [id], rssi: 127)?.signal)
         }
-        XCTAssertNil(RemoteSighting(services: ["180F"], rssi: -40))
+        XCTAssertNil(BoardAdvertisement(name: "Remote", services: ["180F"]))
     }
 
     func testIdleAndBackgroundPolling() {

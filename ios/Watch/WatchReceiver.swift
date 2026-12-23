@@ -9,6 +9,12 @@ import WidgetKit
 final class WatchReceiver: NSObject, WCSessionDelegate {
     /// The newest packet from iPhone, live or cached.
     private(set) var packet: WatchPacket?
+    var setupComplete: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-watch-sample") { return true }
+        #endif
+        return SetupGate.watch(packet).permits(.watch)
+    }
     /// The newest packet that carried board readings. Used for last known values and complications.
     private(set) var readings: WatchPacket?
     /// Result of the last ride request, for a short status line.
@@ -22,6 +28,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     /// Every trip packet, live, queued or from the application context, for the controller's desk (S18).
     @ObservationIgnored var onNavData: ((Data) -> Void)?
     /// The application context says there's no trip.
+    @ObservationIgnored var onErase: (() -> Void)?
     @ObservationIgnored var onNavForget: (() -> Void)?
     /// Coastal came forward: what the trip shows now.
     @ObservationIgnored var onNavRefresh: (() -> Void)?
@@ -226,6 +233,23 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     /// The context holds the latest state and, separately, the last snapshot with board readings,
     /// which the phone keeps after it disconnects from the board.
     private func receive(context: [String: Any]) {
+        if let time = context[WatchReset.key] as? Date, WatchReset.accepts(time) {
+            if WCSession.default.activationState == .activated {
+                for transfer in WCSession.default.outstandingUserInfoTransfers { transfer.cancel() }
+            }
+            pendingHeartRate = nil
+            pendingAcks = []
+            pendingCommand = nil
+            startSentAt = nil
+            commandStatus = nil
+            packet = nil
+            nav = nil
+            store = WatchPacketStore(defaults: .standard)
+            UserDefaults.standard.removeObject(forKey: WatchPacketStore.latestKey)
+            forgetBoard()
+            onErase?()
+            WatchReset.record(time)
+        }
         if let data = context["coastal.readings"] as? Data, let snapshot = decode(data),
            snapshot.connected, !snapshot.readings.isEmpty, packet?.acceptsReadings(at: snapshot.sentAt) != false,
            snapshot.sentAt > readings?.sentAt ?? .distantPast {
@@ -242,11 +266,17 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         }
     }
 
-    private func receive(nav data: Data) { onNavData?(data) }
+    private func receive(nav data: Data) {
+        if let cutoff = WatchReset.date() {
+            guard data.count <= WatchNav.maximumBytes,
+                  let value = try? JSONDecoder().decode(WatchNav.self, from: data), value.sentAt > cutoff else { return }
+        }
+        onNavData?(data)
+    }
 
     private func decode(_ data: Data) -> WatchPacket? {
         guard data.count <= 32_768, let incoming = try? JSONDecoder().decode(WatchPacket.self, from: data),
-              incoming.sentAt.timeIntervalSinceNow <= 5 else {
+              WatchReset.accepts(incoming.sentAt), incoming.sentAt.timeIntervalSinceNow <= 5 else {
             logger.notice("Discarded invalid watch readings.")
             return nil
         }
@@ -258,7 +288,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         // Background context can arrive after a live message. Preserve the phone timestamp.
         if let packet, packet.sentAt >= incoming.sentAt { return }
         packet = incoming
-        if incoming.noBoard == true, readings != nil || savedSummary != nil || shared?.data(forKey: WatchComplication.key) != nil {
+        if incoming.noBoard == true, !setupComplete || readings != nil || savedSummary != nil || shared?.data(forKey: WatchComplication.key) != nil {
             forgetBoard()
         }
         if incoming.rideStart != nil { startSentAt = nil }
@@ -285,9 +315,9 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
 
     /// Writes the summary for the widget extension and reloads it only for a visible change.
     private func updateComplication(_ summary: WatchComplication? = nil) {
-        guard let settings = packet?.dashboard ?? readings?.dashboard,
+        guard setupComplete, let settings = packet?.dashboard ?? readings?.dashboard,
               var next = summary ?? WatchComplication(readings: readings, settings: settings),
-              packet?.acceptsReadings(at: next.asOf) != false else { return }
+              WatchReset.accepts(next.asOf), packet?.acceptsReadings(at: next.asOf) != false else { return }
         next.accent = settings.accent
         next.focus = settings.complication
         next.riding = packet.map { $0.rideStart != nil && $0.isRecent(at: .now) } ?? false
@@ -340,11 +370,13 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
+        let cleared = context[WatchReset.key] as? Date
         let snapshot = context["coastal.snapshot"] as? Data
         let readings = context["coastal.readings"] as? Data
         let nav = context[WatchNav.key] as? Data
         Task { @MainActor [weak self] in
             var context: [String: Any] = [:]
+            context[WatchReset.key] = cleared
             context["coastal.snapshot"] = snapshot
             context["coastal.readings"] = readings
             context[WatchNav.key] = nav

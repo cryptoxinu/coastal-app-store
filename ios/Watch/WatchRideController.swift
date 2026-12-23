@@ -34,6 +34,19 @@ final class WatchRideController {
         savedNext = next
         receiver.onPacket = { [weak self] packet in self?.observe(packet) }
         receiver.onNavData = { [weak self] data in self?.receive(nav: data) }
+        receiver.onErase = { [weak self] in
+            guard let self else { return }
+            self.link = WatchRideLink()
+            self.phoneRide = nil
+            self.phoneRideEnd = nil
+            self.desk = WatchTripDesk()
+            self.savedNext = nil
+            self.savedOwner = nil
+            self.workout.clearSummary()
+            UserDefaults.standard.removeObject(forKey: Self.ownerKey)
+            UserDefaults.standard.removeObject(forKey: Self.nextKey)
+            self.arm()
+        }
         receiver.onNavForget = { [weak self] in
             self?.desk.forgetTrip()
             self?.showNav()
@@ -73,6 +86,7 @@ final class WatchRideController {
     private var rideLinked: Bool { link.linkedRide != nil }
 
     func startRide() {
+        guard receiver.setupComplete else { return }
         let phoneRecording = receiver.packet.map { $0.rideStart != nil && $0.isRecent(at: .now) } ?? false
         guard phoneRecording || receiver.packet?.isCharging(at: .now) != true else { return }
         if !phoneRecording { receiver.send(.startRide) } else { receiver.clearCommandStatus() }
@@ -99,6 +113,7 @@ final class WatchRideController {
     /// Called when iPhone launches the watch app for a ride or trip through HealthKit. A running workout is reused, one
     /// still ending is waited for.
     func startFromPhone(_ configuration: HKWorkoutConfiguration) {
+        guard receiver.setupComplete else { return }
         receiver.clearCommandStatus()
         let command = desk.phoneStart(now: .now, phase: phase, activity: configuration.activityType.rawValue)
         if command == .start {
@@ -112,6 +127,7 @@ final class WatchRideController {
     }
 
     private func receive(nav data: Data) {
+        guard receiver.setupComplete || receiver.nav != nil else { return }
         let (tap, command) = desk.receive(data, now: .now, phase: phase, rideLinked: rideLinked)
         showNav()
         if let tap { receiver.play(tap) }
@@ -134,6 +150,7 @@ final class WatchRideController {
         switch action {
         case .none: break
         case .startWorkout:
+            guard receiver.setupComplete else { return }
             // Joined on the Watch for the phone ride: the ride's link decides its end. Never over a trip's workout.
             guard desk.rideJoin(now: .now, phase: phase) else { break }
             save()
@@ -182,6 +199,7 @@ final class WatchRideController {
         switch command {
         case .none: break
         case .start:
+            guard receiver.setupComplete else { return }
             let configuration = Self.configuration(desk.owner?.activity)
             Task { await workout.start(configuration) }
         case .end(let discard):

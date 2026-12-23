@@ -144,8 +144,8 @@ extension Replay {
             precondition(r.s.pending == nil)
             // Back in a listed mode on the remote, controls open again with no reconnection.
             r.set(.mode, [2])
-            // Parked, mode is read every 25 s.
-            r.advance(30)
+            r.advance(6)
+            precondition(r.s.board.modeName == "Expert" && !r.handle(.mode).isNotifying)
             precondition(r.s.controlLock(for: .lights, at: r.now) == nil && r.connects == 2,
                          "\(String(describing: r.s.controlLock(for: .lights, at: r.now))) \(r.connects)")
         }
