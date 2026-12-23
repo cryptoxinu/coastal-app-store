@@ -150,12 +150,27 @@ final class ReadyTests: XCTestCase {
         prefs.saveSetup(WheelSetup(name: "Cruise", mm: 90, teeth: 56, color: .orange))
         let ride = try XCTUnwrap(Ride(board: .demo, source: peripheral.uuidString + "/private-pack", setup: prefs.setup, at: .now))
         prefs.rides = [ride]
+        var history = PassiveCalibration()
+        history.trips = [CalibrationTrip(source: ride.source, setup: prefs.setup, mode: 2, miles: 3.75, initial: 80,
+                                         remaining: 55, start: ride.start, end: ride.end, hidden: 0, celsius: 14)]
+        history.charges = [ChargeEvent(source: ride.source, date: ride.end, from: 55, to: 90, minutes: 42, kind: .seen)]
+        prefs.calibration = history
         var route = RideRoute(rideID: ride.id, start: ride.start)
         route.points = [RoutePoint(time: ride.start, latitude: 1.25, longitude: 2.5, horizontalAccuracy: 5)]
         try routes.save(route)
         let data = try RiderArchive.data(prefs: prefs, recent: [PlanPlace(name: "Pier", spot: Spot(lat: 1, lon: 2))], routes: routes)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(json["version"] as? Int, 1)
+        let historyJSON = try XCTUnwrap(json["passiveHistory"] as? [String: Any])
+        let trip = try XCTUnwrap((historyJSON["trips"] as? [[String: Any]])?.first)
+        let charge = try XCTUnwrap((historyJSON["charges"] as? [[String: Any]])?.first)
+        XCTAssertEqual(trip["board"] as? String, prefs.profile.id.uuidString)
+        XCTAssertEqual(trip["miles"] as? Double, 3.75)
+        XCTAssertEqual(charge["board"] as? String, prefs.profile.id.uuidString)
+        XCTAssertEqual(charge["minutes"] as? Int, 42)
+        XCTAssertNil(trip["source"])
+        XCTAssertNil(charge["source"])
+        XCTAssertNil(historyJSON["chains"])
         let recording = try XCTUnwrap((json["rides"] as? [[String: Any]])?.first)
         XCTAssertEqual(recording["id"] as? String, ride.id.uuidString)
         XCTAssertEqual(recording["board"] as? String, prefs.profile.id.uuidString)

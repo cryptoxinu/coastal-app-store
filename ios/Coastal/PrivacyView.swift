@@ -80,7 +80,7 @@ struct PrivacyView: View {
             }.disabled(exporting).accessibilityIdentifier("exportData")
             if let status { Text(status) }
         } header: { Text("On this iPhone") } footer: {
-            Text("One JSON file includes your boards, setups, photos, saved rides, routes, heart rate, trips, places and terms decision. Share it only with someone you trust.")
+            Text("One JSON file includes your boards, setups, photos, saved rides, routes, heart rate, trips, places and terms decision. It also includes trips and charges estimated from board readings. Share it only with someone you trust.")
         }
     }
 
@@ -141,7 +141,7 @@ struct PrivacyView: View {
             Text("For weather, Coastal sends a location rounded to two decimal places to the US National Weather Service.")
             Text("Schedule updates request regional files from GitHub Pages. If a live service is configured, Coastal requests subway feeds, bus stop IDs and alerts from that relay. Internet services also see your IP address.")
             Text("Your Watch receives board readings, ride status, settings and trip directions, including your position and the route ahead. It can send ride heart rate back. Widgets use a local copy of readings and board artwork.")
-            Text("Your iPhone backup can include ride history, board settings and the names of places you followed trips to. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
+            Text("Your iPhone backup can include ride history, estimated trips and charges, board settings and the names of places you followed trips to. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
         }
     }
 
@@ -189,7 +189,7 @@ private enum Deletion: String, CaseIterable {
     var detail: String {
         switch self {
         case .places: "Remove the recent list from Plan. Saved trips and rides stay."
-        case .rides: "Remove rides, routes, heart rate, trips, recovery copies and learned estimates. Boards, setups and recent places stay."
+        case .rides: "Remove rides, routes, heart rate, trips, charges, recovery copies and learned estimates. Boards, setups and recent places stay."
         case .everything: "Remove all Coastal data, including boards, photos, settings, trips, rides, backups, places and agreement. Watch copies clear on next connection. Health workouts and copies you shared stay."
         }
     }
