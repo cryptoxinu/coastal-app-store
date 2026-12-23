@@ -34,7 +34,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CoastalTimetableURL</key>
-	<string></string>
+	<string>https://cryptoxinu.github.io/coastal-app-store</string>
 	<key>CoastalTransitRelay</key>
 	<string></string>
 	<key>ITSAppUsesNonExemptEncryption</key>

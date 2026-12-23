@@ -380,20 +380,14 @@ struct OptionCard: View {
 
     // MARK: Road quality
 
-    @ViewBuilder private func roadRow(_ road: RoadScore, _ quality: RouteQuality) -> some View {
-        // The named badges don't fit beside the bar, so the bar takes its own line and the badges wrap under it.
-        let stacked = typeSize.isAccessibilitySize
-        VStack(alignment: .leading, spacing: 8) {
+    private func roadRow(_ road: RoadScore, _ quality: RouteQuality) -> some View {
+        let advice = selected ? road.advice(transit: transit && option.kind == .skate, distance: distance) : nil
+        let spoken = [road.spoken(quality), option.safety?.spoken, smoothest ? "Smoothest." : nil, advice]
+            .compactMap { $0 }.joined(separator: " ")
+        return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
                 StreetMixBar(quality: quality, coverage: road.coverage)
-                (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(WrappingRow(spacing: 6))) {
-                    RoadBadge(road: road)
-                    if let safety = option.safety { SafetyBadge(safety: safety) }
-                    if smoothest {
-                        Label("Smoothest", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundStyle(.mint)
-                            .fixedSize(horizontal: !stacked, vertical: true)
-                    }
-                }
+                roadBadges(road)
             }
             if selected {
                 StreetMixLegend(quality: quality, coverage: road.coverage)
@@ -401,16 +395,28 @@ struct OptionCard: View {
                     Text(note).font(.footnote.weight(.semibold)).foregroundStyle(option.safety?.grade == .busy ? Reach.short.color : Color.quiet)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let advice = road.advice(transit: transit && option.kind == .skate, distance: distance) {
+                if let advice {
                     Label(advice, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))
-                        .foregroundStyle(road.grade == .rough ? Reach.short.color : .yellow).fixedSize(horizontal: false, vertical: true)
+                        .foregroundStyle(road.grade == .rough ? Reach.short.color : Color.yellow).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(road.spoken(quality) + (option.safety.map { " " + $0.spoken } ?? "") + (smoothest ? " Smoothest." : "")
-                            + (selected ? road.advice(transit: transit && option.kind == .skate, distance: distance).map { " " + $0 } ?? "" : ""))
+        .accessibilityLabel(spoken)
         .accessibilityIdentifier("roadQuality")
+    }
+
+    private func roadBadges(_ road: RoadScore) -> some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(WrappingRow(spacing: 6))
+        return layout {
+            RoadBadge(road: road)
+            if let safety = option.safety { SafetyBadge(safety: safety) }
+            if smoothest {
+                Label("Smoothest", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundStyle(.mint)
+                    .fixedSize(horizontal: !stacked, vertical: true)
+            }
+        }
     }
 
     // MARK: Icons in a row, the way the trip goes

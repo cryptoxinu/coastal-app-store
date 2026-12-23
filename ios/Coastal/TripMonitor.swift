@@ -143,9 +143,9 @@ struct TripMonitor: Codable, Equatable, Sendable {
         // Progress only lapses when a sample slides out of the 5 min window.
         let overdue = ([due] + samples.map { $0.time + Self.progressWindow }.filter { $0 > due }).sorted()
             .first { !progressing(at: $0) }
-        let idle = moment.transit ? nil : samples.map { $0.time + Self.idleWindow }.filter { $0 > moment.time }.sorted()
+        let still = moment.transit ? nil : samples.map { $0.time + Self.idleWindow }.filter { $0 > moment.time }.sorted()
             .first { idle(at: $0, moment) }
-        return [tooLongAt(moment), overdue, idle].compactMap { $0 }.min()!
+        return [tooLongAt(moment), overdue, still].compactMap { $0 }.min()!
     }
 
     // MARK: Rules

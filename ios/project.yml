@@ -55,7 +55,7 @@ targets:
             CFBundleURLSchemes: [coastal]
         ITSAppUsesNonExemptEncryption: false
         CoastalTransitRelay: ""
-        CoastalTimetableURL: ""
+        CoastalTimetableURL: https://cryptoxinu.github.io/coastal-app-store
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
   CoastalWatch:

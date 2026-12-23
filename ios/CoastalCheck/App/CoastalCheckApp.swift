@@ -36,7 +36,7 @@ struct CheckView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 row {
-                    Image(systemName: "circle.dotted.circle.fill").foregroundStyle(accent)
+                    Image(systemName: "circle.dotted.circle.fill").foregroundStyle(accent).accessibilityHidden(true)
                     Text("COASTAL CHECK").font(.headline.bold().italic()).tracking(1.3)
                     Spacer()
                     Text(radio.phase == .offline ? "Offline" : radio.phase == .scanning ? "Scanning" : "Checking")
@@ -47,7 +47,7 @@ struct CheckView: View {
                     Text("\(radio.sample?.model ?? "Board") modes").font(.largeTitle.bold()).minimumScaleFactor(0.8)
                     Spacer()
                     Button { underside.toggle() } label: {
-                        Image("Board-\(Self.artwork(radio.sample?.model))-\(underside ? "under" : "top")").resizable().scaledToFit()
+                        Image(decorative: "Board-\(Self.artwork(radio.sample?.model))-\(underside ? "under" : "top")").resizable().scaledToFit()
                             .frame(width: 120).contentShape(Rectangle())
                     }.accessibilityLabel(underside ? "Show top" : "Show underside")
                 }
