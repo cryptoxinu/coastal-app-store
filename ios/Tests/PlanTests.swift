@@ -593,17 +593,33 @@ final class PlanBundleTests: XCTestCase {
         XCTAssertFalse(offline.options.isEmpty)
     }
 
+    func testOutsidePackKeepsStreetFailureWithAppleTransitAndDoesNotRetryTheCutoff() async throws {
+        let from = Spot(lat: 39.74, lon: -104.99), to = Spot(lat: 39.769, lon: -104.99)
+        for failure in [PlanFailure.offline, .timeout, .busy] {
+            var planner = TripPlanner(routes: FakeRoutes(failure: failure), forecast: FakeForecast(), live: NoLiveTimes())
+            planner.maps = MapsPause()
+            let result = try await planner.plan(from: from, to: to, rider: rider(95), data: .outside, at: try date(16, 12))
+            XCTAssertEqual(result.options.map(\.kind), [.apple])
+            XCTAssertEqual(result.streetProblem, failure.message)
+            let distant = try await planner.plan(from: from, to: Spot(lat: 40.25, lon: -104.99),
+                                                 rider: rider(95), data: .outside, at: try date(16, 12))
+            XCTAssertNil(distant.streetProblem, "Beyond 25 miles no street request was attempted")
+            XCTAssertNil(distant.skateFailure)
+        }
+    }
+
     func testOutsideNewYork() async throws {
         let start = Spot(lat: 41.30, lon: -72.92), end = Spot(lat: 41.32, lon: -72.93)
         let away = try await plan(95, from: start, to: end)
         XCTAssertFalse(away.options.contains { !$0.rides.isEmpty })
         XCTAssertNil(away.options.first { $0.kind == .skate }?.quality)
         // Offline, Coastal has nothing of its own here, but transit is worth a look, so Apple's row stays, tappable and
-        // without minutes, instead of an error (S21 §3.7.2, testETAFailureNeverClearsThePlan).
+        // without minutes, beside a retry for the street request.
         let offline = try await plan(95, failure: .offline, from: start, to: end)
         XCTAssertEqual(offline.options.map(\.kind), [.apple])
         XCTAssertEqual(offline.options.first?.timeKnown, false)
         XCTAssertNil(offline.best)
+        XCTAssertEqual(offline.streetProblem, PlanFailure.offline.message)
         XCTAssertEqual(offline.notes["apple"], TransitPair.noCoastalTransit)
         do {
             _ = try await plan(95, failure: .offline, from: start, to: Spot(lat: 41.302, lon: -72.921))

@@ -394,6 +394,11 @@ struct TripPlan: Sendable {
     /// Apple Maps was throttling or paused, so some routes are straight-line guesses or missing.
     let mapsBusy: Bool
     var skateFailure: PlanFailure?
+    /// A failed street request must not disappear behind an otherwise empty handoff to Maps.
+    var streetProblem: String? {
+        guard !options.contains(where: { $0.kind != .apple }), let skateFailure, skateFailure != .noRoute else { return nil }
+        return skateFailure.message
+    }
     /// Notes about the timetable's age, shown under the options.
     let dataNotes: [String]
     /// The lines the plan's one extra search left out, because they weren't running or were suspended. Empty when
@@ -719,8 +724,10 @@ struct TripPlanner: Sendable {
         var plan = TripPlan(detailed: detailed, compared: drafts.filter { draft in !chosen.contains { $0.id == draft.id } }, window: window,
                             credit: credit, created: now, subwayExpired: data.subwayExpired, busExpired: data.busExpired,
                             mapsBusy: await apple.busy, dataNotes: data.transit?.notes ?? [], banned: banned)
-        if case .failure(let failure) = skate { plan.skateFailure = failure }
-        else if routed.isEmpty { plan.skateFailure = .noRoute }
+        if straight <= Self.farthestSkate {
+            if case .failure(let failure) = skate { plan.skateFailure = failure }
+            else if routed.isEmpty { plan.skateFailure = .noRoute }
+        }
         plan.update(rider, mode: mode, live: times, at: now)
         return plan
     }

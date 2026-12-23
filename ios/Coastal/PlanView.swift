@@ -471,6 +471,11 @@ struct PlanView: View {
         if let warning = plan.banner(for: option) {
             WeatherBanner(text: warning, icy: plan.context(for: option).weather?.road == .ice)
         }
+        if let problem = plan.streetProblem {
+            Text(problem).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Button("Retry") { model.retry() }.buttonStyle(.bordered).disabled(model.phase == .planning)
+                .accessibilityIdentifier("retryStreetRoutes")
+        }
         hero(plan, option)
         if option.kind == .transit { TripDepartureLine(option: option, live: plan.live, clock: model.clock) }
         if !option.modes.isEmpty { modePicker(option) }
@@ -739,7 +744,7 @@ struct PlanView: View {
             }
             // What the timetable leaves out, such as a closure it can't route around.
             ForEach(plan.dataNotes, id: \.self) { Text($0) }
-            if plan.mapsBusy { Text("Apple Maps is busy, so some street routes are missing. Try again in a few minutes.") }
+            if plan.mapsBusy, plan.streetProblem == nil { Text("Apple Maps is busy, so some street routes are missing. Try again in a few minutes.") }
             // MTA terms, clause 2: say the times come through Coastal's server and may lag.
             if let credit = model.region?.liveCredit, plan.options.contains(where: \.isLive) { Text(credit) }
             let checks = model.checks(for: checkBoard)

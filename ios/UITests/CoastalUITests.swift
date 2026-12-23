@@ -834,6 +834,20 @@ extension CoastalUITests {
     }
 
     @MainActor
+    func testOfflineOutsideAPackKeepsRetryAndMaps() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-plan", "-plan-sample", "-plan-berlin", "-plan-offline"]
+        app.launch()
+        let retry = app.buttons["retryStreetRoutes"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 60))
+        XCTAssertTrue(labelled(app, "Can’t reach Apple Maps").exists)
+        XCTAssertTrue(app.buttons["openMaps"].exists)
+        retry.tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["option-apple"].exists)
+    }
+
+    @MainActor
     func testRainyPlanShowsTheWarningBanner() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-rain", "-plan-battery", "80"]
