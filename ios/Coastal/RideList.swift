@@ -35,10 +35,12 @@ struct RideList: View {
                         NavigationLink { RideDetail(session: session, ride: ride) } label: {
                             HStack(spacing: 12) {
                                 if !typeSize.isAccessibilitySize {
-                                    RouteThumbnail(ride: ride, demo: session.demo && ride.source == "demo")
+                                    RouteThumbnail(ride: ride, demo: session.demo && ride.source == "demo").accessibilityHidden(true)
                                 }
                                 VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
+                                    let headline = typeSize.isAccessibilitySize
+                                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+                                    headline {
                                         Text("\(p.number(ride.miles, digits: 2)) \(p.unit)").font(.title3.bold())
                                         Spacer()
                                         Text(ride.start, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(.secondary)

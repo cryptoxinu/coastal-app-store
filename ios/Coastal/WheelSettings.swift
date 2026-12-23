@@ -99,7 +99,9 @@ struct WheelSettings: View {
             guard session.canSwitchBoard else { return }
             session.prefs.profile.activeSetup = item?.id
         } label: {
-            HStack(spacing: 12) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 if setup.stock && setup.model == nil { Image(systemName: "circle.dotted").frame(width: 44) }
                 else { HubDetail(setup: setup, color: item?.color ?? .charcoal).frame(width: 44, height: 44) }
                 VStack(alignment: .leading, spacing: 4) {
@@ -107,9 +109,10 @@ struct WheelSettings: View {
                     Text(setup.detail).font(.footnote).foregroundStyle(Color.quiet)
                 }
                 Spacer()
-                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.ember) }
+                if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.ember).accessibilityHidden(true) }
             }.frame(minHeight: 48).contentShape(Rectangle())
         }
+        .accessibilityLabel((item?.name ?? "Stock") + ", " + setup.detail)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

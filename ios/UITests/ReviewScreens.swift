@@ -22,6 +22,7 @@ final class ReviewScreens: XCTestCase {
     func testReviewScreens() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let demo = app.buttons["Try the demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 8))
@@ -48,6 +49,7 @@ final class ReviewScreens: XCTestCase {
 
         app.terminate()
         app.launchArguments = ["-demo", "-rides"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
         XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 8))
@@ -61,6 +63,7 @@ final class ReviewScreens: XCTestCase {
 
         app.terminate()
         app.launchArguments = ["-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let watch = app.buttons["Apple Watch"]
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 8))
@@ -78,6 +81,7 @@ final class ReviewScreens: XCTestCase {
     func testBoardLooks() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let art = app.buttons["boardArtwork"]
         XCTAssertTrue(art.waitForExistence(timeout: 8))
@@ -107,6 +111,7 @@ final class ReviewScreens: XCTestCase {
     func testCompactBoard() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-compact-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["Start ride"]
         XCTAssertTrue(start.waitForExistence(timeout: 8))
@@ -123,6 +128,7 @@ final class ReviewScreens: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-long-board-name", "-UIPreferredContentSizeCategoryName",
                                "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 8))
         capture(app, "Board-largest-text")

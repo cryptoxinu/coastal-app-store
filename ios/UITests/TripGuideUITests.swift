@@ -26,6 +26,7 @@ final class TripGuideUITests: XCTestCase {
     private func startTripFromTheSample(at time: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-offline", "-plan-clock", time, "-trip-no-location"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 40))
@@ -60,6 +61,7 @@ final class TripGuideUITests: XCTestCase {
     func testTripScreensWithADemoBoard() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-plan", "-plan-sample", "-plan-offline", "-plan-live-sample", "-plan-clock", "13:00", "-trip-no-location"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 40))
@@ -96,6 +98,7 @@ final class TripGuideUITests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = ["-trip-sample", "-trip-overdue"]
                 + (large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
+            app.launchArguments.append("-skip-first-run")
             app.launch()
             // The ended card's identifier, `tripEnded`, is what its parts carry.
             let reason = app.staticTexts.matching(identifier: "tripEnded").matching(NSPredicate(format: "label == %@", "Trip ran too long."))
@@ -120,6 +123,7 @@ final class TripGuideUITests: XCTestCase {
             // A paired Watch with Coastal and Health allowed, or saving workouts denied, whatever the simulator has.
             app.launchArguments = ["-garage", "-trip-watch", state]
                 + (large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
+            app.launchArguments.append("-skip-first-run")
             app.launch()
             let watch = app.buttons["Apple Watch"].firstMatch
             XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 8))
@@ -212,6 +216,7 @@ final class TripGuideUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-offline", "-plan-live-sample", "-plan-clock", "13:00", "-trip-no-location",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 40))
@@ -249,6 +254,7 @@ final class TripGuideUITests: XCTestCase {
         let size = large ? "xxxl" : "default"
         app.launchArguments = ["-plan", "-plan-sample", "-plan-offline", "-plan-clock", "13:00", "-trip-no-location"]
             + (large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 40))
