@@ -67,7 +67,7 @@ fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Bo
                 Screen.Detail -> "Ride details"
                 Screen.Setup -> if (editing) "Edit setup" else "New setup"
                 Screen.Customize -> "Your board"
-                else -> "Find my board"
+                else -> "Connect a board"
             }
             TopAppBar(title = { Text(caption, style = if (largeText || windowWidth < 350.dp) heading else title) },
                 navigationIcon = {
@@ -233,11 +233,8 @@ private fun Home(app: Coastal) {
         }, confirmButton = { TextButton(acknowledge) { Text("Got it") } })
     }
     if (profile == null && tab == Screen.Board) {
-        val agreed = app.permits(Entry.Connect)
         Box(Modifier.fillMaxSize().background(road).safeDrawingPadding()) {
-            Welcome({ app.choose(demoBoard) }, ::find,
-                if (agreed) "Find my board" else if (garage.declined) "Review terms" else "Continue",
-                garage.declined, { tab = Screen.Garage })
+            Welcome({ app.choose(demoBoard) }, ::find, declined = garage.declined, settings = { tab = Screen.Privacy })
         }
         return
     }
@@ -285,11 +282,11 @@ private fun Home(app: Coastal) {
                         val setup = garage.setup
                         val ticks = live.snapshot.ticks
                         if (profile != null && setup != null && ticks != null)
-                            app.save(garage.save(profile.copy(mileage = Mileage(setup.model, ticks).restart(setup))))
+                            app.save(garage.save(profile.copy(mileage = Mileage(setup.controller, ticks).restart(setup))))
                     }, useDetails = { app.useDetails(live) }, forget = {
                         live.address?.let(app::forget)
                         tab = Screen.Board
-                    }, dismissBattery = {
+                    }, deferChange = app::deferChange, dismissBattery = {
                         profile?.let { app.save(garage.save(it.copy(seenNotices = it.seenNotices + fullBatteryNotice.id))) }
                     })
                 Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards)

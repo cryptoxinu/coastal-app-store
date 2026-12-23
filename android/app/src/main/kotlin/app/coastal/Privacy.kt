@@ -47,7 +47,7 @@ private fun DocumentBody(markdown: String) {
 fun DocumentLinks(policies: Policies, ids: List<String>) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     for (doc in policies.documents.filter { it.id in ids }) {
-        TextButton({ open = doc.id }, modifier = Modifier.heightIn(min = 48.dp)) {
+        TextButton({ open = doc.id }, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
             Text(doc.title, color = ember, style = body, textDecoration = TextDecoration.Underline)
         }
         if (open == doc.id) {
@@ -119,7 +119,8 @@ fun DeleteDialog(all: Boolean, close: () -> Unit, erase: (Boolean) -> Unit) {
     AlertDialog(onDismissRequest = close,
         title = { Text(if (all) "Delete all Coastal data?" else "Delete all rides?") },
         text = { Text(if (all) "This removes boards, setups, photos, rides, routes, settings, saved agreement and local backups. Copies you exported will stay."
-            else "This removes every saved ride and route from this phone. Boards and setups will stay.") },
+            else "This removes every saved ride and route from this phone. Boards and setups will stay.",
+            modifier = Modifier.verticalScroll(rememberScrollState()), style = body) },
         confirmButton = { TextButton({ close(); erase(all) }) { Text("Delete", color = stop) } },
         dismissButton = { TextButton(close) { Text("Cancel") } })
 }
@@ -143,11 +144,9 @@ fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review
     Page {
         Panel {
             Text("On this phone", style = heading)
-            Text("Coastal has no internet permission. It reads your board over Bluetooth. Only you can share a route or export your data. The recall link opens in your browser.")
-            Label("Shared route files are removed on next launch. Damaged copies are kept for up to 30 days.")
+            Text("Coastal can't go online. Your data stays on this phone unless you share it.")
             if (recording) Label("Finish the ride before exporting or deleting data.", caution)
             Action("Export data", primary = true, enabled = !recording, click = export)
-            Label("One JSON file with boards, setups, rides, routes and your agreement. No Bluetooth addresses or serial numbers.")
         }
         Panel {
             Text("Permissions", style = heading)
@@ -164,7 +163,8 @@ fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review
             val record = garage.agreement
             if (record == null) Label(if (garage.declined) "Declined" else "No agreement saved")
             else {
-                Label("Agreed ${record.dateWithZone}")
+                val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+                Label("Agreed ${date.format(java.util.Date(record.acceptedAt))}")
                 Label("Checked · $termsBox")
                 Label("Checked · $riskBox")
                 Label("Coastal ${record.version} · Build ${record.build}")

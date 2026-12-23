@@ -26,12 +26,12 @@ data class Ride(
 
     fun observe(snapshot: Snapshot, now: Long): Ride? {
         val counter = snapshot.ticks ?: return null
-        if (snapshot.model != setup.model || snapshot.charging == true || counter < ticks ||
+        if (snapshot.model != setup.controller || snapshot.charging == true || counter < ticks ||
             packChanged(snapshot) || now < end ||
             setup.miles(counter - startTicks) > 0.03 + (now - start) * 50.0 / 3600000) return null
         val charge = snapshot.battery
         val mode = snapshot.mode
-        val speed = snapshot.stockMph?.let { abs(it) * setup.factor }?.takeIf { it < 50 }
+        val speed = snapshot.speedFor(setup.model)?.let { abs(it) * setup.factor }?.takeIf { it < 50 }
         val change = mode != null && mode != segments.lastOrNull()?.mode
         return copy(ticks = counter, remaining = charge ?: remaining, end = now,
             peak = maxOf(peak, speed ?: 0.0),
@@ -41,7 +41,7 @@ data class Ride(
 
     companion object {
         fun start(board: String, setup: Setup, snapshot: Snapshot, now: Long): Ride? {
-            if (snapshot.model != setup.model || snapshot.charging != false) return null
+            if (snapshot.model != setup.controller || snapshot.charging != false) return null
             val ticks = snapshot.ticks ?: return null
             val battery = snapshot.battery ?: return null
             val mode = snapshot.mode

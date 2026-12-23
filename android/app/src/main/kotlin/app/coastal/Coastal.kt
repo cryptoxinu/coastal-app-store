@@ -38,6 +38,7 @@ class Coastal : Application(), RideHost {
     private var gap: Long? = null
     private var segment = 0
     private var lastPoint = 0L
+    private var rideBeganAt = 0L
     private var lastSave = 0L
     private var lastMileage = 0L
     private var demoTicks = 10240000L
@@ -231,6 +232,10 @@ class Coastal : Application(), RideHost {
         restore()
     }
 
+    fun deferChange() {
+        if (active.value == null && session.phase == Phase.Changed) session.select(null, elapsedRealtime())
+    }
+
     fun useDetails(state: BoardState) {
         val identity = state.snapshot.identity() ?: return
         if (active.value != null || !session.useDetails(state.generation, identity, elapsedRealtime()))
@@ -331,7 +336,7 @@ class Coastal : Application(), RideHost {
                 snapshot.capacity, snapshot.pack, snapshot.packId)
         } else board.last
         val updated = if (board.model == model) board.copy(identity = identity ?: board.identity, last = observed)
-            else board.copy(model = model, identity = identity, mileage = null, finish = Finish.Stock, kit = null, last = observed)
+            else board.copy(model = model, modelOverride = null, identity = identity, mileage = null, finish = Finish.Stock, kit = null, last = observed)
         val remembered = if (snapshot.charging == true || (snapshot.battery ?: 100) < FULL_BATTERY)
             updated.copy(seenNotices = updated.seenNotices - fullBatteryNotice.id) else updated
         val next = if (ticks != null && (updated.mileage == null || now - lastMileage >= 5000 ||
@@ -408,6 +413,7 @@ class Coastal : Application(), RideHost {
             return false
         }
         val started = ride.copy(setupName = settings.kit?.name, wheelColor = settings.kit?.wheel?.name)
+        rideBeganAt = now
         active.value = started
         session.recording = id != DEMO
         gap = null
@@ -433,7 +439,7 @@ class Coastal : Application(), RideHost {
         if (missingFor > 600000) return null
         // Session rejects mismatched identity fields even when the board offers only limited telemetry.
         val updated = if (state.address == ride.board && state.phase in setOf(Phase.Live, Phase.Demo))
-            ride.observe(snapshot, System.currentTimeMillis()) else null
+            ride.observe(snapshot, ride.start + (now - rideBeganAt)) else null
         if (updated == null) {
             if (gap == null) {
                 gap = now
@@ -453,10 +459,11 @@ class Coastal : Application(), RideHost {
 
     override fun position(fix: Location) {
         val ride = active.value ?: return
-        if (paused.value || fix.time < ride.start || fix.time <= lastPoint) return
-        if (lastPoint > 0 && fix.time - lastPoint > 15000) segment++
-        lastPoint = fix.time
-        val point = Point(ride.id, fix.time, fix.latitude, fix.longitude, segment)
+        val time = ride.start + (fix.elapsedRealtimeNanos / 1_000_000L - rideBeganAt)
+        if (paused.value || time < ride.start || time <= lastPoint) return
+        if (lastPoint > 0 && time - lastPoint > 15000) segment++
+        lastPoint = time
+        val point = Point(ride.id, time, fix.latitude, fix.longitude, segment)
         writes.trySend { storage.journal.append(point) }
     }
 

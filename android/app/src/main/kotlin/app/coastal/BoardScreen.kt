@@ -27,7 +27,7 @@ import java.util.Date
 import kotlin.math.abs
 
 @Composable
-fun Welcome(demo: () -> Unit, find: () -> Unit, action: String = "Continue", declined: Boolean = false,
+fun Welcome(demo: () -> Unit, find: () -> Unit, declined: Boolean = false,
             settings: () -> Unit = {}) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -36,15 +36,15 @@ fun Welcome(demo: () -> Unit, find: () -> Unit, action: String = "Continue", dec
                 Image(painterResource(R.drawable.mark), null, Modifier.size(36.dp).graphicsLayer { scaleX = 1.55f; scaleY = 1.55f })
                 Text("Coastal", style = title)
             }
-            BoardArt(demoBoard, when { largeText -> 168; windowHeight < 700.dp -> 172; else -> 280 })
+            BoardArt(demoBoard, when { largeText -> 168; windowHeight < 700.dp -> if (declined) 124 else 172; else -> 280 })
             Text("Your board at a glance", style = title)
             Text("Check your Boosted board’s charge, speed and range. Save rides on this phone.", color = quiet)
         }
         Footer {
             if (declined) Label("Review terms to connect a board and record rides.")
-            Action(action, primary = true, click = find)
+            Action("Connect a board", primary = true, click = find)
             Action("Try the demo", click = demo)
-            Action("Garage and privacy", click = settings)
+            Action("Settings and privacy", click = settings)
         }
     }
 }
@@ -73,8 +73,8 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
             Page {
                 Panel {
                     listOf("Turn on your board. Leave the remote off.",
-                        "Press its power button 5 times quickly. Look for a flashing blue light.",
-                        "Choose your board and accept the pairing request.").forEachIndexed { i, step ->
+                        "Press the board's power button 5 times quickly.",
+                        "Tap Search, then pick your board.").forEachIndexed { i, step ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text((i + 1).toString(), style = heading, color = quiet)
                             Text(step, style = if (i == 0) heading else body)
@@ -108,46 +108,50 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
             }
         }
         Footer {
-            Action(if (search.scanning) "Searching…" else if (busy) "Connecting…" else if (search.results.isNotEmpty()) "Scan again" else "Search for 20 seconds",
+            Action(if (search.scanning) "Searching…" else if (busy) "Connecting…" else if (search.results.isNotEmpty()) "Scan again" else "Search",
                 primary = true, enabled = !search.scanning && !busy, click = scan)
         }
     }
 }
 
 @Composable
-private fun ChargeCard(battery: Int, reserve: Int, charging: Boolean, estimate: Estimate?, metric: Boolean?, riding: Boolean) {
+private fun ChargeCard(battery: Int, reserve: Int, charging: Boolean, estimate: Estimate?, metric: Boolean?, riding: Boolean, last: LastReading?) {
     Panel {
         val percent = "$battery%"
         val distance = estimate?.let { formatDistance(it.miles, metric) } ?: "Waiting for mode"
-        val chargeLabel = if (charging) "Charging" else "Charge"
+        val chargeLabel = if (last != null) "Last charge" else if (charging) "Charging" else "Charge"
+        val rangeLabel = if (last != null) "Last range" else "Estimated range"
+        val valueColor = if (last != null) quiet else ink
+        if (last != null) Label("Last seen " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(last.at)))
         if (largeText) {
             Label(chargeLabel)
-            Text(percent, style = title)
-            Label("Estimated range")
-            Text(distance, style = if (estimate == null) heading else title)
+            Text(percent, color = valueColor, style = title)
+            Label(rangeLabel)
+            Text(distance, color = valueColor, style = if (estimate == null) heading else title)
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     Label(chargeLabel)
-                    Text(percent, style = if (!riding && windowWidth >= 370.dp && LocalDensity.current.fontScale <= 1.05f) lead else title)
+                    Text(percent, color = valueColor, style = if (!riding && windowWidth >= 370.dp && LocalDensity.current.fontScale <= 1.05f) lead else title)
                 }
                 Column(Modifier.weight(1f)) {
-                    Label("Estimated range")
-                    Text(distance, style = if (estimate == null) heading else title)
+                    Label(rangeLabel)
+                    Text(distance, color = valueColor, style = if (estimate == null) heading else title)
                 }
             }
         }
         val fill by animateFloatAsState(battery / 100f, tween(300), label = "Charge")
         Canvas(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(raised)) {
-            drawRect(charge, size = size.copy(width = size.width * fill))
+            drawRect(if (last != null) quiet else charge, size = size.copy(width = size.width * fill))
             val x = size.width * reserve / 100f
             drawLine(ink, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
         }
         if (charging) Label("Charge the remote too.")
-        Label("$reserve% reserve" + when {
-            estimate == null -> ""
-            estimate.rides > 0 -> " · Based on recorded rides"
-            else -> " · Starting estimate"
+        val margin = if (reserve == 0) "No reserve." else "Keeps $reserve% in reserve."
+        Label(when {
+            estimate == null || last != null -> margin
+            estimate.rides > 0 -> "$margin Based on recorded rides."
+            else -> "$margin The estimate improves as you ride."
         })
     }
 }
@@ -155,15 +159,15 @@ private fun ChargeCard(battery: Int, reserve: Int, charging: Boolean, estimate: 
 @Composable
 private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: Boolean?, restart: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
-    val mileage = board.ticks?.let { profile.mileage?.advance(it) ?: Mileage(setup.model, it) }
-    val trip = mileage?.trip(setup)?.let { formatDistance(it, metric) } ?: "—"
+    val mileage = board.ticks?.let { profile.mileage?.advance(it) ?: Mileage(setup.controller, it) }
+    val trip = mileage?.trip(setup)?.let { formatDistance(it, metric) }
     val total = mileage?.let { formatDistance(it.total, metric) } ?: "—"
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (largeText) Column(Modifier.weight(1f)) {
-            Detail("Trip", trip)
+            if (trip != null) Detail("Trip", trip)
             Detail("Odometer", total)
         } else {
-            Column(Modifier.weight(1f)) { Label("Trip"); Text(trip, style = heading) }
+            if (trip != null) Column(Modifier.weight(1f)) { Label("Trip"); Text(trip, style = heading) }
             Column(Modifier.weight(1f)) { Label("Odometer"); Text(total, style = heading) }
         }
         Box {
@@ -190,7 +194,7 @@ private fun BatteryRecall() {
     Panel {
         Text("Battery recall", style = heading, color = caution)
         Text("Some of these batteries were recalled in 2017 because they can catch fire. Check yours before you ride or charge it.")
-        TextButton(onClick = {
+        TextButton(contentPadding = PaddingValues(0.dp), onClick = {
             try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
             catch (_: android.content.ActivityNotFoundException) { missing = true }
         }) { Text("Open CPSC recall", style = body, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
@@ -212,7 +216,7 @@ fun Dashboard(
     garage: Garage, state: BoardState, rides: List<Ride>, active: Ride?, paused: Boolean,
     edit: () -> Unit, find: () -> Unit, reconnect: () -> Unit, pair: () -> Unit,
     ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {},
-    dismissBattery: () -> Unit = {}
+    dismissBattery: () -> Unit = {}, deferChange: () -> Unit = {}
 ) {
     val profile = garage.board ?: return
     val connected = state.phase in setOf(Phase.Live, Phase.Demo) && state.address == profile.id
@@ -230,8 +234,9 @@ fun Dashboard(
         }
     }
     val estimate = if (mode != null && battery != null) range?.estimate(mode, battery, profile.reserve) else null
-    val speed = setup?.let { board.stockMph?.times(it.factor)?.let(::abs) }
+    val speed = setup?.let { board.speedFor(it.model)?.times(it.factor)?.let(::abs) }
     val status = when {
+        state.phase == Phase.Changed -> "Connection paused"
         paused -> "Ride paused · " + (state.message ?: "Waiting for readings")
         state.phase == Phase.Demo -> "Demo · Simulated readings"
         state.phase == Phase.Live && state.ready -> "Connected"
@@ -241,11 +246,6 @@ fun Dashboard(
     }
     var confirm by remember { mutableStateOf(false) }
     val warn = connected && board.fullBatteryRisk && fullBatteryNotice.id !in profile.seenNotices && active == null
-    var beforeRide by remember(warn) { mutableStateOf(false) }
-    if (beforeRide && warn) AlertDialog(onDismissRequest = { beforeRide = false },
-        title = { Text(fullBatteryNotice.title) }, text = { Text(fullBatteryNotice.detail) },
-        confirmButton = { TextButton(onClick = { beforeRide = false; dismissBattery(); ride() }) { Text("Start ride") } },
-        dismissButton = { TextButton(onClick = { beforeRide = false }) { Text("Cancel") } })
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             Page {
@@ -253,6 +253,9 @@ fun Dashboard(
                     Text(profile.name, style = title)
                     Label(status, if (connected && !paused) charge else caution)
                 }
+                if (warn) RiskNotice(fullBatteryNotice, dismissBattery)
+                if ((profile.model == BoardModel.DualPlus || profile.shownModel == BoardModel.DualPlus) &&
+                    (board.pack ?: last?.pack) != 2) BatteryRecall()
                 if (active != null || (speed ?: 0.0) > 0.1) {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -262,53 +265,63 @@ fun Dashboard(
                         if (active != null) Text("${formatDistance(active.miles, metric)}  ·  ${elapsed(active.seconds)}", style = heading)
                     }
                 }
-                Column(Modifier.fillMaxWidth().clickable(enabled = active == null, role = Role.Button,
+                if (active != null) Detail("Ride mode", mode?.let { modes[it] } ?: "—")
+                if (active == null && setup == null) {
+                    BoardArt(profile, 108)
+                    Action("Choose your model", click = edit)
+                } else if (active == null && setup != null && state.phase != Phase.Changed) Column(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button,
                     onClickLabel = "Customize board", onClick = edit), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoardArt(profile, when {
-                        active != null && largeText -> 64
-                        active != null -> 108
                         largeText || windowHeight <= 680.dp -> 140
                         else -> 208
                     }, kit = garage.kit)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         garage.kit?.let { Box(Modifier.size(12.dp).background(it.wheel.paint, CircleShape)) }
-                        Text(if (setup != null) "${garage.kit?.name ?: "Stock"} · ${setup.fitted.detail}" else "Choose your model",
+                        Text("${garage.kit?.name ?: "Stock"} · ${setup.fitted.detail}",
                             Modifier.weight(1f, fill = false), style = label, color = quiet, textAlign = TextAlign.Center)
-                        if (active == null) Icon(painterResource(R.drawable.edit), null, Modifier.size(16.dp), tint = quiet)
+                        Icon(painterResource(R.drawable.edit), null, Modifier.size(16.dp), tint = quiet)
                     }
                 }
                 if (state.phase == Phase.Changed) {
                     Panel {
                         val replacement = state.snapshot.identity()
-                        Text("Review controller details", style = heading)
-                        Detail("Saved model", profile.model?.title ?: "Unknown")
-                        Detail("Now reporting", replacement?.model?.title ?: "Waiting for readings")
-                        if (replacement != null) {
-                            Detail("Modes", replacement.count.toString())
-                            if (replacement.motorId != profile.identity?.motorId) Label("Motor identifier changed", caution)
-                            if (replacement.firmware != profile.identity?.firmware || replacement.motor != profile.identity.motor)
-                                Label("Firmware changed", caution)
+                        val saved = profile.identity
+                        Text("This board looks different", style = heading)
+                        if (replacement != null && saved != null) {
+                            val motorChanged = replacement.motorId != saved.motorId
+                            val softwareChanged = replacement.firmware != saved.firmware || replacement.motor != saved.motor ||
+                                replacement.count != saved.count
+                            val part = when {
+                                motorChanged && softwareChanged -> "motor or software"
+                                motorChanged -> "motor"
+                                softwareChanged -> "software"
+                                else -> "model"
+                            }
+                            Text("Its $part has changed since last time. Did you repair or update it?")
+                            if (replacement.model != saved.model) Detail("Model", "${saved.model.label} → ${replacement.model.label}")
+                            if (replacement.count != saved.count) Detail("Modes", "${saved.count} → ${replacement.count}")
+                        } else Text("Reconnect to check what changed.")
+                        if (active == null) {
+                            if (replacement != null && state.snapshot.battery != null)
+                                Action("Yes, keep using it", true, click = useDetails)
+                            else Action("Reconnect", click = reconnect)
+                            Action("Not now", click = deferChange)
+                            TextButton({ confirm = true }, contentPadding = PaddingValues(0.dp)) {
+                                Text("Forget board", style = body, color = quiet)
+                            }
                         }
-                        Label("Use the new details only if you changed this board yourself.")
-                        if (replacement != null && state.snapshot.battery != null)
-                            Action("Use new details", true, click = useDetails)
-                        else Action("Reconnect", click = reconnect)
-                        Action("Forget board", danger = true) { confirm = true }
                     }
                 } else {
-                    if (last != null) Label("Last reading · " + DateFormat.getDateTimeInstance(DateFormat.SHORT,
-                        DateFormat.SHORT).format(Date(last.at)))
-                    if (battery != null) ChargeCard(battery, profile.reserve, board.charging == true, estimate, metric, active != null)
+                    if (battery != null) ChargeCard(battery, profile.reserve, board.charging == true, estimate, metric, active != null, last)
                     else if (active == null) Panel { Text(if (connected) "Waiting for charge" else "Connect to see charge and range") }
                     if (!connected && active == null) {
                         if (state.phase == Phase.Pairing) Pairing(state, pair)
                         Action("Reconnect", primary = true, click = reconnect)
-                        Action("Find a board", click = find)
+                        Action("Connect a board", click = find)
                     }
-                    if (profile.model == BoardModel.DualPlus && (board.pack ?: last?.pack) != 2) BatteryRecall()
-                    if (warn) RiskNotice(fullBatteryNotice, dismissBattery)
                     if (connected) Panel {
-                        Detail("Ride mode", mode?.let { modes[it] } ?: "—")
+                        if (active == null) Detail("Ride mode", mode?.let { modes[it] } ?: "—")
                         Detail("Beams", board.lights ?: "—")
                         Label("Change modes on the remote")
                         if (setup != null) {
@@ -316,7 +329,7 @@ fun Dashboard(
                             MileageRow(profile, board, setup, metric, restart)
                         }
                     }
-                    if (profile.id == DEMO && active == null) Action("Find my board", click = find)
+                    if (profile.id == DEMO && connected && active == null) Action("Connect a board", click = find)
                 }
             }
         }
@@ -324,7 +337,7 @@ fun Dashboard(
             val enabled = state.canRecord
             if (active == null && !enabled) Label(if (board.charging == true) "Unplug to start a ride" else "Waiting for complete board readings.")
             Action(if (active != null) "Finish ride" else "Start ride", primary = true,
-                enabled = active != null || enabled) { if (warn) beforeRide = true else ride() }
+                enabled = active != null || enabled, click = ride)
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Forget this board?") },

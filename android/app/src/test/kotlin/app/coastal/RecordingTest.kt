@@ -213,4 +213,19 @@ class RecordingTest {
         assertNull(app.active.value)
     }
 
+
+    @Test fun wallClockCorrectionDoesNotPauseRide() {
+        open()
+        assertTrue(app.begin())
+        val current = requireNotNull(app.active.value)
+        // The recorded start is now ahead of the wall clock, while elapsed time still advances.
+        app.active.value = current.copy(start = current.start + 60000, end = current.end + 60000)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        app.received(board())
+        assertNotNull(app.sample())
+        assertFalse(app.paused.value)
+        assertEquals(2.0, app.active.value!!.seconds, 0.01)
+        app.finish(false)
+    }
+
 }

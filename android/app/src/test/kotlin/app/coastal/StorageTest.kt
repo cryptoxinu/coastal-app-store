@@ -155,4 +155,45 @@ class StorageTest {
         } finally { context.deleteDatabase(name) }
     }
 
+
+    @Test fun durationReadsAsTimeSpent() {
+        assertEquals("13 min", elapsed(780.0))
+        assertEquals("1 hr 4 min", elapsed(3840.0))
+    }
+
+    @Test fun legacyCalibrationGoesOnlyToTheFittedSetup() {
+        val item = Kit("Sunrise", Parts(92, 56), Wheel.Orange)
+        val twin = item.copy(id = "evening")
+        val board = demoBoard.copy(kit = item.id, calibration = mapOf(item.parts.detail to 1.2))
+        val migrated = Garage(boards = listOf(board), kits = listOf(twin, item), selected = board.id).migrateCalibrations()
+        assertEquals(mapOf(item.id to 1.2), migrated.board!!.calibration)
+        assertEquals(migrated, migrated.migrateCalibrations())
+    }
+
+    @Test fun identicalPartsDoNotMergeSetupsOrTrips() {
+        val first = Kit("Morning", Parts(92, 56), Wheel.Blue)
+        val other = first.copy(id = "another", name = "Evening")
+        val garage = Garage().save(first).save(other).save(demoBoard.copy(kit = first.id))
+        val setup = requireNotNull(garage.setup)
+        val changed = requireNotNull(garage.save(demoBoard.copy(kit = other.id)).setup)
+        assertNotEquals(setup.key, changed.key)
+        assertNull(Mileage(setup.model, 0).restart(setup).advance(1000).trip(changed))
+        val profile = demoBoard.copy(kit = other.id, calibration = mapOf(setup.key to 1.1))
+        assertEquals(1.0, garage.save(profile).setup!!.calibration, 0.0)
+    }
+
+    @Test fun modelChoiceChangesScaleWithoutChangingController() {
+        val board = Profile("deck", "Mini", BoardModel.Stealth, modelOverride = BoardModel.MiniX)
+        val setup = Garage().save(board).setup!!
+        assertEquals(BoardModel.MiniX, setup.model)
+        assertEquals(80, setup.fitted.mm)
+        assertEquals(0.36128, setup.miles(10000), 1e-6)
+        val data = Snapshot().ingest(Field.Model, byteArrayOf(4), 0)
+            .ingest(Field.Battery, byteArrayOf(80), 0).ingest(Field.Charging, byteArrayOf(0), 0)
+            .ingest(Field.Odometer, byteArrayOf(0,0,0,0), 0).ingest(Field.Speed, byteArrayOf(64,-14), 0)
+        val ride = requireNotNull(Ride.start("deck", setup, data, 0))
+        assertEquals(10.0, ride.observe(data, 1000)!!.peak, 1e-6)
+        assertNull(ride.observe(data.ingest(Field.Model, byteArrayOf(6), 1000), 1000))
+    }
+
 }

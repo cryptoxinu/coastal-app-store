@@ -67,7 +67,7 @@ class Storage(private val context: Context) {
     val garage = preferences.data.map { prefs ->
         val raw = prefs[key] ?: return@map Garage()
         try {
-            codec.decodeFromString<Garage>(raw)
+            codec.decodeFromString<Garage>(raw).migrateCalibrations()
         } catch (e: IllegalArgumentException) {
             preferences.edit {
                 if (it[key] == raw) {

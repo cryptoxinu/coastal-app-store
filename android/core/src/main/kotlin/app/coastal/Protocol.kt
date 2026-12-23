@@ -66,8 +66,9 @@ data class Snapshot(private val packets: Map<Field, Packet> = emptyMap()) {
     val packId get() = number(Field.PackId)?.takeIf { it in 1L until 0xffffffffL }
     val model get() = BoardModel.from(byte(Field.Model))
     val stockMiles get() = model?.let { board -> ticks?.times(board.milesPerTick) }
-    val stockMph get() = model?.let { board ->
-        number(Field.Speed)?.toShort()?.let { it / 352.0 * (board.milesPerTick / 0.000036128) }
+    val stockMph get() = model?.let { speedFor(it) }
+    fun speedFor(board: BoardModel) = number(Field.Speed)?.toShort()?.let {
+        if (model == null) null else it / 352.0 * (board.milesPerTick / 0.000036128)
     }
     val fullBatteryRisk get() = (battery ?: 0) >= FULL_BATTERY && charging == false
     val battery get() = byte(Field.Battery)

@@ -24,10 +24,12 @@ data class Profile(
     val finish: Finish = Finish.Stock, val photo: String? = null, val kit: String? = null,
     val calibration: Map<String, Double> = emptyMap(), val reserve: Int = 15,
     val mileage: Mileage? = null, val underside: Boolean = false,
-    val last: LastReading? = null, val seenNotices: Set<String> = emptySet()
+    val last: LastReading? = null, val seenNotices: Set<String> = emptySet(),
+    val modelOverride: BoardModel? = null
 ) {
-    fun setup(parts: Parts?): Setup? = model?.let {
-        val base = Setup(it, parts)
+    val shownModel get() = model?.let { modelOverride ?: it }
+    fun setup(parts: Parts?): Setup? = shownModel?.let { choice ->
+        val base = Setup(choice, parts, kitId = kit.takeIf { parts != null }, reportedModel = model.takeIf { it != choice })
         base.copy(calibration = calibration[base.key] ?: 1.0)
     }
 }
@@ -45,7 +47,22 @@ data class Garage(
     val kit get() = kits.find { it.id == board?.kit }
     val setup get() = board?.setup(kit?.parts)
 
-    fun save(profile: Profile) = copy(boards = boards.filterNot { it.id == profile.id } + profile, selected = profile.id)
+    // Before named setups had IDs in the ride data, calibration was keyed by dimensions.
+    // Adopt a legacy value once, preferring the fitted setup when several have the same size.
+    private fun migrate(profile: Profile): Profile {
+        if (profile.calibration.isEmpty()) return profile
+        val values = profile.calibration.toMutableMap()
+        for ((size, matches) in kits.groupBy { it.parts.detail }) {
+            val value = values[size] ?: continue
+            val match = matches.find { it.id == profile.kit } ?: matches.singleOrNull() ?: continue
+            values.putIfAbsent(match.id, value)
+            values.remove(size)
+        }
+        return profile.copy(calibration = values)
+    }
+
+    fun migrateCalibrations() = copy(boards = boards.map(::migrate))
+    fun save(profile: Profile) = copy(boards = boards.filterNot { it.id == profile.id } + migrate(profile), selected = profile.id)
     fun save(kit: Kit) = copy(kits = kits.filterNot { it.id == kit.id } + kit)
     fun remove(kit: Kit) = copy(kits = kits.filterNot { it.id == kit.id },
         boards = boards.map { if (it.kit == kit.id) it.copy(kit = null) else it })

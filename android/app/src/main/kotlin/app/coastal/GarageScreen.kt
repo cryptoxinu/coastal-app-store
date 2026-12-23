@@ -30,7 +30,6 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
     }
     Page {
         Text("Garage", style = title)
-        Action("Settings and privacy", click = privacy)
         if (recording) Label("Finish your ride before switching boards or changing route recording.", caution)
         Panel {
             Text("Boards", style = heading)
@@ -42,17 +41,33 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
                     BoardArt(board, 60, Modifier.width(if (largeText || windowWidth < 360.dp) 52.dp else 76.dp), garage.kits.find { it.id == board.kit })
                     Column(Modifier.weight(1f)) {
                         Text(board.name, style = heading)
-                        Label(if (board.id == DEMO) "Demo" else board.model?.title ?: "Unknown model")
+                        Label(if (board.id == DEMO) "Demo" else board.shownModel?.title ?: "Unknown model")
                     }
                     if (board.id == garage.selected) CheckMark()
-                    if (!recording) IconButton({ removing = board }) {
-                        Icon(painterResource(R.drawable.minus), "Forget ${board.name}", tint = quiet)
+                    if (!recording) key(board.id) {
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            IconButton({ menu = true }) {
+                                Icon(painterResource(R.drawable.more), "Options for ${board.name}")
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Customize") }, onClick = {
+                                    menu = false
+                                    if (board.id != garage.selected) choose(board)
+                                    edit()
+                                })
+                                DropdownMenuItem(text = { Text("Remove board", color = stop) }, onClick = {
+                                    menu = false
+                                    removing = board
+                                })
+                            }
+                        }
                     }
                 }
             }
-            if (garage.board != null) Action("Customize ${garage.board?.name.orEmpty()}", enabled = !recording, click = edit)
-            Action("Add a board", enabled = !recording, click = find)
+            Action("Connect a board", enabled = !recording, click = find)
         }
+        Action("Settings and privacy", click = privacy)
         Panel {
             Text("Riding", style = heading)
             Text("Save routes on this phone with precise location during a ride.", color = quiet)
