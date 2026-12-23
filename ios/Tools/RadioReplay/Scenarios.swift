@@ -249,7 +249,7 @@ extension BoardSession {
     // MARK: First connection
 
     static func firstConnection() {
-        run("the first link saves the record and stays read-only") { r in
+        run("the first link saves the record and stays read-only", writes: 1) { r in
             r.firstLink()
             r.advance(120)
             precondition(r.s.trust == .recorded && r.s.controlLock(for: .lights, at: r.now) == .unlock)
