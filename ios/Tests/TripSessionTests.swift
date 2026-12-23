@@ -10,6 +10,7 @@ import XCTest
 final class FollowRides: TripRideControl {
     var connected = true
     var rideAtBinding: Ride?
+    var interruptedRide: UUID?
     var recording: (id: UUID, trip: UUID?)?
     var awaitingMileage = false
     var link: UUID? = UUID()

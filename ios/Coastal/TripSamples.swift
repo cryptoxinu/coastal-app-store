@@ -71,6 +71,7 @@ final class FailingRideControl: TripRideControl {
     let connected = true
     let recording: (id: UUID, trip: UUID?)? = nil
     let rideAtBinding: Ride? = nil
+    let interruptedRide: UUID? = nil
     let awaitingMileage = false
     let link: UUID? = UUID()
     func requestBoundary(_ purpose: MileageBoundary) {}
