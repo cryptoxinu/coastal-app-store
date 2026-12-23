@@ -91,7 +91,13 @@ extension BoardSession {
         if demo { return .demo }
         if state == .live {
             if boardChanged { return .changed }
-            return missingReading == nil ? .live : .missing
+            // Only the presentation changes. The missing identity still blocks every control.
+            guard let missingReading else { return .live }
+            if discoveryComplete, [.modeCount, .firmware].contains(missingReading),
+               !discovered.contains(missingReading), board.hasLiveCharge(at: clock()) {
+                return .live
+            }
+            return .missing
         }
         switch scanIssue {
         case .off: return .bluetoothOff

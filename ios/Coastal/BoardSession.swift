@@ -95,6 +95,10 @@ final class BoardSession: NSObject {
     }
     /// A field that still hasn't arrived after Coastal tried again on its own.
     private(set) var missingReading: Field?
+    private(set) var firstConnection = false
+    var discoveryComplete: Bool {
+        state == .live && discoveryPending.isEmpty && !identityDiscoveryFailed && !refreshingServices
+    }
     /// The rider tapped Unlock. True until the next link is verified or fails.
     private(set) var unlocking = false
     /// Two lost pairings in a row usually mean iOS still holds the old one.
@@ -1410,6 +1414,7 @@ final class BoardSession: NSObject {
     /// `saved` uses a record from an earlier link, if there is one, exactly like a real connection.
     func simulateConnection(board: Snapshot, id: UUID) {
         precondition(state == .offline && manager == nil)
+        firstConnection = isNewBoard(id)
         savedID = id
         linkBoard = id
         linkRecord = prefs.controllerRecords[id.uuidString]
@@ -1458,8 +1463,13 @@ final class BoardSession: NSObject {
         device.discoverServices(BoardServices.supported.map { CBUUID(string: $0) })
     }
 
+    private func isNewBoard(_ id: UUID) -> Bool {
+        !hasBaseline(for: id) && !prefs.profiles.contains { $0.peripheral == id && $0.reported != nil }
+    }
+
     private func goLive(at now: Date, incomplete: Bool = false) {
         guard let id = linkBoard else { return }
+        firstConnection = isNewBoard(id)
         waitingSince = nil
         longWait = false
         phase = .live(since: now)
@@ -1513,6 +1523,7 @@ final class BoardSession: NSObject {
     }
 
     private func clearLink() {
+        firstConnection = false
         waitingSince = nil
         longWait = false
         linkBoard = nil

@@ -8,17 +8,18 @@ final class BoardReadingTests: XCTestCase {
             let suite = UUID().uuidString
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             defer { defaults.removePersistentDomain(forName: suite) }
+            var board = Snapshot.demo
             let now = Date.now
             let session = BoardSession(defaults: defaults)
             session.runsClock = false
             session.clock = { now }
-            var board = Snapshot.demo
             board.ingest(field, [])
             session.simulateConnection(board: board, id: UUID())
             for seconds in [1.0, 22, 29] { session.tick(at: now + seconds) }
             XCTAssertEqual(session.status, .live)
             XCTAssertTrue(session.firstConnection)
             XCTAssertTrue(session.discoveryComplete)
+            XCTAssertTrue(board.report(access: session.access, simulated: false, discoveryComplete: true).contains("Not offered"))
             XCTAssertNotNil(session.missingReading, "The display must not clear the underlying lock")
             XCTAssertTrue(session.writable.isEmpty)
             XCTAssertEqual(session.trust, .inspection)
