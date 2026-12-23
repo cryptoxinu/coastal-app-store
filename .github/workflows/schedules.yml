@@ -1,0 +1,83 @@
+# Rebuilds the New York timetables every day and serves them from GitHub Pages, where the apps look for updates.
+#
+# The MTA replaces its files about a week before a new schedule starts, and a new file alone can't cover today.
+# So the last good downloads are kept in the `transit-sources` release and joined with the new ones. If they can't
+# be restored, the job stops and the published schedule stays as it is.
+name: Schedules
+on:
+  schedule: [{ cron: '23 9 * * *' }]
+  workflow_dispatch:
+permissions: { contents: read }
+# bash with pipefail: a failed download or compile must stop the job, even in a pipe.
+defaults: { run: { shell: bash } }
+concurrency: { group: schedules, cancel-in-progress: false }
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  compile:
+    name: Compile
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Restore the last sources
+        run: |
+          mkdir cache
+          gh release download transit-sources --pattern sources.tar --output - | tar -C cache -xf -
+          (cd cache && sha256sum -- * > ../before.txt)
+      - name: Fetch what is published now
+        env: { SITE: 'https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/v1/timetable' }
+        run: |
+          mkdir -p published/parts
+          status=$(curl -sSL -o published/manifest.json -w '%{http_code}' "$SITE/manifest.json")
+          case "$status" in
+            200) python3 -c 'import json; print(*[p["path"] for p in json.load(open("published/manifest.json"))["parts"]], sep="\n")' |
+                   while read -r path; do curl -fsSL -o "published/$path" "$SITE/$path"; done ;;
+            404) echo "Nothing published yet."; rm published/manifest.json ;;
+            *) echo "::error::The published manifest answered $status"; exit 1 ;;
+          esac
+      - name: Compile
+        run: |
+          python3 -I -B tools/timetable/compile.py --cache cache --previous published --out site/v1/timetable | tee "$GITHUB_STEP_SUMMARY"
+          # A phone may still be reading yesterday's manifest, so its parts stay one more day.
+          cp -n published/parts/* site/v1/timetable/parts/ 2>/dev/null || true
+      - name: Check how long the schedules last
+        run: |
+          python3 - <<'PY'
+          import datetime, json
+          today = datetime.date.today()
+          for part in json.load(open('site/v1/timetable/manifest.json'))['parts']:
+              left = (datetime.datetime.strptime(str(part['validThrough']), '%Y%m%d').date() - today).days
+              if left < 7:
+                  print(f"::warning::The {part['part']} schedule ends in {left} days. The MTA hasn't posted the next one yet.")
+          PY
+      - name: Write the page
+        run: |
+          cat > site/index.html <<'HTML'
+          <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+          <title>Coastal schedules</title>
+          <p>Transit schedules for the Coastal app. Schedule data obtained from the MTA and served by Coastal.
+          Coastal isn't affiliated with or licensed by the MTA. Schedules may be inaccurate or out of date.</p></html>
+          HTML
+      - name: Keep the new sources
+        run: |
+          (cd cache && sha256sum -- * > ../after.txt)
+          if cmp -s before.txt after.txt; then echo "Sources unchanged."; exit 0; fi
+          tar -C cache -cf sources.tar .
+          gh release upload transit-sources sources.tar --clobber
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with: { path: site }
+  publish:
+    name: Publish
+    needs: compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { pages: write, id-token: write }
+    environment: { name: github-pages, url: '${{ steps.deploy.outputs.page_url }}' }
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
