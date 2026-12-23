@@ -29,62 +29,11 @@ struct PrivacyView: View {
 
     var body: some View {
         List {
-            Section {
-                Text("\(prefs.profiles.count) boards · \(prefs.setups.count) setups")
-                Text("\(prefs.rides.count) rides · \(state.plan.recent.count) recent places")
-                if shown.demo { Text("These are your saved items. Demo changes are temporary.") }
-                Button { export() } label: {
-                    Label(exporting ? "Preparing file…" : "Export my data", systemImage: "square.and.arrow.up")
-                }.disabled(exporting).accessibilityIdentifier("exportData")
-                if let status { Text(status) }
-            } header: { Text("On this iPhone") } footer: {
-                Text("One JSON file includes your boards, setups, photos, saved rides, routes, heart rate, trips, places and terms decision. Share it only with someone you trust.")
-            }
-            Section {
-                ForEach(Deletion.allCases, id: \.self) { item in
-                    Button(item.rawValue, role: .destructive) { deletion = item }
-                        .disabled(!canDelete)
-                }
-            } header: { Text("Delete data") } footer: {
-                if !canDelete { Text("Finish the ride, trip or current action before deleting.") }
-                Text("An offline Watch clears its copies when it next connects. Workouts saved in Health stay there. Manage them in Health.")
-            }
-            Section("Legal") {
-                DocumentLinks()
-                if let decision = state.access.decision {
-                    NavigationLink("Your decision") {
-                        ScrollView { DecisionRecord(decision: decision).padding(20) }
-                            .navigationTitle("Your decision").background(Color.road)
-                    }
-                }
-                if state.access.allowed {
-                    Button("Someone else is riding") { newRider = true }.disabled(!canDelete || shown.demo)
-                }
-                if let address = Self.contact, let url = URL(string: "mailto:" + address) {
-                    Link("Contact", destination: url)
-                } else {
-                    Text("Contact address pending").foregroundStyle(Color.quiet)
-                }
-            }
-            Section("Permissions") {
-                ForEach(permissions, id: \.name) { permission in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(permission.name).font(.headline)
-                        Text(permission.state)
-                        Text(permission.use).font(.subheadline).foregroundStyle(Color.quiet)
-                    }.accessibilityElement(children: .combine)
-                }
-                Button("Open iOS Settings") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                }
-            }
-            Section("What leaves this iPhone") {
-                Text("Apple Maps receives map areas, place searches and directions requests, including route endpoints and transit time checks. Opening directions in Apple Maps or Google Maps shares the selected places and any waypoints with that app.")
-                Text("For weather, Coastal sends a location rounded to two decimal places to the US National Weather Service.")
-                Text("Schedule updates request regional files from GitHub Pages. If a live service is configured, Coastal requests subway feeds, bus stop IDs and alerts from that relay. Internet services also see your IP address.")
-                Text("Your Watch receives board readings, ride status, settings and trip directions, including your position and the route ahead. It can send ride heart rate back. Widgets use a local copy of readings and board artwork.")
-                Text("Your iPhone backup can include ride history, board settings and the names of places you followed trips to. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
-            }
+            exportSection
+            deleteSection
+            legalSection
+            permissionSection
+            sharingSection
         }
         .navigationTitle("Legal & privacy").navigationBarTitleDisplayMode(.inline)
         .scrollContentBackground(.hidden).background(Color.road)
@@ -118,6 +67,81 @@ struct PrivacyView: View {
         .onDisappear {
             exportTask?.cancel()
             if sharing == nil { RiderArchive.cleanUp() }
+        }
+    }
+
+    private var exportSection: some View {
+        Section {
+            Text("\(prefs.profiles.count) boards · \(prefs.setups.count) setups")
+            Text("\(prefs.rides.count) rides · \(state.plan.recent.count) recent places")
+            if shown.demo { Text("These are your saved items. Demo changes are temporary.") }
+            Button { export() } label: {
+                Label(exporting ? "Preparing file…" : "Export my data", systemImage: "square.and.arrow.up")
+            }.disabled(exporting).accessibilityIdentifier("exportData")
+            if let status { Text(status) }
+        } header: { Text("On this iPhone") } footer: {
+            Text("One JSON file includes your boards, setups, photos, saved rides, routes, heart rate, trips, places and terms decision. Share it only with someone you trust.")
+        }
+    }
+
+    private var deleteSection: some View {
+        Section {
+            ForEach(Deletion.allCases, id: \.self) { item in
+                Button(item.rawValue, role: .destructive) { deletion = item }
+                    .disabled(!canDelete)
+            }
+        } header: { Text("Delete data") } footer: {
+            if !canDelete { Text("Finish the ride, trip or current action before deleting.") }
+            Text("An offline Watch clears its copies when it next connects. Workouts saved in Health stay there. Manage them in Health.")
+        }
+    }
+
+    private var legalSection: some View {
+        Section("Legal") {
+            DocumentLinks()
+            if let decision = state.access.decision {
+                NavigationLink("Your decision") {
+                    ScrollView { DecisionRecord(decision: decision).padding(20) }
+                        .navigationTitle("Your decision").background(Color.road)
+                }
+            }
+            if state.access.allowed {
+                Button("Someone else is riding") { newRider = true }.disabled(!canDelete || shown.demo)
+            }
+            if let publisher = Bundle.main.object(forInfoDictionaryKey: "CoastalPublisher") as? String,
+               !publisher.isEmpty, !publisher.hasPrefix("$(") {
+                LabeledContent("Publisher", value: publisher)
+            }
+            if let address = Self.contact, let url = URL(string: "mailto:" + address) {
+                Link("Contact", destination: url)
+            } else {
+                Text("Contact address pending").foregroundStyle(Color.quiet)
+            }
+        }
+    }
+
+    private var permissionSection: some View {
+        Section("Permissions") {
+            ForEach(permissions, id: \.name) { permission in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(permission.name).font(.headline)
+                    Text(permission.state)
+                    Text(permission.use).font(.subheadline).foregroundStyle(Color.quiet)
+                }.accessibilityElement(children: .combine)
+            }
+            Button("Open iOS Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+        }
+    }
+
+    private var sharingSection: some View {
+        Section("What leaves this iPhone") {
+            Text("Apple Maps receives map areas, place searches and directions requests, including route endpoints and transit time checks. Opening directions in Apple Maps or Google Maps shares the selected places and any waypoints with that app.")
+            Text("For weather, Coastal sends a location rounded to two decimal places to the US National Weather Service.")
+            Text("Schedule updates request regional files from GitHub Pages. If a live service is configured, Coastal requests subway feeds, bus stop IDs and alerts from that relay. Internet services also see your IP address.")
+            Text("Your Watch receives board readings, ride status, settings and trip directions, including your position and the route ahead. It can send ride heart rate back. Widgets use a local copy of readings and board artwork.")
+            Text("Your iPhone backup can include ride history, board settings and the names of places you followed trips to. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
         }
     }
 

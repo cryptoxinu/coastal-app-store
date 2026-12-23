@@ -22,11 +22,16 @@ targets:
         type: folder
         buildPhase: resources
     preBuildScripts:
-      - name: Check public contact address
+      - name: Check publisher and contact
         basedOnDependencyAnalysis: false
         script: |
           if [ "$CONFIGURATION" = Release ] && [ "$PLATFORM_NAME" = iphoneos ]; then
+            case "$COASTAL_PUBLISHER" in
+              *[![:space:]]*) ;;
+              *) echo "error: Set COASTAL_PUBLISHER for distribution."; exit 1 ;;
+            esac
             case "$COASTAL_CONTACT" in
+              *[[:space:]]*) echo "error: Check COASTAL_CONTACT for spaces."; exit 1 ;;
               ?*@?*.?*) ;;
               *) echo "error: Set COASTAL_CONTACT to a support address for distribution."; exit 1 ;;
             esac
@@ -72,6 +77,7 @@ targets:
             CFBundleURLSchemes: [coastal]
         ITSAppUsesNonExemptEncryption: false
         CoastalContact: $(COASTAL_CONTACT)
+        CoastalPublisher: $(COASTAL_PUBLISHER)
         CoastalTransitRelay: ""
         CoastalTimetableURL: https://cryptoxinu.github.io/coastal-app-store
         UIApplicationSceneManifest:

@@ -35,6 +35,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CoastalContact</key>
 	<string>$(COASTAL_CONTACT)</string>
+	<key>CoastalPublisher</key>
+	<string>$(COASTAL_PUBLISHER)</string>
 	<key>CoastalTimetableURL</key>
 	<string>https://cryptoxinu.github.io/coastal-app-store</string>
 	<key>CoastalTransitRelay</key>
