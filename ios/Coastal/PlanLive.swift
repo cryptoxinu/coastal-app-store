@@ -267,8 +267,18 @@ struct ServiceImpact: Equatable, Sendable {
     }
 
     static let suspensions: Set<String> = ["Suspended", "Planned - Suspended", "No Scheduled Service", "Part Suspended", "Planned - Part Suspended"]
-    static let delays: Set<String> = ["Delays", "Expect Delays", "Severe Delays", "Some Delays"]
-    static let changes: Set<String> = ["Reroute", "Planned - Reroute", "Planned - Express to Local", "Planned - Stops Skipped"]
+    static let delays: Set<String> = ["Delays", "Expect Delays", "Severe Delays", "Some Delays", "Delays and Cancellations"]
+    static let reductions: Set<String> = ["Reduced Service", "Cancellations"]
+    static let notices: Set<String> = ["Station Notice", "Special Notice", "Extra Service"]
+
+    /// A new Mercury status should still warn the rider. The wording never exposes the raw type.
+    static func classify(_ kind: String) -> Kind? {
+        if notices.contains(kind) { return nil }
+        if suspensions.contains(kind) { return .suspended }
+        if delays.contains(kind) { return .slow }
+        if reductions.contains(kind) { return .fewer }
+        return .changed
+    }
 }
 
 /// What's running right now. Anything missing falls back to the schedule.
@@ -743,7 +753,7 @@ struct LiveTransit: Equatable, Sendable {
     /// The worst alert on a subway ride. A stop-scoped alert counts in full only when it names where the ride
     /// boards or gets off, in the ride's direction; an older relay's alerts, without stops, only warn. An alert for
     /// the other direction only is left out, and one whose direction can't be matched only warns. Other alert types
-    /// are left out.
+    /// are treated as changes unless they are informational.
     func impact(for ride: TransitRide) -> ServiceImpact? {
         guard !ride.bus else { return nil }
         let way = direction(of: ride)
@@ -752,14 +762,12 @@ struct LiveTransit: Equatable, Sendable {
             let ends = [ride.from.id, ride.to.id].map { alert.reaches($0, way: way) }
             // Nil when the alert names no stations, or may reach an end in a direction the feeds can't confirm.
             let here: Bool? = alert.stops == nil ? nil : ends.contains(true) ? true : ends.contains(nil) ? nil : false
-            if ServiceImpact.suspensions.contains(alert.kind) {
+            let kind = ServiceImpact.classify(alert.kind)
+            if kind == .suspended {
                 // Elsewhere on the line, or unconfirmed, trains may still run where the rider goes.
                 return here == true ? .suspended : .changed
             }
-            if here == false { return nil }
-            if ServiceImpact.delays.contains(alert.kind) { return .slow }
-            if alert.kind == "Reduced Service" { return .fewer }
-            return ServiceImpact.changes.contains(alert.kind) && here == true ? .changed : nil
+            return here == false ? nil : kind
         }.max().map { ServiceImpact(line: ride.line, kind: $0) }
     }
 
@@ -778,7 +786,7 @@ struct LiveTransit: Equatable, Sendable {
     func alert(for routes: [String]) -> ServiceAlert? {
         let lines = Set(routes.map(Self.line))
         return alerts.first { alert in
-            !alert.kind.hasPrefix("Planned - Stops") && !alert.kind.hasPrefix("Station") && alert.routes.contains { lines.contains(Self.line($0)) }
+            alert.kind != "Station Notice" && alert.routes.contains { lines.contains(Self.line($0)) }
         }
     }
 
