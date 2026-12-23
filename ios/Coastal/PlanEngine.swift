@@ -109,7 +109,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// The share of skated miles with street data, 0 to 1.
     var coverage: Double { skateMiles > 0 ? min(1, coveredMiles / skateMiles) : 0 }
     /// Under this coverage Coastal makes no claim about the whole route: no score, and no Smoothest.
-    static let minimumCoverage = 0.5
+    static let minimumCoverage = RoadSafety.minimumCoverage
 
     /// Road quality of the skated legs, from the miles that have street data. Nil when nothing is skated, when
     /// less than half of it has street data, or when there is none, as outside NYC.

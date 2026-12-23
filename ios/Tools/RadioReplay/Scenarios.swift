@@ -208,6 +208,8 @@ extension BoardSession {
 @main @MainActor struct Replay {
     static var count = 0
     static let only = ProcessInfo.processInfo.arguments.dropFirst().first
+    /// A failed scenario ends the process. run.sh starts again after it, so one run reports every failure.
+    static var after = ProcessInfo.processInfo.environment["REPLAY_AFTER"].flatMap { $0.isEmpty ? nil : $0 }
 
     static func err(_ code: CBError.Code) -> NSError { NSError(domain: CBErrorDomain, code: code.rawValue) }
     static func att(_ code: CBATTError.Code) -> NSError { NSError(domain: CBATTErrorDomain, code: code.rawValue) }
@@ -215,6 +217,10 @@ extension BoardSession {
     /// Every scenario must end without a single write, unless it taps a control itself.
     static func run(_ name: String, writes expected: Int = 0, routes: URL? = nil, _ body: (Scenario) -> Void) {
         if let only, !name.contains(only) { return }
+        if let last = after {
+            if name == last { after = nil }
+            return
+        }
         FileHandle.standardError.write(Data("RUN  \(name)\n".utf8))
         let r = Scenario(routes: routes)
         defer { r.finish() }

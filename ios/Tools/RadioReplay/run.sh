@@ -13,4 +13,17 @@ xcrun --sdk iphonesimulator swiftc -swift-version 6 -sdk "$sdk" -target "$(uname
     Coastal/{BoardModel,BoardPhoto,Colors,SavedRecords,GarageStore,BoardTransfer,BoardSession,PassiveCalibration,BoardStatus,LinkPhase,ConnectionDiagnostics,ConnectionPolicy,RemoteScanner,Protocol,BeamsTransaction,ModeTransaction,Mileage,RideExtras,Rides,RideGPS,RouteRecorder,RouteModel,RideLog,GPSCalibration,DemoRide,RideEnergy,RideEvents,RangeModel,PlanStreets,WatchRide,Telemetry,WatchPacket,HeartRate,RideHeartRateAnalysis,TripCheckStore,FullBatteryWarning}.swift \
     Shared/BoardAdvertisement.swift Tools/RadioReplay/*.swift
 if [[ "$device" == --check ]]; then exit 0; fi
-xcrun simctl spawn "$device" "$scratch/replay" ${2:+"$2"}
+# A failed scenario ends the process. Start again after it, so one run reports every failure.
+last=''
+failed=0
+while :; do
+    status=0
+    SIMCTL_CHILD_REPLAY_AFTER="$last" xcrun simctl spawn "$device" "$scratch/replay" ${2:+"$2"} 2>&1 | tee "$scratch/log" || status=$?
+    [[ $status == 0 ]] && break
+    name=$(sed -n 's/^RUN  //p' "$scratch/log" | tail -1)
+    if [[ -z "$name" || "$name" == "$last" ]]; then echo "The replay stopped before it could start a scenario."; exit 1; fi
+    echo "FAIL $name"
+    failed=$((failed + 1))
+    last=$name
+done
+if [[ $failed != 0 ]]; then echo "$failed scenarios failed"; exit 1; fi

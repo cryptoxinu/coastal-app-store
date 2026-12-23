@@ -237,11 +237,14 @@ struct RoadSafety: Equatable, Sendable {
 }
 
 extension RoadSafety {
+    /// Under this coverage Coastal makes no claim about the whole route.
+    static let minimumCoverage = 0.5
+
     /// Shares here are of the whole route, including the parts we couldn't match.
     var description: String {
         guard coverage > 0 else { return "Traffic unknown." }
         let summary: String
-        if coverage < TripOption.minimumCoverage { summary = "Traffic unknown." }
+        if coverage < Self.minimumCoverage { summary = "Traffic unknown." }
         else if busyNoLane * coverage >= 0.5 { summary = "Traffic: mostly busy roads without bike lanes." }
         else if separated * coverage >= 0.5 { summary = "Traffic: mostly protected lanes." }
         else if busyLane * coverage >= 0.5 { summary = "Traffic: mostly busy roads with bike lanes." }
