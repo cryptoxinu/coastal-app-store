@@ -1,0 +1,46 @@
+package app.coastal.android
+
+import android.app.Application
+import androidx.room.Room
+import app.coastal.core.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class StorageTest {
+    @Test fun checkpointsKeepRoutesAndRecoverAsPartial() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), RideDatabase::class.java).build()
+        try {
+            val journal = db.journal()
+            val ride = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, listOf(Segment(1, 0, 90)))
+            val row = SavedRide(ride.id, 0, Json.encodeToString(ride), true)
+            journal.checkpoint(row)
+            journal.append(Point(ride.id, 1, 0.0, 0.0, 0))
+            assertTrue(journal.history().first().single().ride().interrupted)
+            journal.checkpoint(row.copy(recording = false))
+            assertEquals(ride, journal.history().first().single().ride())
+            assertEquals(1, journal.route(ride.id).first().size)
+            journal.delete(ride.id)
+            assertTrue(journal.route(ride.id).first().isEmpty())
+        } finally { db.close() }
+    }
+
+    @Test fun partsAreSharedButCalibrationAndReserveAreLocal() {
+        val kit = Kit("Street", Parts(92, 56), Wheel.Blue)
+        val first = demoBoard.copy(kit = kit.id, calibration = mapOf(kit.parts.detail to 1.1))
+        val second = Profile("other", "Deck", BoardModel.Dual, kit = kit.id, reserve = 25)
+        val garage = Garage().save(kit).save(first).save(second)
+        val restored = Json.decodeFromString<Garage>(Json.encodeToString(garage))
+        assertEquals(1.0, restored.setup!!.calibration, 0.0)
+        assertEquals(25, restored.board!!.reserve)
+        assertEquals(1.1, restored.copy(selected = DEMO).setup!!.calibration, 0.0)
+    }
+}
