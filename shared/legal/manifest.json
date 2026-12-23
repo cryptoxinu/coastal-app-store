@@ -21,20 +21,20 @@
     {
       "id": "privacy",
       "title": "Privacy Policy",
-      "version": "draft-2",
-      "effectiveDate": "2026-12-22",
-      "sha256": "478b9ede9eca2149b5f60b86c10c5f9ac3cd3aae8c2a683916ba87f54c06276a",
+      "version": "draft-3",
+      "effectiveDate": "2026-12-23",
+      "sha256": "f104c2576c67be24ba65a73f99346bd711fba8c14de4bab45005157e0c7ed955",
       "requiresAgreement": false,
-      "changes": "First full version. Please read it."
+      "changes": "Clearer about backups, deleting data, and what happens on your Watch."
     },
     {
       "id": "health-data",
       "title": "Consumer Health Data Privacy Policy",
-      "version": "draft-2",
-      "effectiveDate": "2026-12-22",
-      "sha256": "f6aec2be57259b41b0082d4d26cde02cb337f9b39f5dfd20f530d355409603fd",
+      "version": "draft-3",
+      "effectiveDate": "2026-12-23",
+      "sha256": "3af85d96618415e8dd91f653af2806d543b62bd51704d9ac77e631bdec117848",
       "requiresAgreement": false,
-      "changes": "First full version. Please read it."
+      "changes": "Clearer about backups and where to delete heart rate."
     },
     {
       "id": "notices",
