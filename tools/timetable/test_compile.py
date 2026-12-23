@@ -463,6 +463,39 @@ class PublishTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+class UpdateTests(unittest.TestCase):
+    def generation(self, count: int, seconds: int = 60, start: str = '20261217', end: str = '20270131') -> tuple:
+        b = fixtures.Builder(start, end)
+        b.stop('a', 'First', 40.65, -73.93)
+        b.stop('b', 'Last', 40.67, -73.93)
+        b.route('B46', 'B46')
+        b.service('daily', '1111111')
+        for index in range(count):
+            b.run(str(index), 'B46', 'daily', 0, 'Last', ['a', 'b'], 28800 + 60 * index, [0, seconds])
+        return ctt_compile.compile_part('bus', [[ctt_compile.Feed('test', b.files())]], day(start))
+
+    def test_refuses_impossible_travel_even_on_first_publication(self):
+        with self.assertRaisesRegex(CompileError, 'impossible speed'):
+            ctt_compile.check_update('bus', self.generation(1, 1)[0], None, day(20261217))
+
+    def test_shrink_guard_compares_same_weekday_across_a_handover(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = pathlib.Path(tmp)
+            ctt_compile.publish(old, [self.generation(10, end='20270102')], '2026-12-17T23:00:00Z')
+            with self.assertRaisesRegex(CompileError, 'shortens coverage'):
+                ctt_compile.check_update('bus', self.generation(10, end='20261218')[0], old, day(20261217))
+            for start in ['20261217', '20270130']:
+                with self.assertRaisesRegex(CompileError, 'trip count fell'):
+                    ctt_compile.check_update('bus', self.generation(4, start=start)[0], old, day(start))
+            ctt_compile.check_update('bus', self.generation(5)[0], old, day(20261217))
+
+    def test_bundled_parts_pass_the_speed_guard(self):
+        folder = pathlib.Path(__file__).resolve().parents[2] / 'shared/plan-data/timetable'
+        for name in ('subway', 'bus', 'sf-subway'):
+            raw = ctt.inflate((folder / (name + '.ctt.z')).read_bytes())
+            self.assertTrue(ctt_compile.trip_counts(raw, check_travel=True))
+
+
 class RegionTests(unittest.TestCase):
     def test_ten_day_warning_includes_the_last_day_and_expired_parts(self):
         part = [{'part': 'bus', 'validThrough': 20270102}]
