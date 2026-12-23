@@ -244,7 +244,8 @@ struct BatteryView: View {
                 }
             }
             Section {
-                startingRange
+                if p.shownModel != nil { startingRange }
+                else { Text("Connect or choose a model to see range.") }
             } footer: { Text("Used until Coastal learns from your rides.") }
             if let first = session.chargeHistory.points.first, let last = session.chargeHistory.points.last {
                 Section {

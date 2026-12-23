@@ -270,7 +270,7 @@ struct PassiveCalibration: Codable, Equatable, Sendable {
     /// The most charge that fits in the time not spent riding. Riding time assumes the fastest plausible
     /// average, so idle time, and with it the bound, is never underestimated.
     static func hiddenCharge(elapsed: TimeInterval, miles: Double, mode: Int, setup: Setup, rate: ChargeRate) -> Double {
-        let speeds = setup.model.topMPH
+        let speeds = setup.model?.topMPH ?? BoardModel.sharedTopMPH
         let top = min(fastestAverageMPH, speeds[min(max(0, mode), speeds.count - 1)] * setup.factor)
         let idle = max(0, elapsed / 60 - miles / top * 60)
         return min(100, idle * rate.fastest)

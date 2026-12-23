@@ -121,7 +121,7 @@ struct BoardWidgetView: View {
         VStack(spacing: 9) {
             HStack(alignment: .top, spacing: 6) {
                 header.frame(maxWidth: 132, alignment: .leading).layoutPriority(1)
-                BoardArt(model: snapshot.art).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, -7)
+                BoardArt(snapshot: snapshot).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, -7)
                 charge
             }
             BatteryBar(entry: entry)
@@ -137,7 +137,7 @@ struct BoardWidgetView: View {
                 Spacer(minLength: 8)
                 charge
             }
-            BoardArt(model: snapshot.art).frame(maxWidth: .infinity, maxHeight: 138).frame(maxHeight: .infinity)
+            BoardArt(snapshot: snapshot).frame(maxWidth: .infinity, maxHeight: 138).frame(maxHeight: .infinity)
                 .padding(.top, -20).padding(.trailing, 56)
             BatteryBar(entry: entry)
             tiles
@@ -214,9 +214,13 @@ struct BoardWidgetView: View {
 // MARK: - Pieces
 
 struct BoardArt: View {
-    /// The model's picture stem. Files from older versions don't name one.
-    let model: String?
-    private var name: String { "Board-\(model ?? "mini-x")-top" }
+    let snapshot: WidgetSnapshot
+
+    private var picture: Image {
+        if let data = snapshot.picture, let image = UIImage(data: data) { return Image(uiImage: image) }
+        if let model = snapshot.art { return Image("Board-\(model)-top") }
+        return Image(systemName: "skateboard.fill")
+    }
 
     var body: some View {
         art.scaledToFit()
@@ -232,9 +236,9 @@ struct BoardArt: View {
     @ViewBuilder private var art: some View {
         // Keep the deck's detail when the Home Screen is tinted or clear.
         if #available(iOS 18, *) {
-            Image(name).resizable().widgetAccentedRenderingMode(.desaturated)
+            picture.resizable().widgetAccentedRenderingMode(.desaturated)
         } else {
-            Image(name).resizable()
+            picture.resizable()
         }
     }
 }

@@ -74,7 +74,7 @@ struct RideDetail: View {
                         .font(.caption.bold()).foregroundStyle(Color.ember)
                 }
             }
-            Text(ride.setup.title).font(.subheadline).foregroundStyle(Color.quiet)
+            Text(ride.setupTitle).font(.subheadline).foregroundStyle(Color.quiet)
         }
         .accessibilityElement(children: .combine)
     }

@@ -47,7 +47,7 @@ struct Garage: View {
                     Label("Odometer & trip", systemImage: "gauge.with.dots.needle.67percent")
                 }
                 NavigationLink {
-                    DashboardSettings(options: $session.prefs.appearance, setup: session.prefs.setup)
+                    DashboardSettings(session: session)
                 } label: { Label("Name & dashboard", systemImage: "pencil") }
             }
             Section("Devices") {
@@ -109,7 +109,7 @@ struct BoardModelPicker: View {
     @Binding var prefs: Preferences
 
     var body: some View {
-        Picker(selection: $prefs.boardOverride) {
+        Picker(selection: Binding(get: { prefs.profile.override }, set: { prefs.setModel($0, reported: false) })) {
             Text("Automatic").tag(BoardModel?.none)
             ForEach(BoardModel.allCases) { model in Text(model.name).tag(BoardModel?.some(model)) }
         } label: {
@@ -124,11 +124,12 @@ struct BoardModelPicker: View {
     }
 
     private var note: String {
-        let stock = "Stock " + (prefs.shownModel ?? .miniX).stockParts
-        if prefs.boardOverride != nil {
-            return prefs.board.map { "Your pick · board reports \($0.shortName)" } ?? "Your pick · " + stock
+        guard let model = prefs.shownModel else { return "Connect or choose a model" }
+        let stock = "Stock " + model.stockParts
+        if prefs.profile.override != nil {
+            return prefs.profile.reported.map { "Your pick · board reports \($0.shortName)" } ?? "Your pick · " + stock
         }
-        return prefs.board == nil ? "Stock Mini X until it connects" : "Detected · " + stock
+        return "Detected · " + stock
     }
 }
 

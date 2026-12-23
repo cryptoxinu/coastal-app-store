@@ -15,11 +15,11 @@ final class CoastalTests: XCTestCase {
         XCTAssertNil(board.stockMiles)
     }
 
-    func testFreshInstallUsesStockMiniXGearing() {
+    func testFreshInstallHasNoModel() {
         let setup = Preferences().setup
-        XCTAssertEqual(setup, Setup(model: .miniX))
+        XCTAssertNil(setup.model)
         XCTAssertTrue(setup.stock)
-        XCTAssertEqual(setup.title, "Stock · 80 mm · 56T")
+        XCTAssertEqual(setup.title, "Stock · Model unknown")
         XCTAssertEqual(Preferences().boardName, "Boosted board")
     }
 
@@ -127,13 +127,13 @@ extension CoastalTests {
         var p = Preferences(parts: Parts(mm: 105, teeth: 68))
         XCTAssertEqual(p.setup.factor, 1.08088235294, accuracy: 1e-8)
         p.setup.calibration = 0.97
-        p.parts = Parts(mm: 85, teeth: 68)
+        p.fit(Parts(mm: 85, teeth: 68))
         XCTAssertEqual(p.setup.factor, 0.875, accuracy: 1e-8)
-        p.parts = nil
+        p.fit(nil)
         XCTAssertEqual(p.setup.factor, 1)
-        p.parts = Parts(mm: 105, teeth: 56)
+        p.fit(Parts(mm: 105, teeth: 56))
         XCTAssertEqual(p.setup.factor, 1.3125)
-        p.parts = Parts(mm: 105, teeth: 68)
+        p.fit(Parts(mm: 105, teeth: 68))
         XCTAssertEqual(p.setup.calibration, 0.97)
         let restored = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(p))
         XCTAssertEqual(restored.setup, p.setup)
@@ -147,7 +147,7 @@ extension CoastalTests {
         let storage = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { storage.removePersistentDomain(forName: suite) }
         let session = BoardSession(defaults: storage)
-        session.prefs.parts = Parts(mm: 85, teeth: 68)
+        session.prefs.fit(Parts(mm: 85, teeth: 68))
         session.preview()
         session.change(.lights, to: 0, on: session.linkID)
         XCTAssertEqual(session.board.byte(.lights), 0)
@@ -158,10 +158,10 @@ extension CoastalTests {
         session.endRide()
         XCTAssertEqual(session.prefs.rides.count, 4)
         session.disconnect()
-        XCTAssertEqual(session.prefs.parts, Parts(mm: 85, teeth: 68))
+        XCTAssertEqual(session.prefs.setup.parts, Parts(mm: 85, teeth: 68))
         XCTAssertTrue(session.prefs.rides.isEmpty)
         let restored = BoardSession(defaults: storage)
-        XCTAssertEqual(restored.prefs.parts, Parts(mm: 85, teeth: 68))
+        XCTAssertEqual(restored.prefs.setup.parts, Parts(mm: 85, teeth: 68))
         XCTAssertTrue(restored.prefs.rides.isEmpty)
     }
 }

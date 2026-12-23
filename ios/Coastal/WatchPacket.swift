@@ -261,7 +261,7 @@ struct WatchPacket: Codable, Equatable, Sendable {
 
 #if os(iOS)
 extension Setup {
-    var watchLabel: String { "\(diameter) mm · \(teeth)T" }
+    var watchLabel: String { detail }
 }
 
 extension Preferences {
@@ -290,7 +290,7 @@ extension BoardSession {
     }
 
     func correctedSpeed(at time: Date) -> Double? {
-        guard ridingSetup.valid else { return nil }
+        guard !boardChanged, ridingSetup.valid else { return nil }
         if !demo {
             guard let date = board.dates[.speed], (0..<3).contains(time.timeIntervalSince(date)) else { return nil }
         }
@@ -323,7 +323,7 @@ extension BoardSession {
         }
         let location = online && active != nil && prefs.useGPS ? gps.liveSpeed(at: now) : nil
         return WatchPacket(sentAt: now, connected: online, recording: online && active != nil,
-                           dashboard: layout, setup: ridingSetup.watchLabel, readings: readings,
+                           dashboard: layout, setup: active?.setupName ?? prefs.activeSetup?.name ?? ridingSetup.watchLabel, readings: readings,
                            gpsSpeed: location.map(prefs.locationReading), gpsAccuracy: location.map(prefs.uncertainty),
                            gpsHint: online ? gpsHint : nil, rideStart: active?.start,
                            rideNotice: watchRideNotice(at: now), reserve: prefs.reserve,

@@ -1,12 +1,5 @@
 import SwiftUI
 
-extension Color {
-    static let ember = Color(red: 1, green: 0.404, blue: 0.114)
-    static let road = Color(red: 0.048, green: 0.05, blue: 0.06)
-    static let surface = Color(white: 0.108)
-    static let quiet = Color(white: 0.7)
-}
-
 @main
 struct CoastalApp: App {
     @State private var session: BoardSession
@@ -194,6 +187,9 @@ struct CoastalApp: App {
             .onChange(of: session.needsClock) { publishWatch() }
             .onChange(of: session.prefs.watchLayout) { publishWatch() }
             .onChange(of: session.prefs.setup) { publishWatch() }
+            .onChange(of: session.prefs.activeSetup) { publishWatch() }
+            .onChange(of: session.prefs.profile.look) { publishWatch() }
+            .onChange(of: session.prefs.profile.underneath) { publishWatch() }
             .onChange(of: session.prefs.metric) { publishWatch() }
             // Offline edits reach the widget too: a deleted ride, the reserve or the board's title.
             .onChange(of: session.prefs.rides.map(\.id)) {
@@ -236,11 +232,11 @@ extension View {
 
     func panel() -> some View {
         self.padding(16).background(Color.surface, in: RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.055)))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.line))
     }
 
     func primaryAction() -> some View {
-        self.font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 56)
+        self.font(.headline).foregroundStyle(Color.onEmber).frame(maxWidth: .infinity, minHeight: 56)
             .background(Color.ember, in: RoundedRectangle(cornerRadius: 18))
     }
 
@@ -271,11 +267,12 @@ struct Brand: View {
 
 struct Deck: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let setup: Setup
+    let prefs: Preferences
     @State private var underside: Bool
 
-    init(setup: Setup, startUnderneath: Bool = false) {
-        self.setup = setup
+    init(prefs: Preferences) {
+        self.prefs = prefs
+        let startUnderneath = prefs.profile.underneath
         #if DEBUG
         _underside = State(initialValue: startUnderneath || ProcessInfo.processInfo.arguments.contains("-underside"))
         #else
@@ -287,18 +284,18 @@ struct Deck: View {
         Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { underside.toggle() }
         } label: {
-            BoardArtwork(setup: setup, underside: underside)
+            BoardArtwork(setup: prefs.setup, underside: underside, look: prefs.profile.look, color: prefs.activeSetup?.color ?? .charcoal)
                 .id(underside).transition(.opacity)
-                .shadow(color: .black.opacity(0.65), radius: 12, y: 13)
+                .shadow(color: Color.shadowInk.opacity(0.65), radius: 12, y: 13)
                 .background(Ellipse().fill(Color.ember.opacity(0.18)).padding(20).blur(radius: 42))
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.caption.bold()).frame(width: 34, height: 34)
-                        .background(.white.opacity(0.09), in: Capsule())
+                        .background(Color.raised, in: Capsule())
                 }.contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityValue("\(underside ? "Underside" : "Top"), \(setup.title)")
+        .accessibilityValue("\(underside ? "Underside" : "Top"), \(prefs.setupTitle)")
         .accessibilityLabel("Flip board")
     }
 }

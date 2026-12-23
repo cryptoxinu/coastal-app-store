@@ -243,28 +243,15 @@ struct Dashboard: View {
                 }
             }
         }
-        Deck(setup: p.setup, startUnderneath: p.appearance.underneath).id(p.appearance.underneath)
+        Deck(prefs: p).id(p.profile.underneath)
             .frame(maxWidth: 300).frame(height: 120)
     }
 
     private var mileage: Mileage? { session.currentMileage ?? (session.connected ? nil : session.lastMileage) }
 
     /// The odometer is the controller's own count, so it stays in stock miles. The trip meter is Coastal's, in true miles.
-    private var distance: Double? {
-        switch p.appearance.distance {
-        case .odometer: mileage?.total
-        case .trip: mileage?.shownTrip(on: p.setup)?.miles
-        case .recorded: session.recordedMiles
-        }
-    }
-
-    private var distanceTitle: String {
-        switch p.appearance.distance {
-        case .odometer: "Stock odometer"
-        case .trip: mileage?.shownTrip(on: p.setup)?.stock == true ? "Stock trip" : "Trip meter"
-        case .recorded: p.appearance.distance.label
-        }
-    }
+    private var distance: Double? { mileage?.total }
+    private var distanceTitle: String { "Stock odometer" }
 
     private func modeTile(at now: Date) -> some View {
         let name = board.modeName ?? "—"
@@ -544,8 +531,8 @@ private struct ConnectPanel: View {
 
     var body: some View {
         VStack(spacing: 22) {
-            Deck(setup: session.prefs.setup, startUnderneath: session.prefs.appearance.underneath)
-                .id(session.prefs.appearance.underneath).frame(maxHeight: 220).padding(.top, 8)
+            Deck(prefs: session.prefs)
+                .id(session.prefs.profile.underneath).frame(maxHeight: 220).padding(.top, 8)
             VStack(spacing: 8) {
                 if let title = status.title {
                     Text(title).font(.system(.title, design: .rounded, weight: .bold))

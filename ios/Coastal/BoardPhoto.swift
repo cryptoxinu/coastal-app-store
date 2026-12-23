@@ -1,52 +1,50 @@
 import CoreImage
-import Observation
 import OSLog
 import UIKit
 import Vision
 
 /// The rider's own picture of their board, shown in place of the model's top view. It stays on this iPhone.
-@MainActor @Observable
-final class BoardPhoto {
-    static let shared = BoardPhoto()
+@MainActor
+enum BoardPhoto {
     /// The longest side kept, enough for the Board tab at 3x.
     nonisolated static let maxSide: CGFloat = 1536
 
-    private(set) var image: UIImage?
-
-    private static var file: URL { URL.applicationSupportDirectory.appending(path: "BoardPhoto.png") }
-    private nonisolated static let log = Logger(subsystem: "Coastal", category: "BoardPhoto")
-
-    private init() {
-        image = UIImage(contentsOfFile: Self.file.path(percentEncoded: false))
+    private static func file(_ id: UUID) -> URL {
+        URL.applicationSupportDirectory.appending(path: "Board-\(id).png")
     }
 
+    static func image(_ id: UUID) -> UIImage? {
+        UIImage(contentsOfFile: file(id).path(percentEncoded: false))
+    }
+
+    private nonisolated static let log = Logger(subsystem: "Coastal", category: "BoardPhoto")
+
     /// Saves a picked photo, cut out from its background when Vision finds the board. False when it can't be read.
-    func set(_ data: Data) async -> Bool {
+    static func set(_ data: Data, id: UUID) async -> Bool {
         guard let png = await Task.detached(priority: .userInitiated, operation: { Self.prepare(data) }).value,
-              let picture = UIImage(data: png) else { return false }
+              UIImage(data: png) != nil else { return false }
         do {
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
-            try png.write(to: Self.file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            var file = Self.file
+            try png.write(to: file(id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var destination = file(id)
             var values = URLResourceValues()
             values.isExcludedFromBackup = true
-            try file.setResourceValues(values)
+            try destination.setResourceValues(values)
         } catch {
+            remove(id)
             Self.log.error("Board photo not saved, code \((error as NSError).code).")
             return false
         }
-        image = picture
         return true
     }
 
-    func remove() {
+    static func remove(_ id: UUID) {
         do {
-            try FileManager.default.removeItem(at: Self.file)
+            try FileManager.default.removeItem(at: file(id))
         } catch CocoaError.fileNoSuchFile {
         } catch {
             Self.log.error("Board photo not removed, code \((error as NSError).code).")
         }
-        image = nil
     }
 
     /// Upright, scaled down and, when Vision separates a subject, cut out. PNG keeps the transparency.

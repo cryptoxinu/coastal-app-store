@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import SwiftUI
 import UIKit
 import WidgetKit
 
@@ -55,6 +56,7 @@ struct WidgetReloadPolicy {
             new.charging?.value != old.charging?.value || new.rides != old.rides ||
             new.mode?.value != old.mode?.value || new.lights?.value != old.lights?.value ||
             (new.battery == nil) != (old.battery == nil) || new.belowReserve != old.belowReserve ||
+            new.setupID != old.setupID || new.art != old.art || new.picture != old.picture ||
             new.name != old.name || new.setup != old.setup || new.metric != old.metric || new.reserve != old.reserve
     }
 
@@ -72,15 +74,18 @@ extension WidgetSnapshot {
         let board = session.board
         let now = packet.sentAt
         self = previous ?? WidgetSnapshot()
-        let sameEstimate = setup == prefs.setup.watchLabel && reserve == prefs.reserve
+        let sameEstimate = setupID == prefs.setup.id && setup == prefs.setupTitle && art == prefs.shownModel?.artwork
+            && calibration == prefs.setup.calibration && reserve == prefs.reserve && !session.boardChanged
         name = prefs.boardName
-        setup = prefs.setup.watchLabel
-        art = prefs.setup.model.artwork
+        setup = prefs.setupTitle
+        setupID = prefs.setup.id
+        calibration = prefs.setup.calibration
+        art = prefs.shownModel?.artwork
         metric = prefs.metric
         reserve = prefs.reserve
         connected = packet.connected
         recording = packet.recording
-        rides = prefs.rides.sorted { $0.start > $1.start }.prefix(Self.rideLimit).map {
+        rides = session.ownRides.sorted { $0.start > $1.start }.prefix(Self.rideLimit).map {
             RideSummary(start: $0.start, end: $0.end, miles: $0.miles, spent: $0.spent, interrupted: $0.interrupted)
         }
         // A range for other wheels or another reserve no longer applies.
@@ -124,6 +129,10 @@ final class WidgetBridge {
         let metric: Bool
         let reserve, rides: Int
         let name: String
+        let board: UUID?
+        let wheels: WheelSetup?
+        let look: BoardLook
+        let underneath: Bool
     }
 
     private let store: WidgetStore
@@ -156,9 +165,13 @@ final class WidgetBridge {
                               .map { $0.map(String.init) },
                           connected: packet.connected, recording: packet.recording, setup: session.prefs.setup,
                           metric: session.prefs.metric, reserve: session.prefs.reserve,
-                          rides: session.prefs.rides.count, name: session.prefs.boardName)
+                          rides: session.prefs.rides.count, name: session.prefs.boardName,
+                          board: session.savedID, wheels: session.prefs.activeSetup, look: session.prefs.profile.look,
+                          underneath: session.prefs.profile.underneath)
         // Speed arrives every second or two. Nothing on a widget needs that.
         guard next != glance || packet.sentAt.timeIntervalSince(checked) >= 5 else { return }
+        let redraw = glance?.board != next.board || glance?.look != next.look || glance?.underneath != next.underneath
+            || glance?.wheels != next.wheels || glance?.setup.model != next.setup.model
         glance = next
         checked = packet.sentAt
 
@@ -166,7 +179,13 @@ final class WidgetBridge {
         let id = session.savedID?.uuidString
         let sameBoard = id != nil && id == defaults.string(forKey: "widgetBoard")
         if !sameBoard { defaults.set(id, forKey: "widgetBoard") }
-        let snapshot = WidgetSnapshot(session, packet: packet, previous: sameBoard ? last : nil)
+        var snapshot = WidgetSnapshot(session, packet: packet, previous: sameBoard ? last : nil)
+        if redraw || !sameBoard {
+            let art = BoardArtwork(setup: next.setup, underside: next.underneath, look: next.look,
+                                   color: next.wheels?.color ?? .charcoal)
+            // Keep the thumbnail and its readings in one atomic app-group snapshot.
+            snapshot.picture = ImageRenderer(content: art.frame(width: 360, height: 240)).uiImage?.pngData()
+        }
         let action = policy.next(snapshot, since: last, at: packet.sentAt, foreground: foreground)
         guard action != .skip else { return }
         do {

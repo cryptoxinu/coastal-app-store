@@ -38,6 +38,9 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var setup = ""
     /// The model's picture stem, for example "mini-x". Nil in files from older versions.
     var art: String?
+    var setupID: UUID?
+    var calibration: Double?
+    var picture: Data?
     var metric = false
     var reserve = 15
     var connected = false
