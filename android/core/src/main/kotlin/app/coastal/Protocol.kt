@@ -90,7 +90,7 @@ data class Snapshot(private val packets: Map<Field, Packet> = emptyMap()) {
 
     // Require both motor fields on Android. Incomplete controllers can still display telemetry.
     fun identity(): Identity? {
-        val count = byte(Field.Count)?.takeIf { it >= 2 } ?: return null
+        val count = byte(Field.Count)?.takeIf { it >= 3 } ?: return null
         return Identity(model ?: return null, count, bytes(Field.Firmware) ?: return null,
             bytes(Field.MotorFirmware) ?: return null, bytes(Field.MotorId) ?: return null)
     }

@@ -330,7 +330,7 @@ struct TripGuideView: View {
             endRideButton
             if guide.offersSkate {
                 Button { trips.startSkating() } label: {
-                    Label("Start skating", systemImage: "skateboard.fill").font(.headline).foregroundStyle(.black)
+                    Label(guide.skateButton, systemImage: "skateboard.fill").font(.headline).foregroundStyle(.black)
                         .frame(maxWidth: .infinity, minHeight: 50).background(Color.ember, in: Capsule())
                 }.buttonStyle(PressStyle()).accessibilityHint("Starts recording a ride on the board")
             }

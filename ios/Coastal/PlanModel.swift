@@ -1538,10 +1538,10 @@ final class PlanModel {
     /// Call when a guided trip's ride starts on skate leg `leg` of `option`, counting skate legs from 0. That ride
     /// alone is compared with that leg's time. A ride on another way than the promised one means the rider switched,
     /// so no leg's time applies any more.
-    func bind(ride: UUID, option: String, leg: Int) {
+    func bind(ride: UUID, option: String, leg: Int, baseline: TripPromise.Baseline) {
         guard var promise, promise.trip != nil, promise.legs != nil else { return }
         if promise.option == option {
-            promise.bind(ride: ride, leg: leg)
+            promise.bind(ride: ride, leg: leg, baseline: baseline)
         } else {
             forget(&promise)
         }
@@ -1601,7 +1601,7 @@ final class PlanModel {
     /// The arrival while riding the planned ride, or a guided trip's skate leg, from the charge it has used so far.
     /// Nil for any other ride, and once a mode change or gap means the plan's rate no longer applies.
     func progress(_ ride: Ride) -> Arrival? {
-        guard let promise, promise.ride == ride.id || promise.bound?[ride.id] != nil, ride.clean, !ride.interrupted, ride.segments == nil else { return nil }
+        guard let promise, promise.ride == ride.id || promise.bound?[ride.id] != nil else { return nil }
         return promise.arrival(ride, reserve: rider.reserve)
     }
 
@@ -1697,9 +1697,9 @@ extension PlanRider {
 
 /// The trip session tells the plan about its guided trip, whichever tab is showing.
 extension PlanModel: TripPromising {
-    func bind(ride: UUID, option: String, leg: Int, trip: UUID) {
+    func bind(ride: UUID, option: String, leg: Int, trip: UUID, baseline: TripPromise.Baseline) {
         guard promise?.trip == trip else { return }
-        bind(ride: ride, option: option, leg: leg)
+        bind(ride: ride, option: option, leg: leg, baseline: baseline)
     }
 
     func closed(trip: UUID, arrived: Bool) {

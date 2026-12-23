@@ -75,7 +75,11 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
         }
         if (!started) {
             stopScan()
-            finished("Allow Bluetooth access and turn Bluetooth on.")
+            finished(when (power()) {
+                Power.Off -> "Turn on Bluetooth"
+                Power.Denied -> "Allow Bluetooth access to search."
+                Power.On -> "Can’t search. Try again."
+            })
         } else main.postDelayed({
             if (scan === callback) {
                 stopScan()
@@ -89,6 +93,13 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
         scan = null
         if (previous != null) attempt { scanner?.stopScan(previous); true }
         scanner = null
+    }
+
+    override fun power(): Power {
+        if (!scanPermissions.all(context::allowed)) return Power.Denied
+        return try {
+            if (adapter?.isEnabled == true) Power.On else Power.Off
+        } catch (_: SecurityException) { Power.Denied }
     }
 
     override fun bonding() = attempt { gatt?.device?.bondState == BluetoothDevice.BOND_BONDING }

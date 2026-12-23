@@ -164,6 +164,16 @@ final class ScheduleStatus {
         revision += 1
         return true
     }
+    private var deletions = 0
+
+    func clearForDeletion() {
+        deletions += 1
+        revision += 1
+        pack = nil
+        warning = nil
+        cached = nil
+    }
+
     private(set) var warning: ScheduleWarning?
     /// Goes up each time a check here activates a newer timetable, so Plan knows to reload its copy.
     private(set) var updates = 0
@@ -195,12 +205,13 @@ final class ScheduleStatus {
     /// While a warning shows, also checks for a newer timetable when one is due, so the warning clears once the
     /// update is out without waiting for Plan to be opened. An unreachable timetable server changes nothing here.
     func check(now: Date = .now) async {
+        let started = deletions
         let last = defaults?.string(forKey: Self.lastKey)
         select(RegionPack.all.first { $0.id == last } ?? region())
         let version = revision
         guard let pack else {
             await ScheduleWarning.scheduleReminders([:], now: now, center: center)
-            if revision != version { await check(now: now) }
+            if revision != version, started == deletions { await check(now: now) }
             return
         }
         let current = await ends(for: pack)
@@ -212,7 +223,7 @@ final class ScheduleStatus {
         guard revision == version else { return }
         warning = ScheduleWarning.check(latest, now: now, calendar: pack.calendar)
         await ScheduleWarning.scheduleReminders(latest, now: now, center: center, calendar: pack.calendar)
-        if revision != version { await check(now: now) }
+        if revision != version, started == deletions { await check(now: now) }
     }
 
     /// The parts' last days, read again only after a newer part was activated.

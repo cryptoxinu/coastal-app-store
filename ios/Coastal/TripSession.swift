@@ -29,7 +29,7 @@ protocol TripWorkoutStarting: AnyObject {
 @MainActor
 protocol TripPromising: AnyObject {
     /// A ride recording skate leg `leg` (counting skate legs from 0) of `option`.
-    func bind(ride: UUID, option: String, leg: Int, trip: UUID)
+    func bind(ride: UUID, option: String, leg: Int, trip: UUID, baseline: TripPromise.Baseline)
     /// The rider took another way: the promised one no longer describes the trip.
     func switched(trip: UUID)
     /// The trip closed. Only an arrived trip is compared.
@@ -288,7 +288,9 @@ final class TripSession {
         // Numbered from the trip's own start, so a resumed trip's packets follow the ones the Watch already has.
         sequence = tenths
         let trip = guide.id
-        guide.claimed = { [weak self] ride, option, leg in self?.promises?.bind(ride: ride, option: option, leg: leg, trip: trip) }
+        guide.claimed = { [weak self] ride, option, leg, baseline in
+            self?.promises?.bind(ride: ride, option: option, leg: leg, trip: trip, baseline: baseline)
+        }
         guide.foreground = foreground
         guide.begin()
         // A start can land before anything else runs. From here on the board session is followed by the model.
@@ -375,7 +377,11 @@ final class TripSession {
             armWake()
             return
         }
-        let guide = TripGuide(option: snapshot.option.restoringRoutes(snapshot.routes), alternatives: [], destination: snapshot.destination, live: LiveTransit(),
+        let saved = snapshot.option
+        let restored = saved.restoringRoutes(snapshot.routes)
+        // A corrected footpath changes the skate leg numbers. Its old promise no longer applies.
+        if restored != saved { promises?.switched(trip: snapshot.id) }
+        let guide = TripGuide(option: restored, alternatives: [], destination: snapshot.destination, live: LiveTransit(),
                               control: control, source: source, clock: clock, id: snapshot.id)
         guide.resume(at: snapshot.leg, started: snapshot.started, legStarted: snapshot.legStarted, platform: snapshot.platform,
                      exclusions: snapshot.exclusions ?? [])
@@ -772,7 +778,6 @@ final class TripSession {
         guide.rerouted(meters: best.meters, seconds: duration, at: now)
         let longer = Int(((best.meters - was) / pace(guide.leg, walking: best.walking) / 60).rounded())
         note = RouteNote(text: longer > 0 ? "New route · \(longer) min longer" : "New route", at: now)
-        if let cue = follower.cues.first(where: { $0.turn != .arrive }) { voice.say("Next, " + cue.text.prefix(1).lowercased() + cue.text.dropFirst()) }
         // A skate leg is compared with its new way. Without its progress, it is only noted as rerouted.
         let skating = guide.leg.skates ? left.map { (leg: guide.legs[..<guide.index].filter(\.skates).count,
                                                      way: ranking().way(best, left: $0, mode: guide.option.battery?.mode, start: now)) } : nil
@@ -818,6 +823,7 @@ final class TripSession {
     func ingest(_ fixes: [TripFix]) {
         guard live, let guide, guide.state == .active else { return }
         var alert: AlertConfiguration?, tap: WatchNav.Tap?
+        var pendingCue: FollowEvent?
         let current = leg
         for fix in fixes.sorted(by: { $0.time < $1.time }) where fresh.admit(fix, now: clock()) {
             // A fix from just before Start or Resume helps find the route, but only a later one can arrive: arrival
@@ -830,19 +836,30 @@ final class TripSession {
                 monitor = TripMonitor(from: fix.spot, to: old.destination, started: old.started, planned: old.planned)
             }
             if var follower {
+                let previous = follower.guiding ? follower.next : nil
                 let events = follower.ingest(fix, now: clock())
                 self.follower = follower
                 let matched = follower.guiding && follower.fix?.time == fix.time
                 guide.track(fix, remaining: matched ? follower.remaining : nil)
-                handle(events, alert: &alert, tap: &tap)
+                if let previous, follower.currentCue(at: clock()) != previous {
+                    voice.stop()
+                    pendingCue = nil
+                }
+                // A batch can cross a corner. Only announce the cue still ahead at its end.
+                for event in events {
+                    if case .cue = event { pendingCue = event }
+                    else { handle([event], alert: &alert, tap: &tap) }
+                }
                 if pendingReroute { settleOwed(from: fix) }
             } else {
                 if guide.leg.kind == .ride { countStops(fix) }
                 guide.ingest(fix)
             }
             if afterStart, guide.state == .active, var monitor {
-                // The one arrival rule (S22): 40–75 m, or near and slow for 20 s, followed street or not.
-                if let reason = monitor.ingest(fix, guide.moment(at: guide.now)) {
+                // A loop or a station can pass close to the door with most of the trip still ahead.
+                let final = guide.isLast && guide.index == current && clock().timeIntervalSince(fix.time) <= RouteFollower.oldest
+                let canArrive = final && (follower?.onFinalStretch(at: fix) ?? true)
+                if let reason = monitor.ingest(fix, guide.moment(at: guide.now), canArrive: canArrive) {
                     self.monitor = monitor
                     return finish(reason)
                 }
@@ -852,6 +869,7 @@ final class TripSession {
             // A new leg starts clean: the rest of this batch belongs to the old one.
             guard live, leg == current else { break }
         }
+        if let pendingCue, live, leg == current { handle([pendingCue], alert: &alert, tap: &tap) }
         // A fix short of the station is what lets a live miss be claimed.
         if live, !silent, let notice = guide.noteMissed(now: guide.now) { announce(notice, tap: &tap) }
         recover()
@@ -897,8 +915,9 @@ final class TripSession {
     private func armWake() {
         wake?.cancel()
         var times: [Date] = []
-        if live, let follower, follower.phase == .following, let last = follower.fix?.time {
-            times.append(last + RouteFollower.silence + 0.5)
+        if live, let follower, follower.phase == .following {
+            if let expiry = follower.cueExpiry { times.append(expiry) }
+            if let last = follower.lastGood { times.append(last + RouteFollower.silence) }
         }
         if live, let deadline { times.append(deadline) }
         if let keepAliveAt { times.append(keepAliveAt) }
@@ -909,7 +928,7 @@ final class TripSession {
         if let staleAt { times.append(staleAt) }
         wakeAt = times.min()
         guard let wakeAt else { return }
-        let wait = max(0.5, wakeAt.timeIntervalSince(clock()))
+        let wait = max(0.01, wakeAt.timeIntervalSince(clock()))
         wake = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
@@ -1046,7 +1065,9 @@ final class TripSession {
     func tick() {
         guard live, var follower else { return }
         var alert: AlertConfiguration?, tap: WatchNav.Tap?
+        let guiding = follower.guiding
         let events = follower.check(now: clock())
+        if guiding, !follower.guiding { voice.stop() }
         self.follower = follower
         handle(events, alert: &alert, tap: &tap)
         publish(alert: alert, tap: tap)
@@ -1056,7 +1077,7 @@ final class TripSession {
         for event in events {
             switch event {
             case .cue(let cue, let stage):
-                let meters = follower?.toNext ?? 0
+                guard follower?.currentCue(at: clock()) == cue, let meters = follower?.toNext else { continue }
                 if stage == .approach {
                     voice.say(TurnWords.approach(cue.text, meters: meters, metric: metric()), short: cue.text)
                     alert = AlertConfiguration(title: "\(TurnWords.distance(meters, metric: metric()))", body: "\(cue.text)", sound: .default)
@@ -1236,12 +1257,16 @@ final class TripSession {
         if navigator != .coast { return .init(phase: .maps, symbol: leg.symbol, text: leg.title, recording: recording) }
         guard let follower else { return .init(phase: .leg, symbol: leg.symbol, text: leg.title, recording: recording) }
         switch follower.phase {
+        case .uncertain:
+            return .init(phase: .paused, symbol: "location.slash", text: WatchNav.paused, recording: recording)
         case .acquiring: return .init(phase: .leg, symbol: leg.symbol, text: leg.title, recording: recording)
-        case .uncertain: return .init(phase: .paused, symbol: leg.symbol, text: leg.title, recording: recording)
         case .offRoute: return .init(phase: .offRoute, symbol: "exclamationmark.triangle.fill", text: "Off route", recording: recording)
         case .following, .arrived:
             guard let cue = follower.next, let meters = follower.toNext else {
                 return .init(phase: .leg, symbol: leg.symbol, text: leg.title, recording: recording)
+            }
+            guard follower.currentCue(at: clock()) != nil else {
+                return .init(phase: .paused, symbol: "location.slash", text: WatchNav.paused, recording: recording)
             }
             return .init(phase: .turn, symbol: cue.turn.symbol, distance: TurnWords.distance(meters, metric: metric()), text: cue.text,
                          recording: recording)
@@ -1262,7 +1287,6 @@ final class TripSession {
         if let rerouteNote { return rerouteNote }
         switch follower?.phase {
         case .acquiring: return location.state == .on ? "Head to the route" : "Finding your location…"
-        case .uncertain: return "GPS weak · Turns paused"
         default: return voice.paused && voice.on ? "Voice paused" : nil
         }
     }
@@ -1315,8 +1339,10 @@ final class TripSession {
         // so it always goes, and so does a big change's notice (S23).
         let notice = noticeAlert
         noticeAlert = nil
-        activity.update(shown, alert: notice ?? alert, at: now, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
-                        deadline: deadline, liveUntil: staleAt)
+        let content = shown
+        let expires = content.phase == .turn ? follower?.cueExpiry : nil
+        activity.update(content, alert: notice ?? (content.phase == .turn ? alert : nil), at: now, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                        deadline: [deadline, expires].compactMap { $0 }.min(), liveUntil: staleAt)
         sendWatch(tap: tap)
     }
 
@@ -1366,14 +1392,17 @@ final class TripSession {
             return
         }
         let state = state
-        var nav = WatchNav(trip: guide.id, sequence: max(sequence + 1, tenths), sentAt: now, validUntil: now + TripActivity.freshFor, ended: ended,
+        let expiry = state.phase == .turn ? follower?.cueExpiry : nil
+        let tap = tap?.kind == .turn && expiry == nil ? nil : tap
+        var nav = WatchNav(trip: guide.id, sequence: max(sequence + 1, tenths), sentAt: now,
+                           validUntil: expiry ?? now + TripActivity.freshFor, ended: ended,
                            leg: guide.leg.kind == .ride ? .transit : guide.leg.kind == .walk ? .walk : .skate,
                            title: WatchNav.clip(silent ? restText : guide.leg.title), symbol: state.symbol, distance: state.distance,
                            text: WatchNav.clip(state.text), status: status.map(WatchNav.clip),
                            progress: follower?.progress ?? 0, tap: tap)
         nav.workout = workout ? true : nil
         nav.attempt = workout ? attempt : nil
-        if let follower, let here = follower.fix?.spot {
+        if let follower, follower.guiding, state.phase != .paused, let here = follower.fix?.spot {
             let slice = follower.index.slice(from: max(0, follower.along - 100), to: follower.along + 400)
             nav.path = Self.thin(slice, to: WatchNav.maximumPoints).map { WatchNav.Point(lat: $0.lat, lon: $0.lon) }
             nav.position = WatchNav.Point(lat: here.lat, lon: here.lon)
@@ -1385,7 +1414,8 @@ final class TripSession {
         // Moving along changes the distance every second. Send when what the Watch shows changes, a tap is due,
         // or every five seconds so it stays fresh.
         if tap == nil, let last = lastNav, last.text == nav.text, last.distance == nav.distance, last.status == nav.status,
-           last.transit == nav.transit, last.symbol == nav.symbol, last.workout == nav.workout, now.timeIntervalSince(last.sentAt) < 5 { return }
+           last.transit == nav.transit, last.symbol == nav.symbol, last.workout == nav.workout, nav.validUntil >= last.validUntil,
+           now.timeIntervalSince(last.sentAt) < 5 { return }
         sequence = nav.sequence
         lastNav = nav
         watch.send(nav: nav)

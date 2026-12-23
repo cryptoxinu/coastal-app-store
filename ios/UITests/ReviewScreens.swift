@@ -22,6 +22,7 @@ final class ReviewScreens: XCTestCase {
     func testReviewScreens() {
         let app = XCUIApplication()
         app.launchArguments = ["-uitest"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let demo = app.buttons["Try the demo"]
         XCTAssertTrue(demo.waitForExistence(timeout: 60))
@@ -31,6 +32,7 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Board-demo")
         app.buttons["Start ride"].tap()
         XCTAssertTrue(app.buttons["Finish ride"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["liveMode"].firstMatch.waitForExistence(timeout: 15))
         capture(app, "Board-recording")
         app.buttons["Finish ride"].tap()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
@@ -48,6 +50,7 @@ final class ReviewScreens: XCTestCase {
 
         app.terminate()
         app.launchArguments = ["-demo", "-rides"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
         XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 60))
@@ -68,6 +71,7 @@ final class ReviewScreens: XCTestCase {
 
         app.terminate()
         app.launchArguments = ["-garage"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let watch = app.buttons["Apple Watch"]
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
@@ -79,12 +83,14 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Watch-settings")
         app.swipeUp()
         capture(app, "Watch-settings-2")
+        reviewRemote(app, size: "standard")
     }
 
     @MainActor
     func testBoardLooks() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let art = app.buttons["boardArtwork"]
         XCTAssertTrue(art.waitForExistence(timeout: 60))
@@ -114,6 +120,7 @@ final class ReviewScreens: XCTestCase {
     func testCompactBoard() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-compact-board"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["Start ride"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
@@ -130,6 +137,7 @@ final class ReviewScreens: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-long-board-name", "-UIPreferredContentSizeCategoryName",
                                "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         capture(app, "Board-largest-text")
@@ -141,6 +149,7 @@ final class ReviewScreens: XCTestCase {
     func testSmallPhone() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["Start ride"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
@@ -150,12 +159,37 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(mileage.isHittable)
         XCTAssertLessThanOrEqual(mileage.frame.maxY, start.frame.minY)
         capture(app, "Board-smallest-controls")
+        app.terminate()
+        readyScreens(large: false, small: true)
+        readyScreens(large: true, small: true)
+        reviewRemote(app, size: "smallest")
+    }
+
+    @MainActor
+    private func reviewRemote(_ app: XCUIApplication, size: String) {
+        app.terminate()
+        app.launchArguments = ["-garage"]
+        if size == "largest" {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
+        let remote = app.buttons["Remote"]
+        for _ in 0..<10 where !remote.isHittable { app.swipeUp() }
+        remote.tap()
+        XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 20))
+        capture(app, "Remote-" + size)
+        let orange = app.buttons["Orange or steady red"]
+        for _ in 0..<10 where !orange.isHittable { app.swipeUp() }
+        XCTAssertTrue(orange.isHittable)
+        capture(app, "Remote-light-" + size)
     }
 
     @MainActor
     func testEmptyRidesAndLongName() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-fresh-demo", "-long-board-name"]
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         capture(app, "Board-long-name")
@@ -169,6 +203,7 @@ final class ReviewScreens: XCTestCase {
         let app = XCUIApplication()
         let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launchArguments = ["-demo"] + largest
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         for (key, title) in [("rideMode", "Ride mode"), ("beamsSettings", "Beams")] {
@@ -188,6 +223,7 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Ride-detail-largest-text")
         app.terminate()
         app.launchArguments = ["-uitest"] + largest
+        app.launchArguments.append("-skip-first-run")
         app.launch()
         let guide = app.buttons["How to pair"]
         XCTAssertTrue(guide.waitForExistence(timeout: 60))
@@ -195,5 +231,6 @@ final class ReviewScreens: XCTestCase {
         guide.tap()
         XCTAssertTrue(app.buttons["guideConnect"].waitForExistence(timeout: 15))
         capture(app, "Pairing-largest-text")
+        reviewRemote(app, size: "largest")
     }
 }

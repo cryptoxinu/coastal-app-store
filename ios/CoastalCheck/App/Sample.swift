@@ -17,7 +17,8 @@ struct Sample {
     private(set) var selectedName: String?
 
     var modeNames: [String] {
-        Array(["Beginner", "Eco", "Expert", "Pro", "Hyper"].prefix(count ?? 0))
+        if count == 2 { return ["Beginner", "Expert"] }
+        return Array(["Beginner", "Eco", "Expert", "Pro", "Hyper"].prefix(count ?? 0))
     }
 
     var next: Reading? {
@@ -37,8 +38,10 @@ struct Sample {
             guard (1...5).contains(byte) else { throw Issue.invalidCount }
             count = Int(byte)
         case .selected:
-            guard let count, Int(byte) < count else { throw Issue.invalidSelection }
-            selectedName = modeNames[Int(byte)]
+            guard let count else { throw Issue.invalidSelection }
+            let slots = count == 2 ? [0, 2] : Array(0..<count)
+            guard let index = slots.firstIndex(of: Int(byte)) else { throw Issue.invalidSelection }
+            selectedName = modeNames[index]
         }
     }
 

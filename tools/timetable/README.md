@@ -16,3 +16,11 @@ python3 -IB tools/timetable/ctt.py verify "$dir/out" --today "$(TZ=America/Los_A
 ```
 
 The daily Pages job checks each build before replacing its source archive in the existing transit-sources release. A failed compile keeps that region's published files. A new region can start without a previous archive. The release also keeps a backup of the last verified generation. If both copies are unavailable for an established region, deployment stops to prevent losing its files when Pages replaces the entire site.
+
+## Schedule health
+
+Schedules runs on the default branch at 09:23 UTC. Enable Issues and allow the workflow's health job to write issues. It maintains one bot issue when a regional refresh fails, compilation or publication fails, or any staged part has ten days or less left in its service time zone. A healthy publication closes it. Subscribe to the issue for updates. Also check Actions for failed runs if reporting itself fails.
+
+[GitHub can disable scheduled workflows in an inactive public repository after 60 days](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). A stopped workflow cannot alert anyone. Set a recurring calendar reminder every 45 days to check the most recent successful Schedules publication and both Pages manifests. If disabled, [enable the workflow in Actions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows), then run it manually on main and check the dates. No keepalive commits are needed.
+
+For the New York bus schedule ending January 2, 2027, the first ten-day check is December 23, 2026 at 04:23 EST. Keep the job running daily, including after the changeover. The app checks on opening Plan and on foregrounding with a regional warning (seven days remaining or less), subject to a daily interval shortened to 12 hours near expiry and retries after failure. New York uses v1/timetable/manifest.json. The compiler joins overlapping service periods. The phone verifies each changed part before activation, retains its previous copy and bundled fallback, and stops offering expired times. An offline or unopened phone may need to reconnect and reopen before new times appear.

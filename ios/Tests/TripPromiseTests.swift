@@ -39,8 +39,8 @@ final class TripPromiseTests: XCTestCase {
         return store
     }
 
-    private func model(_ store: UserDefaults) -> PlanModel {
-        PlanModel(planner: TripPlanner(routes: Fixed(miles: 1.5), forecast: NoWeather(), live: NoLiveTimes()), defaults: store)
+    private func model(_ store: UserDefaults, miles: Double = 1.5) -> PlanModel {
+        PlanModel(planner: TripPlanner(routes: Fixed(miles: miles), forecast: NoWeather(), live: NoLiveTimes()), defaults: store)
     }
 
     /// What PlanView does: adopt the rider, set the ends, and plan when the phase becomes `.planning`.
@@ -93,6 +93,7 @@ final class TripPromiseTests: XCTestCase {
         let rides = FollowRides()
         let recording = UUID()
         rides.recording = (recording, nil)
+        rides.rideAtBinding = try ride(recording, miles: 0, spent: 0, mode: mode, trip: UUID())
         let trips = session(store, promises: model)
 
         let start = try XCTUnwrap(PlanView.tripStart(option, model: model, control: rides, board: "board"))
@@ -120,6 +121,7 @@ final class TripPromiseTests: XCTestCase {
         let rides = FollowRides()
         let recording = UUID()
         rides.recording = (recording, nil)
+        rides.rideAtBinding = try ride(recording, miles: 0, spent: 0, mode: mode, trip: UUID())
         let trips = session(store, promises: model)
         let start = try XCTUnwrap(PlanView.tripStart(option, model: model, control: rides, board: "board"))
         await start.begin(in: trips, choosing: .coast, opener: FakeOpener())
@@ -140,6 +142,68 @@ final class TripPromiseTests: XCTestCase {
         XCTAssertEqual(timing.first?.predicted ?? 0, planned.predicted / 2 + 330, accuracy: 1e-6)
     }
 
+    func testStartingTwoMilesOfGuidanceThreeMilesIntoARide() async throws {
+        let store = try store()
+        let model = model(store, miles: 2)
+        try await plan(model)
+        let option = try XCTUnwrap(model.option)
+        let mode = try XCTUnwrap(option.battery?.mode)
+        let rides = FollowRides()
+        let recording = UUID()
+        var current = try ride(recording, miles: 3, spent: 70, mode: mode, trip: UUID())
+        current.tripID = nil
+        rides.recording = (recording, nil)
+        rides.rideAtBinding = current
+        let trips = session(store, promises: model)
+        let start = try XCTUnwrap(PlanView.tripStart(option, model: model, control: rides, board: "board"))
+        await start.begin(in: trips, choosing: .coast, opener: FakeOpener())
+        let trip = try XCTUnwrap(trips.guide?.id)
+        current.tripID = trip
+        let initial = try XCTUnwrap(trips.arrival(riding: current))
+        XCTAssertEqual(initial.reach, .short, "Only 20% remains, and both miles are still ahead")
+        XCTAssertEqual(initial, Arrival(charge: 20, usage: try XCTUnwrap(option.battery?.usage), reserve: 15))
+
+        let restored = self.model(store)
+        let reopened = session(store, promises: restored)
+        reopened.loadResumable()
+        reopened.resume(control: rides, source: NoLiveTimes())
+        XCTAssertEqual(reopened.arrival(riding: current), initial)
+        current.ticks += UInt32(setup.ticks(miles: 1).rounded())
+        current.remaining -= 5
+        current.end += 360
+        let half = 1609.344
+        restored.rerouted(trip: trip, skating: (0, LegReroute(left: half, meters: half * 1.2, base: 300, exposure: 0, predicted: 330)))
+        let halfway = try XCTUnwrap(reopened.arrival(riding: current))
+        XCTAssertLessThan(halfway.middle, current.remaining)
+        let promise = try XCTUnwrap(restored.promise)
+        current.ticks += UInt32(setup.ticks(miles: 1.2).rounded())
+        current.remaining -= 6
+        current.end += 432
+        XCTAssertEqual(promise.check([current])?.used, 11)
+        XCTAssertEqual(promise.timing([current]).first?.actual, 792)
+        current.mode = nil
+        XCTAssertNil(reopened.arrival(riding: current))
+        current.mode = mode + 1
+        XCTAssertNil(reopened.arrival(riding: current))
+    }
+
+    func testAnExistingRideWithoutAFreshBaselineCannotPredictOrTeach() async throws {
+        let store = try store()
+        let model = model(store)
+        try await plan(model)
+        let option = try XCTUnwrap(model.option)
+        let rides = FollowRides()
+        let id = UUID()
+        rides.recording = (id, nil)
+        let trips = session(store, promises: model)
+        let start = try XCTUnwrap(PlanView.tripStart(option, model: model, control: rides, board: "board"))
+        await start.begin(in: trips, choosing: .coast, opener: FakeOpener())
+        let saved = try ride(id, miles: option.skateMiles, spent: 16, mode: XCTUnwrap(option.battery?.mode), trip: XCTUnwrap(trips.guide?.id))
+        XCTAssertNil(trips.arrival(riding: saved))
+        XCTAssertNil(model.promise?.check([saved]))
+        XCTAssertEqual(model.promise?.timing([saved]), [])
+    }
+
     // MARK: Release20-Plan M5
 
     /// Skate's Start is a guided trip. While its leg records, the step card shows the Plan's arrival, the same
@@ -153,6 +217,7 @@ final class TripPromiseTests: XCTestCase {
         let rides = FollowRides()
         let recording = UUID()
         rides.recording = (recording, nil)
+        rides.rideAtBinding = try ride(recording, miles: 0, spent: 0, mode: mode, trip: UUID())
         let trips = session(store, promises: model)
         let start = try XCTUnwrap(PlanView.tripStart(option, model: model, control: rides, board: "board"))
         await start.begin(in: trips, choosing: .coast, opener: FakeOpener())
@@ -177,7 +242,7 @@ final class TripPromiseTests: XCTestCase {
         let second = UUID()
         promise.bind(ride: second, leg: 1)
         // Halfway along the last mile, at the planned 10 points a mile: about 5 more from the 85 it has now.
-        let middle = promise.arrival(try ride(second, miles: 0.5, spent: 5, mode: 2, trip: UUID()), reserve: 15).middle
+        let middle = try XCTUnwrap(promise.arrival(ride(second, miles: 0.5, spent: 5, mode: 2, trip: UUID()), reserve: 15)).middle
         XCTAssertTrue((79...80).contains(middle), "\(middle)%")
     }
 
