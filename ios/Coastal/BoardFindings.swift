@@ -34,7 +34,19 @@ extension Snapshot {
     }
 }
 
+extension BoardProfile {
+    /// The rider checked the pack that was in the board. A pack Coastal hasn't seen needs its own check.
+    func recallChecked(_ board: Snapshot) -> Bool {
+        guard let recallPack else { return false }
+        return board.packSerial.map { recallPack == String($0) } ?? true
+    }
+
+    mutating func checkRecall(_ board: Snapshot) { recallPack = board.packSerial.map { String($0) } ?? "unknown" }
+}
+
 struct BatteryRecall: View {
+    var checked: (() -> Void)?
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Battery recall", systemImage: "exclamationmark.triangle").font(.headline).foregroundStyle(Color.caution)
@@ -42,6 +54,9 @@ struct BatteryRecall: View {
             if let url = URL(string: "https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards") {
                 SwiftUI.Link("Check the 2017 recall", destination: url)
                     .font(.headline).foregroundStyle(Color.ember).frame(minHeight: 44)
+            }
+            if let checked {
+                Button("I checked my battery", action: checked).font(.headline).frame(minHeight: 44)
             }
         }
     }
@@ -68,7 +83,6 @@ struct BoardFindingsCard: View {
                     }
                 }.accessibilityElement(children: .combine)
             }
-            if board.needsRecallCheck { BatteryRecall() }
         }.panel()
     }
 }

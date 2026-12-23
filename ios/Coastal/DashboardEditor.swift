@@ -4,6 +4,7 @@ struct DashboardEditor: View {
     let session: BoardSession
     @Binding var data: Data
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var saveError = false
     private var layout: DashboardLayout { .read(data) }
 
@@ -53,7 +54,9 @@ struct DashboardEditor: View {
         let index = layout.cards.firstIndex(of: card) ?? 0
         let up = index > 0
         let down = index + 1 < layout.cards.count
-        return HStack(spacing: 4) {
+        // Beside the title the arrows leave too little room for a word at the largest text.
+        let stack = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        return stack {
             Button { change { $0.toggle(card) } } label: {
                 HStack {
                     Image(systemName: layout.shows(card) ? "checkmark.circle.fill" : "circle")

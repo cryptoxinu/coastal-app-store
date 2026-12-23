@@ -4,6 +4,7 @@ struct RideModes: View {
     let session: BoardSession
     @State private var choice: Choice?
     @State private var unlock: UUID?
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var board: Snapshot { session.board }
 
     private struct Choice {
@@ -81,14 +82,17 @@ struct RideModes: View {
             HStack(spacing: 14) {
                 Text(String(place)).font(.headline.monospacedDigit()).foregroundStyle(selected ? Color.black : .white)
                     .frame(width: 34, height: 34).background(selected ? Color.ember : .white.opacity(0.08), in: Circle())
-                Text(name).font(.headline)
-                Spacer()
-                if let range {
-                    Text("\(session.prefs.number(range.miles)) \(session.prefs.unit)").foregroundStyle(Color.quiet)
-                }
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 14))
+                layout {
+                    Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    if !typeSize.isAccessibilitySize { Spacer() }
+                    if let range {
+                        Text("\(session.prefs.number(range.miles)) \(session.prefs.unit)").foregroundStyle(Color.quiet)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 if selected { Image(systemName: "checkmark").font(.headline).foregroundStyle(Color.ember) }
             }
-            .padding(.horizontal, 16).frame(minHeight: 60)
+            .padding(.horizontal, 16).padding(.vertical, typeSize.isAccessibilitySize ? 10 : 0).frame(minHeight: 60)
             .background(selected ? Color.ember.opacity(0.12) : Color.surface, in: RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(selected ? Color.ember : .clear))
         }

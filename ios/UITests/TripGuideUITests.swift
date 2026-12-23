@@ -302,7 +302,7 @@ final class TripGuideUITests: XCTestCase {
         // Checked every run, not only when a child's identifier happens to show.
         let onBoard = app.descendants(matching: .any)["tripOnBoard"].firstMatch
         XCTAssertTrue(onBoard.waitForExistence(timeout: 20))
-        XCTAssertFalse(label(app, "ride won’t record").exists)
+        XCTAssertFalse(label(app, "ride won’t be recorded").exists)
         XCTAssertTrue(onBoard.label.contains("Get off at "), "Where to get off: \(onBoard.label)")
         XCTAssertTrue(onBoard.label.contains("scheduled") || onBoard.label.contains("live"), "Read with its source: \(onBoard.label)")
         for element in [label(app, "Board the "), onBoard] {

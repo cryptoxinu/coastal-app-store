@@ -434,6 +434,9 @@ struct PlanView: View {
     }
 
     @ViewBuilder private var emptyState: some View {
+        Button("Where are you going?") { focused = .to }
+            .font(.title2.bold()).foregroundStyle(Color.ink).buttonStyle(.plain).frame(minHeight: 44)
+            .accessibilityIdentifier("planWhere")
         let rider = model.rider
         let mode = min(rider.mode ?? 2, max(0, (rider.energy?.modeCount ?? 1) - 1))
         let charge = rider.charge?.percent
@@ -484,14 +487,18 @@ struct PlanView: View {
             Button("Retry") { model.retry() }.buttonStyle(.bordered).disabled(model.phase == .planning)
                 .accessibilityIdentifier("retryStreetRoutes")
         }
-        if let notice = plan.ridingNotice {
-            Text(notice).font(.footnote).foregroundStyle(Color.ink)
-                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("planRidingNotice")
-        }
+        if stacked {
+            // At the largest text the whole notice fills the panel, so its headline comes first and the rest follows the plan.
+            if plan.placeNotice != nil {
+                Label("Check the riding rules here", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline).foregroundStyle(Color.caution)
+            }
+        } else { ridingNotice(plan) }
         if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {
             TripBatteryNotice(title: title)
         }
         hero(plan, option)
+        if stacked { ridingNotice(plan) }
         if option.kind == .transit { TripDepartureLine(option: option, live: plan.live, clock: model.clock) }
         if !option.modes.isEmpty { modePicker(option) }
         if let text = conditions(plan, option) {
@@ -535,6 +542,29 @@ struct PlanView: View {
             }
         }
         footnotes(plan)
+    }
+
+    @ViewBuilder private func ridingNotice(_ plan: TripPlan) -> some View {
+        if plan.placeNotice != nil || plan.riskNotice != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                if let place = plan.placeNotice {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution).accessibilityHidden(true)
+                        Text(place).font(.subheadline.weight(.semibold))
+                    }
+                }
+                if let risk = plan.riskNotice { Text(risk).font(.footnote).accessibilityIdentifier("planRidingNotice") }
+            }
+            .foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(plan.placeNotice == nil ? 0 : 14)
+            .background {
+                if plan.placeNotice != nil {
+                    RoundedRectangle(cornerRadius: 16).fill(Color.caution.opacity(0.12))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.caution.opacity(0.5)))
+                }
+            }
+        }
     }
 
     /// The hero's arrival line. Apple's comes from when it was asked; Coastal's ways are timed at `updated`, and a way

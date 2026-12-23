@@ -42,21 +42,23 @@ struct Dashboard: View {
                     if let ride = session.active {
                         RecordingPanel(session: session, ride: ride) { sheet = .speed }
                     } else if parked {
+                        // A fire risk comes before the charge.
+                        if board.needsRecallCheck, !p.profile.recallChecked(board) {
+                            BatteryRecall { session.prefs.profile.checkRecall(board) }.panel()
+                        }
                         parkedPanel
                         if let note = board.fewerModes {
                             Text(note).foregroundStyle(Color.caution).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         if session.firstConnection, session.discoveryComplete, !session.boardChanged {
                             BoardFindingsCard(board: board, discovered: session.discovered)
-                        } else if board.needsRecallCheck {
-                            BatteryRecall().panel()
                         }
                     } else {
                         ConnectPanel(session: session, showSetup: layout.shows(.setup), perform: perform, showGuide: { sheet = .guide })
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
-            }
+            }.coversStatusBar()
             VStack(spacing: 0) {
                 #if DEBUG && COASTAL_BOARD_TEST
                 Text("Test build").font(.headline).foregroundStyle(Color.caution)
@@ -590,6 +592,9 @@ private struct ConnectPanel: View {
                     Text("Close other board apps and disconnect the board from other phones.")
                         .font(.subheadline).foregroundStyle(Color.quiet)
                 }
+                if status == .newRider {
+                    Text("Turn on your board and keep it close.").foregroundStyle(Color.quiet)
+                }
                 if working { ProgressView().tint(.ember).padding(.top, 6) }
             }.multilineTextAlignment(.center)
             if session.savedID != nil, session.nearby.isEmpty, let last = session.lastReading {
@@ -650,16 +655,16 @@ private struct ConnectPanel: View {
             if case .looking = status { secondary("Scan") { session.scan() } }
             if status == .searching || status == .choosing { secondary("Scan again") { session.scan() } }
             switch status {
-            case .newRider, .searching, .notFound, .noReply, .unsupported: secondary("How to pair", showGuide)
+            case .newRider, .searching, .notFound, .noReply, .unsupported: secondary("How to pair", color: .ember, showGuide)
             default: EmptyView()
             }
             if session.savedID == nil, !working { secondary("Try the demo") { session.preview() } }
         }
     }
 
-    private func secondary(_ title: String, _ action: @escaping () -> Void) -> some View {
+    private func secondary(_ title: String, color: Color = .quiet, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.headline).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+            Text(title).font(.headline).foregroundStyle(color).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
         }
     }
 }

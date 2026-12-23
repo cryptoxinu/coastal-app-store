@@ -422,6 +422,11 @@ extension View {
         }
     }
 
+    /// For screens without a navigation bar: scrolled text stops below the clock instead of running through it.
+    func coversStatusBar() -> some View {
+        overlay(alignment: .top) { Color.road.ignoresSafeArea(edges: .top).frame(height: 0) }
+    }
+
     func panel() -> some View {
         self.padding(16).background(Color.surface, in: RoundedRectangle(cornerRadius: 22))
             .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.line))

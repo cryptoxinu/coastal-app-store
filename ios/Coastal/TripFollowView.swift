@@ -64,7 +64,8 @@ struct FollowPanel: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        .mapControls { MapCompass() }
+        // The turn banner covers the compass's corner, and Recenter already turns the map back.
+        .mapControls {}
         // The round buttons sit along the bottom. MapKit moves its logo and Legal link above them (Screens M6).
         .safeAreaPadding(.bottom, Self.controlsHeight)
         .accessibilityLabel("Map of your route")

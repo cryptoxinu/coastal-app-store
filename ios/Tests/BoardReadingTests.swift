@@ -57,6 +57,21 @@ final class BoardReadingTests: XCTestCase {
         XCTAssertFalse(board.needsRecallCheck)
     }
 
+    func testARecallCheckHoldsForThePackTheRiderLookedAt() throws {
+        var board = Snapshot.demo, profile = BoardProfile(id: UUID())
+        board.ingest(.packID, [])
+        XCTAssertFalse(profile.recallChecked(board))
+        profile.checkRecall(board)
+        XCTAssertTrue(profile.recallChecked(board))
+        board.ingest(.packID, [1, 0, 0, 0])
+        XCTAssertFalse(profile.recallChecked(board), "A pack that reports itself later gets its own check")
+        profile.checkRecall(board)
+        profile = try JSONDecoder().decode(BoardProfile.self, from: JSONEncoder().encode(profile))
+        XCTAssertTrue(profile.recallChecked(board))
+        board.ingest(.packID, [2, 0, 0, 0])
+        XCTAssertFalse(profile.recallChecked(board), "A swapped pack asks again")
+    }
+
     func testRemoteChargeClockCountsOnlyRecordedTimeAfterTheTap() throws {
         var prefs = Preferences()
         let now = Date.now

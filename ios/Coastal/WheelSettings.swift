@@ -126,11 +126,7 @@ struct WheelSettings: View {
             // The manual form for a measured course. GPS suggestions above are the everyday path.
             if let ride = p.rides.first(where: { RideCalibration.available($0, session: session) }) {
                 NavigationLink { RideCalibration(session: session, ride: ride) } label: {
-                    HStack {
-                        Text("Calibrate with a measured ride")
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                    }.frame(minHeight: 44).contentShape(Rectangle())
+                    Text("Calibrate with a measured ride").frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("measuredCalibration")
             }

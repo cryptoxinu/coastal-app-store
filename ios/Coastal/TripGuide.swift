@@ -507,7 +507,7 @@ final class TripGuide: Identifiable {
     /// plan compares that ride with that leg's time only.
     @ObservationIgnored var claimed: ((_ ride: UUID, _ option: String, _ leg: Int, _ baseline: TripPromise.Baseline) -> Void)?
 
-    static let notConnected = "Board not connected — ride won’t record."
+    static let notConnected = "Board not connected. This ride won’t be recorded."
     static let recordingStopped = "Recording stopped. Guidance continues."
     static let didNotStart = "Ride didn’t start. Check the board, then tap Start skating."
 

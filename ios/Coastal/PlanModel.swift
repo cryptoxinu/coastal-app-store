@@ -395,11 +395,11 @@ struct TripPlan: Sendable {
     let mapsBusy: Bool
     static let ridingRisk = "This route may include traffic, bad surfaces, hills or places where riding isn't allowed. You decide where to ride."
     var skating: RegionPack.Skating?
-    var ridingNotice: String? {
-        if skating?.allowed == false { return skating?.notice }
-        guard options.contains(where: { $0.skateMiles > 0 }) else { return nil }
-        return [skating?.notice, Self.ridingRisk].compactMap { $0 }.joined(separator: "\n")
+    /// The law where this trip is, if Coastal knows it and the trip could be skated.
+    var placeNotice: String? {
+        skating?.allowed == false || options.contains { $0.skateMiles > 0 } ? skating?.notice : nil
     }
+    var riskNotice: String? { skating?.allowed != false && options.contains { $0.skateMiles > 0 } ? Self.ridingRisk : nil }
 
     var skateFailure: PlanFailure?
     /// A failed street request must not disappear behind an otherwise empty handoff to Maps.

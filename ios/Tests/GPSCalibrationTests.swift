@@ -104,7 +104,7 @@ final class GPSCalibrationTests: XCTestCase {
         XCTAssertEqual(one.calibration, 1.07, accuracy: 0.0001)
         XCTAssertEqual(one.change, 0.07, accuracy: 0.0001)
         XCTAssertTrue(one.applicable)
-        XCTAssertEqual(one.headline, "GPS says you’re 7% faster than the board.")
+        XCTAssertEqual(one.headline, "Your distances read about 7% short.")
         let two = [ride(check(implied: 1.07, miles: 0.6)), ride(check(implied: 1.065, miles: 0.6), days: 1)]
         XCTAssertNotNil(CalibrationAdvisor.suggestion(rides: two, setup: setup))
         let short = [ride(check(implied: 1.07, miles: 0.4)), ride(check(implied: 1.07, miles: 0.4), days: 1)]

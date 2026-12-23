@@ -42,6 +42,8 @@ struct BoardProfile: Codable, Identifiable, Equatable, Sendable {
     var declinedMatches: Set<UUID> = []
     var reported: BoardModel?
     var fullChargeDismissed: Bool?
+    /// The battery pack the rider checked against the 2017 recall, or "unknown" when the board didn't report it.
+    var recallPack: String?
     var override: BoardModel?
     var name = ""
     var look = BoardLook.stock
@@ -405,6 +407,7 @@ extension BoardProfile {
         restored = try c.saved(.restored, default: false) && peripheral == nil
         reported = try c.decodeIfPresent(BoardModel.self, forKey: .reported)
         fullChargeDismissed = try c.decodeIfPresent(Bool.self, forKey: .fullChargeDismissed)
+        recallPack = try c.decodeIfPresent(String.self, forKey: .recallPack)
         override = try c.decodeIfPresent(BoardModel.self, forKey: .override)
         name = try c.saved(.name, default: "")
         look = try c.saved(.look, default: .stock)

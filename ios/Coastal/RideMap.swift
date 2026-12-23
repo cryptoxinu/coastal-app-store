@@ -114,6 +114,8 @@ struct RouteMap: View {
                             .foregroundStyle(.black)
                             .background(stretch.kind == .highDrain ? RouteScale.color(at: 1) : RouteScale.color(at: 0),
                                         in: Capsule())
+                            // Larger labels would cover the route they describe.
+                            .dynamicTypeSize(...DynamicTypeSize.large)
                     }
                     .annotationTitles(.hidden)
                 }

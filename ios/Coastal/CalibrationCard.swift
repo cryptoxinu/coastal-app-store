@@ -19,15 +19,16 @@ struct CalibrationCard: View {
                 if let cause = suggestion.cause { Text(cause).font(.caption.weight(.medium)).foregroundStyle(Color.ember) }
                 HStack {
                     if suggestion.applicable {
-                        Button("Apply") { confirm = true }.buttonStyle(.borderedProminent).disabled(locked)
+                        Button { confirm = true } label: { Text("Correct distances").foregroundStyle(BoardAccent.foreground) }
+                            .buttonStyle(.borderedProminent).disabled(locked)
                     }
                     Button("Dismiss") { session.dismissCalibration() }.buttonStyle(.bordered)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityIdentifier("calibrationSuggestion")
-            .confirmationDialog("Apply GPS calibration?", isPresented: $confirm, titleVisibility: .visible) {
-                Button("Apply to \(p.setupTitle)") {
+            .confirmationDialog("Correct distances for this setup?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Correct \(p.setupTitle)") {
                     guard !locked, p.setup.sameParts(as: suggestion.setup) else { return }
                     session.applyCalibration(suggestion)
                 }
@@ -36,7 +37,7 @@ struct CalibrationCard: View {
             }
         } else if let change = p.lastCalibrationChange {
             HStack {
-                Text("GPS calibration applied \(change.date.formatted(date: .abbreviated, time: .omitted)).")
+                Text("Distances corrected \(change.date.formatted(date: .abbreviated, time: .omitted)).")
                     .font(.caption).foregroundStyle(Color.quiet)
                 Spacer()
                 Button("Undo") { session.prefs.undoCalibration() }

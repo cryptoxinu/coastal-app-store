@@ -11,7 +11,7 @@ struct RideList: View {
         List {
             if p.rides.isEmpty {
                 ContentUnavailableView("No rides yet", systemImage: "road.lanes",
-                    description: Text("Your rides will appear here."))
+                    description: Text("Tap Start ride on the Board tab to record your first ride."))
             } else {
                 Section {
                     let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout())

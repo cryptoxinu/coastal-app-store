@@ -182,17 +182,19 @@ final class PlanIntelligenceTests: XCTestCase {
         var planner = TripPlanner(routes: routes, forecast: NoForecast(), live: NoLiveTimes())
         planner.skatingRule = { _, _ in .init(allowed: false, notice: city.skating.notice) }
         let result = try await planner.plan(from: bedford, to: unionSquare, rider: rider(90), data: loaded, at: now)
-        XCTAssertEqual(result.ridingNotice, city.skating.notice)
+        XCTAssertEqual(result.placeNotice, city.skating.notice)
+        XCTAssertNil(result.riskNotice)
         XCTAssertTrue(result.options.contains { $0.kind == .walk })
         XCTAssertTrue(result.options.contains { $0.kind == .transit })
         XCTAssertTrue(result.options.allSatisfy { $0.skateMiles == 0 && $0.kind != .skate })
         XCTAssertFalse(routes.requests.contains(false))
         let allowed = try await plan(from: bedford, to: unionSquare, data: loaded)
         XCTAssertTrue(allowed.options.contains { $0.kind == .skate })
-        XCTAssertTrue(allowed.ridingNotice?.contains(city.skating.notice) == true)
-        XCTAssertTrue(allowed.ridingNotice?.contains(TripPlan.ridingRisk) == true)
+        XCTAssertTrue(allowed.placeNotice == city.skating.notice)
+        XCTAssertTrue(allowed.riskNotice == TripPlan.ridingRisk)
         let away = try await plan(from: Spot(lat: 52.52, lon: 13.41), to: Spot(lat: 52.54, lon: 13.41), data: .outside)
-        XCTAssertEqual(away.ridingNotice, TripPlan.ridingRisk)
+        XCTAssertNil(away.placeNotice)
+        XCTAssertEqual(away.riskNotice, TripPlan.ridingRisk)
     }
 
     func testPlanDescribesWhatWasMeasuredWithoutPromisingSafety() throws {

@@ -28,7 +28,7 @@ struct Introduction: View {
                         Button("Try the demo", action: demo).frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }.padding(20).id(safety)
-            }
+            }.coversStatusBar()
         }
     }
 }
@@ -90,7 +90,7 @@ struct TermsView: View {
                     Button("Continue without pairing") { access.continueWithoutSetup() }.frame(minHeight: 44)
                 }
             }.padding(20)
-        }.background(Color.road)
+        }.coversStatusBar().background(Color.road)
         .toolbar {
             if access.reviewing { Button("Done") { dismiss() } }
         }

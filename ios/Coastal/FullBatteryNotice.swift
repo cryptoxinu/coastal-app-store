@@ -17,8 +17,8 @@ struct FullBatteryNotice: View {
         .accessibilityHint("Read about braking downhill.")
         .accessibilityIdentifier("fullBatteryNotice")
         .alert(FullBatteryWarning.title, isPresented: $details) {
-            Button("Dismiss for this charge", action: dismiss)
-            Button("Close", role: .cancel) {}
+            // One button, so the warning keeps the room at the largest text. It comes back with the next charge.
+            Button("Got it", action: dismiss)
         } message: { Text(FullBatteryWarning.detail) }
     }
 }

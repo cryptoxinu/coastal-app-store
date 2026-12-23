@@ -220,7 +220,7 @@ final class ReviewScreens: XCTestCase {
         remote.tap()
         XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 20))
         capture(app, "Remote-" + size)
-        let orange = app.buttons["Orange or steady red"]
+        let orange = app.buttons["remoteLight-amber"]
         for _ in 0..<10 where !orange.isHittable { app.swipeUp() }
         XCTAssertTrue(orange.isHittable)
         capture(app, "Remote-light-" + size)
@@ -239,7 +239,7 @@ final class ReviewScreens: XCTestCase {
         let notice = app.buttons["fullBatteryNotice"]
         XCTAssertTrue(notice.waitForExistence(timeout: 60))
         notice.tap()
-        let dismiss = app.buttons["Dismiss for this charge"]
+        let dismiss = app.buttons["Got it"]
         XCTAssertTrue(dismiss.waitForExistence(timeout: 15))
         capture(app, "Full-battery-" + size)
         dismiss.tap()

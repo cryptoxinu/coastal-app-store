@@ -138,7 +138,7 @@ struct CalibrationSuggestion: Equatable, Sendable {
 
     var headline: String {
         let percent = abs(measuredChange * 100).formatted(.number.precision(.fractionLength(0)))
-        return "GPS says you’re \(percent)% \(measuredChange > 0 ? "faster" : "slower") than the board."
+        return "Your distances read about \(percent)% \(measuredChange > 0 ? "short" : "long")."
     }
 }
 
@@ -217,7 +217,7 @@ enum CalibrationAdvisor {
         }
         let close = candidates.filter { $0.1 <= 0.03 }.sorted { $0.1 < $1.1 }.prefix(2).map(\.0)
         if !close.isEmpty { return "Possible: " + close.joined(separator: " or ") + "." }
-        if abs(ratio - 1) <= 0.08 { return ratio < 1 ? "Possible: worn wheels." : "Possible: wheel diameter." }
+        if abs(ratio - 1) <= 0.08 { return ratio < 1 ? "Possible: worn wheels." : "Check the wheel size in this setup." }
         return "Check wheel and pulley selection."
     }
 }

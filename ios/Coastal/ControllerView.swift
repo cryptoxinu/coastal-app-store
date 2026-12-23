@@ -44,26 +44,31 @@ struct ControllerView: View {
                     session.prefs.remoteCheck = nil
                 }.frame(minHeight: 44)
             }
-            guide("Remote battery light") {
+            guide("Which light is on?") {
                 ForEach(RemoteCheck.Light.allCases, id: \.self) { light in
                     Button {
                         session.prefs.remoteCheck = RemoteCheck(light: light, date: .now)
                     } label: {
                         HStack {
-                            Text(light.title)
-                            Spacer()
-                            if session.prefs.remoteCheck?.light == light {
-                                Image(systemName: "checkmark").foregroundStyle(Color.ember)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(light.title)
+                                Text(light.meaning).font(.footnote).foregroundStyle(Color.quiet)
                             }
+                            Spacer()
+                            let picked = session.prefs.remoteCheck?.light == light
+                            Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(picked ? Color.ember : Color.quiet)
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                    .accessibilityLabel("\(light.title). \(light.meaning)")
+                    .accessibilityAddTraits(session.prefs.remoteCheck?.light == light ? .isSelected : [])
+                    .accessibilityIdentifier("remoteLight-\(light)")
                 }
                 if let check = session.prefs.remoteCheck {
                     Text("Last logged \(check.date.formatted(date: .abbreviated, time: .shortened))")
                         .font(.footnote).foregroundStyle(Color.quiet)
                     Button("Clear") { session.prefs.remoteCheck = nil }.frame(minHeight: 44)
                 }
-                Text("Charge the remote before you ride if it’s orange or red.").foregroundStyle(Color.quiet)
             }
         }.padding(20)
     }

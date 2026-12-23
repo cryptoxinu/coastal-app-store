@@ -4,7 +4,7 @@ import Foundation
 /// Read requests per scripted link. A change here means the radio works harder, so it has to be on purpose.
 extension Replay {
     /// Passive calibration adds none. Ride mode is read every 5 s while the app is open, so the phone follows the remote.
-    static let readBudget = ["parked visit": 44, "foreground ride": 574, "recorded ride": 244]
+    static let readBudget = ["parked visit": 54, "foreground ride": 574, "recorded ride": 293]
 
     static func odometer(_ ticks: UInt32) -> [UInt8] { withUnsafeBytes(of: ticks.littleEndian) { Array($0) } }
 

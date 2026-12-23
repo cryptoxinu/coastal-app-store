@@ -71,6 +71,13 @@ struct RemoteCheck: Codable {
         case green = "Green", amber = "Amber", red = "Flashing red"
 
         var title: String { self == .amber ? "Orange or steady red" : rawValue }
+        var meaning: String {
+            switch self {
+            case .green: "Charged"
+            case .amber: "Getting low. Charge it before you ride."
+            case .red: "Nearly empty. Charge it before you ride."
+            }
+        }
     }
     let light: Light
     let date: Date
