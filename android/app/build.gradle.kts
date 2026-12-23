@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "app.coastal.android"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "app.coastal.android"
         minSdk = 26
