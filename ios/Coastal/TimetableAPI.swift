@@ -80,8 +80,19 @@ enum TimeSource: String, Codable, Sendable {
     case live
     /// Live departure, scheduled arrival: a bus whose feed doesn't list the stop where the rider gets off.
     case liveBoarding
+    /// A prediction for a trip without a confirmed train, or one flagged as delayed.
+    case expected, delayed
     /// Timetable only.
     case scheduled
+
+    var confirmed: Bool { self == .live || self == .liveBoarding }
+    var advisory: String? {
+        switch self {
+        case .expected: "Expected"
+        case .delayed: "Delayed"
+        default: nil
+        }
+    }
 }
 
 /// One stop a run makes, with real times.

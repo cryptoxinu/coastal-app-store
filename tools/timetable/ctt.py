@@ -30,8 +30,8 @@ def check(condition, reason):
         raise ValueError(reason)
 
 
-def read(raw):
-    """Decodes and validates one inflated part. Returns plain Python values."""
+def sections(raw):
+    """Check the header and section bounds without expanding every stop time."""
     check(len(raw) >= 64, 'shorter than the header')
     magic, version, flags, part, first, days, _, valid_from, valid_through, planned, count = \
         struct.unpack_from('<4sHHB3xiHHiiiI28x', raw)
@@ -55,6 +55,12 @@ def read(raw):
     for name in REQUIRED:
         check(name in sec, f'{name} missing')
 
+    return version, part, first, days, valid_from, valid_through, planned, count, sec
+
+
+def read(raw):
+    """Decodes and validates one inflated part. Returns plain Python values."""
+    version, part, first, days, valid_from, valid_through, planned, count, sec = sections(raw)
     strs, _ = sec['STRS']
     stro = struct.unpack(f'<{sec["STRO"][1] + 1}I', sec['STRO'][0])
 

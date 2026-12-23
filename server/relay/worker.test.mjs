@@ -216,3 +216,26 @@ test('edge hits avoid the coordinator and cannot mix stops or forward rider data
   assert.equal(await ask('307027', env), 'Line 307027')
   assert.deepEqual(seen, ['307026', '307027'])
 })
+
+test('BART requires opt-in even on cache hits and shares one fixed upstream', async t => {
+  const { env } = cluster()
+  const cache = edge()
+  const request = new Request('https://relay.example/v1/bart?stop=ignored')
+  const bytes = new Uint8Array([10, 2, 24, 1])
+  const upstream = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, 'https://api.bart.gov/gtfsrt/tripupdate.aspx')
+    return new Response(bytes)
+  })
+  assert.equal((await serve(request, env, cache)).status, 503)
+  assert.equal((await env.FEEDS.get().fetch(request)).status, 503)
+  assert.equal(upstream.mock.callCount(), 0)
+  env.BART_ENABLED = 'true'
+  for (const local of [cache, edge()]) {
+    const response = await serve(request, env, local)
+    assert.equal(response.headers.get('content-type'), 'application/x-protobuf')
+    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes)
+  }
+  delete env.BART_ENABLED
+  assert.equal((await serve(request, env, cache)).status, 503)
+  assert.equal(upstream.mock.callCount(), 1)
+})

@@ -11,7 +11,10 @@ The output gets parts/<sha256>.ctt.z, report.json and, written last, manifest.js
 ctt.py verifies the format. Any validation failure stops
 the compile with a message, and nothing is written.
 """
-import argparse, collections, csv, datetime, hashlib, io, json, math, pathlib, re, struct, sys, urllib.request, zipfile, zlib
+import argparse, collections, csv, datetime, hashlib, io, json, math, pathlib, re, statistics, struct, sys, urllib.request, zipfile, zlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import ctt
 
 REGIONS = {p.stem: json.loads(p.read_text()) for p in sorted(pathlib.Path(__file__).with_name('regions').glob('*.json'))}
 DEFAULT = REGIONS['nyc']
@@ -232,6 +235,7 @@ class Part:
 
     def __init__(self, kind, first, last):
         self.kind, self.first, self.last = kind, first, last
+        self.platforms = {}
         self.routes = {}  # name -> colour
         self.modes = {}
         self.stops = {}  # id -> {feed: [trips, name, lat, lon]}
@@ -290,6 +294,8 @@ def read_feed(part, feed, cal, lo, hi, routes_wanted, region):
         stops[sid] = (r[c['stop_name']].strip(), lat, lon, parent)
     for sid, (_, _, _, parent) in stops.items():
         need(not parent or parent in stops, f'{name}: stop {sid} has unknown parent_station {parent}')
+        if not mta and kind == 'subway' and parent:
+            part.platforms[sid] = parent
     point = (lambda sid: stops[sid][3] or sid) if kind == 'subway' else (lambda sid: sid)
 
     c, rows = feed.rows('routes.txt', ('route_id',), ('route_short_name', 'route_color', 'route_type'))
@@ -634,8 +640,10 @@ def pack(part, valid, planned, entrances, stations, compiled):
               'transfers': len(links), 'entrances': len(doors), 'shapes': len(shape_list),
               'shapePoints': sum(len(s) for s in shape_list), 'fifoSplits': splits, 'ambiguousTrips': ambiguous,
               'stopConflicts': len(part.conflicts), **dict(sorted(part.counts.items()))}
-    meta = json.dumps({'sources': part.sources, 'compiled': compiled, 'counts': counts, 'conflicts': part.conflicts},
-                      separators=(',', ':'), sort_keys=True).encode()
+    metadata = {'sources': part.sources, 'compiled': compiled, 'counts': counts, 'conflicts': part.conflicts}
+    if part.platforms:
+        metadata['platforms'] = part.platforms
+    meta = json.dumps(metadata, separators=(',', ':'), sort_keys=True).encode()
 
     sections = [
         ('STRS', bytes(strings.data), len(strings.data)),
@@ -704,6 +712,67 @@ def compile_part(kind, groups, today, first=None, routes=None, entrances=None, s
             'firstDay': number(start), 'counts': counts, 'conflicts': part.conflicts,
             'sources': [{k: s[k] for k in ('feed', 'lastModified', 'sha256')} for s in part.sources]}
     return raw, info
+
+
+MAX_KMH = 150
+BUS_ROUNDING = 15  # Some adjacent bus stops share a minute-rounded timestamp.
+MIN_FRACTION = 0.5
+
+
+def check_speeds(kind: str, sections: dict) -> None:
+    """Check every distinct travel profile once per pattern, using the final stop coordinates."""
+    stops = [(lat / 1e6, lon / 1e6) for lat, lon in struct.iter_unpack('<8xii8x', sections['STOP'][0])]
+    indices = [i for i, in struct.iter_unpack('<I', sections['PSTP'][0])]
+    times = [t for t, in struct.iter_unpack('<H', sections['PRFV'][0])]
+    profiles = [p for p, in struct.iter_unpack('<4xI8x', sections['TRIP'][0])]
+    tolerance = BUS_ROUNDING if kind == 'bus' else 0
+    for n, first, trip, count in struct.iter_unpack('<6xHIII12x', sections['PATT'][0]):
+        positions = set(profiles[trip:trip + count])
+        for i in range(n - 1):
+            a, b = indices[first + i:first + i + 2]
+            distance = metres(stops[a], stops[b])
+            seconds = min(times[p + i * 2 + 2] - times[p + i * 2 + 1] for p in positions)
+            need(distance * 3.6 <= MAX_KMH * (seconds + tolerance),
+                 f'{kind}: impossible speed from stop {a} to {b} ({distance:.0f} m in {seconds} s)')
+
+
+def trip_counts(raw: bytes, check_travel: bool = False) -> dict:
+    """Count trips per service day without materializing millions of stop calls."""
+    _, part, first, days, start, end, _, _, sections = ctt.sections(raw)
+    if check_travel:
+        check_speeds('bus' if part == PART_ID['bus'] else 'subway', sections)
+    weights = collections.Counter(s for s, in struct.iter_unpack('<12xH2x', sections['TRIP'][0]))
+    data, count = sections['SERV']
+    width = len(data) // count
+    services = [(int.from_bytes(data[i * width:(i + 1) * width], 'little'), weight) for i, weight in weights.items()]
+    dates = (day(first) + datetime.timedelta(i) for i in range(days))
+    return {date: sum(weight for bits, weight in services if bits >> i & 1)
+            for i, date in enumerate(dates) if start <= number(date) <= end}
+
+
+def check_update(kind: str, raw: bytes, previous: pathlib.Path, today: datetime.date) -> None:
+    counts = trip_counts(raw, check_travel=True)
+    if not previous or not (previous / 'manifest.json').exists():
+        return
+    manifest = json.loads((previous / 'manifest.json').read_text())
+    old = next((item for item in manifest['parts'] if item['part'] == kind), None)
+    if not old:
+        return
+    digest = old['sha256']
+    need(re.fullmatch('[0-9a-f]{64}', digest), 'invalid previous digest')
+    data = (previous / 'parts' / f'{digest}.ctt.z').read_bytes()
+    need(hashlib.sha256(data).hexdigest() == digest, 'previous part digest mismatch')
+    baseline = trip_counts(ctt.inflate(data))
+    need(max(counts) >= max(baseline), f'{kind}: update shortens coverage from {max(baseline)} to {max(counts)}')
+    weekdays = collections.defaultdict(list)
+    for date, total in baseline.items():
+        weekdays[date.weekday()].append(total)
+    for date, total in counts.items():
+        if date < today or date.weekday() not in weekdays:
+            continue
+        # Prefer an exact date (including holidays), then the typical same weekday after a handover.
+        expected = baseline.get(date, statistics.median(weekdays[date.weekday()]))
+        need(total >= MIN_FRACTION * expected, f'{kind}: trip count fell from {expected:g} to {total} on {date}')
 
 
 def reusable(kind, groups, today, folder, cache, region=DEFAULT):
@@ -895,6 +964,8 @@ def main(argv=None):
             kept = reusable(kind, groups, today, args.previous, args.cache, region) if args.previous and not args.slice else None
             parts.append(kept or compile_part(kind, groups, today, day(args.first) if args.first else None, routes,
                                               entrances, stations, compiled, region))
+            if not kept and not args.slice:
+                check_update(kind, parts[-1][0], args.previous, today)
         manifest = publish(args.out, parts, compiled)
         if args.bundle:
             args.bundle.mkdir(parents=True, exist_ok=True)

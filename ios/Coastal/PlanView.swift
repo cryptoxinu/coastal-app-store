@@ -530,7 +530,7 @@ struct PlanView: View {
         guard !option.estimated else { return nil }
         let arrives = updated.addingTimeInterval(option.minutes * 60).formatted(date: .omitted, time: .shortened)
         // A live departure with the ride's own timetable minutes: the arrival is inferred (delta audit R1).
-        if option.isLive, !option.liveArrival { return "Arrive about \(arrives)" }
+        if option.rides.first?.source.advisory != nil || (option.isLive && !option.liveArrival) { return "Arrive about \(arrives)" }
         return "Arrive \(arrives)"
     }
 
@@ -732,7 +732,10 @@ struct PlanView: View {
 
     @ViewBuilder private func footnotes(_ plan: TripPlan) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let region = model.region, region.streets == nil { Text(region.legend) }
+            if let region = model.region, region.streets == nil {
+                Text(region.legend)
+                if !plan.subwayExpired, !plan.options.contains(where: \.isLive) { Text("Train times are scheduled.") }
+            }
             if model.region != nil, let warning = ScheduleStatus.shared.warning {
                 Text(warning.text).foregroundStyle(Color.ember).accessibilityIdentifier("scheduleWarning")
             } else {
@@ -743,7 +746,7 @@ struct PlanView: View {
             ForEach(plan.dataNotes, id: \.self) { Text($0) }
             if plan.mapsBusy, plan.streetProblem == nil { Text("Apple Maps is busy, so some street routes are missing. Try again in a few minutes.") }
             // MTA terms, clause 2: say the times come through Coastal's server and may lag.
-            if let credit = model.region?.liveCredit, plan.options.contains(where: \.isLive) { Text(credit) }
+            if let credit = model.region?.liveCredit, plan.options.contains(where: { $0.rides.contains { $0.source != .scheduled } }) { Text(credit) }
             let checks = model.checks(for: checkBoard)
             if let accuracy = Self.tripAccuracy(checks) { Text(accuracy) }
             if let accuracy = TimingCheck.accuracy(model.timing(for: checkBoard)) {

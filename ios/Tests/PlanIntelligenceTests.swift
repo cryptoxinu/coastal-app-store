@@ -732,6 +732,29 @@ final class PlanIntelligenceTests: XCTestCase {
         return live
     }
 
+    /// The 35 statuses in nymta/gtfs-documentation, feeds/service_changes.md.
+    func testPublishedServiceStatusesAndUnrecognizedDisruptions() {
+        let statuses: [(ServiceImpact.Kind?, [String])] = [
+            (nil, ["Station Notice", "Special Notice", "Extra Service"]),
+            (.suspended, ["No Scheduled Service", "Suspended", "Part Suspended", "Planned - Suspended", "Planned - Part Suspended"]),
+            (.slow, ["Expect Delays", "Some Delays", "Delays", "Delays and Cancellations", "Severe Delays"]),
+            (.fewer, ["Reduced Service", "Cancellations"]),
+            (.changed, ["Information Outage", "Weekday Schedule", "Weekend Schedule", "Saturday Schedule", "Sunday Schedule",
+                        "Boarding Change", "Special Schedule", "Planned - Express to Local", "Planned - Extra Transfer",
+                        "Planned - Stops Skipped", "Planned - Detour", "Planned - Reroute", "Planned - Substitute Buses",
+                        "Service Change", "Planned Work", "Express to Local", "Stops Skipped", "Detour", "Reroute", "Substitute Buses"])
+        ]
+        XCTAssertEqual(Set(statuses.flatMap { $0.1 }).count, 35)
+        for (kind, names) in statuses {
+            for name in names {
+                let feed = alerts([ServiceAlert(routes: ["L"], header: "Change", kind: name, stops: ["L08"])])
+                XCTAssertEqual(feed.impact(for: lRide)?.kind, kind, name)
+            }
+        }
+        let unknown = alerts([ServiceAlert(routes: ["L"], header: "Work", kind: "Future status")])
+        XCTAssertEqual(unknown.impact(for: lRide)?.label, "L service change")
+    }
+
     func testAnAlertCountsWhereTheRideBoardsOrLeaves() {
         func impact(_ kind: String, _ stops: [String]?, routes: [String] = ["L"]) -> ServiceImpact? {
             alerts([ServiceAlert(routes: routes, header: "x", kind: kind, stops: stops)]).impact(for: lRide)
@@ -745,7 +768,7 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertNil(impact("Delays", ["L29"]), "Delays at another station")
         XCTAssertEqual(impact("Reduced Service", nil)?.label, "Fewer L trains")
         XCTAssertEqual(impact("Planned - Reroute", ["L08"])?.label, "L service change")
-        XCTAssertNil(impact("Planned - Reroute", nil))
+        XCTAssertEqual(impact("Planned - Reroute", nil)?.kind, .changed, "A line-wide reroute still changes service")
         XCTAssertNil(impact("Station Notice", ["L08"]))
         XCTAssertNil(impact("Suspended", ["L08"], routes: ["G"]))
         // The worst of several.
