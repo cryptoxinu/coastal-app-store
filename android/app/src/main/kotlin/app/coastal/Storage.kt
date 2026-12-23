@@ -1,9 +1,9 @@
 package app.coastal.android
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import android.util.Log
 import java.io.File
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
@@ -58,12 +58,15 @@ abstract class RideDatabase : RoomDatabase() {
 @Serializable
 private data class Export(val garage: Garage, val rides: List<Ride>, val routes: List<Point>)
 
+/// `leftOut` counts rides and routes that couldn't be read. One of them never stops the export.
+class ExportFile(val json: String, val leftOut: Int)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class Storage(private val context: Context) {
     val error = MutableStateFlow<String?>(null)
     private val settings = context.preferencesDataStoreFile("coastal")
     internal val preferences = PreferenceDataStoreFactory.create(corruptionHandler = ReplaceFileCorruptionHandler {
-        settings.copyTo(File(settings.path + ".damaged-" + UUID.randomUUID()))
+        settings.copyTo(damagedCopy(settings))
         error.value = "Your settings were damaged. We kept a copy and opened an empty garage. Your rides are still here."
         emptyPreferences()
     }) { settings }
@@ -88,13 +91,15 @@ class Storage(private val context: Context) {
         }
     }.catch { report("Couldn’t open your garage.", it) }
 
-    val rides = database.flatMapLatest { it.journal().history() }.map { rows ->
-        val readable = rows.mapNotNull { row ->
-            try { row.ride() } catch (e: IllegalArgumentException) {
-                Log.w("Coastal", "Unreadable ride (${e.javaClass.simpleName})")
-                null
-            }
+    private fun readable(rows: List<SavedRide>) = rows.mapNotNull { row ->
+        try { row.ride() } catch (e: IllegalArgumentException) {
+            Log.w("Coastal", "Unreadable ride (${e.javaClass.simpleName})")
+            null
         }
+    }
+
+    val rides = database.flatMapLatest { it.journal().history() }.map { rows ->
+        val readable = readable(rows)
         val missing = rows.size - readable.size
         if (missing > 0) error.value = "Couldn’t read $missing saved " + if (missing == 1) "ride." else "rides."
         readable
@@ -131,33 +136,36 @@ class Storage(private val context: Context) {
         remove(File(context.cacheDir, "exports"))
     }
 
-    suspend fun export(garage: Garage): String = withContext(Dispatchers.IO) {
+    suspend fun export(garage: Garage): ExportFile = withContext(Dispatchers.IO) {
         val aliases = mutableMapOf<String, String>()
         fun alias(id: String) = aliases.getOrPut(id) { if (id == DEMO) DEMO else "board-${aliases.size + 1}" }
         val safe = garage.copy(boards = garage.boards.map {
             it.copy(id = alias(it.id), identity = null, last = it.last?.copy(packId = null), photo = null)
         }, selected = garage.selected?.let(::alias))
-        val history = rides.first().map { it.copy(board = alias(it.board), packId = null) }
-        val points = history.flatMap { journal.route(it.id).first() }
-        Json { prettyPrint = true; encodeDefaults = true; explicitNulls = false }
-            .encodeToString(Export(safe, history, points))
-    }
-
-    private fun remove(file: File) {
-        if (file.exists()) check(file.deleteRecursively()) { "Local copy could not be removed" }
-    }
-
-    private fun removeBackups(before: Long) {
-        for (live in listOf(context.getDatabasePath("coastal.db"), settings)) {
-            live.parentFile?.listFiles().orEmpty().filter { it.name.startsWith(live.name + ".damaged-") &&
-                it.lastModified() <= before }.forEach(::remove)
+        val rows = journal.history().first()
+        val history = readable(rows).map { it.copy(board = alias(it.board), packId = null) }
+        var leftOut = rows.size - history.size
+        // A ride that can't be read may still have a route that can.
+        val points = rows.flatMap { row ->
+            try { journal.route(row.id).first() } catch (e: SQLiteException) {
+                Log.w("Coastal", "Unreadable route (${e.javaClass.simpleName})")
+                leftOut++
+                emptyList()
+            }
         }
+        ExportFile(Json { prettyPrint = true; encodeDefaults = true; explicitNulls = false }
+            .encodeToString(Export(safe, history, points)), leftOut)
     }
+
+    private fun removed(file: File) = !file.exists() || file.deleteRecursively()
+    private fun remove(file: File) = check(removed(file)) { "Local copy could not be removed" }
+    private fun backups(before: Long) =
+        listOf(context.getDatabasePath("coastal.db"), settings).flatMap { damagedCopies(it, before) }
 
     suspend fun cleanup() = withContext(Dispatchers.IO) {
         val cutoff = System.currentTimeMillis() - 30L * 86400000
         remove(File(context.cacheDir, "exports"))
-        removeBackups(cutoff)
+        backups(cutoff).forEach(::remove)
         preferences.edit { prefs ->
             for (key in prefs.asMap().keys) {
                 if (key.name.startsWith("damaged-garage-") &&
@@ -167,20 +175,28 @@ class Storage(private val context: Context) {
         }
     }
 
-    suspend fun erase(everything: Boolean) = withContext(Dispatchers.IO) {
-        val old = database.value
-        old.clearAllTables()
-        if (everything) {
-            old.close()
-            try {
-                val db = context.getDatabasePath("coastal.db")
-                check(context.deleteDatabase(db.name) || !db.exists())
-            } finally { database.value = open() }
-            preferences.edit { it.clear() }
-            removeBackups(Long.MAX_VALUE)
-            context.noBackupFilesDir.listFiles().orEmpty().filter { it.extension == "jpg" }.forEach(::remove)
-            context.cacheDir.listFiles().orEmpty().forEach(::remove)
-        } else remove(File(context.cacheDir, "exports"))
+    /// `cleared` runs as soon as the saved data is gone, before any file is removed. False means some files are left.
+    suspend fun erase(everything: Boolean, cleared: () -> Unit = {}): Boolean {
+        withContext(Dispatchers.IO) {
+            val old = database.value
+            old.clearAllTables()
+            if (everything) {
+                old.close()
+                try {
+                    val db = context.getDatabasePath("coastal.db")
+                    check(context.deleteDatabase(db.name) || !db.exists())
+                } finally { database.value = open() }
+                preferences.edit { it.clear() }
+            }
+        }
+        cleared()
+        return withContext(Dispatchers.IO) {
+            val files = if (everything) backups(Long.MAX_VALUE) + context.cacheDir.listFiles().orEmpty() +
+                context.noBackupFilesDir.listFiles().orEmpty().filter { it.extension == "jpg" }
+                else listOf(File(context.cacheDir, "exports"))
+            // One stubborn file doesn't keep the others.
+            files.count { !removed(it) } == 0
+        }
     }
 
 }

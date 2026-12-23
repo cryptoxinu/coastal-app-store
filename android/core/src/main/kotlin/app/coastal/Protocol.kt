@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 import java.util.UUID
 
 const val FULL_BATTERY = 95
+// A dismissed warning comes back only after a real drop, not a small wobble around the warning point.
+const val FULL_BATTERY_RESET = FULL_BATTERY - 5
 const val VEHICLE = "7DC55A86-C61F-11E5-9912-BA0BE0483C18"
 private const val BASE = "-C61F-11E5-9912-BA0BE0483C18"
 private const val BEAMS = "-D410-42E2-848A-1218201468FC"
@@ -81,9 +83,11 @@ data class Snapshot(private val packets: Map<Field, Packet> = emptyMap()) {
             else -> it < count
         }
     }
+    private val packName get() = bytes(Field.PackModel).orEmpty().takeWhile { it != 0 }
+        .map { it.toChar() }.joinToString("").uppercase()
     val pack: Int? get() {
         val data = bytes(Field.PackModel).orEmpty()
-        val name = data.takeWhile { it != 0 }.map { it.toChar() }.joinToString("").uppercase()
+        val name = packName
         val type = when {
             data == listOf(1) || "SR" in name -> 1
             data == listOf(2) || "XR" in name -> 2
@@ -92,6 +96,10 @@ data class Snapshot(private val packets: Map<Field, Packet> = emptyMap()) {
         val firmware = bytes(Field.PackFirmware)?.takeIf { it.size >= 3 }?.first()?.takeIf { it in 1..2 }
         return if (type != null && firmware != null && type != firmware) null else type ?: firmware
     }
+
+    // Firmware and capacity can't rule out the 2017 recall. Only a pack that names itself an XR can.
+    val identifiedXR get() = pack == 2 &&
+        (bytes(Field.PackModel) == listOf(2) || packName in setOf("XR", "B2XR", "B3XR"))
 
     // Require both motor fields on Android. Incomplete controllers can still display telemetry.
     fun identity(): Identity? {

@@ -7,9 +7,16 @@ data class Estimate(val miles: Double, val low: Double, val high: Double, val ra
 // Recorded-ride subset of the iPhone filter. No weather, passive trips or planner inputs.
 class RangeModel(
     private val setup: Setup, history: List<Ride> = emptyList(), capacity: Long? = null,
-    pack: Int? = null, private val now: Long? = null
+    pack: Int? = null, private val now: Long? = null, private val slots: Int = modes.size
 ) {
     companion object {
+        /// How many mode numbers this board uses. Two modes are Beginner and Expert, numbers 0 and 2, so they need three.
+        fun slots(reported: Int?, history: List<Ride>, model: BoardModel?): Int = when (reported) {
+            null -> history.flatMap { it.segments }.maxOfOrNull { it.mode }?.plus(1) ?: model?.modeCount ?: 3
+            2 -> 3
+            else -> reported
+        }
+
         fun ratio(capacity: Long?, model: BoardModel, pack: Int? = null) = when {
             capacity != null && capacity in 1500000L..8000000L ->
                 capacity / if (capacity >= 3000000) 2000000.0 else 2400000.0
@@ -66,7 +73,8 @@ class RangeModel(
                 if (sample.miles * 100 / sample.spent in 1.0..25.0) result += sample
             }
         }
-        return result.sortedBy { it.date }
+        // A mode this board doesn't have can't teach the ones it does.
+        return result.filter { it.mode < slots }.sortedBy { it.date }
     }
 
     private val rows = samples(history)

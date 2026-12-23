@@ -8,7 +8,7 @@ import org.junit.Test
 class VectorTest {
     @Serializable data class Board(val code: Int, val name: String, val count: Int, val miles: Double, val eco: Double,
         val mph: Double, val sr: Double, val xr: Double, val topMPH: List<Double>)
-    @Serializable data class Pack(val model: List<Int>, val firmware: List<Int>, val code: Int?)
+    @Serializable data class Pack(val model: List<Int>, val firmware: List<Int>, val code: Int?, val recall: Boolean)
     @Serializable data class Ad(val name: String, val services: Set<String>, val kind: String,
         val manufacturer: List<Int> = emptyList(), val pairing: Boolean? = null, val version: String? = null)
     @Serializable data class Boundary(val percent: Int, val charging: Boolean, val warn: Boolean)
@@ -40,6 +40,7 @@ class VectorTest {
             val board = base.ingest(Field.PackModel, pack.model.map(Int::toByte).toByteArray(), 0)
                 .ingest(Field.PackFirmware, pack.firmware.map(Int::toByte).toByteArray(), 0)
             assertEquals(pack.code, board.pack)
+            assertEquals(pack.toString(), !pack.recall, board.identifiedXR)
         }
         for (row in v.advertisements) {
             val raw = row.manufacturer

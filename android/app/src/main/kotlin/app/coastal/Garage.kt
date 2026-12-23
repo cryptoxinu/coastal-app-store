@@ -17,7 +17,9 @@ enum class Wheel { Graphite, Orange, Cloud, Aqua, Blue, Rose, Lime, Purple }
 data class Kit(val name: String, val parts: Parts, val wheel: Wheel, val id: String = UUID.randomUUID().toString())
 
 @Serializable
-data class LastReading(val at: Long, val charge: Int, val mode: Int?, val capacity: Long?, val pack: Int?, val packId: Long?)
+data class LastReading(val at: Long, val charge: Int, val mode: Int?, val capacity: Long?, val pack: Int?, val packId: Long?,
+                       /// The pack named itself an XR, so the 2017 recall doesn't cover it.
+                       val xr: Boolean = false)
 
 @Serializable
 data class Profile(

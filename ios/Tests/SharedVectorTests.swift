@@ -17,6 +17,7 @@ final class SharedVectorTests: XCTestCase {
         struct Pack: Decodable {
             let model, firmware: [UInt8]
             let code: Int?
+            let recall: Bool
         }
         struct Advertisement: Decodable {
             let name, kind: String
@@ -59,10 +60,13 @@ final class SharedVectorTests: XCTestCase {
             XCTAssertNil(board.stockMPH)
             XCTAssertNil(board.stockMiles)
         }
+        // Only a Dual+ was recalled, and only a pack that names itself an XR is cleared.
+        board.ingest(.model, [2])
         for row in v.packs {
             board.ingest(.packModel, row.model)
             board.ingest(.packFirmware, row.firmware)
             XCTAssertEqual(board.packCode, row.code)
+            XCTAssertEqual(board.needsRecallCheck, row.recall)
         }
         for row in v.advertisements {
             let ad = BoardAdvertisement(name: row.name, services: row.services, manufacturer: row.manufacturer ?? [])

@@ -64,7 +64,7 @@ class ConsentTest {
             val ride = Ride(board.id, garage.setup!!, 0, 0, 80, 87654321L, emptyList())
             storage.checkpoint(ride, false)
             storage.journal.append(Point(ride.id, 1, 0.0, 0.0, 0))
-            val export = storage.export(garage)
+            val export = storage.export(garage).json
             for (value in listOf("radio-address", "12345678", "87654321", "motorId", "packId"))
                 assertFalse(export.contains(value))
             for (value in listOf("Garden", "agreement", "latitude", "Mini X")) assertTrue(export.contains(value))

@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.os.*
 import android.util.Log
+import android.util.SparseArray
 import android.location.LocationManager
 import android.provider.Settings
 import app.coastal.core.*
@@ -26,6 +27,23 @@ fun Context.needsLocationSwitch(): Boolean = when {
 }
 
 data class Nearby(val address: String, val hint: Advertisement, val unsupported: String? = null)
+
+/// The scan has no filter, so most records come from other people's devices. Those are dropped by name and service alone.
+fun ScanRecord.nearby(address: String, connectable: Boolean): Nearby? {
+    val services = serviceUuids.orEmpty().map { it.uuid.toString().uppercase() }.toSet()
+    val name = deviceName.orEmpty()
+    val why = when (Advertisement.kind(name, services)) {
+        "board" -> null
+        "v1" -> "First-generation boards aren’t supported."
+        "rev" -> "Coastal doesn’t support the Rev scooter."
+        else -> return null
+    }
+    if (why != null) return Nearby(address, Advertisement(name.take(48), null, null), why)
+    // Android 11 returns no data at all for a record it couldn't parse.
+    val blocks: SparseArray<ByteArray>? = manufacturerSpecificData
+    val id = listOf(0, 2).firstOrNull { (blocks?.get(it)?.size ?: 0) in setOf(6, 13) }
+    return Advertisement.parse(name, services, connectable, id, id?.let { blocks?.get(it) })?.let { Nearby(address, it) }
+}
 
 // Permission checks precede each operation. Revocation can still race a framework call.
 @SuppressLint("MissingPermission")
@@ -52,22 +70,7 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 if (scan !== this || !session.foreground) return
                 val record = result.scanRecord ?: return
-                val services = record.serviceUuids.orEmpty().map { it.uuid.toString().uppercase() }.toSet()
-                val blocks = record.manufacturerSpecificData
-                val name = record.deviceName.orEmpty()
-                val why = when (Advertisement.kind(name, services)) {
-                    "v1" -> "First-generation boards aren’t supported."
-                    "rev" -> "Coastal doesn’t support the Rev scooter."
-                    else -> null
-                }
-                if (why != null) {
-                    found(Nearby(result.device.address, Advertisement(name.take(48), null, null), why))
-                    return
-                }
-                val id = listOf(0, 2).firstOrNull { (blocks[it]?.size ?: 0) in setOf(6, 13) }
-                val ad = Advertisement.parse(name, services, result.isConnectable,
-                    id, id?.let { blocks[it] }) ?: return
-                found(Nearby(result.device.address, ad))
+                record.nearby(result.device.address, result.isConnectable)?.let(found)
             }
             override fun onScanFailed(errorCode: Int) {
                 if (scan !== this) return

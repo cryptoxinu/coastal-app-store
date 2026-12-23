@@ -47,7 +47,7 @@ class ScreenTest {
     private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
         "camo", "custom", "setup", "empty", "full", "garage", "detail", "find",
         "camo-kit", "setup-color", "last", "changed", "long", "agreement", "accept", "declined",
-        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall", "recall-link", "model")
+        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall", "recall-link", "model", "unsaved")
 
     private fun record(size: String, scale: Float) {
         RuntimeEnvironment.setFontScale(scale)
@@ -95,6 +95,7 @@ class ScreenTest {
                         compose.onNodeWithText("Trip").assertDoesNotExist()
                         compose.onNodeWithText("Ride mode").assertIsDisplayed()
                     }
+                    "unsaved" -> compose.onNodeWithText("Save ride").assertIsDisplayed().assertIsEnabled()
                     "full" -> compose.onNodeWithText("Start").assertDoesNotExist()
                     "changed" -> compose.onNodeWithText("Yes, keep using it").assertExists()
                     "remote" -> {
@@ -129,12 +130,12 @@ class ScreenTest {
             "custom" -> demoBoard.copy(finish = Finish.Photo, photo = photo)
             "disconnected" -> demoBoard.copy(id = "deck")
             "long" -> demoBoard.copy(id = "deck", name = "The board for the long way home.")
-            "riding", "charging", "full-battery" -> demoBoard.copy(id = "deck")
+            "riding", "unsaved", "charging", "full-battery" -> demoBoard.copy(id = "deck")
             else -> demoBoard
         }
         val garage = Garage(metric = false).save(Profile("second", "Sunset", BoardModel.Stealth)).save(board)
             .let { if (scene == "camo-kit") it.save(kit) else it }
-        val riding = scene == "riding"
+        val riding = scene == "riding" || scene == "unsaved"
         val snapshot = Snapshot().ingest(Field.Model, byteArrayOf(6), 0)
             .ingest(Field.Count, byteArrayOf(3), 0).ingest(Field.Mode, byteArrayOf(2), 0)
             .ingest(Field.Speed, if (riding) byteArrayOf(0, 17) else byteArrayOf(0, 0), 0)
@@ -182,7 +183,8 @@ class ScreenTest {
                     if (scene == "delete") DeleteDialog(true, {}, {})
                 }
                 Screen.Location -> LocationScreen(scene == "legacy", {}, {})
-                Screen.Board -> Dashboard(garage, state, emptyList(), ride.takeIf { riding }, false, {}, {}, {}, {}, {}, {})
+                Screen.Board -> Dashboard(garage, state, emptyList(), ride.takeIf { riding }, false, {}, {}, {}, {}, {}, {},
+                    step = RideStep.Unsaved.takeIf { scene == "unsaved" })
                 Screen.Customize -> YourBoard(garage, board, {}, {}, {}, {})
                 Screen.Setup -> SetupEditor(board, null) {}
                 Screen.Rides -> Rides(if (scene == "empty") emptyList() else listOf(ride, ride.copy(id = "older")),

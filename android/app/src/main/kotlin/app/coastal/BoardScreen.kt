@@ -161,7 +161,7 @@ private fun ChargeCard(battery: Int, reserve: Int, charging: Boolean, estimate: 
 }
 
 @Composable
-private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: Boolean?, restart: () -> Unit) {
+private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: Boolean?, locked: Boolean, restart: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val mileage = board.ticks?.let { profile.mileage?.advance(it) ?: Mileage(setup.controller, it) }
     val trip = mileage?.trip(setup)?.let { formatDistance(it, metric) }
@@ -175,7 +175,7 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
             Column(Modifier.weight(1f)) { Label("Odometer"); Text(total, style = heading) }
         }
         Box {
-            IconButton(onClick = { menu = true }, enabled = mileage != null) {
+            IconButton(onClick = { menu = true }, enabled = mileage != null && !locked) {
                 Icon(painterResource(R.drawable.more), "Trip options")
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -226,7 +226,8 @@ fun Dashboard(
     garage: Garage, state: BoardState, rides: List<Ride>, active: Ride?, paused: Boolean,
     edit: () -> Unit, find: () -> Unit, reconnect: () -> Unit, pair: () -> Unit,
     ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {},
-    dismissBattery: () -> Unit = {}, deferChange: () -> Unit = {}, acknowledgeRecall: (Profile) -> Unit = {}
+    dismissBattery: () -> Unit = {}, deferChange: () -> Unit = {}, acknowledgeRecall: (Profile) -> Unit = {},
+    step: RideStep? = null
 ) {
     val profile = garage.board ?: return
     val connected = state.phase in setOf(Phase.Live, Phase.Demo) && state.address == profile.id
@@ -237,10 +238,12 @@ fun Dashboard(
     val mode = board.mode ?: last?.mode
     val battery = board.battery ?: last?.charge
     val packId = board.packId ?: last?.packId
-    val range = remember(setup, rides, profile.id, packId, board.capacity, board.pack, last) {
+    val count = board.byte(Field.Count) ?: profile.identity?.count
+    val range = remember(setup, rides, profile.id, packId, board.capacity, board.pack, last, count) {
         setup?.let {
-            RangeModel(it, rides.filter { r -> r.board == profile.id && r.packId == packId },
-                board.capacity ?: last?.capacity, board.pack ?: last?.pack, System.currentTimeMillis())
+            val own = rides.filter { r -> r.board == profile.id && r.packId == packId }
+            RangeModel(it, own, board.capacity ?: last?.capacity, board.pack ?: last?.pack, System.currentTimeMillis(),
+                RangeModel.slots(count, own, profile.shownModel))
         }
     }
     val estimate = if (mode != null && battery != null) range?.estimate(mode, battery, profile.reserve) else null
@@ -256,7 +259,7 @@ fun Dashboard(
     }
     var confirm by remember { mutableStateOf(false) }
     val recall = (profile.model == BoardModel.DualPlus || profile.shownModel == BoardModel.DualPlus) &&
-        (board.pack ?: last?.pack) != 2
+        !(if (connected) board.identifiedXR else state.phase != Phase.Changed && profile.last?.xr == true)
     val warn = connected && board.fullBatteryRisk && fullBatteryNotice.id !in profile.seenNotices && active == null
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -338,7 +341,7 @@ fun Dashboard(
                         Label("Change modes on the remote")
                         if (setup != null) {
                             HorizontalDivider(color = line)
-                            MileageRow(profile, board, setup, metric, restart)
+                            MileageRow(profile, board, setup, metric, active != null || step != null, restart)
                         }
                     }
                     if (profile.id == DEMO && connected && active == null) Action("Connect a board", click = find)
@@ -347,13 +350,18 @@ fun Dashboard(
         }
         if (connected || active != null) Footer {
             val enabled = state.canRecord
-            if (active == null && !enabled) Label(if (board.charging == true) "Unplug to start a ride" else "Waiting for complete board readings.")
-            Action(if (active != null) "Finish ride" else "Start ride", primary = true,
-                enabled = active != null || enabled, click = ride)
+            if (step == RideStep.Unsaved) Label("Ride not saved. Free up space on this phone, then try again.", caution)
+            else if (active == null && step == null && !enabled) Label(if (board.charging == true) "Unplug to start a ride" else "Waiting for complete board readings.")
+            Action(when (step) {
+                RideStep.Starting -> "Starting…"
+                RideStep.Finishing -> "Finishing…"
+                RideStep.Unsaved -> "Save ride"
+                null -> if (active != null) "Finish ride" else "Start ride"
+            }, primary = true, enabled = step == RideStep.Unsaved || step == null && (active != null || enabled), click = ride)
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Forget this board?") },
         text = { Text("Remove the saved board and its settings. Your rides and wheel setups will stay.") },
-        confirmButton = { TextButton(onClick = { confirm = false; forget() }) { Text("Forget board", color = stop) } },
+        confirmButton = { TextButton(onClick = { confirm = false; forget() }) { Text("Forget board", color = stopText) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep board") } })
 }

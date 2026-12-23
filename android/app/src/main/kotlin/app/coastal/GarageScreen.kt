@@ -25,7 +25,7 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
         AlertDialog(onDismissRequest = { removing = null }, title = { Text("Forget ${board.name}?") },
             text = { Text("Remove the saved board and its settings. Your rides and wheel setups will stay.") },
             confirmButton = { TextButton(onClick = { removing = null; forget(board.id) }) {
-                Text("Forget board", color = stop)
+                Text("Forget board", color = stopText)
             } }, dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep board") } })
     }
     Page {
@@ -56,7 +56,7 @@ fun GarageScreen(garage: Garage, recording: Boolean, choose: (Profile) -> Unit, 
                                     if (board.id != garage.selected) choose(board)
                                     edit()
                                 })
-                                DropdownMenuItem(text = { Text("Remove board", color = stop) }, onClick = {
+                                DropdownMenuItem(text = { Text("Remove board", color = stopText) }, onClick = {
                                     menu = false
                                     removing = board
                                 })
