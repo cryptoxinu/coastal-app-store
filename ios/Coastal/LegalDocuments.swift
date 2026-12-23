@@ -65,6 +65,8 @@ final class RiderAccess {
     private(set) var switchingRider = false
     static let adultKey = "adultConfirmed"
     private static let key = "termsDecision"
+    private static let seenKey = "documentVersionsSeen"
+    private(set) var updates: [LegalDocument] = []
     private let defaults: UserDefaults
     private let documents: [LegalDocument]
     private(set) var decision: Decision?
@@ -96,6 +98,13 @@ final class RiderAccess {
         #endif
         if let data = defaults.data(forKey: Self.key) {
             decision = try? JSONDecoder().decode(Decision.self, from: data)
+            if let decision {
+                let seen = defaults.dictionary(forKey: Self.seenKey) as? [String: String]
+                updates = documents.filter { document in
+                    let previous = seen?[document.id] ?? decision.documents.first { $0.id == document.id }?.version
+                    return previous != document.version
+                }
+            }
         }
     }
 
@@ -112,13 +121,9 @@ final class RiderAccess {
         return perform()
     }
 
-    var updates: [LegalDocument] {
-        guard let decision else { return [] }
-        return documents.filter { item in
-            item.agreement && !decision.documents.contains {
-                $0.id == item.id && $0.version == item.version && $0.sha256 == item.sha256
-            }
-        }
+    func markUpdatesRead() {
+        defaults.set(Dictionary(uniqueKeysWithValues: documents.map { ($0.id, $0.version) }), forKey: Self.seenKey)
+        updates = []
     }
 
     func newRider() {
@@ -127,6 +132,8 @@ final class RiderAccess {
         defaults.set(true, forKey: "switchingRider")
         reviewing = false
         decision = nil
+        updates = []
+        defaults.removeObject(forKey: Self.seenKey)
         defaults.removeObject(forKey: Self.key)
         defaults.removeObject(forKey: Self.adultKey)
     }
@@ -142,6 +149,7 @@ final class RiderAccess {
         if #available(iOS 26.2, *), agreed { defaults.set(true, forKey: Self.adultKey) }
         switchingRider = false
         defaults.removeObject(forKey: "switchingRider")
+        markUpdatesRead()
         decision = answer
         reviewing = false
     }

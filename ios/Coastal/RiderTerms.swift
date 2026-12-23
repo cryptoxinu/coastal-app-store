@@ -64,12 +64,7 @@ struct TermsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Terms & safety").font(.title.bold()).accessibilityAddTraits(.isHeader)
                 if LegalDocuments.bundled != nil {
-                    if !access.updates.isEmpty {
-                        Text("What changed").font(.headline).accessibilityAddTraits(.isHeader)
-                        ForEach(access.updates) { doc in
-                            Text(doc.changes ?? "Review the updated " + doc.title + " (version " + doc.version + ").")
-                        }
-                    }
+                    DocumentChanges()
                     Text(AssentCopy.safetySummary)
                     DocumentLinks()
                     if !access.allowed {
@@ -112,6 +107,36 @@ struct TermsView: View {
         }.buttonStyle(.plain).accessibilityLabel(label)
             .accessibilityValue(checked.wrappedValue ? "Checked" : "Unchecked")
             .accessibilityIdentifier(id)
+    }
+}
+
+struct DocumentChanges: View {
+    @Environment(RiderAccess.self) private var access
+
+    var body: some View {
+        if !access.updates.isEmpty {
+            Text("What changed").font(.title.bold()).accessibilityAddTraits(.isHeader)
+            ForEach(access.updates) { doc in
+                Text(doc.title).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(doc.changes ?? "Review the updated document below.")
+            }
+        }
+    }
+}
+
+struct PolicyNotice: View {
+    @Environment(RiderAccess.self) private var access
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    DocumentChanges()
+                    DocumentLinks()
+                    Button { access.markUpdatesRead() } label: { Text("Done").primaryAction() }.buttonStyle(.plain)
+                }.padding(20)
+            }.background(Color.road)
+        }
     }
 }
 

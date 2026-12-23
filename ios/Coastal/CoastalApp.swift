@@ -200,6 +200,8 @@ private struct CoastalRoot: View {
         if access.firstRun && trial == nil && session.active == nil && trips.guide == nil {
             if access.decision != nil || access.switchingRider { NavigationStack { TermsView() } }
             else { Introduction(demo: tryDemo) }
+        } else if !access.firstRun && !access.updates.isEmpty && session.active == nil && trips.guide == nil {
+            PolicyNotice()
         } else { tabs }
     }
 
