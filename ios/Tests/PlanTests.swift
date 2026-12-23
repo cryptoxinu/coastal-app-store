@@ -261,6 +261,21 @@ final class PlanRangeTests: XCTestCase {
         return reaches.enumerated().map { ModePlan(mode: $0.offset, oneWay: arrival($0.element.0), roundTrip: arrival($0.element.1), usage: .init(percent: 1, spread: 0)) }
     }
 
+    func testModeAdviceOnlyPromisesEveryModeWhenAllPass() {
+        let uneven = modes([(.ok, .tight), (.ok, .short), (.ok, .ok)])
+        XCTAssertEqual(ModePlan.advice(uneven, current: 2), "Round trip OK in Expert.")
+    }
+
+    func testAStationTimeAllowanceAloneDoesNotImplyStairs() {
+        let spot = Spot(lat: 40.7173, lon: -73.9569)
+        var move = TransitMove(from: spot, to: spot, toward: "", miles: 0.1, minutes: 2, station: 2)
+        XCTAssertFalse(PlanStep.stationDetail(move).contains("stairs"))
+        move.entrance = Entrance(spot: spot, kind: .elevator, entry: true, exit: true)
+        XCTAssertFalse(PlanStep.stationDetail(move).contains("stairs"))
+        move.entrance = Entrance(spot: spot, kind: .stairs, entry: true, exit: false)
+        XCTAssertTrue(PlanStep.stationDetail(move).contains("stairs"))
+    }
+
     func testModeAdvice() {
         let eco = modes([(.ok, .ok), (.ok, .ok), (.ok, .short), (.tight, .short), (.short, .short)])
         XCTAssertEqual(ModePlan.advice(eco, current: 4), "Hyper won’t make it. Use Expert.")

@@ -585,7 +585,7 @@ struct OptionCard: View {
             let total = max(1, Int((move.minutes + move.station).rounded()))
             if move.inStation { return "\(total) min" }
             // A straight-line guess says so: its time is an estimate and the trip has no turns for it (delta audit R1).
-            return "\(distance(move.miles)), \(total) min" + (move.station > 0 ? " with stairs" : "") + (move.straightGuess ? ", estimated, no turns" : "")
+            return "\(distance(move.miles)), \(total) min" + PlanStep.stationDetail(move) + (move.straightGuess ? ", estimated, no turns" : "")
         }
     }
 }
@@ -749,6 +749,11 @@ enum PlanPair {
 /// A ride's step on a Plan card, in the guide's words (§3.7.1 item 6): "Board the L toward 8 Av at Bedford Av · 1:45 AM",
 /// its time's source as a word, then "Get off at 14 St-Union Sq · 3 stops".
 enum PlanStep {
+    static func stationDetail(_ move: TransitMove) -> String {
+        guard move.station > 0 else { return "" }
+        return move.entrance?.kind == .stairs ? " with stairs" : " including station time"
+    }
+
     /// The run's time: live when a current feed gives it, else the timetable run the re-timed trip still catches. Once
     /// the live time is over 5 minutes old, the same run's own timetable time when it has one.
     static func time(_ ride: TransitRide, now: Date) -> Date? {

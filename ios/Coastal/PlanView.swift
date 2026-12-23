@@ -643,6 +643,7 @@ struct PlanView: View {
                 }
             }
             .padding(4).background(Color.surface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+            Text("Return estimate assumes the same route back.").font(.footnote).foregroundStyle(Color.quiet)
             if let advice = modeAdvice(option) { Text(advice).font(.footnote).foregroundStyle(Color.quiet).contentTransition(.opacity) }
         }
     }
