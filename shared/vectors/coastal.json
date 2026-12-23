@@ -24,13 +24,15 @@
     {"model":3,"mm":80,"teeth":56,"factor":0.941176471}
   ],
   "packs": [
-    {"model":[1],"firmware":[],"code":1},
-    {"model":[2],"firmware":[],"code":2},
-    {"model":[66,50,88,82],"firmware":[2,5,1],"code":2},
-    {"model":[66,51,83,82],"firmware":[],"code":1},
-    {"model":[],"firmware":[1,6,3],"code":1},
-    {"model":[2],"firmware":[1,6,3],"code":null},
-    {"model":[3],"firmware":[],"code":null}
+    {"model":[1],"firmware":[],"code":1,"recall":true},
+    {"model":[2],"firmware":[],"code":2,"recall":false},
+    {"model":[66,50,88,82],"firmware":[2,5,1],"code":2,"recall":false},
+    {"model":[66,51,83,82],"firmware":[],"code":1,"recall":true},
+    {"model":[],"firmware":[1,6,3],"code":1,"recall":true},
+    {"model":[],"firmware":[2,5,1],"code":2,"recall":true},
+    {"model":[2],"firmware":[1,6,3],"code":null,"recall":true},
+    {"model":[88,82,63],"firmware":[2,5,1],"code":2,"recall":true},
+    {"model":[3],"firmware":[],"code":null,"recall":true}
   ],
   "advertisements": [
     {"name":"Boosted Board","services":["DA2B84F1-6279-48DE-BDC0-AFBEA0226079"],"kind":"v1"},

@@ -43,6 +43,8 @@ val ember = Color(0xffff671d)
 val charge = Color(0xff00c7be)
 val caution = Color(0xffffd60a)
 val stop = Color(0xffff453a)
+// `stop` is too dark for text on a raised button or a dialog. This reads at 4.5:1 or better on every surface.
+val stopText = Color(0xffff5a50)
 val onEmber = Color.Black
 val Wheel.paint get() = listOf(Color(0xff46494e), ember, ink, charge, Color(0xff5499ff),
     Color(0xffff759d), Color(0xffa7db58), Color(0xffba89ee))[ordinal]
@@ -70,11 +72,13 @@ fun elapsed(seconds: Double): String {
     }
 }
 
+internal val palette = darkColorScheme(primary = ember, onPrimary = onEmber, surface = surface,
+    background = road, onBackground = ink, onSurface = ink, surfaceVariant = raised,
+    onSurfaceVariant = quiet, outline = quiet, error = stop)
+
 @Composable
 fun CoastalTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(primary = ember, onPrimary = onEmber, surface = surface,
-        background = road, onBackground = ink, onSurface = ink, surfaceVariant = raised,
-        onSurfaceVariant = quiet, outline = quiet, error = stop)) {
+    MaterialTheme(colorScheme = palette) {
         CompositionLocalProvider(LocalContentColor provides ink) { ProvideTextStyle(body, content) }
     }
 }
@@ -101,7 +105,7 @@ fun Action(text: String, primary: Boolean = false, enabled: Boolean = true, dang
         shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) ember else raised,
             disabledContainerColor = surface, disabledContentColor = quiet,
-            contentColor = when { primary -> onEmber; danger -> stop; else -> ink }
+            contentColor = when { primary -> onEmber; danger -> stopText; else -> ink }
         ), contentPadding = PaddingValues(12.dp)) { Text(text, style = heading) }
 }
 

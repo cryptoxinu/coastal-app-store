@@ -122,7 +122,7 @@ fun DeleteDialog(all: Boolean, close: () -> Unit, erase: (Boolean) -> Unit) {
         text = { Text(if (all) "This removes boards, setups, photos, rides, routes, settings, saved agreement and local backups. Copies you exported will stay."
             else "This removes every saved ride and route from this phone. Boards and setups will stay.",
             modifier = Modifier.verticalScroll(rememberScrollState()), style = body) },
-        confirmButton = { TextButton({ close(); erase(all) }) { Text("Delete", color = stop) } },
+        confirmButton = { TextButton({ close(); erase(all) }) { Text("Delete", color = stopText) } },
         dismissButton = { TextButton(close) { Text("Cancel") } })
 }
 

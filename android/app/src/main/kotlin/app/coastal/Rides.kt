@@ -124,6 +124,6 @@ fun RideDetail(ride: Ride, metric: Boolean?, points: List<Point>, share: () -> U
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Delete this ride?") },
         text = { Text("The ride and its route will be removed from this phone.") },
-        confirmButton = { TextButton(onClick = delete) { Text("Delete", color = stop) } },
+        confirmButton = { TextButton(onClick = delete) { Text("Delete", color = stopText) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep ride", color = ink) } })
 }

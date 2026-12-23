@@ -101,6 +101,59 @@ class StorageTest {
         assertTrue(storage.error.value.orEmpty().contains("1"))
     }
 
+    @Test fun anUnreadableRideIsCountedAndItsRouteStillExported() = storageTest {
+        val storage = Storage(RuntimeEnvironment.getApplication())
+        val ride = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, listOf(Segment(1, 0, 90)))
+        storage.checkpoint(ride, false)
+        storage.journal.checkpoint(SavedRide("invalid", 1, "{", false))
+        storage.journal.append(Point("invalid", 1, 12.5, 0.0, 0))
+        val file = storage.export(Garage())
+        assertEquals(1, file.leftOut)
+        assertTrue(file.json.contains(ride.id))
+        assertTrue(file.json.contains("12.5"))
+        storage.delete("invalid")
+        assertEquals(0, storage.export(Garage()).leftOut)
+    }
+
+    @Test fun aShortReadOrAShortFileIsNotDamage() {
+        val healthy = "SQLite format 3\u0000".toByteArray() + ByteArray(84)
+        fun trickle(bytes: ByteArray) = object : java.io.ByteArrayInputStream(bytes) {
+            override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, minOf(len, 1))
+        }
+        assertFalse(notDatabase(trickle(healthy)))
+        assertFalse(notDatabase(trickle(healthy.copyOf(9))))
+        assertTrue(notDatabase(trickle(ByteArray(100) { 17 })))
+    }
+
+    @Test fun anInterruptedMoveIsFinishedAtTheNextLaunch() = storageTest {
+        val context = RuntimeEnvironment.getApplication()
+        val db = context.getDatabasePath("coastal.db")
+        db.parentFile!!.mkdirs()
+        val copy = damagedCopy(db)
+        // The app stopped after the journal moved and before the database did.
+        db.writeBytes(ByteArray(4096) { 17 })
+        java.io.File(copy.path + "-wal").writeText("journal")
+        java.io.File(copy.path + ".moving").createNewFile()
+        val storage = Storage(context)
+        assertTrue(storage.rides.first().isEmpty())
+        assertEquals(4096L, copy.length())
+        assertEquals("journal", java.io.File(copy.path + "-wal").readText())
+        assertFalse(java.io.File(copy.path + ".moving").exists())
+        assertEquals(1, damagedCopies(db, Long.MAX_VALUE).count { "-wal" !in it.name })
+        assertNotNull(storage.error.value)
+    }
+
+    @Test fun aCopyIsKeptByItsOwnDateNotTheFiles() = storageTest {
+        val context = RuntimeEnvironment.getApplication()
+        val db = context.getDatabasePath("coastal.db")
+        db.parentFile!!.mkdirs()
+        val copy = damagedCopy(db).apply { writeText("rides"); setLastModified(1) }
+        val expired = java.io.File(db.path + ".damaged-1700000000000-copy").apply { writeText("old") }
+        Storage(context).cleanup()
+        assertTrue(copy.exists())
+        assertFalse(expired.exists())
+    }
+
     @Test fun damagedDatabaseIsKept() = storageTest {
         val context = RuntimeEnvironment.getApplication()
         val db = context.getDatabasePath("coastal.db")

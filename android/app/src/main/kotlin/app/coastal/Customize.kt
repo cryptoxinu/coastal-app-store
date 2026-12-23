@@ -188,7 +188,7 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                 library(garage.remove(item))
                 if (item.id == board.kit) update(board.copy(kit = null))
                 remove = null
-            }) { Text("Delete", color = stop) } },
+            }) { Text("Delete", color = stopText) } },
             dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } })
     }
 }

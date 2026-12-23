@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.*
 import app.coastal.board.*
 import app.coastal.core.*
 import android.Manifest.permission.*
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -48,6 +49,15 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         if (!isChangingConfigurations) coastal.visible(false)
         super.onStop()
+    }
+}
+
+// Some Android 12 phones ignore a request for precise location alone, so approximate always goes with it.
+internal fun Context.ridePermissions(routes: Boolean): List<String> = buildList {
+    if (Build.VERSION.SDK_INT >= 33 && !allowed(POST_NOTIFICATIONS)) add(POST_NOTIFICATIONS)
+    if (routes && !allowed(ACCESS_FINE_LOCATION)) {
+        add(ACCESS_COARSE_LOCATION)
+        add(ACCESS_FINE_LOCATION)
     }
 }
 
@@ -102,6 +112,8 @@ private fun Home(app: Coastal) {
     val live by app.live.collectAsStateWithLifecycle()
     val active by app.active.collectAsStateWithLifecycle()
     val paused by app.paused.collectAsStateWithLifecycle()
+    val step by app.step.collectAsStateWithLifecycle()
+    val visits by app.visits.collectAsStateWithLifecycle()
     val search by app.search.collectAsStateWithLifecycle()
     val history by app.storage.rides.collectAsStateWithLifecycle(emptyList())
     val rides = history.filterNot { it.id == active?.id }
@@ -195,6 +207,12 @@ private fun Home(app: Coastal) {
             if (local.board == null) find()
         }
     }
+    // Without notifications, nothing else tells a returning rider that a ride is still open.
+    var seen by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(visits) {
+        if (visits != seen && active != null && tab in setOf(Screen.Rides, Screen.Garage, Screen.Detail)) tab = Screen.Board
+        seen = visits
+    }
     var progress by remember { mutableFloatStateOf(0f) }
     PredictiveBackHandler(tab != Screen.Board) { events ->
         try {
@@ -272,27 +290,19 @@ private fun Home(app: Coastal) {
                 Screen.Board -> Dashboard(garage, live, rides, active, paused, ::edit, ::find,
                     { access(live.address ?: profile?.id) }, app::pair, {
                         // "Only this time" ends with the app, so a rider with routes on is asked again.
-                        val missing = buildList {
-                            if (Build.VERSION.SDK_INT >= 33) add(POST_NOTIFICATIONS)
-                            if (garage.routes) { add(ACCESS_COARSE_LOCATION); add(ACCESS_FINE_LOCATION) }
-                        }.filterNot(app::allowed)
+                        val missing = app.ridePermissions(garage.routes)
                         when {
                             active != null -> app.stopRide()
                             !app.permits(Entry.Start, true) -> Unit
                             missing.isNotEmpty() && profile?.id != DEMO -> rideAccess.launch(missing.toTypedArray())
                             else -> app.startRide()
                         }
-                    }, {
-                        val setup = garage.setup
-                        val ticks = live.snapshot.ticks
-                        if (profile != null && setup != null && ticks != null)
-                            app.save(garage.save(profile.copy(mileage = Mileage(setup.controller, ticks).restart(setup))))
-                    }, useDetails = { app.useDetails(live) }, forget = {
+                    }, app::restartTrip, useDetails = { app.useDetails(live) }, forget = {
                         live.address?.let(app::forget)
                         tab = Screen.Board
                     }, deferChange = app::deferChange, acknowledgeRecall = app::acknowledgeRecall, dismissBattery = {
                         profile?.let { app.save(garage.save(it.copy(seenNotices = it.seenNotices + fullBatteryNotice.id))) }
-                    })
+                    }, step = step)
                 Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards)
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },
                     { detail = it.id; tab = Screen.Detail }, { tab = Screen.Board })

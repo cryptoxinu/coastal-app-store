@@ -9,6 +9,9 @@ data class Operation(val field: Field, val notify: Boolean = false)
 
 enum class Power { On, Off, Denied }
 
+/// How long a finished ride or a new trip waits for its own odometer reading, as on iPhone.
+const val DISTANCE_WAIT = 6000L
+
 interface Radio {
     fun power() = Power.On
     fun bonding(): Boolean = false
@@ -22,7 +25,9 @@ interface Radio {
 data class BoardState(
     val phase: Phase = Phase.Idle, val snapshot: Snapshot = Snapshot(), val message: String? = null,
     val address: String? = null, val ready: Boolean = false, val reset: Boolean = false,
-    val forgetPairing: Boolean = false, val generation: Long = 0L, val rideStart: Long? = null
+    val forgetPairing: Boolean = false, val generation: Long = 0L, val rideStart: Long? = null,
+    /// When the rider asked for the odometer reading that has now arrived.
+    val distanceRead: Long? = null
 ) {
     val canRecord get() = (phase == Phase.Live || phase == Phase.Demo) && snapshot.model != null &&
         snapshot.battery != null && snapshot.ticks != null && snapshot.charging == false
@@ -44,6 +49,10 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
     }
     private var check: StartCheck? = null
     private var rideStart: Long? = null
+    // A finished ride and a new trip need an odometer reply asked for after the tap, not the poll already in flight.
+    private class DistanceCheck(val tap: Long, val earlier: Operation?)
+    private var distance: DistanceCheck? = null
+    private var distanceRead: Long? = null
     private var blocked: Power? = null
     private var pending: Operation? = null
     private var started = 0L
@@ -118,6 +127,8 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
         blocked = null
         check = null
         rideStart = null
+        distance = null
+        distanceRead = null
         radio.close()
         pending = null
         bondingSince = null
@@ -209,6 +220,16 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
         queue.addFirst(request.charging)
         queue.addFirst(request.distance)
         pump(now)
+    }
+
+    fun readDistance(now: Long): Boolean {
+        if (phase != Phase.Live || Field.Odometer !in readable) return false
+        distance = DistanceCheck(now, pending)
+        distanceRead = null
+        queue.removeAll { !it.notify && it.field == Field.Odometer }
+        queue.addFirst(Operation(Field.Odometer))
+        pump(now)
+        return true
     }
 
     private fun pauseForPower(): Boolean {
@@ -320,6 +341,15 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
                     show()
                 }
             }
+            val asked = distance?.takeIf { now - it.tap in 0L until DISTANCE_WAIT }
+            if (asked != null && fresh && op.field == Field.Odometer && issued !== asked.earlier && phase == Phase.Live) {
+                if (snapshot !== before && snapshot.ticks != null) {
+                    distance = null
+                    distanceRead = asked.tap
+                    show()
+                    if (generation != token) return
+                } else queue.addFirst(Operation(Field.Odometer)) // An implausible sample. Ask again until the deadline.
+            }
         }
         pump(now)
     }
@@ -362,6 +392,6 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
         val ready = phase == Phase.Live && identity != null && snapshot.battery != null
         if (ready && target?.saved == true) retry.reset()
         val message = reason ?: if (phase == Phase.Changed) "The controller changed." else null
-        publish(BoardState(phase, snapshot, message, address, ready, reset, forgetPairing, generation, rideStart))
+        publish(BoardState(phase, snapshot, message, address, ready, reset, forgetPairing, generation, rideStart, distanceRead))
     }
 }

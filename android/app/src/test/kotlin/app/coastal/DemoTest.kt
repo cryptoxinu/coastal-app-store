@@ -1,6 +1,8 @@
 package app.coastal.android
 
 import androidx.compose.ui.test.*
+import androidx.lifecycle.Lifecycle
+import app.coastal.core.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import org.junit.Rule
 import org.junit.Test
@@ -15,12 +17,31 @@ import org.robolectric.annotation.GraphicsMode
 class DemoTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    private fun await(text: String) =
+        compose.waitUntil(10000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun anOpenRideIsOnBoardWhenTheRiderReturns() {
+        await("Try the demo")
+        val app = compose.activity.application as Coastal
+        compose.onNodeWithText("Try the demo").performClick()
+        compose.onNodeWithText("Rides").performClick()
+        compose.onNodeWithText("No rides yet").assertExists()
+        // The demo ends when the app is left, so stand in for a real ride.
+        compose.runOnIdle { app.active.value = Ride("deck", Setup(BoardModel.MiniX), 0, 0, 90, null, emptyList()) }
+        compose.onNodeWithText("No rides yet").assertExists()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        await("Finish ride")
+    }
+
     @Test fun startAndFinishDemoFromLauncher() {
         compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Try the demo").performClick()
         compose.onNodeWithText("82%").assertExists()
         compose.onNodeWithText("Start ride").performClick()
+        await("Finish ride")
         compose.onNodeWithText("Finish ride").performClick()
+        await("Start ride")
         compose.onNodeWithText("Rides").performClick()
         compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Ride details").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Ride details").performClick()
@@ -33,6 +54,7 @@ class DemoTest {
         compose.waitUntil(10000) { compose.onAllNodesWithText("Try the demo").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Try the demo").performClick()
         compose.onNodeWithText("Start ride").performClick()
+        await("Finish ride")
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Finish ride").assertExists()
     }

@@ -10,10 +10,12 @@ import android.util.Log
 
 interface RideHost {
     val wantsRoute: Boolean
-    fun begin(): Boolean
+    /// Answers once the ride's first save is on the phone, or couldn't be made.
+    fun begin(started: (Boolean) -> Unit)
     fun sample(): String?
     fun position(fix: Location)
-    fun finish(interrupted: Boolean)
+    /// Answers only once the finished ride is on the phone. A failed save keeps the ride and is tried again.
+    fun finish(interrupted: Boolean, saved: () -> Unit)
     fun problem(message: String)
 }
 
@@ -23,6 +25,9 @@ class RideService : Service(), LocationListener {
     private val notifications get() = getSystemService(NotificationManager::class.java)
     private val locations get() = getSystemService(LocationManager::class.java)
     private var active = false
+    private var recording = false
+    private var stopping = false
+    private var gone = false
     private val wake by lazy {
         getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Coastal:Ride")
@@ -30,7 +35,7 @@ class RideService : Service(), LocationListener {
     }
     private val renew = object : Runnable {
         override fun run() {
-            if (!active) return
+            if (!active || stopping) return
             wake.acquire(10 * 60_000L)
             handler.postDelayed(this, 5 * 60_000L)
         }
@@ -45,7 +50,7 @@ class RideService : Service(), LocationListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
-            stop(false)
+            if (active) stop(false) else end()
             return START_NOT_STICKY
         }
         if (active) return START_NOT_STICKY
@@ -58,7 +63,7 @@ class RideService : Service(), LocationListener {
                     (if (route) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
                 startForeground(ID, note, types)
             } else startForeground(ID, note)
-            active = host.begin()
+            active = true
         } catch (error: RuntimeException) {
             Log.w("Coastal", "Recording unavailable (${error.javaClass.simpleName})")
             host.problem("Open Coastal and check Bluetooth access before starting a ride.")
@@ -68,10 +73,21 @@ class RideService : Service(), LocationListener {
             return START_NOT_STICKY
         }
         renew.run()
+        host.begin { started -> begun(started, route) }
+        return START_NOT_STICKY
+    }
+
+    private fun begun(started: Boolean, route: Boolean) {
+        if (gone) {
+            if (started) host.finish(true) {}
+            return
+        }
+        if (!started) return end()
+        recording = true
         if (route) startLocation()
         else if (host.wantsRoute) host.problem("Location access is off. Recording without a route.")
         handler.post(update)
-        return START_NOT_STICKY
+        if (stopping) stop(false)
     }
 
     private fun startLocation() {
@@ -87,7 +103,7 @@ class RideService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        if (active && location.hasAccuracy() && location.accuracy in 0f..35f &&
+        if (recording && location.hasAccuracy() && location.accuracy in 0f..35f &&
             SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos in 0L..10000000000L &&
             location.latitude in -90.0..90.0 && location.longitude in -180.0..180.0) host.position(location)
     }
@@ -98,10 +114,11 @@ class RideService : Service(), LocationListener {
 
     private val update = object : Runnable {
         override fun run() {
-            val text = host.sample() ?: return stop(true)
-            if (Build.VERSION.SDK_INT < 33 || allowed(android.Manifest.permission.POST_NOTIFICATIONS))
+            val text = host.sample()
+            if (text == null) stop(true)
+            else if (Build.VERSION.SDK_INT < 33 || allowed(android.Manifest.permission.POST_NOTIFICATIONS))
                 notifications.notify(ID, notification(text))
-            handler.postDelayed(this, 1000)
+            if (recording) handler.postDelayed(this, 1000)
         }
     }
 
@@ -115,20 +132,32 @@ class RideService : Service(), LocationListener {
             .addAction(Notification.Action.Builder(null, "Finish ride", end).build()).build()
     }
 
+    // Android may end the process as soon as the service leaves the foreground, so it stays until the ride is saved.
+    // The CPU lock isn't renewed from here. It lapses by itself if the phone stays too full to save.
     private fun stop(interrupted: Boolean) {
-        releaseCpu()
-        if (active) host.finish(interrupted)
+        stopping = true
+        locations.removeUpdates(this)
+        if (recording) host.finish(interrupted) { if (!gone) end() }
+    }
+
+    private fun end() {
         active = false
+        recording = false
+        stopping = false
+        releaseCpu()
         handler.removeCallbacks(update)
+        locations.removeUpdates(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
+        gone = true
         handler.removeCallbacks(update)
         releaseCpu()
         locations.removeUpdates(this)
-        if (active) host.finish(true)
+        if (recording) host.finish(true) {}
+        recording = false
         super.onDestroy()
     }
 

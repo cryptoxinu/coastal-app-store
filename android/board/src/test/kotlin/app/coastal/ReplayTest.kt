@@ -393,6 +393,55 @@ class ReplayTest {
         assertNull(state.rideStart)
     }
 
+    private fun Fake.live() {
+        session.select(saved, time)
+        exposeServices()
+        drain()
+        assertEquals(Phase.Live, state.phase)
+        time++
+    }
+
+    @Test fun finalDistanceIgnoresAPollAlreadyInFlightAndNotifications() = with(Fake()) {
+        live()
+        time += 30000
+        session.tick(time)
+        while (pending?.field != Field.Odometer) reply()
+        val tap = ++time
+        assertTrue(session.readDistance(tap))
+        session.notification(session.generation, Field.Odometer, byteArrayOf(5,0,0,0), time)
+        assertNull(state.distanceRead)
+        reply(bytes = byteArrayOf(6,0,0,0))
+        assertNull(state.distanceRead)
+        assertEquals(Field.Odometer, pending?.field)
+        reply(bytes = byteArrayOf(9,0,0,0))
+        assertEquals(tap, state.distanceRead)
+        assertEquals(9L, state.snapshot.ticks)
+    }
+
+    @Test fun finalDistanceAsksAgainAfterAnImplausibleSample() = with(Fake()) {
+        live()
+        val tap = ++time
+        assertTrue(session.readDistance(tap))
+        reply(bytes = byteArrayOf(0,0,0,100))
+        assertNull(state.distanceRead)
+        assertEquals(Field.Odometer, pending?.field)
+        reply(bytes = byteArrayOf(1,0,0,0))
+        assertEquals(tap, state.distanceRead)
+    }
+
+    @Test fun finalDistanceExpiresAndDoesNotSurviveADrop() = with(Fake()) {
+        live()
+        assertTrue(session.readDistance(time))
+        time += DISTANCE_WAIT
+        reply(bytes = byteArrayOf(1,0,0,0))
+        assertNull(state.distanceRead)
+        assertNull(pending)
+        assertTrue(session.readDistance(++time))
+        session.dropped(time)
+        assertNull(state.distanceRead)
+        assertFalse(session.readDistance(++time))
+    }
+
     @Test fun losingModesNeverEnablesSubscriptions() = with(Fake()) {
         session.select(saved, time)
         exposeServices()

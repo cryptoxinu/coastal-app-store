@@ -15,6 +15,11 @@ import kotlin.math.sin
 
 data class Search(val scanning: Boolean = false, val results: List<Nearby> = emptyList(), val note: String? = null, val locationOff: Boolean = false)
 
+/// A ride being saved for the first time, a finished one waiting for its last reading and save, and one that couldn't be saved.
+enum class RideStep { Starting, Finishing, Unsaved }
+
+private const val SAVE_RETRY = 15000L
+
 class Coastal : Application(), RideHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -30,6 +35,20 @@ class Coastal : Application(), RideHost {
     val search = MutableStateFlow(Search())
     val active = MutableStateFlow<Ride?>(null)
     val paused = MutableStateFlow(false)
+    val step = MutableStateFlow<RideStep?>(null)
+    /// Counts returns to the app. Turning the phone isn't one.
+    val visits = MutableStateFlow(0)
+    // Tests stand in for the disk and the radio here.
+    internal var store: suspend (Ride, Boolean) -> Unit = { ride, recording -> storage.checkpoint(ride, recording) }
+    internal var askDistance: (Long) -> Boolean = { session.readDistance(it) }
+    private val riding get() = active.value != null || step.value != null
+    private var finalAt: Long? = null
+    private var tripAt: Long? = null
+    // The finished ride, kept until it's on the phone.
+    private var ended: Ride? = null
+    private var saving = false
+    private var triedAt = 0L
+    private var saved: () -> Unit = {}
     private var foreground = false
     private var finding = false
     private var connecting: String? = null
@@ -66,13 +85,16 @@ class Coastal : Application(), RideHost {
                     if (!finding && garage.value?.selected == DEMO && session.address == null) {
                         demo()
                         if (active.value != null) sample()
-                    } else if (active.value != null || permits(Entry.Restore)) session.tick(elapsedRealtime())
+                    } else if (riding || permits(Entry.Restore)) session.tick(elapsedRealtime())
                     requestedAt?.let {
                         if (elapsedRealtime() - it >= 12000) {
                             requestedAt = null
                             problem("Couldn’t confirm distance and charging status. Try starting the ride again.")
                         }
                     }
+                    finalAt?.let { if (elapsedRealtime() - it >= DISTANCE_WAIT) end(true) }
+                    tripAt?.let { if (elapsedRealtime() - it >= DISTANCE_WAIT) keepTrip() }
+                    if (step.value == RideStep.Unsaved && elapsedRealtime() - triedAt >= SAVE_RETRY) saveEnded(false)
                 }
                 delay(1000)
             }
@@ -103,7 +125,7 @@ class Coastal : Application(), RideHost {
     }
 
     fun decide(terms: Boolean, risks: Boolean) {
-        if (active.value != null || busy.value) return
+        if (riding || busy.value) return
         val settings = garage.value ?: return
         val agree = terms && risks
         val next = settings.copy(agreement = if (agree) policies.record(System.currentTimeMillis(), terms, risks) else null,
@@ -115,6 +137,7 @@ class Coastal : Application(), RideHost {
         connecting = null
         finding = false
         requestedAt = null
+        tripAt = null
         writes.trySend {
             try {
                 storage.save(next)
@@ -128,16 +151,20 @@ class Coastal : Application(), RideHost {
     }
 
     fun export(uri: android.net.Uri) {
-        if (active.value != null || busy.value || uri.scheme != "content") return
+        if (riding || busy.value || uri.scheme != "content") return
         val local = garage.value ?: return
         busy.value = true
         writes.trySend {
             try {
-                val json = storage.export(local)
+                val file = storage.export(local)
                 withContext(Dispatchers.IO) {
-                    requireNotNull(contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(json) }
+                    requireNotNull(contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(file.json) }
                 }
-                problem("Export saved.")
+                problem(when (file.leftOut) {
+                    0 -> "Export saved."
+                    1 -> "Export saved. 1 ride file couldn’t be read, so your export doesn’t include it."
+                    else -> "Export saved. ${file.leftOut} ride files couldn’t be read, so your export doesn’t include them."
+                })
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { storage.report("Couldn’t export your data. Try another location.", e) }
             finally { busy.value = false }
@@ -145,9 +172,10 @@ class Coastal : Application(), RideHost {
     }
 
     fun erase(everything: Boolean) {
-        if (active.value != null || busy.value) return
+        if (riding || busy.value) return
         busy.value = true
         requestedAt = null
+        tripAt = null
         connecting = null
         finding = false
         stopSearch()
@@ -155,13 +183,18 @@ class Coastal : Application(), RideHost {
         search.value = Search()
         writes.trySend {
             try {
-                storage.erase(everything)
-                if (everything) {
-                    garage.value = Garage()
-                    review.value = false
-                    demoTicks = 10240000L
+                val complete = storage.erase(everything) {
+                    // A reading that arrives while files are still being removed must not save the old garage again.
+                    if (everything) {
+                        garage.value = Garage()
+                        review.value = false
+                        demoTicks = 10240000L
+                    }
                 }
-            } finally {
+                if (!complete) problem("Some data couldn’t be deleted. Try again.")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { storage.report("Some data couldn’t be deleted. Try again.", e) }
+            finally {
                 busy.value = false
                 restore()
             }
@@ -171,19 +204,21 @@ class Coastal : Application(), RideHost {
     override fun problem(message: String) { storage.error.value = message }
 
     fun visible(visible: Boolean) {
+        if (visible && !foreground) visits.value++
         foreground = visible
         session.foreground = visible
         if (!visible) {
             requestedAt = null
+            tripAt = null
             stopSearch()
-            if (active.value?.board == DEMO) finish(false)
+            if (active.value?.board == DEMO) finish(false) {}
             session.suspendLink()
         } else restore()
     }
 
     private fun restore() {
         val board = garage.value?.board ?: return
-        if (!foreground || active.value != null || finding) return
+        if (!foreground || riding || finding) return
         if (session.phase == Phase.Pairing || session.phase == Phase.Changed) return
         if (board.id == DEMO) demo()
         else if (!permits(Entry.Restore)) live.value = BoardState(message = "Review terms to connect and record rides.")
@@ -207,9 +242,10 @@ class Coastal : Application(), RideHost {
     }
 
     fun choose(board: Profile) {
-        if (active.value != null) return
+        if (riding) return
         connecting = null
         requestedAt = null
+        tripAt = null
         finding = false
         stopSearch()
         session.select(null, elapsedRealtime())
@@ -218,7 +254,7 @@ class Coastal : Application(), RideHost {
     }
 
     fun forget(id: String) {
-        if (active.value != null) return
+        if (riding) return
         val current = garage.value ?: return
         if (id != current.selected && id != connecting) {
             save(current.forget(id))
@@ -226,6 +262,7 @@ class Coastal : Application(), RideHost {
         }
         connecting = null
         requestedAt = null
+        tripAt = null
         finding = false
         session.select(null, elapsedRealtime())
         save(current.forget(id))
@@ -240,18 +277,19 @@ class Coastal : Application(), RideHost {
     }
 
     fun deferChange() {
-        if (active.value == null && session.phase == Phase.Changed) session.select(null, elapsedRealtime())
+        if (!riding && session.phase == Phase.Changed) session.select(null, elapsedRealtime())
     }
 
     fun useDetails(state: BoardState) {
         val identity = state.snapshot.identity() ?: return
-        if (active.value != null || !session.useDetails(state.generation, identity, elapsedRealtime()))
+        if (riding || !session.useDetails(state.generation, identity, elapsedRealtime()))
             problem("Details are no longer current. Reconnect and check again.")
     }
 
     fun prepareSearch() {
-        if (!permits(Entry.Scan, true)) return
+        if (!permits(Entry.Scan, true) || riding) return
         requestedAt = null
+        tripAt = null
         connecting = null
         finding = true
         session.select(null, elapsedRealtime())
@@ -260,7 +298,7 @@ class Coastal : Application(), RideHost {
 
     fun scan() {
         if (!permits(Entry.Scan, true)) return
-        if (active.value != null || !foreground) return
+        if (riding || !foreground) return
         session.select(null, elapsedRealtime())
         if (needsLocationSwitch()) {
             search.value = Search(note = "Turn on Location in Android settings to search for nearby boards.", locationOff = true)
@@ -291,7 +329,7 @@ class Coastal : Application(), RideHost {
         finding = false
         connecting = null
         stopSearch()
-        if (active.value == null) {
+        if (!riding) {
             session.select(null, elapsedRealtime())
             restore()
         }
@@ -299,11 +337,12 @@ class Coastal : Application(), RideHost {
 
     fun connect(address: String) {
         if (!permits(Entry.Connect, true)) return
-        if (active.value != null || !foreground) return
+        if (riding || !foreground) return
         if (search.value.results.any { it.address == address && it.unsupported != null }) return
         stopSearch()
         connecting = address
         requestedAt = null
+        tripAt = null
         val saved = garage.value?.boards?.find { it.id == address }
         session.select(Target(address, saved != null, saved?.identity, saved?.mileage), elapsedRealtime())
     }
@@ -319,7 +358,11 @@ class Coastal : Application(), RideHost {
         val current = garage.value ?: return
         if (state.address != null && state.address != (connecting ?: current.selected)) return
         live.value = state
-        if (state.phase != Phase.Live) requestedAt = null
+        if (state.phase != Phase.Live) {
+            requestedAt = null
+            if (finalAt != null) end(true)
+            if (tripAt != null) keepTrip()
+        }
         val id = state.address ?: return
         val snapshot = state.snapshot
         val model = snapshot.model ?: return
@@ -339,16 +382,17 @@ class Coastal : Application(), RideHost {
         // A missing reply doesn't identify a new pack. Keep the last known ID until a real one arrives.
         val packChanged = snapshot.packId != null && snapshot.packId != board.last?.packId
         val observed = if (snapshot.battery != null && (packChanged || board.last?.charge != snapshot.battery ||
-            now - lastChargeSave > 30000 || board.last?.mode != snapshot.mode)) {
+            now - lastChargeSave > 30000 || board.last?.mode != snapshot.mode ||
+            board.last?.xr != snapshot.identifiedXR)) {
             lastChargeSave = now
             LastReading(System.currentTimeMillis(), requireNotNull(snapshot.battery), snapshot.mode,
-                snapshot.capacity, snapshot.pack, snapshot.packId ?: board.last?.packId)
+                snapshot.capacity, snapshot.pack, snapshot.packId ?: board.last?.packId, snapshot.identifiedXR)
         } else if (packChanged) null else board.last
         val updated = if (board.model == model) board.copy(identity = identity ?: board.identity, last = observed)
             else board.copy(model = model, modelOverride = null, identity = identity, mileage = null, finish = Finish.Stock, kit = null, last = observed)
         var notices = updated.seenNotices
         if (packChanged) notices = notices - BATTERY_RECALL
-        if (snapshot.charging == true || (snapshot.battery ?: 100) < FULL_BATTERY)
+        if (snapshot.charging == true || (snapshot.battery ?: 100) < FULL_BATTERY_RESET)
             notices = notices - fullBatteryNotice.id
         val remembered = updated.copy(seenNotices = notices)
         val next = if (ticks != null && (updated.mileage == null || now - lastMileage >= 5000 ||
@@ -366,6 +410,34 @@ class Coastal : Application(), RideHost {
                 if (foreground && now - start < 12000) launchService()
             }
         }
+        if (tripAt != null && state.distanceRead == tripAt) beginTrip()
+        if (finalAt != null && state.distanceRead == finalAt) end(false)
+    }
+
+    /// The trip starts from an odometer reading taken after the tap. Until one arrives, the current trip stays.
+    fun restartTrip() {
+        if (riding || busy.value || requestedAt != null || tripAt != null) return
+        if (garage.value?.selected == DEMO) return beginTrip()
+        val now = elapsedRealtime()
+        tripAt = now
+        if (!askDistance(now)) {
+            tripAt = null
+            problem("No odometer reading. Reconnect and try again.")
+        }
+    }
+
+    private fun beginTrip() {
+        tripAt = null
+        val current = garage.value ?: return
+        val board = current.board ?: return
+        val setup = current.setup ?: return
+        val ticks = live.value.snapshot.ticks ?: return
+        save(current.save(board.copy(mileage = Mileage(setup.controller, ticks).restart(setup))))
+    }
+
+    private fun keepTrip() {
+        tripAt = null
+        problem("No odometer reading. Nothing changed.")
     }
 
     private fun demo() {
@@ -384,10 +456,10 @@ class Coastal : Application(), RideHost {
 
     fun startRide() {
         if (!permits(Entry.Start, true)) return
-        if (!foreground || active.value != null) return
+        if (!foreground || riding || tripAt != null) return
         if (garage.value?.selected == DEMO) {
             demoAt = elapsedRealtime()
-            begin()
+            begin {}
         } else if (requestedAt == null && session.phase == Phase.Live) {
             val now = elapsedRealtime()
             requestedAt = now
@@ -403,36 +475,62 @@ class Coastal : Application(), RideHost {
     }
 
     fun stopRide() {
-        if (active.value?.board == DEMO) finish(false)
+        if (ended != null) saveEnded(true)
+        else if (active.value?.board == DEMO) finish(false) {}
         else startService(Intent(this, RideService::class.java).setAction(RideService.STOP))
     }
 
-    override fun begin(): Boolean {
-        if (!permits(Entry.Service, true)) return false
-        val settings = garage.value ?: return false
-        val id = settings.selected ?: return false
+    private fun newRide(now: Long): Ride? {
+        if (!permits(Entry.Service, true)) return null
+        val settings = garage.value ?: return null
+        val id = settings.selected ?: return null
         val state = live.value
-        val now = elapsedRealtime()
         val snapshot = state.snapshot.current(now)
         val fresh = listOf(Field.Odometer, Field.Charging).all { field ->
             snapshot.time(field)?.let { now - it in 0L..3000L } == true
         }
         val checked = id == DEMO || state.rideStart?.let { now - it in 0L until 12000L } == true
-        val ride = if (checked && fresh && foreground && state.address == id && state.canRecord && active.value == null)
+        val ride = if (checked && fresh && foreground && state.address == id && state.canRecord && !riding)
             settings.setup?.let { Ride.start(id, it, snapshot, System.currentTimeMillis()) } else null
         if (ride == null) {
             problem("Wait for fresh readings and unplug the charger.")
-            return false
+            return null
         }
-        val started = ride.copy(setupName = settings.kit?.name, wheelColor = settings.kit?.wheel?.name)
-        rideBeganAt = now
-        active.value = started
-        session.recording = id != DEMO
-        gap = null
-        segment = 0
-        lastPoint = 0
-        checkpoint(started, true)
-        return true
+        return ride.copy(setupName = settings.kit?.name, wheelColor = settings.kit?.wheel?.name)
+    }
+
+    // Nothing shows as recording until the ride is on the phone.
+    override fun begin(started: (Boolean) -> Unit) {
+        val now = elapsedRealtime()
+        val ride = newRide(now) ?: return started(false)
+        step.value = RideStep.Starting
+        session.recording = ride.board != DEMO
+        writes.trySend {
+            val stored = try {
+                store(ride, true)
+                true
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                storage.report("Couldn’t save to this phone. No ride started. Check free space.", e)
+                false
+            }
+            step.value = null
+            if (stored) {
+                rideBeganAt = now
+                lastSave = elapsedRealtime()
+                gap = null
+                segment = 0
+                lastPoint = 0
+                active.value = ride
+            } else release()
+            started(stored)
+            if (stored && ride.board == DEMO && !foreground) finish(false) {}
+        }
+    }
+
+    private fun release() {
+        session.recording = false
+        if (!foreground) session.suspendLink()
     }
 
     private fun checkpoint(ride: Ride, recording: Boolean) {
@@ -442,6 +540,7 @@ class Coastal : Application(), RideHost {
 
     override fun sample(): String? {
         val ride = active.value ?: return null
+        if (ended != null) return if (step.value == RideStep.Unsaved) "Ride not saved. Open Coastal." else "Finishing…"
         val now = elapsedRealtime()
         val state = live.value
         val snapshot = state.snapshot.current(now, parked = ride.start == ride.end && gap == null)
@@ -472,21 +571,68 @@ class Coastal : Application(), RideHost {
     override fun position(fix: Location) {
         val ride = active.value ?: return
         val time = ride.start + (fix.elapsedRealtimeNanos / 1_000_000L - rideBeganAt)
-        if (paused.value || time < ride.start || time <= lastPoint) return
+        if (paused.value || ended != null || time < ride.start || time <= lastPoint) return
         if (lastPoint > 0 && time - lastPoint > 15000) segment++
         lastPoint = time
         val point = Point(ride.id, time, fix.latitude, fix.longitude, segment)
         writes.trySend { storage.journal.append(point) }
     }
 
-    override fun finish(interrupted: Boolean) {
-        if (!permits(Entry.Finish)) return
+    override fun finish(interrupted: Boolean, saved: () -> Unit) {
+        val ride = active.value ?: return saved()
+        this.saved = saved
+        if (ended != null) return saveEnded(true)
+        if (ride.board == DEMO || interrupted) return end(interrupted)
+        if (finalAt != null) return
+        // The last sample can be seconds old, so ask the board where the ride really ended.
+        val now = elapsedRealtime()
+        finalAt = now
+        step.value = RideStep.Finishing
+        if (!askDistance(now)) end(true)
+    }
+
+    private fun end(interrupted: Boolean) {
+        finalAt = null
+        if (ended != null || active.value == null) return
+        val complete = !interrupted && (active.value?.board == DEMO || sample() != null) && !paused.value
         val ride = active.value ?: return
-        checkpoint(ride.copy(interrupted = interrupted || ride.interrupted || paused.value), false)
-        active.value = null
+        val last = if (complete) ride else ride.copy(interrupted = true)
+        ended = last
+        active.value = last
+        gap = null
         paused.value = false
-        session.recording = false
-        if (!foreground) session.suspendLink()
+        step.value = RideStep.Finishing
+        release()
+        saveEnded(true)
+    }
+
+    // The ride stays open, and its service in the foreground, until this save is on the phone.
+    private fun saveEnded(tell: Boolean) {
+        val ride = ended ?: return
+        if (saving) return
+        saving = true
+        triedAt = elapsedRealtime()
+        writes.trySend {
+            val stored = try {
+                store(ride, false)
+                true
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (tell) storage.report("Ride not saved. Free up space on this phone, then try again.", e)
+                false
+            }
+            saving = false
+            if (stored) {
+                ended = null
+                active.value = null
+                step.value = null
+                saved()
+                saved = {}
+                if (session.phase == Phase.Idle) restore()
+            } else {
+                step.value = RideStep.Unsaved
+            }
+        }
     }
 
     fun delete(id: String) {
