@@ -157,6 +157,9 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(mileage.isHittable)
         XCTAssertLessThanOrEqual(mileage.frame.maxY, start.frame.minY)
         capture(app, "Board-smallest-controls")
+        app.terminate()
+        readyScreens(large: false, small: true)
+        readyScreens(large: true, small: true)
     }
 
     @MainActor
