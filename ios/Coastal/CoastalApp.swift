@@ -95,7 +95,7 @@ final class CoastalState {
             guard !access.erasing, health.accepts(start), WatchReset.accepts(start) else { return }
             session?.receiveHeartRate(payload)
         }
-        health.onDisable = { [weak session] in session?.forgetHeartRate() }
+        health.onDisable = { [weak session] in session?.forgetHeartRate() ?? false }
         if health.deletionDue {
             session.forgetHeartRate()
         } else if health.enabled {

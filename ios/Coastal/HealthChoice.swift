@@ -9,7 +9,8 @@ final class HealthChoice {
     private let version: String?
     private static let cutoffKey = "heartRateDiscardedThrough"
     private static let deletionKey = "heartRateDeletionDue"
-    @ObservationIgnored var onDisable: (() -> Void)?
+    /// Deletes saved heart rate. False when some is left.
+    @ObservationIgnored var onDisable: (() -> Bool)?
     private(set) var choice: Bool?
     private var discardedThrough: Date
     var enabled: Bool { choice == true }
@@ -31,7 +32,12 @@ final class HealthChoice {
     func accepts(_ sampleStart: Date) -> Bool { enabled && sampleStart > discardedThrough }
 
     /// Only turning it off deletes saved heart rate. "Not now" and a change of rider leave it alone.
+    /// It stays off while an earlier deletion can't finish: those readings must not come back with the new choice.
     func set(_ enabled: Bool?, at time: Date = .now) {
+        if enabled == true, defaults.bool(forKey: Self.deletionKey) {
+            guard onDisable?() != false else { return }
+            defaults.removeObject(forKey: Self.deletionKey)
+        }
         let turnedOff = self.enabled && enabled == false
         if enabled != true {
             discardedThrough = max(time, discardedThrough)
@@ -42,17 +48,12 @@ final class HealthChoice {
         if enabled == false { defaults.removeObject(forKey: HeartRateInbox.legacyKey) }
         choice = enabled
         defaults.set(enabled, forKey: Self.permissionKey)
-        if enabled == true, defaults.bool(forKey: Self.deletionKey) {
-            // Files that were locked the first time must not come back with the new choice.
-            onDisable?()
-            defaults.removeObject(forKey: Self.deletionKey)
-        }
         if turnedOff { deleteSaved() }
     }
 
     func deleteSaved() {
         defaults.set(true, forKey: Self.deletionKey)
-        onDisable?()
+        _ = onDisable?()
     }
 }
 
@@ -95,7 +96,7 @@ struct HealthSettings: View {
 
     private func choose(_ enabled: Bool) {
         health.set(enabled)
-        dashboard.showsHeartRate = enabled
-        if !enabled { dashboard.tracksTrips = false }
+        dashboard.showsHeartRate = health.enabled
+        if !health.enabled { dashboard.tracksTrips = false }
     }
 }

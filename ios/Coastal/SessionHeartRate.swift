@@ -59,13 +59,16 @@ extension BoardSession {
 
     /// "Show heart rate" was turned off: delete every heart rate file, anything waiting, and the
     /// summaries in the rides. Routes and ride stats stay.
-    func forgetHeartRate(store: RouteStore = .shared) {
-        guard !demo else { return }
+    /// Returns false when some of the files are left.
+    @discardableResult
+    func forgetHeartRate(store: RouteStore = .shared) -> Bool {
+        guard !demo else { return false }
         heldHeartRate = []
-        if !store.deleteAllHeartRates() {
+        let deleted = store.deleteAllHeartRates()
+        if !deleted {
             message = SessionAlert(title: "Some heart rate readings couldn’t be deleted. Unlock your iPhone and reopen Coastal to retry.")
         }
-        guard prefs.rides.contains(where: { $0.heartSummary != nil || $0.heartRate != nil }) else { return }
+        guard prefs.rides.contains(where: { $0.heartSummary != nil || $0.heartRate != nil }) else { return deleted }
         var rides = prefs.rides
         for index in rides.indices {
             rides[index].heartSummary = nil
@@ -73,5 +76,6 @@ extension BoardSession {
         }
         prefs.rides = rides
         RideAnalysisCache.removeAll()
+        return deleted
     }
 }

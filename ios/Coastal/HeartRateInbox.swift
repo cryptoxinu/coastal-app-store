@@ -145,6 +145,7 @@ extension BoardSession {
     /// case a kill came between. Returns false when some is left.
     func forgetWaitingHeartRate(store: RouteStore = .shared) -> Bool {
         guard !demo else { return true }
+        heldHeartRate.removeAll { HeartRateInbox.match($0, in: prefs.rides, deleted: deletions.entries) == .drop }
         var inbox = HeartRateInbox(store: store)
         return inbox.purge(rides: prefs.rides, deleted: deletions.entries)
     }

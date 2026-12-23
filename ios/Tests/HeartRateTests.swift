@@ -297,6 +297,25 @@ final class HeartRateTests: XCTestCase {
         XCTAssertTrue(HealthChoice(defaults: defaults, arguments: []).deletionDue, "A locked phone gets another try")
     }
 
+    @MainActor
+    func testHeartRateStaysOffUntilAnEarlierDeletionFinishes() throws {
+        let (defaults, suite) = try defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let health = HealthChoice(defaults: defaults, arguments: [])
+        var deletes = false, tries = 0
+        health.onDisable = { tries += 1; return deletes }
+        health.set(true)
+        XCTAssertEqual(tries, 0)
+        health.set(false)
+        health.set(true)
+        XCTAssertFalse(health.enabled, "The old readings are still there")
+        XCTAssertTrue(health.deletionDue)
+        deletes = true
+        health.set(true)
+        XCTAssertTrue(health.enabled)
+        XCTAssertEqual(tries, 3)
+    }
+
     func testErasingHeartRateReportsAnUnreadableDirectory() throws {
         let store = try unwritableStore()
         XCTAssertFalse(store.deleteAllHeartRates())
