@@ -193,6 +193,27 @@ final class HeartRateTests: XCTestCase {
     }
 
     @MainActor
+    func testHealthRequiresAnExplicitChoiceAndOldTransfersStayBlockedAfterOptIn() throws {
+        let (defaults, suite) = try defaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let access = HealthChoice(defaults: defaults, arguments: [])
+        XCTAssertNil(access.choice)
+        XCTAssertFalse(access.accepts(start))
+        access.set(true)
+        XCTAssertTrue(access.accepts(start))
+        XCTAssertNil(HealthChoice(defaults: defaults, arguments: [], version: "new-use").choice)
+        access.set(false, at: start)
+        let reopened = HealthChoice(defaults: defaults, arguments: [])
+        XCTAssertEqual(reopened.choice, false)
+        XCTAssertFalse(reopened.accepts(start.addingTimeInterval(1)))
+        reopened.set(true)
+        XCTAssertFalse(reopened.accepts(start))
+        XCTAssertTrue(reopened.accepts(start.addingTimeInterval(1)))
+        reopened.set(nil)
+        XCTAssertNil(HealthChoice(defaults: defaults, arguments: []).choice)
+    }
+
+    @MainActor
     func testIPhoneDropsHeartRateWhenTheRiderTurnedItOff() throws {
         let (defaults, suite) = try defaults()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -216,6 +237,7 @@ final class HeartRateTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = temporaryStore()
         let session = BoardSession(defaults: defaults)
+        session.prefs.watchLayout.showsHeartRate = true
         let ride = F.ride(start: .now.addingTimeInterval(-1200), seconds: 900)
         session.prefs.rides = [ride]
         session.receiveHeartRate(WatchHeartRate(rideStart: ride.start, trace: trace(from: ride.start, seconds: 900)),
@@ -318,6 +340,7 @@ final class HeartRateTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = temporaryStore()
         let session = BoardSession(defaults: defaults)
+        session.prefs.watchLayout.showsHeartRate = true
         let ride = F.ride(start: .now.addingTimeInterval(-1200), seconds: 900)
         session.prefs.rides = [ride]
         let payload = WatchHeartRate(rideStart: ride.start, trace: trace(from: ride.start, seconds: 900))
@@ -346,6 +369,7 @@ final class HeartRateTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = temporaryStore()
         let session = BoardSession(defaults: defaults)
+        session.prefs.watchLayout.showsHeartRate = true
         let readings = trace(from: start, seconds: 900)
         let old = try legacyRide(F.ride(start: start, seconds: 900), trace: readings)
         XCTAssertEqual(old.heartRate, readings, "Old data still decodes")
@@ -372,6 +396,7 @@ final class HeartRateTests: XCTestCase {
         let (defaults, suite) = try defaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = BoardSession(defaults: defaults)
+        session.prefs.watchLayout.showsHeartRate = true
         let readings = trace(from: start, seconds: 900)
         session.prefs.rides = [try legacyRide(F.ride(start: start, seconds: 900), trace: readings)]
         session.migrateHeartRate(store: try unwritableStore(), defaults: defaults)
@@ -385,6 +410,7 @@ final class HeartRateTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = temporaryStore()
         let session = BoardSession(defaults: defaults)
+        session.prefs.watchLayout.showsHeartRate = true
         let waiting = WatchHeartRate(rideStart: start, trace: trace(from: start, seconds: 300))
         defaults.set(try JSONEncoder().encode([waiting]), forKey: HeartRateInbox.legacyKey)
         session.migrateHeartRate(store: store, defaults: defaults)

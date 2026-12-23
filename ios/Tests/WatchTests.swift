@@ -232,11 +232,11 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(layout.pages, WatchDashboard.defaultPages)
         XCTAssertFalse(layout.startsWithPhoneRide)
         XCTAssertTrue(layout.savesToHealth)
-        XCTAssertTrue(layout.showsHeartRate)
+        XCTAssertFalse(layout.showsHeartRate)
         XCTAssertEqual(layout.complication, .battery)
         layout.startsWithPhoneRide = true
         layout.savesToHealth = false
-        layout.showsHeartRate = false
+        layout.showsHeartRate = true
         layout.complication = .range
         layout.pages = [.dashboard, .ride]
         let round = try JSONDecoder().decode(WatchDashboard.self, from: JSONEncoder().encode(layout))
@@ -762,17 +762,20 @@ extension WatchTests {
 extension WatchTests {
     // MARK: Trip workouts
 
-    func testTripWorkoutsAreOnByDefaultAndForOldSettings() throws {
-        XCTAssertTrue(WatchDashboard().tracksTrips)
+    func testTripWorkoutsAndHeartRateNeedAnExplicitChoice() throws {
+        XCTAssertFalse(WatchDashboard().tracksTrips)
+        XCTAssertFalse(WatchDashboard().showsHeartRate)
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(WatchDashboard())) as? [String: Any])
         json["tripWorkouts"] = nil
         let old = try JSONDecoder().decode(WatchDashboard.self, from: JSONSerialization.data(withJSONObject: json))
-        XCTAssertTrue(old.tracksTrips, "A dashboard saved before the setting reads On")
+        XCTAssertFalse(old.tracksTrips, "No consent in an old dashboard")
         var off = WatchDashboard()
         off.tracksTrips = false
         XCTAssertFalse(try JSONDecoder().decode(WatchDashboard.self, from: JSONEncoder().encode(off)).tracksTrips)
         off.tracksTrips = true
-        XCTAssertEqual(off, WatchDashboard(), "On is stored as nil, so a reset dashboard still equals the default")
+        XCTAssertTrue(try JSONDecoder().decode(WatchDashboard.self, from: JSONEncoder().encode(off)).tracksTrips)
+        off.tracksTrips = false
+        XCTAssertEqual(off, WatchDashboard())
     }
 
     private func nav(_ trip: UUID, _ sequence: Int64, ended: Bool = false, workout: Bool? = true, tap: WatchNav.Tap? = nil,

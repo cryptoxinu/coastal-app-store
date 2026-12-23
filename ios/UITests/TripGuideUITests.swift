@@ -113,7 +113,7 @@ final class TripGuideUITests: XCTestCase {
         }
     }
 
-    /// Owner setting (S18): "Track trips as Watch workouts", On by default, with its footer whole at the largest text,
+    /// Owner setting (S18): "Track trips as Watch workouts", after opting in, with its footer whole at the largest text,
     /// also in its longest variant, with saving workouts denied.
     @MainActor
     func testTripWorkoutSettingReadsWholeAtLargestText() {
@@ -142,7 +142,11 @@ final class TripGuideUITests: XCTestCase {
             for _ in 0..<12 where !shown(toggle) { app.swipeUp() }
             XCTAssertTrue(shown(toggle))
             XCTAssertEqual(toggle.label, "Track trips as Watch workouts")
-            XCTAssertEqual(toggle.value as? String, "1", "On by default")
+            if toggle.value as? String == "0" {
+                toggle.switches.firstMatch.tap()
+                wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)], timeout: 15)
+            }
+            XCTAssertEqual(toggle.value as? String, "1", "Opted in to trip workouts")
             let footer = app.staticTexts["watchTripWorkoutsFooter"].firstMatch
             XCTAssertEqual(footer.label, state == "denied" ? deniedFooter : onFooter)
             if !large {

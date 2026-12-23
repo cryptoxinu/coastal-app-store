@@ -510,12 +510,22 @@ struct RidePage: View {
         if let summary = workout.summary, workout.phase == .idle {
             RideSummary(summary: summary, accent: accent)
         }
+        if ride.phoneRideWaiting && !bridge.healthAllowed {
+            RoundAction(title: "End ride", icon: "xmark", tint: .red, disabled: false, prominent: true,
+                        scale: compact ? 0.8 : 1) { ride.endRide() }
+            status("Riding on iPhone")
+        } else {
+            startButton(compact: compact)
+        }
+    }
+
+    @ViewBuilder private func startButton(compact: Bool) -> some View {
         let charging = bridge.setupComplete && !ride.phoneRideWaiting && packet.isCharging(at: .now)
         RoundAction(title: ride.phoneRideWaiting ? "Join Ride" : "Start Ride", icon: "figure.skateboarding",
                     tint: accent, disabled: !bridge.setupComplete || charging || workout.phase == .starting, prominent: true, scale: compact ? 0.8 : 1) {
             ride.startRide()
         }
-        .accessibilityHint("Starts a workout on your watch and records the ride on iPhone.")
+        .accessibilityHint(bridge.healthAllowed ? "Starts a workout on your watch and records the ride on iPhone." : "Records the ride on iPhone.")
         if workout.phase == .starting { ProgressView().frame(height: 20) }
         if let problem = workout.problem { status(problem) }
         if !bridge.setupComplete { status(SetupGate.instruction) }

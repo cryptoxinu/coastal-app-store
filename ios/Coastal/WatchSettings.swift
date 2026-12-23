@@ -139,6 +139,7 @@ struct WatchReadout: View {
 
 #if os(iOS)
 struct WatchSettings: View {
+    @Environment(HealthChoice.self) private var health
     @Binding var dashboard: WatchDashboard
     var setup: String
     let preferences: Preferences
@@ -172,6 +173,7 @@ struct WatchSettings: View {
                 .accessibilityIdentifier("watchPages")
                 accentPicker
             }
+            HealthSettings(dashboard: $dashboard)
             Section {
                 Toggle("Start with iPhone rides", isOn: $dashboard.startsWithPhoneRide)
                     .accessibilityIdentifier("watchAutoStart")
@@ -182,18 +184,20 @@ struct WatchSettings: View {
             } footer: {
                 Text("Watch rides also record on iPhone.")
             }
+            .disabled(!health.enabled)
             Section {
                 Toggle("Track trips as Watch workouts", isOn: $dashboard.tracksTrips)
                     .accessibilityIdentifier("watchTripWorkouts")
             } header: {
                 Text("Trips")
             } footer: {
-                Text(WatchDashboard.tripWorkoutsFooter(tracks: dashboard.tracksTrips, savesToHealth: dashboard.savesToHealth,
+                Text(WatchDashboard.tripWorkoutsFooter(tracks: health.enabled && dashboard.tracksTrips, savesToHealth: dashboard.savesToHealth,
                                                        watch: tripWatch))
                     .accessibilityIdentifier("watchTripWorkoutsFooter")
             }
-            .task(id: TripWatchRead(tracks: dashboard.tracksTrips, active: scenePhase == .active, changes: watchChanges)) {
-                tripWatch = WatchTripWorkout.status(tracks: dashboard.tracksTrips)
+            .disabled(!health.enabled)
+            .task(id: TripWatchRead(tracks: health.enabled && dashboard.tracksTrips, active: scenePhase == .active, changes: watchChanges)) {
+                tripWatch = WatchTripWorkout.status(tracks: health.enabled && dashboard.tracksTrips)
             }
             .onReceive(NotificationCenter.default.publisher(for: .coastWatchStateChanged)) { _ in watchChanges += 1 }
             Section {
@@ -207,7 +211,10 @@ struct WatchSettings: View {
             } footer: {
                 Text("Units follow Garage.")
             }
-            Button("Reset watch settings") { dashboard = WatchDashboard() }
+            Button("Reset watch settings") {
+                dashboard = WatchDashboard()
+                dashboard.showsHeartRate = health.enabled
+            }
                 .disabled(dashboard == WatchDashboard())
         }
         .navigationTitle("Apple Watch")
@@ -255,12 +262,7 @@ struct WatchCustomize: View {
                                                      set: { dashboard.openingPage = $0 })) {
                     ForEach(dashboard.pages, id: \.self) { Label($0.title, systemImage: $0.icon).tag($0) }
                 }
-                Toggle("Show heart rate", isOn: $dashboard.showsHeartRate)
                 Toggle("Show wheel setup", isOn: $dashboard.showSetup)
-            } footer: {
-                Text(dashboard.showsHeartRate ?
-                     "After a ride with the Watch workout, its heart rate is added to the ride on this iPhone. Turning this off deletes heart rate saved with rides." :
-                     "Heart rate stays off the Watch faces, isn’t added to rides, and none is kept on this iPhone.")
             }
             Section("Complications") {
                 Picker("Round and corner", selection: $dashboard.complication) {

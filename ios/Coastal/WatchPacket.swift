@@ -125,14 +125,14 @@ struct WatchDashboard: Codable, Equatable, Sendable {
     }
 
     var showsHeartRate: Bool {
-        get { heartRateShown ?? true }
-        set { heartRateShown = newValue ? nil : false }
+        get { heartRateShown == true }
+        set { heartRateShown = newValue ? true : nil }
     }
 
-    /// "Track trips as Watch workouts". On by default.
+    /// "Track trips as Watch workouts". Off until the rider opts in.
     var tracksTrips: Bool {
-        get { tripWorkouts ?? true }
-        set { tripWorkouts = newValue ? nil : false }
+        get { tripWorkouts == true }
+        set { tripWorkouts = newValue ? true : nil }
     }
 
     var complication: WatchComplicationFocus {
@@ -226,6 +226,7 @@ struct WatchPacket: Codable, Equatable, Sendable {
     /// off, in every packet for that ride. Nil for a ride the rider started.
     var rideWorkout: Bool?
     var setupRevision: String?
+    var healthAllowed: Bool?
     var chargingUntil: Date?
 
     func isCharging(at time: Date) -> Bool {

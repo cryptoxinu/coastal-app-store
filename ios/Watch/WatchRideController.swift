@@ -42,6 +42,7 @@ final class WatchRideController {
             self.desk = WatchTripDesk()
             self.savedNext = nil
             self.savedOwner = nil
+            self.workout.setHealthAllowed(false)
             self.workout.clearSummary()
             UserDefaults.standard.removeObject(forKey: Self.ownerKey)
             UserDefaults.standard.removeObject(forKey: Self.nextKey)
@@ -58,6 +59,7 @@ final class WatchRideController {
         workout.onRunning = { [weak self] in self?.perform(self?.desk.running(now: .now) ?? .none) }
         workout.onRecovered = { [weak self] running in self?.recovered(running) }
         workout.onStartFailed = { [weak self] in self?.perform(self?.desk.startFailed(now: .now) ?? .none) }
+        workout.setHealthAllowed(receiver.healthAllowed)
         if let settings = receiver.packet?.dashboard { workout.savesToHealth = settings.savesToHealth }
         // A start HealthKit delivered before this controller existed.
         if let configuration = WatchAppDelegate.pendingStart {
@@ -90,6 +92,7 @@ final class WatchRideController {
         let phoneRecording = receiver.packet.map { $0.rideStart != nil && $0.isRecent(at: .now) } ?? false
         guard phoneRecording || receiver.packet?.isCharging(at: .now) != true else { return }
         if !phoneRecording { receiver.send(.startRide) } else { receiver.clearCommandStatus() }
+        guard receiver.healthAllowed else { return }
         phoneRide = nil
         phoneRideEnd = nil
         // The rider's own workout: no trip holds it.
@@ -113,7 +116,7 @@ final class WatchRideController {
     /// Called when iPhone launches the watch app for a ride or trip through HealthKit. A running workout is reused, one
     /// still ending is waited for.
     func startFromPhone(_ configuration: HKWorkoutConfiguration) {
-        guard receiver.setupComplete else { return }
+        guard receiver.healthAllowed else { return }
         receiver.clearCommandStatus()
         let command = desk.phoneStart(now: .now, phase: phase, activity: configuration.activityType.rawValue)
         if command == .start {
@@ -137,6 +140,14 @@ final class WatchRideController {
     private func showNav() { receiver.show(desk.showing(at: .now)) }
 
     private func observe(_ packet: WatchPacket) {
+        workout.setHealthAllowed(receiver.healthAllowed)
+        guard receiver.healthAllowed else {
+            link = WatchRideLink()
+            phoneRide = nil
+            phoneRideEnd = nil
+            perform(desk.nothingRecovered(now: .now))
+            return
+        }
         workout.savesToHealth = packet.dashboard.savesToHealth
         // A workout still starting counts: the ride joins it rather than starting a second.
         let action = link.observe(packet, at: .now, workoutRunning: phase != .idle, foreground: receiver.foreground)
@@ -150,7 +161,7 @@ final class WatchRideController {
         switch action {
         case .none: break
         case .startWorkout:
-            guard receiver.setupComplete else { return }
+            guard receiver.healthAllowed else { return }
             // Joined on the Watch for the phone ride: the ride's link decides its end. Never over a trip's workout.
             guard desk.rideJoin(now: .now, phase: phase) else { break }
             save()
@@ -199,7 +210,7 @@ final class WatchRideController {
         switch command {
         case .none: break
         case .start:
-            guard receiver.setupComplete else { return }
+            guard receiver.healthAllowed else { return }
             let configuration = Self.configuration(desk.owner?.activity)
             Task { await workout.start(configuration) }
         case .end(let discard):

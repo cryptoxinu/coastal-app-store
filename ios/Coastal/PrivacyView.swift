@@ -92,6 +92,7 @@ struct PrivacyView: View {
         .confirmationDialog("Review agreements for another rider?", isPresented: $newRider, titleVisibility: .visible) {
             Button("Review agreements") {
                 guard canDelete, !shown.demo else { return }
+                state.health.set(nil)
                 state.access.newRider()
                 state.session.disconnect()
                 state.watch.publish(WatchPacket(sentAt: .now, connected: false, recording: false,
