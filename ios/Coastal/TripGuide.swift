@@ -42,8 +42,8 @@ struct TripLeg: Identifiable, Equatable, Sendable {
             guard let ride else { return "" }
             if ride.unserved { return "\(ride.line) from \(ride.from.name) · no \(ride.bus ? "buses" : "trains") listed" }
             return "Board the \(ride.line) \(ride.way) at \(ride.from.name)"
-        case .skate: return exit ?? "Skate to \(endName)"
-        case .walk: return exit ?? "Walk to \(endName)"
+        case .skate: return "Skate to \(endName)"
+        case .walk: return "Walk to \(endName)"
         }
     }
 
@@ -482,8 +482,8 @@ final class TripGuide: Identifiable {
         self.destination = destination
         self.live = live
         self.control = control
-        if source is RegionalTransit {
-            self.source = RegionPack.transit(for: option.rides)?.live ?? NoLiveTimes()
+        if let regional = source as? RegionalTransit {
+            self.source = regional.resolve(([option] + alternatives).flatMap(\.rides)) ?? NoLiveTimes()
         } else { self.source = source }
         self.clock = clock
         let now = clock()

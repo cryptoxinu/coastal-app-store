@@ -98,9 +98,10 @@ final class TripGuideUITests: XCTestCase {
                 + (large ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : [])
             app.launch()
             // The ended card's identifier, `tripEnded`, is what its parts carry.
-            let reason = app.staticTexts.matching(identifier: "tripEnded").matching(NSPredicate(format: "label == %@", "Trip ran too long."))
+            let reason = app.staticTexts.matching(identifier: "tripEnded").matching(NSPredicate(format: "label == %@", "Coastal stopped this trip because it ran far past its planned time."))
                 .firstMatch
             XCTAssertTrue(reason.waitForExistence(timeout: 15), "Says why it ended")
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Done")).count, 1)
             let resume = app.buttons.matching(identifier: "tripEnded").matching(NSPredicate(format: "label == %@", "Resume")).firstMatch
             XCTAssertTrue(resume.exists, "Resume is offered")
             XCTAssertTrue(app.windows.firstMatch.frame.contains(resume.frame), "and on screen")
@@ -284,6 +285,7 @@ final class TripGuideUITests: XCTestCase {
         // Checked every run, not only when a child's identifier happens to show.
         let onBoard = app.descendants(matching: .any)["tripOnBoard"].firstMatch
         XCTAssertTrue(onBoard.waitForExistence(timeout: 4))
+        XCTAssertFalse(label(app, "ride won’t record").exists)
         XCTAssertTrue(onBoard.label.contains("Get off at "), "Where to get off: \(onBoard.label)")
         XCTAssertTrue(onBoard.label.contains("scheduled") || onBoard.label.contains("live"), "Read with its source: \(onBoard.label)")
         for element in [label(app, "Board the "), onBoard] {
