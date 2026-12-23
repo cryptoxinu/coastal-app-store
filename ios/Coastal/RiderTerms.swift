@@ -50,7 +50,7 @@ struct LimitedBoard: View {
 enum AssentCopy {
     static let safetySummary = "Riding an electric skateboard can seriously injure or kill you. Coastal's battery, range, speed and routes can be wrong, and the app can stop or disconnect at any time. Trust what you see and feel over the app. You use it at your own risk."
     static let terms = "I am 18 or older, and I agree to the Terms of Use."
-    static let risks = "I have read the Risk Agreement. I accept the risks of riding and release claims for ordinary negligence."
+    static let risks = "I have read the Risk Agreement. I accept the risks of riding and give up the right to sue for injuries caused by the publisher's ordinary negligence, as that agreement explains."
 }
 
 struct TermsView: View {
@@ -118,7 +118,7 @@ struct TermsView: View {
 struct DocumentLinks: View {
     private static let titles = [
         "terms": "Terms of Use", "safety": "Risk Agreement", "privacy": "Privacy policy",
-        "health-data": "Health data policy", "notices": "Data sources"
+        "health-data": "Consumer Health Data Privacy Policy", "notices": "Data sources"
     ]
 
     var body: some View {
