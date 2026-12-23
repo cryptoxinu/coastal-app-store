@@ -5,21 +5,32 @@ import XCTest
 final class AccessibilityScreens: XCTestCase {
     private var blocking: [String] = []
     private var notes: [String] = []
+    private var found: [String] = []
 
     @MainActor private func audit(_ app: XCUIApplication, _ screen: String) throws {
-        func line(_ issue: XCUIAccessibilityAuditIssue) -> String {
-            let element = issue.element
-            return "\(screen): \(issue.compactDescription) [\(element?.identifier ?? "") \(element?.label ?? "no element") \(element?.frame ?? .zero)]"
-        }
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .trait]) { issue in
-            self.blocking.append(line(issue))
-            return true
-        }
-        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .dynamicType, .textClipped]) { issue in
-            self.notes.append(line(issue))
-            return true
-        }
+        blocking += try issues(app, screen, [.sufficientElementDescription, .trait])
+        notes += try issues(app, screen, [.contrast, .hitRegion, .dynamicType, .textClipped])
     }
+
+    /// Everything one audit finds. On a slow Mac an audit of a map can run out of time, which says nothing about the
+    /// screen, so it gets a second try. A second timeout fails the test.
+    @MainActor private func issues(_ app: XCUIApplication, _ screen: String, _ types: XCUIAccessibilityAuditType) throws -> [String] {
+        do { return try audited(app, screen, types) }
+        catch where (error as NSError).code == Self.auditTimedOut { return try audited(app, screen, types) }
+    }
+
+    @MainActor private func audited(_ app: XCUIApplication, _ screen: String, _ types: XCUIAccessibilityAuditType) throws -> [String] {
+        found = []
+        try app.performAccessibilityAudit(for: types) { issue in
+            let element = issue.element
+            self.found.append("\(screen): \(issue.compactDescription) [\(element?.identifier ?? "") \(element?.label ?? "no element") \(element?.frame ?? .zero)]")
+            return true
+        }
+        return found
+    }
+
+    /// "Audit failed to complete in time", in com.apple.xcode.xctest.accessibilityAudit.
+    private static let auditTimedOut = -56
 
     @MainActor private func open(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()

@@ -426,8 +426,7 @@ extension CoastalUITests {
         lights.tap()
         let half = app.buttons["Set brightness to 50 percent"].firstMatch
         XCTAssertTrue(half.waitForExistence(timeout: 15))
-        // The sheet grows as it opens, so its first frames read small. Reading a frame can take seconds on a slow Mac, and
-        // a 44 point button can read as 43.99.
+        // The sheet grows as it opens, so its first frames read small. Reading a frame can take seconds on a slow Mac.
         let tall = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in half.frame.height >= 43.5 }, object: nil)
         XCTAssertEqual(XCTWaiter.wait(for: [tall], timeout: 30), .completed, "\(half.frame)")
         let slider = app.sliders["Brightness"]

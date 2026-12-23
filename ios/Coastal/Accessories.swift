@@ -145,7 +145,8 @@ struct BeamsView: View {
                     send(.brightness, percent)
                 } label: {
                     Text("\(percent)%").font(.body.weight(.medium)).monospacedDigit()
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        // iOS draws this half-height sheet at 96%, so 46 is what leaves 44 on the screen.
+                        .frame(maxWidth: .infinity, minHeight: 46)
                         .background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
                         .contentShape(Rectangle())
                 }
