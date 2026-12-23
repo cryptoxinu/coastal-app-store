@@ -183,6 +183,31 @@ final class ReviewScreens: XCTestCase {
         for _ in 0..<10 where !orange.isHittable { app.swipeUp() }
         XCTAssertTrue(orange.isHittable)
         capture(app, "Remote-light-" + size)
+        let charge = app.buttons["I charged the remote"]
+        for _ in 0..<6 where !charge.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(charge.isHittable)
+        charge.tap()
+        capture(app, "Remote-charged-" + size)
+
+        app.terminate()
+        app.launchArguments = ["-board-findings", "-skip-first-run"]
+        if size == "largest" {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        let notice = app.buttons["fullBatteryNotice"]
+        XCTAssertTrue(notice.waitForExistence(timeout: 60))
+        notice.tap()
+        let dismiss = app.buttons["Dismiss for this charge"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 15))
+        capture(app, "Full-battery-" + size)
+        dismiss.tap()
+        let findings = app.staticTexts["What Coastal found"]
+        for _ in 0..<10 where !findings.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(findings.isHittable)
+        capture(app, "Board-findings-" + size)
+        for _ in 0..<10 where !app.staticTexts["Battery recall"].firstMatch.isHittable { app.swipeUp() }
+        capture(app, "Battery-recall-" + size)
     }
 
     @MainActor

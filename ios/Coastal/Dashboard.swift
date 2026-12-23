@@ -40,6 +40,14 @@ struct Dashboard: View {
                         RecordingPanel(session: session, ride: ride) { sheet = .speed }
                     } else if parked {
                         parkedPanel
+                        if let note = board.fewerModes {
+                            Text(note).foregroundStyle(Color.caution).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if session.firstConnection, session.discoveryComplete, !session.boardChanged {
+                            BoardFindingsCard(board: board, discovered: session.discovered)
+                        } else if board.needsRecallCheck {
+                            BatteryRecall().panel()
+                        }
                     } else {
                         ConnectPanel(session: session, perform: perform, showGuide: { sheet = .guide })
                     }

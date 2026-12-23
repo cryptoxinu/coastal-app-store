@@ -24,6 +24,8 @@ A companion for Boosted boards: charge, speed, miles left, rides, and trips that
 
 iPhone identifies advertised first-generation boards and the Rev without offering a connection. The Remote guide scans separately for 15 seconds and uses only the advertised pairing flag. Confirm the flag, light guide and mode timing with real remotes. Coastal Check uses the reported Beginner and Expert slots on two-mode boards.
 
+The first connection shows what the controller reports. Missing mode slots are compared with stock. Battery details and Board link to the [Dual+ battery recall](https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards) for standard and unidentified packs. A V2 pack with no usable capacity or pack reading has no energy estimate. The Remote guide totals recorded time since the last charge the rider logged.
+
 Board warns before a ride when fresh readings show at least 95% and the charger is unplugged. Coastal chose the early threshold. Boosted’s [Mini manual](https://www.funshop.at/anleitungen/boosted/boosted_mini_x_user_manual_english_german_french_spanish_funshop_vienna.pdf#page=3) warns of lost braking on a full battery.
 
 Speed and trip distance use the same wheel scale, including model overrides. The speed scale is inferred and needs a GPS ride on a Plus or Stealth.

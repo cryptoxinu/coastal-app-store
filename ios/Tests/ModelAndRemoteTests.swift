@@ -81,6 +81,9 @@ final class ModelAndRemoteTests: XCTestCase {
             var ride = try XCTUnwrap(Ride(board: board, source: "deck", setup: Setup(model: .dual), at: .now))
             ride.remaining -= 10
             XCTAssertEqual(RideAnalysis(ride: ride, route: nil).energyWh, wh)
+            let saved = try JSONDecoder().decode(Ride.self, from: JSONEncoder().encode(ride))
+            XCTAssertEqual(saved.energyWh, wh)
+            XCTAssertNil(saved.pack, "A capacity estimate is not a reported pack")
         }
     }
 }

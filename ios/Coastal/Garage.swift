@@ -243,6 +243,9 @@ struct Diagnostics: View {
                 LabeledContent("Model", value: board.display(.model))
                 LabeledContent("Firmware", value: board.display(.firmware))
                 LabeledContent("Modes", value: board.display(.modeCount))
+                if let note = board.fewerModes {
+                    Text(note).foregroundStyle(Color.caution)
+                }
                 if let count = board.byte(.modeCount), count < 3 {
                     Label(ControlLock.modes(count).text, systemImage: "exclamationmark.triangle").foregroundStyle(Color.caution)
                 }
@@ -289,9 +292,10 @@ struct Diagnostics: View {
                     LabeledContent("Found", value: "\(session.discovered.count)")
                     LabeledContent("Received", value: "\(board.values.count)")
                     if !session.demo {
-                        DisclosureGroup("Missing") {
+                        DisclosureGroup("Other readings") {
                             ForEach(Field.allCases.filter { board.values[$0] == nil }) { field in
-                                LabeledContent(field.label, value: session.access[field]?.status(field, on: board) ?? "Not discovered")
+                                LabeledContent(field.label, value: session.access[field]?.status(field, on: board)
+                                               ?? (session.discoveryComplete ? "Not offered" : "Not discovered"))
                             }
                         }
                     }
@@ -330,7 +334,7 @@ struct Diagnostics: View {
     private var report: String {
         let context = session.demo ? "demo" : "board"
         return "Coastal • \(context) • \(session.prefs.shownModel?.name ?? "No model") • \(session.prefs.setup.detail)\n" +
-            board.report(access: session.access, simulated: session.demo) +
+            board.report(access: session.access, simulated: session.demo, discoveryComplete: session.discoveryComplete) +
             (session.failureDetail.map { "\nLast problem · " + $0 } ?? "")
     }
 }

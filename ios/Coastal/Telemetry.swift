@@ -44,7 +44,7 @@ struct FieldAccess {
 }
 
 extension Snapshot {
-    func report(access: [Field: FieldAccess], simulated: Bool) -> String {
+    func report(access: [Field: FieldAccess], simulated: Bool, discoveryComplete: Bool = false) -> String {
         let fields: [Field] = [.model, .modeCount, .mode, .speed, .odometer, .boardUnits,
                                .battery, .charging, .capacity, .packFirmware, .motorFirmware,
                                .lights, .startup, .brightness, .pattern]
@@ -53,7 +53,7 @@ extension Snapshot {
             if (field == .motorFirmware || field == .packFirmware), let bytes = values[field],
                !(3...4).contains(bytes.count) { return prefix + "Unexpected data" }
             if simulated { return prefix + display(field) }
-            guard let flags = access[field] else { return prefix + "Not discovered" }
+            guard let flags = access[field] else { return prefix + (discoveryComplete ? "Not offered" : "Not discovered") }
             var value = flags.status(field, on: self)
             if values[field] != nil && !flags.timedOut { value = display(field) }
             return prefix + value + " (" + flags.channels + ")"

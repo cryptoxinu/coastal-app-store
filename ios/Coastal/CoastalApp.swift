@@ -249,6 +249,13 @@ private struct CoastalRoot: View {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         #if targetEnvironment(simulator)
+        if args.contains("-board-findings"), session.state == .offline {
+            var board = Snapshot.demo
+            board.ingest(.model, [2])
+            board.ingest(.battery, [98])
+            for field in [Field.packModel, .packFirmware, .lights, .firmware] { board.ingest(field, []) }
+            session.simulateConnection(board: board, id: UUID())
+        }
         if args.contains("-read-only-board"), session.state == .offline {
             var board = Snapshot.demo
             board.ingest(.modeCount, [5])

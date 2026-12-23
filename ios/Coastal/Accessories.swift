@@ -239,6 +239,7 @@ struct BatteryView: View {
         let trend = session.rangeTrend
         Form {
             Section {
+                if session.board.needsRecallCheck { BatteryRecall() }
                 LabeledContent("Battery", value: session.board.display(.battery))
                 LabeledContent("Charging", value: session.board.display(.charging))
                 if let estimate {
@@ -340,6 +341,7 @@ struct BatteryLog: View {
     var body: some View {
         Form {
             Section {
+                if session.board.needsRecallCheck { BatteryRecall() }
                 LabeledContent("Pack model", value: session.board.display(.packModel))
                 if let serial = session.board.packSerial {
                     LabeledContent("Pack serial", value: String(format: "%08X", serial))
