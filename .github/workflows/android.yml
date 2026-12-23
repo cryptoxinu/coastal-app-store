@@ -1,7 +1,7 @@
 name: Android
 on:
   push:
-    branches: [main, 'lane/android']
+    branches: [main]
     paths: ['android/**', 'shared/**', '.github/workflows/android.yml']
   pull_request:
     paths: ['android/**', 'shared/**', '.github/workflows/android.yml']
