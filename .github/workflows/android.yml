@@ -1,0 +1,33 @@
+name: Android
+on:
+  push:
+    branches: [main, 'lane/android']
+    paths: ['android/**', 'shared/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', 'shared/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: '25' }
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - name: Unit tests, Roborazzi screenshots, lint and debug APK
+        working-directory: android
+        run: ./gradlew :core:test :board:testDebugUnitTest :app:testDebugUnitTest lintDebug assembleDebug --continue
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: coastal-debug, path: android/app/build/outputs/apk/debug/*.apk, retention-days: 7, if-no-files-found: error }
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: android-screens, path: android/app/build/outputs/roborazzi, retention-days: 7 }
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: android-reports, path: 'android/*/build/reports', retention-days: 7 }
