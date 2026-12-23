@@ -1941,7 +1941,11 @@ final class TripGuideTests: XCTestCase {
         saved.removeValue(forKey: "trips")
         let decoded = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: saved))
         XCTAssertNil(decoded.trips)
-        XCTAssertEqual(decoded.rides.first?.tripID, ride.tripID)
+        XCTAssertNil(saved["rides"])
+        XCTAssertTrue(decoded.rides.isEmpty)
+        let history = try JSONEncoder().encode(prefs.rides)
+        let restored = try JSONDecoder().decode([Ride].self, from: history)
+        XCTAssertEqual(restored.first?.tripID, ride.tripID)
     }
 
     func testRidesGroupIntoTrips() throws {

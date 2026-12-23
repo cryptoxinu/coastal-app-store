@@ -334,6 +334,29 @@ extension PairingTests {
     }
 
     @MainActor
+    func testSwitchClearsWatchReadingsUntilTheSelectedBoardIsLive() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: defaults)
+        let a = UUID(), b = UUID()
+        session.simulateConnection(board: .demo, id: b)
+        session.disconnect()
+        session.simulateConnection(board: .demo, id: a)
+        var packets: [WatchPacket] = []
+        session.onWatchPacket = { packets.append($0) }
+        XCTAssertNotNil(session.watchPacket(at: .now).readings[.battery])
+        session.selectBoard(b)
+        XCTAssertEqual(packets.last?.noBoard, true)
+        XCTAssertTrue(packets.last?.readings.isEmpty == true)
+        XCTAssertEqual(session.watchPacket(at: .now.addingTimeInterval(60)).noBoard, true)
+        session.simulateConnection(board: .demo, id: b)
+        let live = session.watchPacket(at: .now)
+        XCTAssertNil(live.noBoard)
+        XCTAssertNotNil(live.readings[.battery])
+    }
+
+    @MainActor
     func testControlsNeedARecordFromAnEarlierLink() throws {
         let suite = UUID().uuidString
         let store = try XCTUnwrap(UserDefaults(suiteName: suite))

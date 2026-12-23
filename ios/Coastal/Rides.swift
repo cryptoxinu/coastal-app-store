@@ -32,7 +32,7 @@ struct Setup: Codable, Equatable, Sendable {
     func miles(ticks: Double) -> Double { ticks * (model?.milesPerTick ?? .nan) * factor }
     func ticks(miles: Double) -> Double { miles / (model?.milesPerTick ?? .nan) / factor }
 
-    var key: String { id?.uuidString ?? "stock" }
+    var key: String { id?.uuidString ?? model.map { "stock-\($0.rawValue)" } ?? "stock" }
     func sameParts(as other: Setup) -> Bool {
         id == other.id && parts == other.parts && diameter == other.diameter && teeth == other.teeth
     }

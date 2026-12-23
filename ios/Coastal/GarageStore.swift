@@ -81,9 +81,6 @@ extension Preferences {
         let before = shownModel
         if reported { profile.reported = model } else { profile.override = model }
         guard before != shownModel else { return }
-        profile.clear("stock")
-        let board = tuningBoard
-        calibrationHistory?.removeAll { $0.board == board && $0.key == "stock" }
         if case .finish = profile.look, shownModel?.shape != .mini { profile.look = .stock }
     }
 
@@ -138,7 +135,8 @@ extension Preferences {
 
     var valid: Bool {
         let ids = Set(setups.map(\.id))
-        let keys = Set(ids.map(\.uuidString)).union(["stock"])
+        let stock = BoardModel.allCases.map { Setup(model: $0).key } + [Setup(model: nil).key]
+        let keys = Set(ids.map(\.uuidString)).union(stock)
         let boards = profiles.compactMap(\.peripheral)
         let photos = profiles.compactMap { $0.look.photoID }
         return ids.count == setups.count && setups.allSatisfy(\.valid)
@@ -160,7 +158,7 @@ final class GarageStore {
     private let defaults: UserDefaults
     let ridesURL: URL
     private var savedRevision: UUID?
-    private var blocked = false
+    private(set) var blocked = false
     private let log = Logger(subsystem: "Coastal", category: "Garage")
     private(set) var recoveryNeeded = false
 
@@ -176,6 +174,14 @@ final class GarageStore {
     /// Selecting a peripheral only moves the display and calibration scope. Trust stays in BoardSession.
     static func scope(_ prefs: inout Preferences, to id: UUID?) {
         if let existing = prefs.profiles.first(where: { $0.peripheral == id }) {
+            // An unpaired draft belongs only to the next new board. Choosing a saved board discards it.
+            if id != nil {
+                let drafts = prefs.profiles.filter { $0.peripheral == nil }
+                prefs.profiles.removeAll { $0.peripheral == nil }
+                for draft in drafts {
+                    if let photo = draft.look.photoID { BoardPhoto.remove(photo) }
+                }
+            }
             prefs.selected = existing.id
         } else if let id, prefs.profile.peripheral == nil {
             prefs.profile.peripheral = id
@@ -198,39 +204,87 @@ final class GarageStore {
                 defaults.set(data, forKey: "garageBackup-\(UUID())")
             }
         }
-        do {
-            let data = try Data(contentsOf: ridesURL)
-            let rides = try JSONDecoder().decode([Ride].self, from: data)
-            guard rides.allSatisfy(\.validSnapshot), Set(rides.map(\.id)).count == rides.count else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            prefs.rides = rides
-        } catch CocoaError.fileReadNoSuchFile {
-            // No ride recorded yet.
-        } catch {
-            recoveryNeeded = true
-            log.error("Unreadable history, code \((error as NSError).code)")
-            do {
-                try FileManager.default.moveItem(at: ridesURL, to: ridesURL.appendingPathExtension("unreadable-\(UUID())"))
-            } catch {
-                blocked = true
-                log.error("History could not be set aside, code \((error as NSError).code)")
-            }
-        }
+        if let rides = readHistory() { prefs.rides = rides }
         savedRevision = prefs.rideRevision
         return prefs
+    }
+
+    /// A checkpoint may have been restored while the file was locked. A completed ride on disk wins a tie.
+    func retryHistory(in prefs: inout Preferences) {
+        guard blocked, let stored = readHistory() else { return }
+        blocked = false
+        let ids = Set(stored.map(\.id))
+        let pending = prefs.rides.filter { !ids.contains($0.id) }
+        prefs.rides = pending + stored
+        if pending.isEmpty { savedRevision = prefs.rideRevision }
+    }
+
+    private func readHistory() -> [Ride]? {
+        do {
+            let data: Data
+            do { data = try Data(contentsOf: ridesURL) }
+            catch CocoaError.fileReadNoSuchFile { return [] }
+            let history: History
+            do {
+                history = try JSONDecoder().decode(History.self, from: data)
+            } catch is DecodingError {
+                // The array itself is unreadable, so no individual entries can be recovered.
+                try FileManager.default.moveItem(at: ridesURL, to: backupURL)
+                recoveryNeeded = true
+                log.error("Unreadable ride history set aside")
+                return []
+            }
+            if history.damaged {
+                // Keep the original intact until the recovered array has been written atomically.
+                try FileManager.default.copyItem(at: ridesURL, to: backupURL)
+                try writeHistory(history.rides)
+                recoveryNeeded = true
+                log.error("Damaged ride entries set aside")
+            }
+            return history.rides
+        } catch {
+            blocked = true
+            log.error("Ride history unavailable, code \((error as NSError).code)")
+            return nil
+        }
+    }
+
+    private var backupURL: URL { ridesURL.appendingPathExtension("unreadable-\(UUID())") }
+
+    private struct History: Decodable {
+        var rides: [Ride] = []
+        var damaged = false
+
+        init(from decoder: Decoder) throws {
+            var records = try decoder.unkeyedContainer()
+            var ids = Set<UUID>()
+            while !records.isAtEnd {
+                // Advance before decoding so a malformed element cannot stall the rest of the array.
+                let record = try records.superDecoder()
+                do {
+                    let ride = try Ride(from: record)
+                    guard ride.validSnapshot, ids.insert(ride.id).inserted else { damaged = true; continue }
+                    rides.append(ride)
+                } catch is DecodingError { damaged = true }
+            }
+        }
+    }
+
+    private func writeHistory(_ rides: [Ride]) throws {
+        try FileManager.default.createDirectory(at: ridesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(rides).write(to: ridesURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     func save(_ prefs: Preferences) throws {
         guard prefs.valid else { throw CocoaError(.fileWriteUnknown) }
         let settings = try JSONEncoder().encode(prefs)
+        // Settings remain writable even if a ride must stay in its recovery checkpoint.
+        defer { defaults.set(settings, forKey: "garage") }
         if savedRevision != prefs.rideRevision {
             guard !blocked, prefs.rides.allSatisfy(\.validSnapshot) else { throw CocoaError(.fileWriteUnknown) }
-            try FileManager.default.createDirectory(at: ridesURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(prefs.rides).write(to: ridesURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try writeHistory(prefs.rides)
             savedRevision = prefs.rideRevision
         }
-        defaults.set(settings, forKey: "garage")
     }
 }
 
