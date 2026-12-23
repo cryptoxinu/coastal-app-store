@@ -491,7 +491,10 @@ private struct RecordingPanel: View {
             HStack {
                 Label { Text(ride.start, style: .timer).monospacedDigit() } icon: { Image(systemName: "record.circle").foregroundStyle(Color.ember) }
                 Spacer()
-                Label(session.board.byte(.battery).map { "\($0)%" } ?? "\(ride.remaining)%", systemImage: "battery.75percent")
+                let charge = session.board.byte(.battery)
+                Label(charge.map { "\($0)%" } ?? "Last \(ride.remaining)%", systemImage: "battery.75percent")
+                    .foregroundStyle(charge == nil ? Color.quiet : Color.ink)
+                    .accessibilityLabel(charge.map { "Battery \($0) percent" } ?? "Last battery reading \(ride.remaining) percent")
             }.font(.headline)
             LiveMode(name: session.rideGap == nil ? session.board.modeName : nil)
             if session.rideGap != nil {

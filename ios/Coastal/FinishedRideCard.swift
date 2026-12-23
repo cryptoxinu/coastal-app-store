@@ -24,7 +24,7 @@ struct FinishedRideCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Ride saved").eyebrow()
+                Text(session.archivePending ? "Ride not saved yet" : "Ride saved").eyebrow()
                 Spacer()
                 Button { session.finished = nil } label: {
                     Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(Color.quiet)

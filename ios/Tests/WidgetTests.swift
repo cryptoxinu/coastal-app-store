@@ -342,6 +342,26 @@ final class WidgetBridgeTests: XCTestCase {
         XCTAssertNotNil(final.state.end)
     }
 
+    func testTheActivityNeverCallsAnUnsavedRideSaved() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "Rides.json")
+        let session = BoardSession(defaults: defaults, ridesURL: url)
+        session.simulateConnection(board: .demo, id: UUID())
+        session.beginRide()
+        let host = FakeHost()
+        let activity = RideActivity(host: host)
+        activity.sync(session, foreground: true)
+        host.ends = []
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        session.endRide()
+        activity.sync(session, foreground: true)
+        XCTAssertTrue(session.archivePending)
+        XCTAssertEqual(host.ends.count, 1)
+        XCTAssertNil(host.ends[0])
+    }
+
     func testInterruptedRideEndsTheActivity() throws {
         let host = FakeHost()
         let activity = RideActivity(host: host)

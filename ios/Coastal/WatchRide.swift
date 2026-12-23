@@ -19,11 +19,14 @@ struct WatchCommand: Codable, Equatable, Sendable {
     /// The iPhone ride an End was meant for, as the Watch last saw it. Nil from older Watches,
     /// and for a withdrawn start. A queued End must not finish a newer ride.
     var ride: Date?
+    /// For an End that withdraws a start: when that start was sent. It ends the ride that start began and no other.
+    var withdraws: Date?
 
-    init(kind: WatchCommandKind, issuedAt: Date, ride: Date? = nil) {
+    init(kind: WatchCommandKind, issuedAt: Date, ride: Date? = nil, withdraws: Date? = nil) {
         self.kind = kind
         self.issuedAt = issuedAt
         self.ride = ride
+        self.withdraws = withdraws
     }
 
     func encoded() throws -> Data {
@@ -80,6 +83,8 @@ struct WatchRideContext: Equatable, Sendable {
     var busy = false
     /// Start of the ride the phone is recording, if any.
     var rideStart: Date?
+    /// When the Watch sent the start that began that ride. Nil for a ride started on iPhone.
+    var startSent: Date?
 }
 
 enum WatchCommandDecision: Equatable, Sendable {
@@ -91,7 +96,9 @@ enum WatchCommandPolicy {
     /// A watch request can only start or finish a ride. It never writes a setting. A start without a live link never
     /// reaches here: `handleWatch` sends it through the ride connection first (Release20-Rides L1).
     /// `ride` is the phone ride an End was meant for, when the Watch knew it.
-    static func decide(_ kind: WatchCommandKind, context: WatchRideContext, ride: Date? = nil) -> WatchCommandDecision {
+    /// `withdraws` is when the start it takes back was sent.
+    static func decide(_ kind: WatchCommandKind, context: WatchRideContext, ride: Date? = nil,
+                       withdraws: Date? = nil) -> WatchCommandDecision {
         if context.demo { return .reply(.refused("Demo mode on iPhone")) }
         switch kind {
         case .startRide:
@@ -103,6 +110,8 @@ enum WatchCommandPolicy {
             guard context.recording else { return .reply(.idle) }
             // A queued End from an earlier ride must not finish this one.
             if let ride, ride != context.rideStart { return .reply(.otherRide) }
+            // Nor may a withdrawn start finish a ride the rider then began on iPhone.
+            if let withdraws, withdraws != context.startSent { return .reply(.otherRide) }
             guard !context.busy else { return .reply(.finishing) }
             return .requestFinish
         }

@@ -26,6 +26,20 @@ final class LinkFixesTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(WatchCommand.decode(legacy, now: now)).ride)
     }
 
+    /// A start taken back on the Watch while iPhone was out of reach. The rider then began a ride on iPhone.
+    func testAWithdrawnWatchStartEndsOnlyTheRideItBegan() throws {
+        let sent = now
+        let other = WatchRideContext(live: true, recording: true, rideStart: now.addingTimeInterval(20))
+        XCTAssertEqual(WatchCommandPolicy.decide(.endRide, context: other, withdraws: sent), .reply(.otherRide))
+        var own = other
+        own.startSent = sent
+        XCTAssertEqual(WatchCommandPolicy.decide(.endRide, context: own, withdraws: sent), .requestFinish)
+        own.startSent = sent.addingTimeInterval(-90)
+        XCTAssertEqual(WatchCommandPolicy.decide(.endRide, context: own, withdraws: sent), .reply(.otherRide))
+        let command = WatchCommand(kind: .endRide, issuedAt: now, withdraws: sent)
+        XCTAssertEqual(try XCTUnwrap(WatchCommand.decode(command.encoded(), now: now)).withdraws, sent)
+    }
+
     func testWorkoutStartedForAnEndedPhoneRideEnds() {
         let ride = now.addingTimeInterval(-10)
         func packet(_ rideStart: Date?, sent: Date) -> WatchPacket {

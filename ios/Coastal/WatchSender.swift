@@ -372,7 +372,7 @@ extension BoardSession {
     var watchRideContext: WatchRideContext {
         WatchRideContext(demo: demo, live: state == .live, recording: active != nil,
                          busy: awaitingMileage || pending != nil,
-                         rideStart: active?.start)
+                         rideStart: active?.start, startSent: rideFromWatch ? watchStartSent : nil)
     }
 
     /// The Watch's one way in. An End withdraws a start that hasn't begun. A start without a live link on screen goes
@@ -380,9 +380,12 @@ extension BoardSession {
     /// same ride boundary as the Dashboard buttons: a fresh odometer read, then start or finish. Nothing here writes,
     /// or changes modes or lights.
     func handleWatch(_ command: WatchCommand) -> WatchCommandReply {
-        if command.kind == .endRide, cancelRideFromWatch() { return .cancelled }
-        if command.kind == .startRide, let reply = startRideFromWatch() { return reply }
-        switch WatchCommandPolicy.decide(command.kind, context: watchRideContext, ride: command.ride) {
+        if command.kind == .endRide, cancelRideFromWatch(sent: command.withdraws) { return .cancelled }
+        if command.kind == .startRide {
+            if active == nil { watchStartSent = command.issuedAt }
+            if let reply = startRideFromWatch() { return reply }
+        }
+        switch WatchCommandPolicy.decide(command.kind, context: watchRideContext, ride: command.ride, withdraws: command.withdraws) {
         case .reply(let reply):
             return reply
         case .requestStart:
@@ -392,7 +395,8 @@ extension BoardSession {
             return awaitingMileage ? .starting : .refused("Couldn’t start. Check iPhone.")
         case .requestFinish:
             requestBoundary(.finish)
-            return active == nil ? .saved : .finishing
+            guard active == nil else { return .finishing }
+            return archivePending ? .refused("Ride not saved yet. Check iPhone") : .saved
         }
     }
 }

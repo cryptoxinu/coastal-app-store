@@ -106,6 +106,26 @@ extension CoastalTests {
         XCTAssertTrue(trend(setup, "A", 2).isEmpty)
     }
 
+    /// The phone's clock went back an hour mid-ride. Distance and time keep counting.
+    func testARideKeepsCountingWhenTheClockGoesBack() throws {
+        let setup = Setup(parts: Parts(mm: 105, teeth: 56))
+        var board = Snapshot.demo
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var ride = try XCTUnwrap(Ride(board: board, source: "A", setup: setup, at: start))
+        func ridden(_ ticks: UInt32) -> [UInt8] { withUnsafeBytes(of: (ride.startTicks + ticks).littleEndian) { Array($0) } }
+        board.ingest(.odometer, ridden(20000))
+        XCTAssertTrue(ride.observe(board, at: start.addingTimeInterval(600)))
+        let back = start.addingTimeInterval(600 - 3600)
+        board.ingest(.odometer, ridden(20100))
+        XCTAssertTrue(ride.observe(board, at: back.addingTimeInterval(2)))
+        board.ingest(.odometer, ridden(40000))
+        XCTAssertTrue(ride.observe(board, at: back.addingTimeInterval(602)))
+        XCTAssertTrue(ride.clean)
+        XCTAssertEqual(ride.ticks, ride.startTicks + 40000)
+        XCTAssertEqual(ride.duration, 1200, accuracy: 5)
+        XCTAssertEqual(try JSONDecoder().decode(Ride.self, from: JSONEncoder().encode(ride)), ride)
+    }
+
     func testChargingResetAndShortTripsExcluded() throws {
         var board = Snapshot.demo
         let setup = Setup(parts: Parts(mm: 105, teeth: 56))

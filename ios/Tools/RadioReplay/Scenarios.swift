@@ -2119,13 +2119,18 @@ extension BoardSession {
             r.drop()
             r.advance(1, answering: false)
             r.set(.packID, [9, 9, 9, 9])
+            r.set(.battery, [40])
+            r.set(.odometer, [0x14, 0x40, 0x9c, 0])
             r.discover()
             r.respond(except: [.packID])
             r.advance(14, except: [.packID])
             precondition(r.s.active?.id == ride.id && r.s.rideGap == nil, "A stalled pack read lets the ride resume")
+            precondition(r.s.active!.remaining == 40, "Recording goes on meanwhile")
             r.reply(.packID)
             precondition(r.s.active == nil && r.s.prefs.rides.first?.interrupted == true)
-            precondition(r.s.prefs.rides.first?.remaining == ride.remaining)
+            let saved = r.s.prefs.rides.first!
+            precondition(saved.remaining == ride.remaining && saved.ticks == ride.ticks && saved.end == ride.end,
+                         "None of the other battery's charge or distance stays")
             precondition(r.s.finished?.note == "The battery changed.")
         }
         run("one low odometer sample after a reconnect doesn't end the ride") { r in
@@ -2198,6 +2203,32 @@ extension BoardSession {
             precondition(!r.peer.reads.isEmpty, "One read is always in flight")
             r.open()
             r.advance(1)
+        }
+        run("a Watch start in the background leaves a read in flight") { r in
+            // A board that can't notify: every reading has to be asked for.
+            for c in r.peer.services!.flatMap({ $0.characteristics! }) { c.properties = [.read] }
+            r.firstLink()
+            r.rest()
+            precondition(r.s.startRideFromWatch() == .connecting)
+            r.discover()
+            while r.s.active == nil, let next = r.peer.reads.first { r.reply(next.field); r.settle() }
+            precondition(r.s.active != nil && r.peer.subscriptions.isEmpty)
+            precondition(!r.peer.reads.isEmpty, "Without one, iOS suspends Coastal and nothing more is recorded")
+        }
+        run("choosing another board withdraws a Watch start meant for the saved one") { r in
+            r.verified()
+            r.s.disconnect()
+            r.closed()
+            var packets: [WatchPacket] = []
+            r.s.onWatchPacket = { packets.append($0) }
+            r.s.scan()
+            precondition(r.central.isScanning && r.s.startRideFromWatch() == .connecting)
+            let other = CBPeripheral()
+            r.central.peers = [r.peer, other]
+            r.advertise(other)
+            r.s.pair(other.identifier)
+            precondition(r.s.rideRequest == nil && r.s.active == nil)
+            precondition(packets.last?.rideNotice == "No ride. Another board was chosen")
         }
         run("BT2 a failed background read doesn't end the read chain") { r in
             r.firstLink()

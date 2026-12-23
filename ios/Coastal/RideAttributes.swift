@@ -9,7 +9,8 @@ struct RideAttributes: ActivityAttributes {
         /// Nil when the board hasn't reported speed within Coastal's three-second limit.
         var speed: Int?
         var distance: String
-        var battery: Int
+        /// Nil when the board hasn't reported its charge lately.
+        var battery: Int?
         var belowReserve = false
         /// Set once the ride ends, so the timer stops.
         var end: Date?

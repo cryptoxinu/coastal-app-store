@@ -170,15 +170,25 @@ final class BoardSession: NSObject {
     private(set) var rideRequest: Date? {
         didSet { syncClock() }
     }
+    /// The board a waiting ride request is for. Choosing another board withdraws the request.
+    @ObservationIgnored private var rideRequestBoard: UUID?
     /// The pending start came from the Watch, so only the Watch may withdraw it.
     private var watchStart = false
+    /// When the Watch sent the start that is pending or recording, so a late withdrawal ends that ride and no other.
+    @ObservationIgnored var watchStartSent: Date?
+    /// The recording ride came from that Watch start.
+    @ObservationIgnored private(set) var rideFromWatch = false
+    /// The ride before it went on after a gap with no answer from the battery. If another battery answers later, the
+    /// ride goes back to this.
+    private var unconfirmedPack: Ride?
     /// One low odometer sample after a gap is dropped. A second one ends the ride.
     private var rideOdometerSuspect = false
     /// Why the last ride request ended without a ride, for the Watch that asked.
     @ObservationIgnored private var rideNotice: (text: String, at: Date)?
     private var reserveAlert = RideReserveAlert()
     private var rideRefresh = RideRefresh()
-    private var archivePending = false
+    /// A finished ride is only in its recovery copy: the last save of the history failed.
+    private(set) var archivePending = false
     private var missedReserve: Int?
     private var mileageCursor = MileageCursor()
     private var boundary: BoundaryRequest?
@@ -337,6 +347,8 @@ final class BoardSession: NSObject {
                 guard ride.validSnapshot else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
+                // It had ended. Only its place in the history was missing.
+                if defaults.bool(forKey: Self.endedKey) { archive(ride); return }
                 if restoresRides, !garage.blocked, !garage.recoveryNeeded, manager == nil, hold != .pairing,
                    CBCentralManager.authorization == .allowedAlways,
                    let savedID, let baseline, !prefs.rides.contains(where: { $0.id == ride.id }),
@@ -357,9 +369,16 @@ final class BoardSession: NSObject {
         }
     }
 
+    /// Set with "inProgress" once that ride has ended.
+    private static let endedKey = "inProgressEnded"
+
     private func archiveInterrupted(_ checkpoint: Ride) {
         var ride = checkpoint
         ride.interrupted = true
+        archive(ride)
+    }
+
+    private func archive(_ ride: Ride) {
         if !prefs.rides.contains(where: { $0.id == ride.id }) { prefs.rides.insert(ride, at: 0) }
         archivePending = true
         save()
@@ -588,6 +607,7 @@ final class BoardSession: NSObject {
         guard canConnectForRide, pending == nil, boundary == nil else { return false }
         let wait: TimeInterval = background ? 25 : 45
         rideRequest = clock() + wait
+        rideRequestBoard = savedID
         rideNotice = nil
         if hold == .disconnected { hold = .none }
         releaseAt = nil
@@ -656,6 +676,7 @@ final class BoardSession: NSObject {
     }
 
     private func startRequestedRide(at now: Date) {
+        if rideRequest != nil, savedID != rideRequestBoard { withdrawForOtherBoard(); return }
         guard rideRequest != nil, active == nil, boundary == nil, state == .live,
               let savedID, linkBoard == savedID, let model = board.model, mileageAllowed, !boardChanged,
               baseline != nil || prefs.profile.reported == model,
@@ -665,6 +686,10 @@ final class BoardSession: NSObject {
             return
         }
         requestBoundary(.start)
+    }
+
+    private func withdrawForOtherBoard() {
+        cancelRideRequest("You chose another board. No ride started.", watch: "No ride. Another board was chosen")
     }
 
     /// Withdraws a waiting ride request, tells the Watch why and lets a background link go.
@@ -686,8 +711,9 @@ final class BoardSession: NSObject {
 
     /// The rider ended the Watch workout before the iPhone ride began. Returns true if a
     /// pending start was withdrawn. A ride already recording ends through the normal finish.
-    func cancelRideFromWatch() -> Bool {
-        guard !demo, active == nil, watchStart, rideRequest != nil || boundary?.purpose == .start else { return false }
+    func cancelRideFromWatch(sent: Date? = nil) -> Bool {
+        guard !demo, active == nil, watchStart, sent == nil || sent == watchStartSent,
+              rideRequest != nil || boundary?.purpose == .start else { return false }
         if boundary?.purpose == .start { boundary = nil }
         if rideRequest != nil { endRideRequest() }
         watchStart = false
@@ -706,6 +732,7 @@ final class BoardSession: NSObject {
 
     private func endRideRequest() {
         rideRequest = nil
+        rideRequestBoard = nil
         if boundary?.purpose != .start { watchStart = false }
         rideRequestTask?.cancel()
         rideRequestTask = nil
@@ -866,7 +893,8 @@ final class BoardSession: NSObject {
               let battery = board.byte(.battery), let date = board.dates[.battery] else { return }
         // The source only once a readable pack ID has settled, so a pending one never looks like another pack.
         let reading = LastReading(board: id, battery: battery, miles: board.stockMiles ?? lastMileage?.total, date: date,
-                                  mode: board.selection, source: board.packIDSettled(access: access) ? source : nil)
+                                  mode: board.selection, source: board.packIDSettled(access: access) ? source : nil,
+                                  pack: board.estimatedPack, capacity: board.capacityCount)
         guard reading != lastReading else { return }
         lastReading = reading
         do { defaults.set(try JSONEncoder().encode(reading), forKey: "lastReading") }
@@ -1024,6 +1052,7 @@ final class BoardSession: NSObject {
             try garage.save(prefs)
             if archivePending {
                 defaults.removeObject(forKey: "inProgress")
+                defaults.removeObject(forKey: Self.endedKey)
                 archivePending = false
             }
             return true
@@ -1172,7 +1201,9 @@ final class BoardSession: NSObject {
             }
             return
         }
+        rideFromWatch = watchStart
         watchStart = false
+        unconfirmedPack = nil
         ride.setupName = prefs.activeSetup?.name
         active = ride
         startNote = nil
@@ -1348,7 +1379,16 @@ final class BoardSession: NSObject {
         }
         if let check = routes.finish(ride) { ride.gpsCheck = check }
         if !demo, routes.writeFailed { notice = "Route may be incomplete." }
-        if !demo { archivePending = true }
+        if !demo {
+            // The finished ride first, so a history that can't be written now still has all of it after a restart.
+            archivePending = true
+            if let data = try? JSONEncoder().encode(ride) {
+                defaults.set(data, forKey: "inProgress")
+                defaults.set(true, forKey: Self.endedKey)
+            }
+        }
+        unconfirmedPack = nil
+        rideFromWatch = false
         prefs.rides.insert(ride, at: 0)
         active = nil
         rideGap = nil
@@ -1463,6 +1503,7 @@ final class BoardSession: NSObject {
             failure = .notFound
             return
         }
+        if rideRequest != nil, id != rideRequestBoard { withdrawForOtherBoard() }
         endDiscovery()
         phase = .idle
         failure = nil
@@ -2793,7 +2834,11 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
                     guard request.deadline > now, requested, !c.isNotifying, error == nil,
                           board.isCharging == false else { failChargerCheck(); return }
                     if check == .draining { checkRideCharger(device) }
-                    else { finishBoundary(.start) }
+                    else {
+                        finishBoundary(.start)
+                        // The app clock may not run in the background, so the first read of the ride goes out now.
+                        if background, active != nil { pollInBackground(at: now) }
+                    }
                     return
                 }
             }
@@ -2804,10 +2849,9 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         }
         if active != nil {
             guard reconcileRide(at: now), resumeRide(at: now) else { return }
-            if field == .packID, requested, !samePack() {
-                endRide(interrupted: true, rejected: true)
-                finished?.note = "The battery changed."
-                return
+            if field == .packID, requested, board.values[.packID] != nil {
+                guard samePack() else { batteryChanged(); return }
+                unconfirmedPack = nil
             }
             recordRide(field, at: now)
         } else { startRequestedRide(at: now) }
@@ -2860,6 +2904,13 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         return board.values[.packID] == nil || ride.source.hasSuffix("/—") || source == ride.source
     }
 
+    /// Another battery answered. What was recorded since the link came back is that battery's.
+    private func batteryChanged() {
+        if let before = unconfirmedPack, let ride = active, ride.id == before.id { active = ride.readings(from: before) }
+        endRide(interrupted: true, rejected: true)
+        finished?.note = "The battery changed."
+    }
+
     private func boundaryReceived(_ request: BoundaryRequest, _ c: CBCharacteristic, _ device: CBPeripheral,
                                   requested: Bool, error: Error?, at now: Date) {
         guard request.chargerCheck == nil else { return }
@@ -2908,7 +2959,8 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         if boardChanged { problem = "The board changed." }
         else if board.isCharging == true { problem = "Charging started." }
         else if !samePack() {
-            problem = "The battery changed."
+            batteryChanged()
+            return false
         } else if mileageAllowed, let ticks = board.ticks, ticks < ride.ticks {
             guard rideOdometerSuspect else {
                 // One odd sample doesn't end a ride. Drop it and ask again.
@@ -2929,6 +2981,10 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
             access[.packID]?.readable != true || access[.packID]?.readFailed == true || access[.packID]?.timedOut == true
         guard mileageAllowed, board.ticks != nil, packKnown,
               board.byte(.charging) != nil || access[.charging]?.readFailed == true else { return true }
+        if board.values[.packID] == nil, !ride.source.hasSuffix("/—") {
+            // The battery hasn't said which one it is.
+            unconfirmedPack = unconfirmedPack ?? ride
+        } else { unconfirmedPack = nil }
         self.rideGap = nil
         rideOdometerSuspect = false
         // The odometer kept counting, so this sample recovers the distance ridden during the gap.
@@ -2950,7 +3006,7 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         // The route keeps the real readings, gaps included.
         routes.observe(board, model: ride.setup.model, at: now)
         if field == .battery { checkReserve() }
-        if now.timeIntervalSince(persisted) > 15 { checkpoint() }
+        if abs(now.timeIntervalSince(persisted)) > 15 { checkpoint() }
     }
 
     func peripheral(_ device: CBPeripheral, didWriteValueFor c: CBCharacteristic, error: Error?) {

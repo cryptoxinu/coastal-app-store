@@ -64,7 +64,7 @@ final class RideActivity {
             if ride != active.id, foreground { start(active, session, at: now) }
             if ride == active.id { update(session, at: now) }
         } else if let ride {
-            let saved = session.prefs.rides.first { $0.id == ride }
+            let saved = session.archivePending ? nil : session.prefs.rides.first { $0.id == ride }
             end(saved, prefs: session.prefs)
         } else if !swept {
             // Coastal quit during a ride. Remove the activity it left behind.
@@ -122,11 +122,13 @@ final class RideActivity {
                          at now: Date) -> ActivityContent<RideAttributes.ContentState> {
         let prefs = session.prefs
         let speed = session.correctedSpeed(at: now).map { Int(($0 * prefs.conversion).rounded()) }
+        // Gone once the board stops answering for it, like the speed. An old charge must not look current.
+        let charge = session.board.byte(.battery)
         // iOS marks the activity stale at this date, even if Coastal is suspended. The speed becomes a dash.
         let read = speed == nil ? now.addingTimeInterval(32) : (session.board.dates[.speed] ?? now)
         return ActivityContent(
-            state: .init(speed: speed, distance: prefs.number(active.miles, digits: 2), battery: active.remaining,
-                         belowReserve: active.remaining <= prefs.reserve),
+            state: .init(speed: speed, distance: prefs.number(active.miles, digits: 2), battery: charge,
+                         belowReserve: charge.map { $0 <= prefs.reserve } ?? false),
             staleDate: read.addingTimeInterval(3))
     }
 }

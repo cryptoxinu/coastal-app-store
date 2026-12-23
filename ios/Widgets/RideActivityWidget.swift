@@ -85,7 +85,9 @@ struct SpeedReadout: View {
         } else {
             VStack(alignment: .leading, spacing: 1) {
                 Text(state.phase == .saved ? "Ride saved" : "Partial ride saved").font(.headline)
-                Text("\(max(0, ride.startBattery - state.battery))% used").font(.subheadline).foregroundStyle(Color.quiet)
+                if let battery = state.battery {
+                    Text("\(max(0, ride.startBattery - battery))% used").font(.subheadline).foregroundStyle(Color.quiet)
+                }
             }
             .lineLimit(1)
         }
@@ -98,19 +100,19 @@ struct RideCharge: View {
     var body: some View {
         ZStack {
             Circle().stroke(.white.opacity(0.16), lineWidth: 5)
-            Circle().trim(from: 0, to: max(0.01, Double(state.battery) / 100))
+            Circle().trim(from: 0, to: state.battery.map { max(0.01, Double($0) / 100) } ?? 0)
                 .stroke(state.belowReserve ? Color.red : .ember, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(String(state.battery)).font(.system(size: 16, weight: .bold, design: .rounded)).monospacedDigit()
-                Text("%").font(.system(size: 11, weight: .bold, design: .rounded))
+                Text(state.battery.map { String($0) } ?? "—").font(.system(size: 16, weight: .bold, design: .rounded)).monospacedDigit()
+                if state.battery != nil { Text("%").font(.system(size: 11, weight: .bold, design: .rounded)) }
             }
             .minimumScaleFactor(0.7).padding(6)
         }
         .padding(2.5)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery")
-        .accessibilityValue("\(state.battery) percent")
+        .accessibilityValue(state.battery.map { "\($0) percent" } ?? "Unavailable")
     }
 }
 

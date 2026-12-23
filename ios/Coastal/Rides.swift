@@ -94,6 +94,9 @@ struct Ride: Codable, Identifiable, Equatable {
     /// The forecast temperature when the ride started, from Board's start check or the plan it was started from.
     /// Nil when neither knew it, and in rides saved before it was kept. The range model learns the cold from it.
     var celsius: Double?
+    /// How far the phone's clock went back during the ride. The ride keeps counting on the clock it started with, so
+    /// its time and distance stay right. Nil for almost every ride.
+    var clockShift: TimeInterval?
     /// Temperatures a forecast can sensibly give. Anything else is ignored.
     static let temperatures = -45.0...50.0
     var miles: Double { setup.miles(ticks: max(0, Double(ticks) - Double(startTicks))) }
@@ -129,6 +132,20 @@ struct Ride: Codable, Identifiable, Equatable {
         self.interrupted = interrupted || !accepted || board.byte(.charging) != 0
     }
 
+    /// A clock set back by less than this is an ordinary correction.
+    private static let clockSlack: TimeInterval = 5
+
+    /// The readings as they were at `earlier`, when what came after belonged to another battery. The rest stays.
+    func readings(from earlier: Ride) -> Ride {
+        var ride = self
+        ride.ticks = earlier.ticks
+        ride.remaining = earlier.remaining
+        ride.end = earlier.end
+        ride.peak = earlier.peak
+        ride.segments = earlier.segments
+        return ride
+    }
+
     @discardableResult
     mutating func observe(_ board: Snapshot, at time: Date) -> Bool {
         guard let counter = board.ticks, let charge = board.byte(.battery) else {
@@ -136,7 +153,12 @@ struct Ride: Codable, Identifiable, Equatable {
             return false
         }
         // Reject resets and impossible jumps, including an ESC swap.
-        let elapsed = max(0, time.timeIntervalSince(start))
+        var now = time.addingTimeInterval(clockShift ?? 0)
+        if now < end - Self.clockSlack {
+            clockShift = (clockShift ?? 0) + end.timeIntervalSince(now)
+            now = end
+        }
+        let elapsed = max(0, now.timeIntervalSince(start))
         let distance = setup.miles(ticks: Double(counter) - Double(startTicks))
         guard counter >= ticks, distance <= 0.03 + elapsed * 50 / 3600 else {
             clean = false
@@ -152,7 +174,7 @@ struct Ride: Codable, Identifiable, Equatable {
         }
         ticks = counter
         remaining = charge
-        end = time
+        end = max(end, now)
         if let speed = board.stockMPH(for: setup.model), board.fresh(.speed, at: time) {
             let mph = abs(speed) * setup.factor
             if mph < 50 { peak = max(peak, mph) }
@@ -294,6 +316,7 @@ extension Ride {
         heartRate = try c.decodeIfPresent(HeartRateTrace.self, forKey: .heartRate)
         segments = try c.decodeIfPresent([ModeSegment].self, forKey: .segments)
         celsius = try c.decodeIfPresent(Double.self, forKey: .celsius)
+        clockShift = try c.decodeIfPresent(TimeInterval.self, forKey: .clockShift)
     }
 }
 

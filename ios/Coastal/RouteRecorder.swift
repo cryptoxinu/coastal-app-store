@@ -92,7 +92,8 @@ final class RouteRecorder {
     /// Saves new data in the background, at most every 30 s, so a crash or kill keeps the ride so far. Each checkpoint
     /// appends only what was kept since the last one (Release 20 lifecycle L9), instead of rewriting the whole ride.
     func checkpoint(at now: Date = .now) {
-        guard dirty, let log, now.timeIntervalSince(lastWrite) >= Self.checkpointInterval else { return }
+        // Either way: the phone's clock can also be set back.
+        guard dirty, let log, abs(now.timeIntervalSince(lastWrite)) >= Self.checkpointInterval else { return }
         dirty = false
         lastWrite = now
         let points = mapping ? sampler.kept : []

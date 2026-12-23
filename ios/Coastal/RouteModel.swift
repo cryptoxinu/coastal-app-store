@@ -282,15 +282,22 @@ final class RouteStore: Sendable {
             log?.gps += chunk.gps
         }
         if skipped > 0 { Self.logger.notice("Ride journal had \(skipped) unreadable lines.") }
-        // A finished ride's own files are complete. Its journal is only left over.
-        let saved = (try? Data(contentsOf: logURL(for: id))).flatMap { try? decoder.decode(RideLog.self, from: $0) }
-        let finished = saved?.finished == true
-        if !finished, let route, let log {
-            if !route.points.isEmpty { try write(route, to: url(for: id)) }
-            if !log.board.isEmpty || !log.gps.isEmpty { try write(log, to: logURL(for: id)) }
+        // The route and the log are saved one after the other, so either can be the only one that finished. A finished
+        // file is complete and stays. The other is rebuilt from here.
+        func saved<T: Decodable>(_ type: T.Type, _ file: URL) -> T? {
+            (try? Data(contentsOf: file)).flatMap { try? decoder.decode(type, from: $0) }
+        }
+        var rebuilt = false
+        if let route, !route.points.isEmpty, saved(RideRoute.self, url(for: id))?.finished != true {
+            try write(route, to: url(for: id))
+            rebuilt = true
+        }
+        if let log, !log.board.isEmpty || !log.gps.isEmpty, saved(RideLog.self, logURL(for: id))?.finished != true {
+            try write(log, to: logURL(for: id))
+            rebuilt = true
         }
         _ = Self.remove(file)
-        return !finished && route != nil
+        return rebuilt
     }
 
     private static let logger = Logger(subsystem: "Coastal", category: "Route")

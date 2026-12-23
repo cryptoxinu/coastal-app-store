@@ -331,6 +331,37 @@ final class RouteTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.journalURL(for: ride.id).path))
     }
 
+    /// The route and the log are saved one after the other. When only one made it, the next launch rebuilds the other
+    /// and leaves the finished one alone.
+    @MainActor
+    func testRecoveryTreatsTheRouteAndTheLogSeparately() throws {
+        for lost in ["route", "log"] {
+            let store = store()
+            let recorder = RouteRecorder(store: store)
+            let ride = RouteFixture.ride()
+            recorder.begin(ride.id, at: ride.start, mapping: true)
+            record(recorder, ride, minutes: 3)
+            _ = try journal(store, ride.id)
+            let kept = try Data(contentsOf: store.journalURL(for: ride.id))
+            recorder.finish(ride)
+            let route = try XCTUnwrap(try store.load(ride.id)), log = try XCTUnwrap(try store.loadLog(ride.id))
+            try FileManager.default.removeItem(at: lost == "route" ? store.url(for: ride.id) : store.logURL(for: ride.id))
+            try kept.write(to: store.journalURL(for: ride.id))
+            XCTAssertEqual(store.recoverJournals(), [ride.id], lost)
+            let foundRoute = try XCTUnwrap(try store.load(ride.id)), foundLog = try XCTUnwrap(try store.loadLog(ride.id))
+            if lost == "route" {
+                XCTAssertFalse(foundRoute.points.isEmpty)
+                XCTAssertTrue(foundRoute.partial)
+                XCTAssertEqual(foundLog.board, log.board)
+                XCTAssertTrue(foundLog.finished)
+            } else {
+                XCTAssertEqual(foundRoute.points, route.points)
+                XCTAssertTrue(foundRoute.finished)
+                XCTAssertFalse(foundLog.board.isEmpty)
+            }
+        }
+    }
+
     /// Thinning and halving drop kept items. The journal then starts over with the whole ride, so a rebuild still
     /// matches what was recorded.
     @MainActor

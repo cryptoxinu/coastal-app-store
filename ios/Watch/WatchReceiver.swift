@@ -121,8 +121,8 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
 
     /// Ride requests go only as live messages, which wake Coastal on iPhone. A request that cannot
     /// be sent now is retried when iPhone becomes reachable, until it is 30 seconds old.
-    func send(_ kind: WatchCommandKind, ride: Date? = nil) {
-        pendingCommand = WatchCommand(kind: kind, issuedAt: .now, ride: ride)
+    func send(_ kind: WatchCommandKind, ride: Date? = nil, withdraws: Date? = nil) {
+        pendingCommand = WatchCommand(kind: kind, issuedAt: .now, ride: ride, withdraws: withdraws)
         commandStatus = nil
         sendPendingCommand()
     }
@@ -167,7 +167,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     func cancelPendingStart() {
         if pendingCommand?.kind == .startRide { pendingCommand = nil }
         if [.starting, .refused, .waiting].contains(commandStatus?.outcome) { commandStatus = nil }
-        if let sent = startSentAt, Date.now.timeIntervalSince(sent) < WatchCommand.startWindow { send(.endRide) }
+        if let sent = startSentAt, Date.now.timeIntervalSince(sent) < WatchCommand.startWindow { send(.endRide, withdraws: sent) }
         startSentAt = nil
     }
 

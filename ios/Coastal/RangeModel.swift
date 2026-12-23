@@ -704,8 +704,10 @@ extension BoardSession {
         let modes = count.map { $0 == 2 ? 3 : $0 } ?? ownRides.compactMap(\.mode).max().map { $0 + 1 }
             ?? prefs.shownModel?.modeCount ?? 3
         let inputs = RangeInputs(rides: prefs.rides, trips: calibrationTrips, source: rangeSource, setup: prefs.setup,
-                                 modes: modes, current: lastMode, capacity: board.capacityCount,
-                                 model: prefs.shownModel, pack: connected ? board.estimatedPack : ownRides.first?.estimatedPack,
+                                 modes: modes, current: lastMode,
+                                 capacity: board.capacityCount ?? (connected ? nil : savedReading?.capacity),
+                                 model: prefs.shownModel,
+                                 pack: connected ? board.estimatedPack : savedReading?.pack ?? ownRides.first?.estimatedPack,
                                  chosen: prefs.chosenRange,
                                  hour: RangeInputs.hour(clock()))
         if let cached = rangeCache, cached.inputs == inputs { return cached.model }

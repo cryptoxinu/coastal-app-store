@@ -23,7 +23,7 @@ struct RiderData {
         .support("Rides.json.unreadable-*"), .support("Rides-*.json.unreadable-*"),
         .support("Routes"), .cache("RouteThumbnails"), .support("trip.json"),
         .support("Plan/transitComparisons.json"), .temporary("CoastalExport"), .widget("widget.json"),
-        .key("inProgress"), .key(HeartRateInbox.legacyKey), .key("garageBackup-*"),
+        .key("inProgress"), .key("inProgressEnded"), .key(HeartRateInbox.legacyKey), .key("garageBackup-*"),
         .key("plan.promise"), .key("plan.checks"), .key("plan.timing.*"),
         .key(WatchPacketStore.latestKey), .key(WatchPacketStore.readingsKey), .key("widgetBoard")
     ]

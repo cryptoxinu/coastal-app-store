@@ -161,10 +161,10 @@ extension ReleaseSafetyTests {
         let session = BoardSession(defaults: defaults)
         session.simulateConnection(board: .demo, id: UUID())
         session.beginRide()
-        let saved = try XCTUnwrap(defaults.data(forKey: "inProgress"))
         session.prefs.profile.tuning["invalid"] = .nan
         session.endRide()
-        XCTAssertEqual(defaults.data(forKey: "inProgress"), saved)
+        let saved = try JSONDecoder().decode(Ride.self, from: XCTUnwrap(defaults.data(forKey: "inProgress")))
+        XCTAssertEqual(saved, session.prefs.rides.first)
         session.beginRide()
         XCTAssertNil(session.active)
         session.prefs.profile.tuning["invalid"] = nil

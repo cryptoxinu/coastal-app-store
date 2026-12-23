@@ -315,16 +315,29 @@ final class GarageRecoveryTests: XCTestCase {
         let session = BoardSession(defaults: defaults, ridesURL: url)
         session.simulateConnection(board: .demo, id: UUID())
         session.beginRide()
-        let checkpoint = try XCTUnwrap(defaults.data(forKey: "inProgress"))
+        XCTAssertNotNil(defaults.data(forKey: "inProgress"))
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         session.endRide()
+        let finished = try XCTUnwrap(session.prefs.rides.first)
+        XCTAssertTrue(session.archivePending, "Nothing may say the ride is saved")
         session.prefs.profile.name = "Weekend"
         let settings = try XCTUnwrap(defaults.data(forKey: "garage"))
         XCTAssertEqual(try JSONDecoder().decode(Preferences.self, from: settings).boardName, "Weekend")
-        XCTAssertEqual(defaults.data(forKey: "inProgress"), checkpoint)
+        XCTAssertEqual(try JSONDecoder().decode(Ride.self, from: XCTUnwrap(defaults.data(forKey: "inProgress"))), finished,
+                       "The recovery copy is the finished ride, not an earlier checkpoint")
         try FileManager.default.removeItem(at: url)
+        // Coastal quit before it could try again: the ride comes back whole, not as a partial one.
+        let suite = UUID().uuidString
+        let copy = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { copy.removePersistentDomain(forName: suite) }
+        for key in ["garage", "paired", "inProgress", "inProgressEnded"] { copy.set(defaults.object(forKey: key), forKey: key) }
+        let reopened = BoardSession(defaults: copy, ridesURL: url.deletingLastPathComponent().appending(path: "Reopened.json"))
+        XCTAssertEqual(reopened.prefs.rides, [finished])
+        XCTAssertFalse(reopened.archivePending)
         session.becameActive()
+        XCTAssertFalse(session.archivePending)
         XCTAssertNil(defaults.data(forKey: "inProgress"))
+        XCTAssertNil(defaults.object(forKey: "inProgressEnded"))
         XCTAssertEqual(try JSONDecoder().decode([Ride].self, from: Data(contentsOf: url)), session.prefs.rides)
     }
 

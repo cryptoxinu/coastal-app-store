@@ -220,4 +220,7 @@ struct LastReading: Codable, Equatable {
     /// The mode and training source the board reported with that charge. Optional, so older saved data decodes.
     var mode: Int? = nil
     var source: String? = nil
+    /// The battery's size and capacity, so the range stays the same when the board goes away.
+    var pack: Int? = nil
+    var capacity: UInt32? = nil
 }
