@@ -67,7 +67,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: Unit tests, id: unit, only: '-only-testing:CoastalTests' }
+          - { name: Unit tests, id: unit, turn: '', phone: '', only: '-only-testing:CoastalTests' }
     steps: &test
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: ios-products, path: '${{ runner.temp }}' }
