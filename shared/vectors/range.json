@@ -1,0 +1,17 @@
+{
+  "model": 6, "mm": 105, "teeth": 68,
+  "capacity": [2400000, 4000000, 12],
+  "ratios": [1, 2, 2],
+  "modes": [0, 1, 2, 3, 4],
+  "unweighted": [8.21, 7.12, 6.02, 4.93, 3.83],
+  "formulaTolerance": 0.01,
+  "history": {"rides": 8, "mode": 3, "initial": 82, "spent": 40, "miles": 2.4, "seconds": 720},
+  "cases": [
+    {"mode": 4, "charge": 100, "reserve": 15, "trained": false, "expected": 5.79, "tolerance": 0.05},
+    {"mode": 2, "charge": 10, "reserve": 15, "trained": false, "expected": 0, "tolerance": 0.001},
+    {"mode": 3, "charge": 100, "reserve": 0, "trained": true, "expected": 6, "tolerance": 0.25},
+    {"mode": 3, "charge": 65, "reserve": 15, "trained": true, "expected": 3, "tolerance": 0.2}
+  ],
+  "twoMode": {"count": 2, "slot": 2, "name": "Expert", "excluded": 1},
+  "trip": {"start": 10000, "end": 20000, "distance": 0.36128, "total": 0.72256, "reset": 0, "tolerance": 0.000001}
+}
