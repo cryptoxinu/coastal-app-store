@@ -517,12 +517,6 @@ struct PlanView: View {
                     quickStart(item, blocker: plan.verdicts[item.id]?.blocker, now: plan.updated)
                         .padding(.trailing, 12).padding(.bottom, 10)
                 }
-                // Under the lower row of the pair, after enough of Apple's wins here.
-                if model.appleUsuallyFaster, paired, item.id == (plan.pair?.appleFirst == true ? plan.pair?.coast : "apple") {
-                    Label(PlanPair.usuallyFaster, systemImage: "clock.arrow.circlepath").font(.footnote.weight(.medium))
-                        .foregroundStyle(Color.quiet).frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("appleUsuallyFaster")
-                }
             }
         }
         footnotes(plan)

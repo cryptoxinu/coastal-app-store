@@ -710,7 +710,6 @@ final class PlanHandoff {
 enum PlanPair {
     static let title = "Transit"
     static let checking = "Checking Apple Maps…"
-    static let usuallyFaster = "Apple Maps is usually faster here."
     static let faster = "Faster"
     static let same = "About the same"
 

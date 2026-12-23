@@ -88,15 +88,13 @@ final class AppleTransitCardTests: XCTestCase {
         return folder
     }
 
-    private func comparisons() -> TransitComparisons { TransitComparisons(url: folder().appending(path: "Plan/transitComparisons.json")) }
-
-    private func model(_ apple: ScriptedApple, clock: Clock, comparisons store: TransitComparisons? = nil,
+    private func model(_ apple: ScriptedApple, clock: Clock, legacy: URL? = nil,
                        live: any LiveSource = NoLiveTimes()) throws -> PlanModel {
         var planner = TripPlanner(routes: apple, forecast: NoForecast(), live: live)
         planner.maps = MapsPause()
         planner.appleLimit = AppleTransitLimit()
         planner.now = { clock.now }
-        return PlanModel(planner: planner, defaults: try defaults(), comparisons: store ?? comparisons())
+        return PlanModel(planner: planner, defaults: try defaults(), legacyFile: legacy)
     }
 
     /// What PlanView does: plan when the phase becomes `.planning`.
@@ -307,12 +305,10 @@ final class AppleTransitCardTests: XCTestCase {
     /// Apple at noon says 25 min, arriving 12:25. At 12:05 Coastal's re-time catches a train that gets
     /// in at 12:27, and Apple fails. The rows keep their own arrivals, and neither is called Faster.
     func testAFailedAppleRetimeLeavesBothArrivalsAndNoVerdict() async throws {
-        let store = comparisons()
         let apple = ScriptedApple([bryantPark: 25]), clock = Clock(noon)
-        let model = try model(apple, clock: clock, comparisons: store)
+        let model = try model(apple, clock: clock)
         go(model, to: bryantPark)
         try await settle { model.plan?.apple == .known(minutes: 25) }
-        let recorded = store.all().count
         clock.advance(300)
         apple.answer(nil, to: bryantPark)
         await model.refreshTimes()
@@ -329,7 +325,7 @@ final class AppleTransitCardTests: XCTestCase {
         func clockTime(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
         XCTAssertEqual(PlanPair.arrival(appleRow, from: plan.updated), "Arrive \(clockTime(noon + 25 * 60))", "Apple's from when it was asked")
         XCTAssertEqual(PlanPair.arrival(coast, from: plan.updated), "Arrive \(clockTime(noon + 300 + coast.minutes * 60))")
-        XCTAssertEqual(store.all().count, recorded, "Nothing recorded from times that left apart")
+        XCTAssertNil(plan.comparison(appleRow), "An old arrival is not a current comparison")
     }
 
     /// One 2-minute allowance per pair of places, shared by Plan's pair and a trip's re-check
@@ -586,64 +582,50 @@ final class AppleTransitCardTests: XCTestCase {
         XCTAssertEqual(model.phase, .ready)
     }
 
-    // MARK: History
+    // MARK: Retired comparison history
 
-    func testComparisonsStoredAndUsuallyFasterAfterThree() async throws {
-        let store = comparisons()
-        let apple = ScriptedApple([bryantPark: 5]), clock = Clock(noon)
-        let model = try model(apple, clock: clock, comparisons: store)
-        go(model, to: bryantPark)
-        try await settle { model.plan?.apple == .known(minutes: 5) }
-        XCTAssertEqual(store.all().count, 1)
-        let first = try XCTUnwrap(store.all().first)
-        XCTAssertEqual(first.from, TransitComparison.cell(bedford))
-        XCTAssertEqual(first.to, TransitComparison.cell(bryantPark))
-        XCTAssertEqual(first.hour, 3 * 24 + 12, "Wednesday noon, New York")
-        XCTAssertEqual(first.apple, 5)
-        XCTAssertFalse(first.live)
-        XCTAssertTrue(first.appleWon)
-        XCTAssertFalse(model.appleUsuallyFaster)
-        // Only rounded cells, the hour of the week, both times and the live flag: no moment a trip was planned. The plan is told apart by a random id.
-        let rows = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [[String: Any]])
-        XCTAssertEqual(rows.count, 1)
-        XCTAssertEqual(Set(rows[0].keys), ["from", "to", "hour", "coast", "apple", "live", "plan"])
-        XCTAssertNotNil(UUID(uuidString: rows[0]["plan"] as? String ?? ""), "\(rows[0]["plan"] ?? "nil")")
-        // On this iPhone only: kept out of iCloud and computer backups.
-        let saved = try store.url.resourceValues(forKeys: [.isExcludedFromBackupKey])
-        XCTAssertEqual(saved.isExcludedFromBackup, true)
-
-        // The same plan answered again keeps one comparison.
-        clock.advance(130)
-        await model.refreshTimes()
-        try await settle { apple.leavings.count == 2 }
-        try await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(store.all().count, 1, "One per plan")
-
-        // A second plan: two wins, not yet usually.
-        clock.advance(130)
-        model.replan(model.rider)
-        try await settle { store.all().count == 2 }
-        XCTAssertFalse(model.appleUsuallyFaster)
-        clock.advance(130)
-        model.replan(model.rider)
-        try await settle { store.all().count == 3 }
-        try await settle { model.appleUsuallyFaster }
-        XCTAssertTrue(store.appleUsuallyFaster(from: bedford, to: bryantPark))
-        XCTAssertFalse(store.appleUsuallyFaster(from: bedford, to: unionSquare), "Only for this pair of places")
-
-        // Deleting the location history removes them.
-        let folder = folder()
-        await Garage.deleteLocationHistory(routes: RouteStore(directory: folder.appending(path: "Routes"), thumbnails: folder.appending(path: "Thumbs")),
-                                           comparisons: store)
-        XCTAssertEqual(store.all(), [])
-        XCTAssertFalse(store.appleUsuallyFaster(from: bedford, to: bryantPark))
+    private func oldFile() throws -> URL {
+        let url = folder().appending(path: "Plan/transitComparisons.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("old history".utf8).write(to: url)
+        return url
     }
 
-    /// Apple's answer lands after a one-minute re-time, which leaves Coastal's way on the same
-    /// run, a minute shorter. The badge compares arrivals, so Coastal's side is its minutes plus that minute; the history
-    /// keeps the same basis, so a stored win matches the badge shown. Apple's time is 3 minutes under Coastal's arrival:
-    /// only 2 under Coastal's raw minutes, which would have been stored as about the same.
-    func testTheHistoryKeepsTheBasisTheBadgeShows() async throws {
+    func testLaunchRemovesOldFileAndLiveComparisonsNeverCreateAnother() async throws {
+        let file = try oldFile()
+        let apple = ScriptedApple([bryantPark: 5]), clock = Clock(noon)
+        let model = try model(apple, clock: clock, legacy: file)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        go(model, to: bryantPark)
+        try await settle { model.plan?.apple == .known(minutes: 5) }
+        XCTAssertNotNil(model.plan?.pair?.lead)
+        for minutes in [6, 7, 8] {
+            clock.advance(180)
+            apple.answer(Double(minutes), to: bryantPark)
+            await model.refreshTimes()
+            try await settle { model.plan?.apple == .known(minutes: Double(minutes)) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+
+    func testDeletingLocationHistoryCannotBeUndoneByAnAnswerInFlight() async throws {
+        let file = try oldFile()
+        let gate = Gate(), clock = Clock(noon)
+        let apple = ScriptedApple([bryantPark: 5], gate: gate)
+        let model = try model(apple, clock: clock, legacy: file)
+        go(model, to: bryantPark)
+        try await settle { !apple.leavings.isEmpty }
+        let directory = folder()
+        let deleted = await Garage.deleteLocationHistory(routes: RouteStore(directory: directory.appending(path: "Routes"),
+                                                                         thumbnails: directory.appending(path: "Thumbs")), legacyFile: file)
+        XCTAssertTrue(deleted)
+        await gate.release()
+        try await settle { model.plan?.apple == .known(minutes: 5) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    /// One minute later the same train takes one minute less. Compare arrival times, not durations.
+    func testLiveComparisonKeepsTheSameDepartureBasis() async throws {
         /// Coastal's way from `time`, and its wait for the train on the platform.
         func coastWay(at time: Date) async throws -> (minutes: Double, wait: Double) {
             let probe = try self.model(ScriptedApple([bryantPark: 1]), clock: Clock(time))
@@ -662,109 +644,44 @@ final class AppleTransitCardTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(way.wait, 2, "A start with time to spare")
         let raw = way.minutes
 
-        let store = comparisons(), gate = Gate()
+        let gate = Gate()
         let apple = ScriptedApple([bryantPark: raw.rounded() - 3], gate: gate), clock = Clock(start)
-        let model = try model(apple, clock: clock, comparisons: store)
+        let model = try model(apple, clock: clock)
         go(model, to: bryantPark)
         try await settle { apple.leavings == [start] }
         clock.advance(60)
         await model.refreshTimes()
         XCTAssertEqual(model.plan?.updated, start + 60)
         await gate.release()
-        try await settle { store.all().count == 1 }
+        try await settle { model.plan?.pair?.lead != nil }
         let plan = try XCTUnwrap(model.plan), pair = try XCTUnwrap(plan.pair)
         let coast = try XCTUnwrap(plan.options.first { $0.id == pair.coast })
         XCTAssertEqual(coast.minutes, raw - 1, accuracy: 0.001, "The same run, from a minute later")
         XCTAssertEqual(pair.lead, .apple(3), "By arrival, Apple is 3 minutes faster")
-        let saved = try XCTUnwrap(store.all().first)
-        XCTAssertEqual(saved.coast, coast.minutes + 1, accuracy: 0.001, "Coastal's arrival from Apple's leave time")
-        XCTAssertEqual(saved.apple, raw.rounded() - 3)
-        XCTAssertTrue(saved.appleWon, "The stored verdict is the badge's")
+        let appleRow = try XCTUnwrap(plan.options.first { $0.kind == .apple })
+        if plan.best == coast.id { XCTAssertEqual(plan.comparison(appleRow), "3 min faster than recommended") }
     }
 
-    /// What Garage's "Delete all routes" runs, with this test's stores.
-    private func deleteHistory(_ store: TransitComparisons) async {
-        let folder = folder()
-        await Garage.deleteLocationHistory(routes: RouteStore(directory: folder.appending(path: "Routes"), thumbnails: folder.appending(path: "Thumbs")),
-                                                  comparisons: store)
-    }
-
-    /// An Apple answer still on its way when the rider deletes their history never writes the deleted places
-    /// back, and Plan stops saying Apple is usually faster.
-    func testDeletingHistoryDropsAnAnswerStillOnItsWay() async throws {
-        let store = comparisons()
-        let gate = Gate(), apple = ScriptedApple([bryantPark: 5], gate: gate), clock = Clock(noon)
-        let model = try model(apple, clock: clock, comparisons: store)
-        go(model, to: bryantPark)
-        try await settle { model.phase == .ready && apple.leavings.count == 1 }
-        await deleteHistory(store)
-        await gate.release()
-        // checkApple shows the answer and compares in one step on the main actor: once it shows, the write was tried.
-        try await settle { model.plan?.apple == .known(minutes: 5) }
-        XCTAssertEqual(TransitComparisons(url: store.url).all(), [], "Reopened, the store holds nothing from before the deletion")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: store.url.path))
-        XCTAssertFalse(model.appleUsuallyFaster)
-        XCTAssertNotNil(model.plan?.pair?.lead, "The plan still compares on screen")
-
-        // An ask after the deletion is new history, and is kept.
-        clock.advance(130)
-        await model.refreshTimes()
-        try await settle { store.all().count == 1 }
-    }
-
-    /// The "usually faster" line goes the moment the history it came from is deleted.
-    func testDeletingHistoryClearsUsuallyFasterOnScreen() async throws {
-        let store = comparisons()
-        let wins = (0..<3).map { _ in
-            TransitComparison(from: TransitComparison.cell(bedford), to: TransitComparison.cell(bryantPark), hour: 84,
-                              coast: 30, apple: 20, live: false, plan: UUID())
-        }
-        try FileManager.default.createDirectory(at: store.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(wins).write(to: store.url)
-        let gate = Gate(), apple = ScriptedApple([bryantPark: 5], gate: gate), clock = Clock(noon)
-        let model = try model(apple, clock: clock, comparisons: store)
-        go(model, to: bryantPark)
-        try await settle { model.appleUsuallyFaster }
-        await deleteHistory(store)
-        XCTAssertFalse(model.appleUsuallyFaster, "Cleared with the history, not at the next answer")
-        await gate.release()
-        try await settle { model.plan?.apple == .known(minutes: 5) }
-        XCTAssertFalse(model.appleUsuallyFaster)
-        XCTAssertEqual(store.all(), [])
-    }
-
-    /// A deletion that fails is reported, never silent.
-    func testAFailedDeletionIsReported() async throws {
-        let store = comparisons()
-        store.record(TransitComparison(from: TransitComparison.cell(bedford), to: TransitComparison.cell(bryantPark), hour: 84,
-                                       coast: 30, apple: 20, live: false, plan: UUID()), since: store.mark)
-        let parent = store.url.deletingLastPathComponent().path
+    func testFailedLegacyDeletionIsReportedAndRetried() async throws {
+        let file = try oldFile(), directory = folder()
+        let parent = file.deletingLastPathComponent().path
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: parent)
         addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent) }
-        let folder = folder()
-        let deleted = await Garage.deleteLocationHistory(routes: RouteStore(directory: folder.appending(path: "Routes"), thumbnails: folder.appending(path: "Thumbs")),
-                                                         comparisons: store)
-        XCTAssertFalse(deleted, "The comparisons are still there")
-        XCTAssertEqual(store.all().count, 1)
+        let routes = RouteStore(directory: directory.appending(path: "Routes"), thumbnails: directory.appending(path: "Thumbs"))
+        let deleted = await Garage.deleteLocationHistory(routes: routes, legacyFile: file)
+        XCTAssertFalse(deleted)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         XCTAssertEqual(Garage.notDeleted, "Some trip history couldn’t be deleted. Try again.")
-        // Nothing missing is no failure.
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent)
-        let empty = comparisons()
-        let again = await Garage.deleteLocationHistory(routes: RouteStore(directory: folder.appending(path: "Routes"), thumbnails: folder.appending(path: "Thumbs")),
-                                                       comparisons: empty)
+        _ = try model(ScriptedApple([:]), clock: Clock(noon), legacy: file)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let again = await Garage.deleteLocationHistory(routes: routes, legacyFile: file)
         XCTAssertTrue(again)
     }
 
-    func testAboutTheSameIsNoWin() throws {
-        let store = comparisons()
-        for minute in 0..<3 {
-            store.record(TransitComparison(from: TransitComparison.cell(bedford), to: TransitComparison.cell(bryantPark), hour: 84,
-                                           coast: 30, apple: 28, live: false, plan: UUID()), since: store.mark)
-        }
-        XCTAssertEqual(store.all().count, 3)
-        XCTAssertFalse(store.appleUsuallyFaster(from: bedford, to: bryantPark), "2 minutes is about the same")
-        // Cells are about 150 m: a block apart, a different cell.
-        XCTAssertNotEqual(TransitComparison.cell(bedford), TransitComparison.cell(Spot(lat: bedford.lat + 0.003, lon: bedford.lon)))
+    func testAboutTheSameIsNoWin() {
+        XCTAssertEqual(TransitPair.lead(coast: 30, apple: 28), .same)
+        XCTAssertNotEqual(AppleTransitLimit.cell(bedford), AppleTransitLimit.cell(Spot(lat: bedford.lat + 0.003, lon: bedford.lon)))
     }
 
     // MARK: S23 on Plan

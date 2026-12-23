@@ -545,7 +545,15 @@ struct TripPlan: Sendable {
 
     func comparison(_ option: TripOption) -> String? {
         guard let recommended, option.id != best, option.timeKnown, recommended.timeKnown else { return nil }
-        let gap = Int(option.minutes.rounded()) - Int(recommended.minutes.rounded())
+        let gap: Int
+        if option.kind == .apple {
+            guard pair == nil || pair?.lead != nil,
+                  let basis = TransitPair.comparable(coast: recommended, apple: apple.minutes, asked: appleAsked,
+                                                     against: pair?.coast == best ? appleAgainst : nil, now: updated) else { return nil }
+            gap = Int(basis.apple.rounded()) - Int(basis.coast.rounded())
+        } else {
+            gap = Int(option.minutes.rounded()) - Int(recommended.minutes.rounded())
+        }
         if gap == 0 { return "Same time as recommended" }
         return "\(abs(gap)) min \(gap > 0 ? "slower" : "faster") than recommended"
     }
@@ -999,20 +1007,17 @@ final class PlanModel {
     @ObservationIgnored private var lookup: Task<Void, Never>?
     /// Apple transit requests still out. Each answer is kept only for the places it was asked for.
     @ObservationIgnored private var appleAsking = 0
-    /// Apple has beaten Coastal by 3 minutes or more at least 3 times between these places, in history not deleted since.
-    var appleUsuallyFaster: Bool { usuallyFaster == comparisons.mark }
-    /// The comparisons' `mark` when they last said Apple is usually faster here, or nil.
-    private var usuallyFaster: Int?
     @ObservationIgnored private let planner: TripPlanner
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let comparisons: TransitComparisons
 
     init(planner: TripPlanner = TripPlanner(), defaults: UserDefaults = .standard,
-         comparisons: TransitComparisons = .shared, locator: PlanLocator = PlanLocator(), history: RecentPlaces? = nil) {
+         legacyFile: URL? = nil, locator: PlanLocator = PlanLocator(), history: RecentPlaces? = nil) {
         self.locator = locator
         locationAllowed = locator.allowed
         canChooseLocation = locator.canChoose
-        self.comparisons = comparisons
+        if let legacyFile = legacyFile ?? (defaults === UserDefaults.standard ? LegacyTransitHistory.file : nil) {
+            LegacyTransitHistory.cleanUp(legacyFile, defaults: defaults)
+        }
         self.planner = planner
         self.defaults = defaults
         let places = history ?? (defaults === UserDefaults.standard ? .local : nil)
@@ -1309,7 +1314,6 @@ final class PlanModel {
                 result.update(self.rider, mode: preview, live: result.live, at: planner.now())
                 show(result)
                 phase = .ready
-                usuallyFaster = comparisons.appleUsuallyFaster(from: origin.spot, to: destination.spot) ? comparisons.mark : nil
                 checkApple()
             } catch {
                 guard !Task.isCancelled, isCurrent(oldStart, oldEnd) else { return }
@@ -1417,7 +1421,7 @@ final class PlanModel {
     /// throttles.
     func checkApple() {
         guard let plan, plan.options.contains(where: { $0.kind == .apple }), let origin, let destination else { return }
-        let leaving = plan.updated, check = planner.appleCheck, now = planner.now(), mark = comparisons.mark
+        let leaving = plan.updated, check = planner.appleCheck, now = planner.now()
         appleAsking += 1
         Task {
             let answer = await check.arrival(from: origin.spot, to: destination.spot, leaving: leaving, now: now)
@@ -1446,23 +1450,7 @@ final class PlanModel {
             }
             next.update(rider, mode: preview, live: next.live, at: next.updated)
             show(next)
-            if case .arrives = answer { compare(next, from: origin, to: destination, leaving: leaving, since: mark) }
         }
-    }
-
-    /// Keeps this plan's comparison on this iPhone. One per plan, the latest. Nothing when the history was deleted
-    /// after Apple was asked (`mark`). Both sides are kept as the badge compared them, from Apple's leave time, so a
-    /// stored win is the verdict shown.
-    private func compare(_ plan: TripPlan, from origin: PlanPlace, to destination: PlanPlace, leaving: Date, since mark: Int) {
-        guard let pair = plan.pair, pair.lead != nil, let coast = plan.options.first(where: { $0.id == pair.coast }),
-              let basis = TransitPair.comparable(coast: coast, apple: plan.apple.minutes, asked: plan.appleAsked,
-                                                 against: plan.appleAgainst, now: plan.updated) else { return }
-        let comparison = TransitComparison(from: TransitComparison.cell(origin.spot), to: TransitComparison.cell(destination.spot),
-                                           hour: TransitComparison.hour(leaving, calendar: region?.calendar ?? .current),
-                                           coast: basis.coast, apple: basis.apple,
-                                           live: coast.isLive, plan: plan.id)
-        guard comparisons.record(comparison, since: mark) else { return }
-        usuallyFaster = comparisons.appleUsuallyFaster(from: origin.spot, to: destination.spot) ? mark : nil
     }
 
     /// How long a plan stands before it is planned again, Apple's time with it.
