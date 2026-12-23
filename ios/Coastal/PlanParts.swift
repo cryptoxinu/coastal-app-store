@@ -161,39 +161,36 @@ struct StreetMixBar: View {
     }
 }
 
-/// Score badge: named, with the number and its word, never color alone. "Pavement 60 Fair" beside "Safety 61 Mixed".
+/// Plan and the first part of Guide use the same warning and detail as Board.
+struct TripBatteryNotice: View {
+    let title: String
+    @State private var details = false
+
+    var body: some View {
+        Button { details = true } label: {
+            Label(title, systemImage: "exclamationmark.triangle")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Color.caution)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44)
+        }
+        .accessibilityHint("Read about braking downhill.")
+        .accessibilityIdentifier("tripBatteryNotice")
+        .alert(FullBatteryWarning.title, isPresented: $details) {
+            Button("Close", role: .cancel) {}
+        } message: { Text(FullBatteryWarning.detail) }
+    }
+}
+
+/// Surface quality, with the share of each surface in the legend.
 struct RoadBadge: View {
     let road: RoadScore
-    static func text(_ road: RoadScore) -> String { "Pavement \(road.value) \(road.grade.rawValue)" }
+    static func text(_ road: RoadScore) -> String { "Pavement: \(road.grade.rawValue)" }
     var body: some View {
-        Text(Self.text(road)).monospacedDigit()
+        Text(Self.text(road))
         .font(.caption.weight(.bold)).foregroundStyle(road.grade.color)
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(road.grade.color.opacity(0.14), in: Capsule())
         .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-extension SafetyScore.Grade {
-    var color: Color {
-        switch self {
-        case .calm: .mint
-        case .mixed: .yellow
-        case .busy: Reach.short.color
-        }
-    }
-}
-
-/// "Safety 22 Busy", next to the road quality badge. The number and its word, never color alone.
-/// One text, so it wraps rather than running past the card at the largest sizes.
-struct SafetyBadge: View {
-    let safety: SafetyScore
-    var body: some View {
-        Text("Safety \(safety.value) \(safety.grade.rawValue)").monospacedDigit()
-            .font(.caption.weight(.bold)).foregroundStyle(safety.grade.color)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(safety.grade.color.opacity(0.14), in: Capsule())
-            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -337,18 +334,20 @@ struct OptionCard: View {
                     .accessibilityLabel(arrival.spoken + (mode.map { ", \($0.name)" } ?? ""))
             }
             if let comparison { Text(comparison).font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet) }
-            if let routeNote = option.routeNote?.components(separatedBy: " · ").last {
+            // A skate route's measured traffic is already in the traffic line.
+            if option.kind != .skate, let routeNote = option.routeNote {
                 Label(routeNote, systemImage: "arrow.triangle.branch").font(.footnote).foregroundStyle(Color.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let road = option.road, let quality = option.quality { roadRow(road, quality) }
-            else if let safety = option.safety { SafetyBadge(safety: safety).accessibilityLabel(safety.spoken) }
-            if selected, option.skateMiles > 0.05, option.safety == nil || option.road == nil {
-                let missing = option.safety == nil && option.road == nil ? "Pavement and traffic unknown"
-                    : option.safety == nil ? "Traffic unknown" : "Pavement unknown"
-                Text(missing).font(.footnote).foregroundStyle(Color.quiet)
+            if let traffic = option.traffic {
+                Text(traffic).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                if selected, option.road == nil {
+                    Text("Pavement unknown").font(.footnote).foregroundStyle(Color.quiet)
+                }
             }
-            if let note {
+            if let note, option.traffic?.localizedCaseInsensitiveContains(note) != true {
                 Text(note).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet).lineLimit(2)
             }
             if selected, option.kind == .transit { steps.transition(.opacity) }
@@ -397,7 +396,7 @@ struct OptionCard: View {
 
     private func roadRow(_ road: RoadScore, _ quality: RouteQuality) -> some View {
         let advice = selected ? road.advice(transit: transit && option.kind == .skate, distance: distance) : nil
-        let spoken = [road.spoken(quality), option.safety?.spoken, smoothest ? "Smoothest." : nil, advice]
+        let spoken = [road.spoken(quality), smoothest ? "Smoothest." : nil, advice]
             .compactMap { $0 }.joined(separator: " ")
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 6) {
@@ -406,10 +405,6 @@ struct OptionCard: View {
             }
             if selected {
                 StreetMixLegend(quality: quality, coverage: road.coverage)
-                if let note = option.safety?.note {
-                    Text(note).font(.footnote.weight(.semibold)).foregroundStyle(option.safety?.grade == .busy ? Reach.short.color : Color.quiet)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if let advice {
                     Label(advice, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))
                         .foregroundStyle(road.grade == .rough ? Reach.short.color : Color.yellow).fixedSize(horizontal: false, vertical: true)
@@ -426,7 +421,6 @@ struct OptionCard: View {
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(WrappingRow(spacing: 6))
         return layout {
             RoadBadge(road: road)
-            if let safety = option.safety { SafetyBadge(safety: safety) }
             if smoothest {
                 Label("Smoothest", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundStyle(.mint)
                     .fixedSize(horizontal: !stacked, vertical: true)

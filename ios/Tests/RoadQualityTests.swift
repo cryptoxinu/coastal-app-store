@@ -65,7 +65,7 @@ final class RoadQualityTests: XCTestCase {
     func testSpokenSummary() {
         let quality = RouteQuality(greenway: 0.6, protectedLane: 0.25)
         let road = RoadScore(quality, miles: 2)
-        XCTAssertEqual(road.spoken(quality), "Road quality 91, Great. 60% greenway, 25% protected lane, 15% shared street.")
+        XCTAssertEqual(road.spoken(quality), "Pavement: Great. 60% greenway, 25% protected lane, 15% shared street.")
     }
 
     // MARK: Breakdown
