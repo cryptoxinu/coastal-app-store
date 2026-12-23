@@ -34,6 +34,9 @@ struct HeartRatePanel: View {
                 .font(.subheadline.weight(.semibold))
                 .labelStyle(InsightLabelStyle(tint: Self.heartColor))
                 .fixedSize(horizontal: false, vertical: true)
+                // One element: iOS 26 otherwise reads the heart icon by itself, as "Love".
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(heart.insight(prefs))
                 .accessibilityIdentifier("heartRateInsight")
             heartChart
             if speeds.count >= 2 { speedChart }
