@@ -1,0 +1,143 @@
+import Foundation
+import OSLog
+
+/// An allowlist. Raw preferences, ride sources, balance sources and controller records contain hardware identifiers.
+struct RiderArchive: Encodable {
+    struct Board: Encodable {
+        let id: UUID
+        let name: String
+        let model: String?
+        let reportedModel: BoardModel?
+        let modelOverride: BoardModel?
+        let activeSetup: UUID?
+        let reservePercent: Int
+        let calibration: [String: Double]
+        let startingRange: [String: ChosenRange]
+        let look: BoardLook
+        let undersideFirst: Bool
+        let photoPNG: Data?
+        let mileage: Mileage?
+    }
+
+    struct Point: Encodable {
+        let time: Date
+        let latitude, longitude: Double
+        let altitudeMeters, verticalAccuracy: Double?
+        let horizontalAccuracy: Double
+        let gpsMetersPerSecond, boardMPH: Double?
+        let battery, mode, power: Int?
+
+        init(_ point: RoutePoint) {
+            time = point.time
+            latitude = point.latitude
+            longitude = point.longitude
+            altitudeMeters = point.altitude
+            verticalAccuracy = point.verticalAccuracy
+            horizontalAccuracy = point.horizontalAccuracy
+            gpsMetersPerSecond = point.gpsSpeed
+            boardMPH = point.boardMPH
+            battery = point.battery
+            mode = point.mode
+            power = point.power
+        }
+    }
+
+    struct Pulse: Encodable {
+        let time: Date
+        let bpm: Int
+    }
+
+    struct Recording: Encodable {
+        let id: UUID
+        let start: Date
+        let end: Date
+        let startTicks: UInt32
+        let ticks: UInt32
+        let clean: Bool
+        let pack: Int?
+        let gpsCheck: GPSCheck?
+        let segments: [ModeSegment]?
+        let board: UUID?
+        let trip: UUID?
+        let setup: Setup
+        let setupName: String?
+        let model: String?
+        let summary: RideExport
+        let route: [Point]?
+        let partialRoute: Bool?
+        let log: RideLog?
+        let heartRate: [Pulse]?
+    }
+
+    struct Balance: Encodable {
+        let board: UUID?
+        let date: Date
+        let millivolts: Int
+    }
+
+    let version = 1
+    let selectedBoard: UUID?
+    let termsDecision: RiderAccess.Decision?
+    let boards: [Board]
+    let setups: [WheelSetup]
+    let rides: [Recording]
+    let trips: [TripRecord]
+    let recentPlaces: [PlanPlace]
+    let batteryNotes: [Balance]
+    let metric: Bool
+    let watch: WatchDashboard?
+    let gpsSpeed: Bool
+    let saveRoutes: Bool
+    let reserveAlerts: Bool?
+
+    static func data(prefs: Preferences, recent: [PlanPlace], decision: RiderAccess.Decision? = nil, routes: RouteStore = .shared) throws -> Data {
+        func boardID(_ source: String) -> UUID? {
+            guard let key = source.split(separator: "/").first, let id = UUID(uuidString: String(key)) else { return nil }
+            return prefs.profiles.first { $0.peripheral == id }?.id
+        }
+        let boards = try prefs.profiles.map { profile in
+            let photo = try profile.look.photoID.map { try Data(contentsOf: BoardPhoto.file($0)) }
+            return Board(id: profile.id, name: profile.name, model: profile.model?.name,
+                         reportedModel: profile.reported, modelOverride: profile.override,
+                         activeSetup: profile.activeSetup, reservePercent: profile.reserve, calibration: profile.tuning,
+                         startingRange: profile.startingRange, look: profile.look, undersideFirst: profile.underneath,
+                         photoPNG: photo, mileage: profile.peripheral.flatMap { prefs.mileage?[$0.uuidString] })
+        }
+        let rides = try prefs.rides.map { ride in
+            try Task.checkCancellation()
+            let route = try routes.load(ride.id)
+            let heart = try routes.loadHeartRate(ride.id) ?? ride.heartRate
+            return Recording(id: ride.id, start: ride.start, end: ride.end, startTicks: ride.startTicks, ticks: ride.ticks,
+                             clean: ride.clean, pack: ride.pack, gpsCheck: ride.gpsCheck, segments: ride.segments,
+                             board: boardID(ride.source), trip: ride.tripID, setup: ride.setup, setupName: ride.setupName,
+                             model: ride.setup.model?.name, summary: RideExport(ride), route: route?.points.map(Point.init),
+                             partialRoute: route?.partial, log: try routes.loadLog(ride.id),
+                             heartRate: heart?.samples.map { Pulse(time: $0.time, bpm: $0.bpm) })
+        }
+        let notes = prefs.balanceNotes.map { Balance(board: boardID($0.source), date: $0.date, millivolts: $0.millivolts) }
+        let archive = RiderArchive(selectedBoard: boards.first { $0.id == prefs.selected }?.id, termsDecision: decision,
+                                   boards: boards, setups: prefs.setups, rides: rides, trips: prefs.trips ?? [],
+                                   recentPlaces: recent, batteryNotes: notes, metric: prefs.metric, watch: prefs.watchDashboard,
+                                   gpsSpeed: prefs.useGPS, saveRoutes: prefs.keepRoutes, reserveAlerts: prefs.reserveAlerts)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(archive)
+    }
+
+    private static let folder = FileManager.default.temporaryDirectory.appending(path: "CoastalExport")
+
+    static func write(_ prefs: Preferences, decision: RiderAccess.Decision?) async throws -> URL {
+        let data = try data(prefs: prefs, recent: RecentPlaces.local.read(), decision: decision)
+        try Task.checkCancellation()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "Coastal-\(UUID()).json")
+        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        return url
+    }
+
+    static func cleanUp() {
+        do { try RiderData.remove(folder) }
+        catch { Logger(subsystem: "Coastal", category: "Privacy").error("Could not remove temporary export.") }
+    }
+}

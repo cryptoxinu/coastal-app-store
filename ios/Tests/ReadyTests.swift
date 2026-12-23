@@ -19,9 +19,53 @@ final class ReadyTests: XCTestCase {
         XCTAssertEqual(saved.decision?.date, now)
         XCTAssertTrue(saved.allowed)
         XCTAssertFalse(saved.firstRun)
-        let changed = RiderAccess(defaults: defaults, arguments: [], version: "later")
+        let documents = try XCTUnwrap(saved.decision?.documents)
+        let updated = documents.map { doc in
+            LegalDocument(id: doc.id, title: doc.title, version: "later", effectiveDate: doc.effectiveDate,
+                          sha256: doc.sha256, requiresAgreement: doc.requiresAgreement)
+        }
+        let changed = RiderAccess(defaults: defaults, arguments: [], documents: updated)
         XCTAssertFalse(changed.allowed)
         XCTAssertTrue(changed.firstRun)
+    }
+
+    func testBundledFilesMatchManifestAndVersionHistory() throws {
+        let legal = try LegalDocuments(bundle: .main)
+        // Append a pin for each new version. An existing version must keep its original bytes.
+        let versions = [
+            "terms@draft-1": "42a619626e5790711660ae82d1d1c383baa99ca99b9dcff41b4c45ca094741ec",
+            "safety@draft-1": "b2afda1b8b36d8d7a12d42583cb26719af62c935ecba095d82c5ae442bb05869",
+            "privacy@draft-1": "58f4b0ab845ad4e21a958134ba06fee266ea535ed7bcae1aacad398606353ca0",
+            "health-data@draft-1": "2a0617ba9d759ce43c72937743a25a610fba459a15f7a9c2385b3d5a915dc92a",
+            "notices@draft-1": "61b7ae114c10938848340b77fd01eaabba1f7153c2d63df66e76d6c5c09f850e",
+        ]
+        for doc in legal.documents {
+            XCTAssertEqual(versions[doc.id + "@" + doc.version], doc.sha256)
+        }
+    }
+
+    func testAllLaunchPathsRequireSetupAndExistingRidesCanFinish() {
+        let locked = SetupGate(approved: false)
+        for entry in SetupGate.Entry.allCases {
+            XCTAssertFalse(locked.permits(entry))
+            XCTAssertTrue(SetupGate(approved: true).permits(entry))
+        }
+        XCTAssertTrue(locked.permits(.watch, continuing: true))
+        XCTAssertTrue(locked.permits(.reconnect, continuing: true))
+        XCTAssertFalse(locked.permits(.recording, continuing: true))
+        XCTAssertFalse(locked.permits(.controls, continuing: true))
+    }
+
+    func testDelayedWatchDataCannotRestoreErasedHistory() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let time = Date(timeIntervalSince1970: 1000)
+        WatchReset.record(time, in: defaults)
+        WatchReset.record(time.addingTimeInterval(-60), in: defaults)
+        XCTAssertFalse(WatchReset.accepts(time, in: defaults))
+        XCTAssertFalse(WatchReset.accepts(time.addingTimeInterval(-10), in: defaults))
+        XCTAssertTrue(WatchReset.accepts(time.addingTimeInterval(1), in: defaults))
     }
 
     @MainActor func testExportKeepsRouteAndSetupWithoutHardwareIdentity() throws {
@@ -40,6 +84,12 @@ final class ReadyTests: XCTestCase {
         route.points = [RoutePoint(time: ride.start, latitude: 1.25, longitude: 2.5, horizontalAccuracy: 5)]
         try routes.save(route)
         let data = try RiderArchive.data(prefs: prefs, recent: [PlanPlace(name: "Pier", spot: Spot(lat: 1, lon: 2))], routes: routes)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["version"] as? Int, 1)
+        let recording = try XCTUnwrap((json["rides"] as? [[String: Any]])?.first)
+        XCTAssertEqual(recording["id"] as? String, ride.id.uuidString)
+        XCTAssertEqual(recording["board"] as? String, prefs.profile.id.uuidString)
+        XCTAssertEqual((recording["setup"] as? [String: Any])?["id"] as? String, prefs.activeSetup?.id.uuidString)
         let text = String(decoding: data, as: UTF8.self)
         for word in ["Harbor", "Cruise", "Pier", "latitude", "1.25"] { XCTAssertTrue(text.contains(word)) }
         for word in [peripheral.uuidString, "private-pack", "peripheral", "controllerRecords"] { XCTAssertFalse(text.contains(word)) }

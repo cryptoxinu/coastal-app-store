@@ -225,6 +225,7 @@ struct WatchPacket: Codable, Equatable, Sendable {
     /// The recording ride's own Watch workout choice: false for a ride the guide started on a trip whose workouts are
     /// off, in every packet for that ride. Nil for a ride the rider started.
     var rideWorkout: Bool?
+    var setupRevision: String?
 
     /// Sent recently enough to act on, whether or not the board is connected.
     func isRecent(at time: Date) -> Bool {

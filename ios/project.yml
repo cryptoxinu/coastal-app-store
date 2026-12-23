@@ -14,7 +14,13 @@ targets:
   Coastal:
     type: application
     platform: iOS
-    sources: [Coastal, Shared, ../shared/plan-data]
+    sources:
+      - Coastal
+      - Shared
+      - ../shared/plan-data
+      - path: ../shared/legal
+        type: folder
+        buildPhase: resources
     entitlements:
       path: Coastal/Coastal.entitlements
       properties:
@@ -63,6 +69,9 @@ targets:
     platform: watchOS
     sources:
       - Watch
+      - path: ../shared/legal
+        type: folder
+        buildPhase: resources
       - Coastal/WatchPacket.swift
       - Coastal/WatchSettings.swift
       - Coastal/WatchRide.swift
