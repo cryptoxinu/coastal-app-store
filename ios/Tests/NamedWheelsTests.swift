@@ -54,13 +54,13 @@ final class NamedWheelsTests: XCTestCase {
         XCTAssertEqual(prefs.rides[0].celsius, 12.5)
         XCTAssertEqual(prefs.rides[1].pack, 2)
 
-        XCTAssertEqual(prefs.setups.map(\.name), ["Orangatang Bee’s Knees", "Orangatang Kegel", "Orangatang Kegel", "Orangatang Caguama", "Custom 97 mm"])
+        XCTAssertEqual(prefs.setups.map(\.name), ["Orangatang Bee’s Knees", "Orangatang Kegel", "Orangatang Kegel", "Orangatang Caguama", "Orangatang Caguama 97 mm"])
         XCTAssertEqual(prefs.setups.map(\.parts), [Parts(mm: 90, teeth: 60), Parts(mm: 80, teeth: 56), Parts(mm: 80, teeth: 64),
                                                    Parts(mm: 85, teeth: 56), Parts(mm: 97, teeth: 68)])
         let wheels = try XCTUnwrap(prefs.activeSetup), ids = prefs.setups.map(\.id)
         XCTAssertEqual(wheels, prefs.setups[0])
         XCTAssertEqual(prefs.rides.map(\.setup.id), [ids[0], nil, ids[3], ids[4]])
-        XCTAssertEqual(prefs.rides.map(\.setupName), ["Orangatang Bee’s Knees", nil, "Orangatang Caguama", "Custom 97 mm"])
+        XCTAssertEqual(prefs.rides.map(\.setupName), ["Orangatang Bee’s Knees", nil, "Orangatang Caguama", "Orangatang Caguama 97 mm"])
 
         XCTAssertEqual(prefs.profiles.count, 2)
         XCTAssertEqual(prefs.profile.peripheral?.uuidString, shown)
@@ -182,6 +182,72 @@ final class NamedWheelsTests: XCTestCase {
         XCTAssertEqual(prefs.rides.map(\.initial), [90, 80, 70, 60])
         XCTAssertEqual(prefs.rides[0].miles, 3.869309, accuracy: 0.00001)
         XCTAssertFalse(prefs.rides[0].interrupted)
+    }
+
+    func testSettingsThatNoLongerOpenGiveWayToTheRecoveryCopy() throws {
+        for damaged in ["{}", #"{"wheel": "Orangatang Kegel", "rides": null}"#, "broken"].map({ Data($0.utf8) }) {
+            let (defaults, url) = try storage()
+            defaults.set(try original(), forKey: "garageBackup")
+            defaults.set(damaged, forKey: "garage")
+            defaults.set(try unfinished(), forKey: "inProgress")
+            let store = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }), prefs = store.load()
+            XCTAssertEqual(prefs.rides.map(\.initial), [50, 90, 80, 70, 60])
+            XCTAssertEqual(prefs.boardName, "Weekend")
+            XCTAssertTrue(store.recoveryNeeded)
+            let kept = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix("garageBackup-") }.compactMap { $0.value as? Data }
+            XCTAssertEqual(Set(kept), [damaged, try original()])
+        }
+    }
+
+    /// Today's settings are never replaced by an older copy.
+    func testMovedSettingsWinOverARecoveryCopy() throws {
+        let (defaults, url) = try storage()
+        let store = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true })
+        var prefs = store.load()
+        prefs.rides.removeLast()
+        try store.save(prefs)
+        defaults.set(try original(), forKey: "garageBackup")
+        let reopened = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
+        XCTAssertEqual(reopened.rides.map(\.initial), [90, 80, 70])
+    }
+
+    func testARideWithAMissingFieldGivesWayToItsWholeCopy() throws {
+        let (defaults, url) = try storage()
+        defaults.set(try original(), forKey: "garageBackup")
+        var garage = try object(original())
+        var rides = try XCTUnwrap(garage["rides"] as? [[String: Any]])
+        rides[0]["ticks"] = nil
+        garage["rides"] = rides
+        defaults.set(try JSONSerialization.data(withJSONObject: garage), forKey: "garage")
+        let prefs = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
+        XCTAssertEqual(prefs.rides.map(\.initial), [90, 80, 70, 60])
+        XCTAssertEqual(prefs.rides[0].miles, 3.869309, accuracy: 0.00001)
+    }
+
+    func testTwoWheelsAtOneCustomSizeKeepTheirOwnCalibration() throws {
+        let (defaults, url) = try storage()
+        var garage = try object(original())
+        garage["boardTuning"] = [shown: ["Orangatang Caguama-68-97mm": 1.05, "Orangatang Kegel-68-97mm": 0.95]]
+        defaults.set(try JSONSerialization.data(withJSONObject: garage), forKey: "garage")
+        let prefs = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
+        let tuning = Dictionary(uniqueKeysWithValues: prefs.setups.compactMap { setup in
+            prefs.profile.tuning[setup.id.uuidString].map { (setup.name, $0) }
+        })
+        XCTAssertEqual(tuning, ["Orangatang Caguama 97 mm": 1.05, "Orangatang Kegel 97 mm": 0.95])
+        XCTAssertEqual(prefs.rides[3].miles, 1.082246, accuracy: 0.00001)
+    }
+
+    /// Its record is all that's left of the second board, and a record with an answer missing isn't trusted.
+    func testABoardKnownOnlyByAnIncompleteRecordStays() throws {
+        let (defaults, url) = try storage()
+        var garage = try object(original())
+        garage["mileage"] = [String: Any]()
+        garage["boardTuning"] = [shown: [String: Any]()]
+        defaults.set(try JSONSerialization.data(withJSONObject: garage), forKey: "garage")
+        let prefs = GarageStore(defaults: defaults, ridesURL: url, protectedDataAvailable: { true }).load()
+        XCTAssertEqual(prefs.profiles.map(\.peripheral?.uuidString), [shown, other])
+        XCTAssertEqual(prefs.profiles[1].reported, .miniS)
+        XCTAssertEqual(Array(prefs.controllerRecords.keys), [shown])
     }
 
     func testARestoredCopyKeepsItsExpiry() throws {

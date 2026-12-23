@@ -7,7 +7,7 @@ struct FirstGarage {
     /// Each part is read on its own: one damaged setting must not take the rides with it.
     private struct Saved: Decodable {
         private enum CodingKeys: String, CodingKey {
-            case board, boardOverride, dashboard, tuning, baselines, boardTuning, baselineModes, reserve, calibrationDismissed, rides
+            case board, boardOverride, dashboard, tuning, baselines, boardTuning, baselineModes, reserve, calibrationDismissed, rides, models
         }
         private enum LookKeys: String, CodingKey { case title, underneath }
         let board, boardOverride: BoardModel?
@@ -19,6 +19,8 @@ struct FirstGarage {
         let reserve: Int?
         let calibrationDismissed: Date?
         let rides: SavedRecords<Ride>?
+        /// From `NamedWheels`: what each board said it was, even if its record can't vouch for it.
+        let models: [String: Int]?
         let damaged: Bool
 
         init(from decoder: Decoder) throws {
@@ -45,6 +47,7 @@ struct FirstGarage {
             reserve = part(.reserve, in: c)
             calibrationDismissed = part(.calibrationDismissed, in: c)
             rides = part(.rides, in: c)
+            models = part(.models, in: c)
             self.damaged = damaged
         }
     }
@@ -136,7 +139,7 @@ struct FirstGarage {
         func profile(_ address: UUID?) -> BoardProfile {
             let shown = address == paired, record = address?.uuidString ?? ""
             var board = BoardProfile(id: UUID(), peripheral: address)
-            board.reported = (prefs.controllerRecords[record]?.model ?? prefs.mileage?[record]?.model).flatMap(BoardModel.init(rawValue:))
+            board.reported = (prefs.controllerRecords[record]?.model ?? prefs.mileage?[record]?.model ?? old.models?[record]).flatMap(BoardModel.init(rawValue:))
             if shown {
                 board.reported = old.board ?? board.reported
                 board.override = old.boardOverride
@@ -157,6 +160,7 @@ struct FirstGarage {
             return board
         }
         var saved = Set<String>(prefs.controllerRecords.keys)
+        if let models = old.models { saved.formUnion(models.keys) }
         if let mileage = prefs.mileage { saved.formUnion(mileage.keys) }
         if let calibration = prefs.calibration { saved.formUnion(calibration.chains.keys) }
         if let dismissals = prefs.calibrationDismissals { saved.formUnion(dismissals.keys) }

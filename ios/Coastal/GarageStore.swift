@@ -319,14 +319,17 @@ final class GarageStore {
     /// The first version's settings also held the rides. They stay in place, with a recovery copy beside them, until the
     /// history file and today's settings are both written and read back.
     private func migrate(_ copies: RecoveryCopies) throws {
-        // Settings that version couldn't open may be all there is.
-        let undated = defaults.data(forKey: RecoveryCopies.undated)
-        guard let data = defaults.data(forKey: "garage") ?? undated else { return }
+        // Settings that version couldn't open may be all there is, or all that still opens.
+        let garage = defaults.data(forKey: "garage"), undated = defaults.data(forKey: RecoveryCopies.undated)
+        let saved = [garage, undated].compactMap { $0 }
+        guard let data = saved.first(where: { !NamedWheels.unreadable($0) }) ?? saved.first else { return }
         let paired = defaults.string(forKey: "paired").flatMap(UUID.init(uuidString:))
         let named = NamedWheels(data, setAside: undated,
                                 unfinished: defaults.data(forKey: "inProgress"), paired: paired)
         guard let first = FirstGarage(try named?.firstGarage() ?? data) else { return copies.adoptUndated(in: defaults) }
         copies.keep(data, in: defaults)
+        let replaced = garage.map { $0 != data } ?? false
+        if replaced, let garage { copies.keep(garage, in: defaults) }
         let moved: (prefs: Preferences, damaged: Bool)
         do { moved = try first.converted(paired: paired) }
         catch {
@@ -342,7 +345,7 @@ final class GarageStore {
         // Opening now would read the old format again. The next opening finishes the move first.
         guard !unfinished else { throw CocoaError(.fileWriteUnknown) }
         copies.adoptUndated(in: defaults)
-        if moved.damaged { recoveryNeeded = true }
+        if moved.damaged || replaced { recoveryNeeded = true }
     }
 
     /// History and settings that must change together: moving a board, an import and the first version's format.

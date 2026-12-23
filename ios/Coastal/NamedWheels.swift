@@ -48,6 +48,12 @@ struct NamedWheels {
         stock = models.count == 1 && models.first?.wheelMM == 80
     }
 
+    /// Settings without rides that aren't today's hold nothing to open.
+    static func unreadable(_ garage: Data) -> Bool {
+        guard let saved = object(garage) else { return true }
+        return saved["version"] == nil && !(saved["rides"] is [Any])
+    }
+
     /// The ride in a checkpoint from that version, nil for a later one.
     static func checkpoint(_ data: Data) -> UUID? {
         guard let ride = object(data), (ride["setup"] as? [String: Any])?["wheel"] is String else { return nil }
@@ -73,6 +79,7 @@ struct NamedWheels {
             garage["calibrationHistory"] = changes.map { rekeyed(change: $0) }
         }
         if let records = saved["controllerRecords"] as? [String: Any] {
+            garage["models"] = records.compactMapValues { ($0 as? [String: Any])?["model"] as? Int }
             // It left out what a controller didn't answer. Such a record vouches for nothing, so that board is read again.
             garage["controllerRecords"] = records.filter { _, value in
                 let record = value as? [String: Any]
@@ -86,13 +93,19 @@ struct NamedWheels {
 
     private func rides(_ shown: BoardModel) -> Any {
         guard var rides = saved["rides"] as? [Any] else { return saved["rides"] ?? [Any]() }
-        // The first readable copy of a ride wins, so a finished one comes before its checkpoint.
+        // The first readable copy of a ride wins, so a finished one comes before its checkpoint and one with a field
+        // missing, which would open with that field's default, comes last.
         rides += setAside?["rides"] as? [Any] ?? []
         if var unfinished {
             unfinished["interrupted"] = true
             rides.append(unfinished)
         }
-        return rides.map { renamed($0, on: shown) }
+        return (rides.filter(Self.complete) + rides.filter { !Self.complete($0) }).map { renamed($0, on: shown) }
+    }
+
+    private static func complete(_ ride: Any) -> Bool {
+        let ride = ride as? [String: Any] ?? [:]
+        return ["end", "source", "ticks", "remaining", "peak", "interrupted", "gpsReliable", "clean"].allSatisfy { ride[$0] != nil }
     }
 
     private static func reported(_ record: Any?) -> BoardModel? {
@@ -113,7 +126,8 @@ struct NamedWheels {
 
     /// Nil for a wheel that version didn't know.
     private func fit(_ wheel: String, teeth: Int, custom: Int?) -> Fit? {
-        if let custom { return .parts(mm: custom, teeth: teeth, name: "Custom \(custom) mm") }
+        // Each wheel kept its own calibration at a custom size, so the name keeps them apart.
+        if let custom { return .parts(mm: custom, teeth: teeth, name: "\(wheel) \(custom) mm") }
         guard let mm = Self.sizes[wheel] else { return nil }
         return stock && wheel == Self.stockWheels && teeth == 56 ? .stock : .parts(mm: mm, teeth: teeth, name: wheel)
     }
@@ -151,7 +165,7 @@ struct NamedWheels {
     /// Wheels used to be keyed "Name-68", or "Name-68-97mm" with another size.
     private func rekeyed(_ values: [String: Any], on model: BoardModel) -> [String: Any] {
         var result: [String: Any] = [:]
-        for (old, value) in values.sorted(by: { $0.key < $1.key }) {
+        for (old, value) in values {
             var fields = old.split(separator: "-").map(String.init)
             var custom: Int?
             if let last = fields.last, last.hasSuffix("mm") {
@@ -160,9 +174,7 @@ struct NamedWheels {
             }
             guard let teeth = fields.popLast().flatMap({ Int($0) }),
                   let fit = self.fit(fields.joined(separator: "-"), teeth: teeth, custom: custom) else { continue }
-            // A custom size was kept once per wheel it was entered on. The one on the board now wins.
-            let current = fit.key(on: model)
-            if result[current] == nil || fields.first == saved["wheel"] as? String { result[current] = value }
+            result[fit.key(on: model)] = value
         }
         return result
     }
