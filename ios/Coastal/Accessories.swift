@@ -85,7 +85,13 @@ struct BeamsView: View {
 
     @ViewBuilder private func controls(_ lock: ControlLock?, at now: Date) -> some View {
         Section {
-            toggle(.lights, at: now)
+            if lock == .untested(.lights) {
+                LabeledContent("Beams", value: board.display(.lights))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Beams")
+                    .accessibilityValue(board.display(.lights))
+                    .accessibilityIdentifier("beamsReading")
+            } else { toggle(.lights, at: now) }
             if session.discovered.contains(.brightness) {
                 if lock == .untested(.lights) || session.controlLock(for: .brightness, at: now) == .untested(.brightness) {
                     LabeledContent("Brightness", value: board.display(.brightness))
@@ -101,7 +107,7 @@ struct BeamsView: View {
             else if let lock, lock != .unlock { Text(lock.text) }
             else { Text("Check your lights before riding.") }
         }
-        .disabled(lock != nil || session.pending != nil)
+        .disabled((lock != nil && lock != .untested(.lights)) || session.pending != nil)
     }
 
     private func send(_ field: Field, _ value: Int) { change = session.lightTap(field, to: value) }
@@ -153,7 +159,7 @@ struct BeamsView: View {
 
     @ViewBuilder private func toggle(_ field: Field, at now: Date) -> some View {
         if session.discovered.contains(field) {
-            if field != .lights, session.controlLock(for: field, at: now) == .untested(field) {
+            if field != .lights, session.controlLock(for: .lights, at: now) == .untested(.lights) || session.controlLock(for: field, at: now) == .untested(field) {
                 LabeledContent(field.label, value: board.display(field))
                 if session.controlLock(for: .lights, at: now) != .untested(.lights) {
                     Text(ControlLock.untested(field).text).font(.caption)
@@ -184,7 +190,9 @@ struct BeamsView: View {
 
     @ViewBuilder private func note(_ field: Field, at now: Date) -> some View {
         if fixed(field, at: now) {
-            Text("Can’t be changed on this board").font(.caption).foregroundStyle(.secondary)
+            if board.byte(field) != nil, board.byte(.lights) != nil, !board.permits(field, [0]) {
+                Text(BeamsBlocker.unknownValue(field).notice).font(.caption).foregroundStyle(.secondary)
+            } else { Text("Can’t be changed on this board").font(.caption).foregroundStyle(.secondary) }
         } else if session.access[field]?.readable == false {
             Text("Can’t be read on this board").font(.caption).foregroundStyle(.secondary)
         }

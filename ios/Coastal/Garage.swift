@@ -315,7 +315,7 @@ struct Diagnostics: View {
                         .accessibilityIdentifier("beamsAccess-" + field.rawValue)
                 }
             } header: { Text("Beams access") } footer: {
-                Text("What this board offers for each setting. Coastal sends a change only where the board offers a write. The change is confirmed once Coastal reads back the new value. Until then it was only sent.")
+                Text("What this board offers for each setting. Coastal can change a setting only if the board allows it and that setting has been tested on this model and firmware. The change is confirmed once Coastal reads back the new value. Until then it was only sent.")
             }
         }
     }

@@ -2057,8 +2057,8 @@ final class BoardSession: NSObject {
         if board.values[.firmware] != nil, !board.knownBeamsFirmware { return .firmware(board.display(.firmware)) }
         if inactive || background { return .checking }
         if missingReading != nil { return .missing }
-        if field.beams && board.isCharging == true { return .charging }
         if board.values[.firmware] != nil && !tested(field) { return .untested(field) }
+        if field.beams && board.isCharging == true { return .charging }
         switch trust {
         case .inspection: return .checking
         case .recorded: return .unlock

@@ -44,7 +44,7 @@
 		<string>comgooglemaps</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Detect nearby Boosted remote signals and connect to your board to show battery, speed and mileage, log rides, select a reported ride mode and control Boosted Beams.</string>
+	<string>Detect nearby Boosted remote signals and connect to your board to show battery, speed and mileage and log rides.</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>Coastal can open its Apple Watch workout when a ride starts on iPhone and when you follow a trip on foot or by board, so your Watch keeps showing directions with your wrist down. Each is a Watch setting you can turn off. Coastal doesn’t read Health data on iPhone.</string>
 	<key>NSHealthUpdateUsageDescription</key>

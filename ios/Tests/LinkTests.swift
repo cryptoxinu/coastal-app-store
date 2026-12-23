@@ -63,8 +63,8 @@ final class LinkTests: XCTestCase {
         var board = Snapshot.demo
         board.ingest(.lights, [2])
         XCTAssertEqual(board.display(.lights), "Automatic")
-        XCTAssertTrue(board.permits(.lights, [0]))
-        XCTAssertTrue(board.permits(.lights, [1]))
+        XCTAssertFalse(board.permits(.lights, [0]))
+        XCTAssertFalse(board.permits(.lights, [1]))
         XCTAssertFalse(board.permits(.lights, [2]))
         board.ingest(.lights, [3])
         XCTAssertFalse(board.permits(.lights, [0]))

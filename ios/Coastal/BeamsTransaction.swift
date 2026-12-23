@@ -109,7 +109,7 @@ enum BeamsBlocker: Equatable {
         case .stale(.charging): "Charging reading is old. Try again."
         case .stale(.speed): "Speed reading is old. Try again."
         case .stale: "Mode reading is old. Try again."
-        case .unknownValue(let field): "\(field.label) shows a value Coastal doesn’t change."
+        case .unknownValue(let field): "Coastal can’t restore the current setting for \(field.label)."
         case .unsupportedValue(let field): "\(field.label) can’t be set to that."
         case .firmware(let version): ControlLock.firmware(version).text
         case .modes: "Too few modes found. Controls are off."

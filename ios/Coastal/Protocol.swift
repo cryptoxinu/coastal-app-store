@@ -205,13 +205,15 @@ struct Snapshot {
     func permits(_ field: Field, _ bytes: [UInt8]) -> Bool {
         guard knownBeamsFirmware, model != nil, let current = byte(field), bytes.count == 1,
               let state = byte(.lights), state <= 2 else { return false }
-        // The board may report automatic lights (2) or a full-byte brightness. Coastal never writes either.
-        switch field {
-        case .brightness: return bytes[0] <= 100 && bytes[0].isMultiple(of: 5)
-        case .lights, .startup: return current <= 2 && bytes[0] <= 1
-        case .pattern: return current <= 1 && bytes[0] <= 1
-        default: return false
+        // Changing a setting must leave the rider able to put it back.
+        func supported(_ value: UInt8) -> Bool {
+            switch field {
+            case .brightness: value <= 100 && value.isMultiple(of: 5)
+            case .lights, .startup, .pattern: value <= 1
+            default: false
+            }
         }
+        return supported(UInt8(current)) && supported(bytes[0])
     }
 
     static var demo: Snapshot {

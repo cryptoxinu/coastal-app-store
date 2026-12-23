@@ -1292,9 +1292,11 @@ extension CoastalUITests {
         app.launch()
         XCTAssertTrue(app.buttons["Connected"].waitForExistence(timeout: 60))
         app.open(try XCTUnwrap(URL(string: "coastal://beams")))
-        XCTAssertTrue(app.switches["Beams"].firstMatch.waitForExistence(timeout: 20))
-        // A link changes the screen, never the board.
-        XCTAssertFalse(app.switches["Beams"].firstMatch.isEnabled)
+        let reading = app.descendants(matching: .any)["beamsReading"].firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 20))
+        XCTAssertEqual(reading.value as? String, "On")
+        XCTAssertFalse(app.switches["Beams"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Unlock"].exists)
         app.open(try XCTUnwrap(URL(string: "coastal://rides")))
         XCTAssertTrue(app.navigationBars["Rides"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.tabBars.buttons["Rides"].isSelected)

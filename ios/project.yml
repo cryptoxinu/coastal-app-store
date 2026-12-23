@@ -46,7 +46,7 @@ targets:
         CFBundleDisplayName: Coastal
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSBluetoothAlwaysUsageDescription: Detect nearby Boosted remote signals and connect to your board to show battery, speed and mileage, log rides, select a reported ride mode and control Boosted Beams.
+        NSBluetoothAlwaysUsageDescription: Detect nearby Boosted remote signals and connect to your board to show battery, speed and mileage and log rides.
         NSHealthShareUsageDescription: Coastal can open its Apple Watch workout when a ride starts on iPhone and when you follow a trip on foot or by board, so your Watch keeps showing directions with your wrist down. Each is a Watch setting you can turn off. Coastal doesn’t read Health data on iPhone.
         NSHealthUpdateUsageDescription: Coastal can open its Apple Watch workout when a ride starts on iPhone and when you follow a trip on foot or by board, so your Watch keeps showing directions with your wrist down. Each is a Watch setting you can turn off. Coastal doesn’t save Health data on iPhone.
         NSLocationWhenInUseUsageDescription: Coastal uses your location to plan trips from where you are, give turn-by-turn directions on the route you accepted on iPhone and Apple Watch, also with the screen locked, check for rain when a ride starts, and during recorded rides to show speed, measure distance and map your route. Routes stay on this iPhone.

@@ -15,6 +15,19 @@ final class BeamsSettingsTests: XCTestCase {
 
     #if DEBUG && targetEnvironment(simulator)
     @MainActor
+    func testChargingNeverSuggestsAnUnlistedBoardCanUnlock() throws {
+        let key = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: key))
+        defer { defaults.removePersistentDomain(forName: key) }
+        let session = BoardSession(defaults: defaults)
+        var board = Snapshot.demo
+        board.ingest(.charging, [1])
+        session.simulateConnection(board: board, id: UUID())
+        XCTAssertEqual(session.controlLock(for: .lights, at: .now), .untested(.lights))
+        XCTAssertFalse(session.canUnlock)
+    }
+
+    @MainActor
     func testUntestedModelsExplainTheLock() throws {
         XCTAssertTrue(BoardControlTest.reviewed.isEmpty)
         let key = UUID().uuidString
@@ -203,10 +216,17 @@ final class BeamsSettingsTests: XCTestCase {
         XCTAssertEqual(change.action, .stop)
     }
 
-    func testBrightnessStillAcceptsAFullByteStartingPoint() {
+    func testSettingsAreReadOnlyWhenCoastalCannotRestoreTheOriginalValue() {
+        for (field, byte) in [(Field.lights, UInt8(2)), (.startup, 2), (.pattern, 2), (.brightness, 83), (.brightness, 255)] {
+            var board = parked()
+            board.ingest(field, [byte], at: now)
+            XCTAssertFalse(board.permits(field, [0]))
+            XCTAssertEqual(board.beamsBlocker(field, target: 0, at: now), .unknownValue(field))
+            XCTAssertNil(BeamsTransaction(field, target: 0, board: board, baseline: ControllerRecord(board), at: now))
+        }
         var board = parked()
         board.ingest(.brightness, [255], at: now)
-        XCTAssertNil(board.beamsBlocker(.brightness, target: 50, at: now))
+        XCTAssertEqual(board.beamsBlocker(.brightness, target: 50, at: now), .unknownValue(.brightness))
         XCTAssertEqual(board.display(.brightness), "Unknown (255)")
     }
 }

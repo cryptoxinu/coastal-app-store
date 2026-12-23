@@ -849,7 +849,7 @@ extension BoardSession {
         }
         for saved in [false, true] {
             for problem in ["hidden", "unknown model", "duplicate field", "duplicate service"] {
-                run("pairing help only for hidden services, \\(problem), saved = \\(saved)") { r in
+                run("pairing help only for hidden services, \(problem), saved = \(saved)") { r in
                     if saved {
                         r.firstLink()
                         r.s.disconnect()
@@ -1133,7 +1133,7 @@ extension BoardSession {
             precondition(packets.last?.isCharging(at: r.now) == false)
         }
         for count: UInt8 in [1, 2] {
-            run("a board with \\(count) modes can start from Watch or Plan without a controller record") { r in
+            run("a board with \(count) modes can start from Watch or Plan without a controller record") { r in
                 r.set(.modeCount, [count])
                 r.set(.mode, [count == 1 ? 0 : 2])
                 r.discover()
@@ -1604,6 +1604,7 @@ extension BoardSession {
                                 let target = field == .brightness ? 50 : (field == .startup ? 1 : 0)
                                 r.s.change(field, to: target, on: link, confirmed: true)
                             }
+                            precondition(r.s.pending == nil, "An unlisted tap must not even queue checks")
                             r.respond()
                             precondition(r.peer.writes.isEmpty && r.s.pending == nil)
                         }
@@ -1672,23 +1673,28 @@ extension BoardSession {
             r.s.disconnect(forget: true)
             precondition(BoardSession(defaults: r.defaults).lightsNeedConfirmation)
         }
-        run("automatic lights and full-byte brightness can still change", writes: 2) { r in
-            r.set(.lights, [2])
-            r.set(.brightness, [255])
+        for (field, byte) in [(Field.lights, UInt8(2)), (.startup, 2), (.brightness, 83), (.brightness, 255)] {
+            run("an irreversible \(field.label) change from \(byte) never reaches the radio") { r in
+                r.set(field, [byte])
+                r.verified()
+                r.advance(5)
+                r.s.lightingScreen = true
+                r.respond()
+                if byte == 255 { precondition(r.s.board.display(.brightness) == "Unknown (255)") }
+                let target = field == .brightness ? 50 : 1
+                r.s.change(field, to: target, on: r.s.linkID, confirmed: true)
+                precondition(r.s.pending == nil && r.s.notice == BeamsBlocker.unknownValue(field).notice)
+                r.respond()
+                precondition(r.s.board.byte(field) == Int(byte) && r.peer.writes.isEmpty)
+            }
+        }
+        run("out of range targets are rejected even from restorable readings") { r in
             r.parked()
             r.s.lightingScreen = true
             r.respond()
-            precondition(r.s.board.display(.brightness) == "Unknown (255)", "Never shown as 100%")
             r.s.change(.brightness, to: 101, on: r.s.linkID, confirmed: true)
             r.s.change(.lights, to: 2, on: r.s.linkID, confirmed: true)
             precondition(r.s.pending == nil)
-            lights(r, to: 1, confirmed: true)
-            r.advance(4)
-            r.s.change(.brightness, to: 50, on: r.s.linkID)
-            precondition(r.s.pending == nil && r.s.lightTap(.brightness, to: 50) != nil)
-            r.s.change(.brightness, to: 50, on: r.s.linkID, confirmed: true)
-            finishWrite(r, .brightness, [50])
-            precondition(r.s.board.byte(.brightness) == 50)
         }
         run("a tap made before a reconnect is never replayed") { r in
             r.parked()
