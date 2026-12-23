@@ -123,10 +123,13 @@ struct TripOption: Identifiable, Equatable, Sendable {
         return roads?.description ?? "Traffic unknown."
     }
 
-    /// When to set off for the first live departure, by the same rule as trip guidance. Nil once that is
+    /// When to set off for the first catchable departure, by the same rule as trip guidance. Nil once that is
     /// under a minute away, when the card says when the train leaves instead.
     func leaveBy(from now: Date) -> Date? {
-        guard let ride = rides.first, ride.source.advisory == nil, let departs = ride.departs, let first = TripTiming.firstRide(self) else { return nil }
+        guard running, let first = TripTiming.firstRide(self), !first.ride.unserved else { return nil }
+        let ride = first.ride
+        guard ride.source.advisory == nil, ride.source == .scheduled || ride.source == .live || ride.source == .liveBoarding,
+              let departs = ride.source == .scheduled ? ride.timetableDeparts : ride.departs else { return nil }
         let leave = TripTiming.leaveBy(departs, minutesToPlatform: first.minutes)
         return leave.timeIntervalSince(now) >= 60 ? leave : nil
     }

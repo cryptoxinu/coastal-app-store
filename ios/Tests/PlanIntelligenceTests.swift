@@ -662,6 +662,40 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(plan.notes["skate"], "1 min faster, but mostly busy roads without bike lanes.")
     }
 
+    func testExtraTransitMustLoseOnTimeAndCostBeforeItDisappears() throws {
+        let now = try date(16, 12)
+        var rider = self.rider(100)
+        rider.mode = 1
+        func transit(_ line: String, _ minutes: Double) -> TripOption {
+            TripOption(id: line, kind: .transit,
+                       draft: Itinerary(steps: [ride(line, "A", "B", wait: 0, minutes: minutes)], extraFares: 0))
+        }
+        let board = skate("skate", miles: 1, safety: RoadSafety(busyNoLane: 1))
+        let timed = board.timed(rider, mode: nil, live: LiveTransit(), at: now)
+        XCTAssertEqual(timed.battery?.oneWay.reach, .ok)
+        let first = transit("L", 25), second = transit("G", 30), apple = TripOption(id: "apple", kind: .apple)
+        var result = plan([board, first, second, apple], rider: rider, at: now)
+        XCTAssertEqual(result.options.filter { $0.kind == .transit }.map(\.id), ["L"])
+        XCTAssertEqual(result.pair?.coast, "L")
+        XCTAssertEqual(Set(result.rides.map(\.route)), ["L", "G"], "Both routes can still receive live departures")
+        for percent in [nil, 5] as [Int?] {
+            result.update(self.rider(percent), mode: nil, live: LiveTransit(), at: now)
+            XCTAssertEqual(Set(result.options.filter { $0.kind == .transit }.map(\.id)), ["L", "G"])
+        }
+        let faster = transit("F", timed.minutes - 1)
+        let tied = transit("T", timed.minutes)
+        let close = plan([board, faster, tied, second], rider: rider, at: now)
+        XCTAssertEqual(Set(close.options.filter { $0.kind == .transit }.map(\.id)), ["F", "T"])
+        // On busy roads, even a longer trip can have a lower overall cost.
+        let long = skate("skate", miles: 2, safety: RoadSafety(busyNoLane: 1))
+        let slow = long.timed(rider, mode: nil, live: LiveTransit(), at: now)
+        let cheaper = transit("C", slow.minutes + 0.25)
+        let traffic = plan([long, faster, cheaper], rider: rider, at: now)
+        XCTAssertEqual(slow.battery?.oneWay.reach, .ok)
+        XCTAssertLessThan(try XCTUnwrap(traffic.verdicts["C"]?.cost), try XCTUnwrap(traffic.verdicts["skate"]?.cost))
+        XCTAssertTrue(traffic.options.contains { $0.id == "C" })
+    }
+
     func testTheFastestWayIsShownEvenWhenItRanksLast() throws {
         let now = try date(16, 12)
         // Four direct trains, and a quicker way with two changes that ranks below them.

@@ -452,7 +452,8 @@ struct TripPlan: Sendable {
         updated = created
     }
 
-    var rides: [TransitRide] { (options.isEmpty ? detailed : options).flatMap(\.draft.rides) }
+    /// A faster departure can bring a hidden transit card back on the next refresh.
+    var rides: [TransitRide] { detailed.flatMap(\.draft.rides) }
     var recommended: TripOption? { options.first { $0.id == best } }
 
     func context(for option: TripOption) -> TripContext { contexts[option.id] ?? context }
@@ -501,6 +502,17 @@ struct TripPlan: Sendable {
         if let walk = ranked.first(where: { TripScore.isShortWalk($0, among: timed) }), ranked.first?.kind == .skate {
             ranked.removeAll { $0.id == walk.id }
             ranked.insert(walk, at: 0)
+        }
+        // Keep the top transit choice. Retain every draft so a change in charge or times can bring a card back.
+        if let transit = ranked.first(where: { $0.kind == .transit }) {
+            let skates = ranked.filter { $0.kind == .skate && $0.battery?.oneWay.reach == .ok }
+            ranked.removeAll { option in
+                guard option.kind == .transit, option.id != transit.id, let cost = verdicts[option.id]?.cost else { return false }
+                return skates.contains { skate in
+                    guard let skateCost = verdicts[skate.id]?.cost else { return false }
+                    return skate.minutes < option.minutes && skateCost < cost
+                }
+            }
         }
         let winner = ranked.first { $0.kind != .walk || $0.walkMiles <= 2 }
         fastest = Self.fastest(timed, best: winner, verdicts: verdicts)
