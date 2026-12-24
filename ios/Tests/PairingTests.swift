@@ -557,7 +557,7 @@ extension PairingTests {
         XCTAssertGreaterThan(beginner.miles, expert.miles, "A gentler mode goes farther")
         XCTAssertNil(session.rangeEstimate(for: 1), "Eco isn't on this board")
         let packet = session.watchPacket(at: .now)
-        XCTAssertEqual(packet.reading(.range, at: .now).value, session.prefs.number(expert.miles))
+        XCTAssertEqual(packet.reading(.range, at: .now).value, session.prefs.number(expert.shown))
     }
 
     @MainActor

@@ -207,6 +207,25 @@ final class PlanEnergyTests: XCTestCase {
         }
     }
 
+    /// Board counts the cold as soon as any forecast for here is known, not only Plan.
+    func testBoardsRangeCountsTheCold() async throws {
+        let session = BoardSession(defaults: try store())
+        session.simulateConnection(board: .demo, id: UUID())
+        let mild = try XCTUnwrap(session.rangeEstimate)
+        let forecast = BestForecast([Weather(celsius: -5)], deadline: .seconds(60)), here = TripFix(spot: home, accuracy: 20, time: .now)
+        _ = try await forecast.hours(at: home, around: .now)
+        session.weather = StartWeather.Source(forecast: forecast, fix: { here })
+        session.checkOutside()
+        try await until { session.outsideNow != nil }
+        let mode = try XCTUnwrap(session.board.selection), charge = try XCTUnwrap(session.board.byte(.battery))
+        let cold = try XCTUnwrap(session.rangeEstimate)
+        XCTAssertLessThan(cold.miles, mild.miles * 0.95)
+        XCTAssertEqual(cold, session.rangeModel.range(mode: mode, charge: charge, reserve: session.prefs.reserve, celsius: -5))
+        let later = Date.now.addingTimeInterval(BoardSession.outsideLasts + 60)
+        session.clock = { later }
+        XCTAssertNil(session.outsideNow, "This morning's temperature says nothing about tonight")
+    }
+
     /// The two ways a ride learns its weather: Plan's forecast for a ride started from Plan, and Board's start check.
     func testARideKeepsTheTemperatureItStartedIn() async throws {
         let store = try store()

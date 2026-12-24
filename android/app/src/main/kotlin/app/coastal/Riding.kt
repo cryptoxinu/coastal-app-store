@@ -59,7 +59,7 @@ private fun Told(shown: String, spoken: String) = Text(shown, Modifier.clearAndS
 /// Charge and range in one strip. A gap in readings empties it, and nothing moves.
 @Composable
 private fun Strip(battery: Int?, reserve: Int, estimate: Estimate?, metric: Boolean?) {
-    val range = estimate?.let { formatDistance(it.miles, metric) }
+    val range = estimate?.let { formatDistance(it.shown, metric) }
     val figures = @Composable {
         Told(battery?.let { "$it%" } ?: "—", "Charge, ${battery?.let { "$it%" } ?: "unavailable"}")
         Told(range?.let { "≈$it left" } ?: "—", "Estimated range, ${range ?: "unavailable"}")

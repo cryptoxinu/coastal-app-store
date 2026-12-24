@@ -65,6 +65,12 @@ final class GPSCalibrationTests: XCTestCase {
         XCTAssertEqual(GPSCalibration.pairs(log(ratio: 3), factor: 1).count, 0, "Implausible ratio, such as wheel slip")
     }
 
+    /// A board that reads high put a slow rider's GPS speed under the bar, and only the GPS's high readings were kept.
+    func testTheBoardsSpeedDecidesWhatIsTooSlow() {
+        XCTAssertGreaterThan(GPSCalibration.pairs(log(mph: { _ in 6.5 }, ratio: 0.85), factor: 1).count, 40)
+        XCTAssertEqual(GPSCalibration.pairs(log(mph: { _ in 5.5 }, ratio: 1.2), factor: 1).count, 0)
+    }
+
     func testCheckIsRobustAndUsesTheRideSetup() throws {
         var ride = RouteFixture.ride(miles: 2)
         ride.gpsReliable = true

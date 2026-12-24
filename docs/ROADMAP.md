@@ -19,6 +19,7 @@ A companion for Boosted boards: charge, speed, miles left, rides, and trips that
 | ✅ | New York schedules rebuilt and hosted daily on GitHub Pages | The app picks up a new schedule without an app update |
 | ✅ | Replay the iPhone radio in CI | A failed scenario fails the workflow, including an unexpected write |
 | ✅ | Shared test cases | Both apps give the same distance, range and mode for the same board |
+| ✅ | Range before the first ride | It shows the careful end of the estimate, counts a worn pack as worn, and follows the cold on iPhone. Both apps give the same numbers for all six models and both packs. What a real pack reports as its capacity is still unconfirmed |
 
 ## Phase 1: Boards, setups and looks
 

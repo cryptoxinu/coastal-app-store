@@ -224,6 +224,8 @@ final class BoardSession: NSObject {
     @ObservationIgnored var weather: (any RideWeatherSource)?
     /// The start check's note for the recording ride, for Board.
     private(set) var startNote: StartNote?
+    /// The last temperature a forecast gave for where the rider is, so Board's range counts the cold as Plan's does.
+    private var outside: (celsius: Double, at: Date)?
     @ObservationIgnored private var startFixRetry: StartFixRetry?
 
     // Background delegate callbacks may arrive without a SwiftUI render pass.
@@ -1150,7 +1152,7 @@ final class BoardSession: NSObject {
     /// Pass `model` when asking for several modes, so it's built once.
     func rangeEstimate(for mode: Int?, model: RangeModel? = nil) -> RangeEstimate? {
         guard connected, !boardChanged, prefs.shownModel != nil, let mode, board.modeValues.contains(mode), let charge = board.byte(.battery) else { return nil }
-        return (model ?? rangeModel).range(mode: mode, charge: charge, reserve: prefs.reserve)
+        return (model ?? rangeModel).range(mode: mode, charge: charge, reserve: prefs.reserve, celsius: outsideNow)
     }
 
     /// Recent clean rides in the current mode, oldest first, for the efficiency chart.
@@ -1444,9 +1446,30 @@ final class BoardSession: NSObject {
         startFixRetry = retry
     }
 
+    /// The temperature now, while the forecast it came from still says something about it.
+    var outsideNow: Double? {
+        outside.flatMap { (0...Self.outsideLasts).contains(clock().timeIntervalSince($0.at)) ? $0.celsius : nil }
+    }
+    static let outsideLasts: TimeInterval = 6 * 3600
+
+    /// From a forecast Coastal already has. It never causes a request.
+    func checkOutside() {
+        guard !demo else { return }
+        let now = clock()
+        weather?.temperature(from: now, to: now, at: now) { [weak self] celsius in
+            if let celsius { self?.noteOutside(celsius) }
+        }
+    }
+
+    private func noteOutside(_ celsius: Double) {
+        guard !demo, Ride.temperatures.contains(celsius) else { return }
+        outside = (celsius, clock())
+    }
+
     /// Kept only while that ride is still the one recording.
     func startWeatherFound(_ found: RideStartWeather?, ride: UUID) {
         guard let found, active?.id == ride else { return }
+        if let celsius = found.celsius { noteOutside(celsius) }
         if let celsius = found.celsius { noteTemperature(celsius, ride: ride) }
         if let note = found.note { startNote = StartNote(ride: ride, note: note) }
     }

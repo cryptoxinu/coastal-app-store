@@ -59,6 +59,10 @@ struct RangeEstimate: Equatable, Sendable {
     let confidence: RangeModel.Confidence
     /// When the newest ride or passive trip the model learned from ended.
     let learned: Date?
+    /// Nothing learned from this board yet: `miles` is a new pack's figure, and every pack is years old by now.
+    var starting = false
+    /// The one number the dashboard, Watch and widgets show. Until a ride has taught the model, it is the careful end.
+    var shown: Double { starting ? low : miles }
 }
 
 /// Coastal's one range model: a small Kalman filter over log(points per mile). It starts from the original
@@ -92,12 +96,22 @@ struct RangeModel: TripEnergy, Equatable {
             return capacity >= 3_000_000 ? 2 : 1
         }
 
-        /// From the capacity count when it reads plausibly, else the model's rated range for its pack.
+        /// A new pack's capacity count, by pack.
+        private static func new(_ pack: Int) -> Double { pack == 2 ? 4_000_000 : 2_400_000 }
+        /// Counts outside these can't be a pack's capacity.
+        private static let counts: ClosedRange<UInt32> = 240_000...8_000_000
+        /// The least health believed. A worse reading still can't promise more than this.
+        private static let leastHealth = 0.3
+
+        /// The model's rated range for its pack, scaled by how much of a new pack's capacity is left when that reads
+        /// plausibly. The reported pack comes first; without one, the count itself says which it is.
         static func ratio(capacity: UInt32?, model: BoardModel?, pack: Int? = nil) -> Double? {
-            if let capacity, let inferred = inferredPack(capacity: capacity) {
-                return Double(capacity) / (inferred == 2 ? 2_000_000 : 2_400_000)
+            guard let capacity, counts.contains(capacity) else {
+                return model?.ratedMiles(pack: pack).map { $0 / BoardModel.standardMiles }
             }
-            return model?.ratedMiles(pack: pack).map { $0 / BoardModel.standardMiles }
+            let pack = pack ?? (capacity >= 3_000_000 ? 2 : 1)
+            let rated = (model?.ratedMiles(pack: pack)).map { $0 / BoardModel.standardMiles } ?? (pack == 2 ? 2 : 1)
+            return rated * max(leastHealth, Double(capacity) / new(pack))
         }
 
         /// Full-charge miles at the app's default riding style and no hills. Weight barely matters here:
@@ -171,6 +185,8 @@ struct RangeModel: TripEnergy, Equatable {
     /// temperature counts as mild: the fit can't see its cold, so a forecast's cold is charged in full rather than
     /// risk promising a winter rider too much.
     let typicalCold: Double
+    /// The rider set the starting range, so it is shown as they set it.
+    private let handSet: Bool
     /// Full-charge miles per mode in mild weather: what a hand-set range describes, like the prior it replaces.
     let mildMiles: [Double]
     var modeCount: Int { rates.count }
@@ -188,6 +204,7 @@ struct RangeModel: TripEnergy, Equatable {
         // An unknown pack counts as the small one, so a guess can't promise too much.
         let ratio = known ?? 1
         packWh = 95 * ratio
+        handSet = chosen.map { $0.miles > 0 } ?? false
         factor = setup.factor
         rated = known.map { ratio in (0..<count).map { Boosted.miles(mode: $0, ratio: ratio) } }
         // Different gearing changes the mode's real top speed, and with it the air the rider pushes.
@@ -200,7 +217,7 @@ struct RangeModel: TripEnergy, Equatable {
         // Rides and trips on today's parts count at today's calibration, so a calibration tweak keeps the learning.
         let samples = Self.samples(history.filter { $0.source == source }.map { $0.measured(for: setup) },
                                    trips: passive.filter { $0.source == source }.map { $0.measured(for: setup) })
-            .filter { $0.mode < count }
+            .filter { (0..<count).contains($0.mode) }
         var setups = [setup]
         for sample in samples where !setups.contains(sample.setup) { setups.append(sample.setup) }
         let layout = Layout(modes: count, setups: setups.count)
@@ -274,9 +291,12 @@ struct RangeModel: TripEnergy, Equatable {
             // A ride that changed mode teaches each mode from its own stretch.
             if let segments = ride.segments {
                 guard steady else { return [] }
-                return segments.indices.map { index in
+                return segments.indices.compactMap { index -> Part? in
                     let start = segments[index], next = segments.indices.contains(index + 1) ? segments[index + 1] : nil
-                    let ticks = (next?.ticks ?? ride.ticks) - start.ticks, remaining = next?.battery ?? ride.remaining
+                    // A damaged file can hold stretches out of order. They teach nothing.
+                    let end = next?.ticks ?? ride.ticks
+                    guard end >= start.ticks else { return nil }
+                    let ticks = end - start.ticks, remaining = next?.battery ?? ride.remaining
                     let miles = ride.setup.miles(ticks: Double(ticks))
                     return Part(kind: .ride, mode: start.mode, setup: ride.setup, miles: miles, initial: start.battery,
                                 remaining: remaining, hidden: 0, date: ride.end, alone: start.battery - remaining >= 10 && miles >= 0.5,
@@ -425,7 +445,8 @@ struct RangeModel: TripEnergy, Equatable {
         let edge = exp(1.28 * settled(doubt.squareRoot()))
         return RangeEstimate(miles: miles, low: miles / edge, high: miles * edge, full: rate.miles,
                              rated: rated?[mode], ratedLeft: rated.map { $0[mode] * usable / 100 },
-                             rides: rides, trips: trips, confidence: rate.confidence, learned: learned)
+                             rides: rides, trips: trips, confidence: rate.confidence, learned: learned,
+                             starting: rides + trips == 0 && !handSet)
     }
 }
 
@@ -672,7 +693,7 @@ extension BoardSession {
         guard prefs.shownModel != nil, !boardChanged else { return nil }
         if let live = rangeEstimate { return (live, true) }
         guard !connected, let charge = lastReading?.battery, let mode = lastMode, modeSlots?.contains(mode) ?? true,
-              let away = rangeModel.range(mode: mode, charge: charge, reserve: prefs.reserve) else { return nil }
+              let away = rangeModel.range(mode: mode, charge: charge, reserve: prefs.reserve, celsius: outsideNow) else { return nil }
         return (away, false)
     }
     /// What Wheel settings calls automatic: the mode the estimate is for and its mild-weather full-charge miles, inside

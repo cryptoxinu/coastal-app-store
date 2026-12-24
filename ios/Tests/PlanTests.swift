@@ -90,6 +90,29 @@ final class PlanRangeTests: XCTestCase {
         XCTAssertNil(model.range(mode: 9, charge: 60, reserve: 15))
     }
 
+    func testAStartingRangeSetByHandIsShownAsSet() throws {
+        let fresh = try XCTUnwrap(energy([]).range(mode: 4, charge: 100, reserve: 0))
+        XCTAssertTrue(fresh.starting)
+        XCTAssertEqual(fresh.shown, fresh.low)
+        let chosen = try XCTUnwrap(energy([], chosen: ChosenRange(miles: 5, mode: 4)).range(mode: 4, charge: 100, reserve: 0))
+        XCTAssertFalse(chosen.starting)
+        XCTAssertEqual(chosen.shown, 5, accuracy: 0.001)
+        let learned = try XCTUnwrap(energy([try ride(range: 6, mode: 3)]).range(mode: 3, charge: 100, reserve: 0))
+        XCTAssertEqual(learned.shown, learned.miles, "One ride is enough to show the estimate itself")
+        XCTAssertEqual(BatteryView.full(fresh, prefs: Preferences()).hasPrefix("Up to "), true)
+        XCTAssertEqual(BatteryView.full(learned, prefs: Preferences()).hasPrefix("≈"), true)
+    }
+
+    /// A damaged ride file used to stop Coastal at every launch.
+    func testDamagedModeStretchesTeachNothing() throws {
+        var backwards = try ride(range: 6, mode: 3), unknown = backwards
+        backwards.segments = [ModeSegment(mode: 3, ticks: backwards.ticks, battery: 90), ModeSegment(mode: 3, ticks: backwards.startTicks, battery: 60)]
+        unknown.segments = [ModeSegment(mode: -1, ticks: unknown.startTicks, battery: 90)]
+        XCTAssertEqual(energy([unknown]).rides, 0)
+        XCTAssertNil(energy([unknown]).learned)
+        _ = energy([backwards, unknown])
+    }
+
     func testOnlyReportedModesAppear() {
         XCTAssertEqual(energy([], modes: 3).modeCount, 3)
         XCTAssertEqual(energy([], modes: 0).modeCount, 0)

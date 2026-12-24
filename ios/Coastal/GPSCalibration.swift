@@ -82,7 +82,9 @@ enum GPSCalibration {
         var result: [Pair] = []
         for (index, fix) in log.gps.enumerated() {
             let mph = fix.speed * RideAnalysis.mphPerMetersPerSecond
-            guard mph >= minimumMPH, fix.speedAccuracy > 0, fix.speedAccuracy <= maximumSpeedAccuracy,
+            // The board's speed decides what is too slow. Judging the GPS by the same bar would keep only its high readings
+            // near it, and tilt the ratio up for riders who go slowly.
+            guard mph >= minimumMPH - 2, fix.speedAccuracy > 0, fix.speedAccuracy <= maximumSpeedAccuracy,
                   (0...maximumHorizontalAccuracy).contains(fix.horizontalAccuracy),
                   let course = fix.course, let accuracy = fix.courseAccuracy, accuracy <= maximumCourseAccuracy,
                   index > 0 else { continue }

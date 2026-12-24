@@ -132,6 +132,7 @@ struct Dashboard: View {
         }
         .onChange(of: session.awaitingMileage) { startLanded() }
         .onChange(of: session.startNote) { showStartNote() }
+        .task(id: session.linkID) { session.checkOutside() }
         .task(id: weatherNote) {
             guard weatherNote != nil else { return }
             do { try await Task.sleep(for: .seconds(20)) } catch { return }
@@ -435,7 +436,7 @@ struct ChargePanel: View {
         let p = session.prefs
         let percent = session.board.byte(.battery)
         let charging = session.board.isCharging == true
-        let miles = session.rangeEstimate?.miles
+        let miles = session.rangeEstimate?.shown
         let estimate = miles.map { "≈\(p.number($0)) \(p.unit) left" } ?? "Range unavailable"
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))

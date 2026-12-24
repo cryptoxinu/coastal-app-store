@@ -67,7 +67,12 @@ data class Garage(
 
     fun migrateCalibrations() = copy(boards = boards.map(::migrate))
     fun save(profile: Profile) = copy(boards = boards.filterNot { it.id == profile.id } + migrate(profile), selected = profile.id)
-    fun save(kit: Kit) = copy(kits = kits.filterNot { it.id == kit.id } + kit)
+    /// New wheels or teeth end the old distance adjustment, which was measured on the old ones.
+    fun save(kit: Kit): Garage {
+        val changed = kits.any { it.id == kit.id && it.parts != kit.parts }
+        return copy(kits = kits.filterNot { it.id == kit.id } + kit,
+            boards = if (changed) boards.map { it.copy(calibration = it.calibration - kit.id) } else boards)
+    }
     fun remove(kit: Kit) = copy(kits = kits.filterNot { it.id == kit.id },
         boards = boards.map { if (it.kit == kit.id) it.copy(kit = null) else it })
 

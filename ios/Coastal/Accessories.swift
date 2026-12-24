@@ -218,6 +218,11 @@ struct BatteryView: View {
         return "Likely \(prefs.number(estimate.low)) to \(prefs.number(estimate.high)) \(prefs.unit)"
     }
 
+    /// "≈9.8 mi", or "Up to 14.0 mi" while the figure is still a new pack's.
+    static func full(_ estimate: RangeEstimate, prefs: Preferences) -> String {
+        (estimate.starting ? "Up to " : "≈") + "\(prefs.number(estimate.full)) \(prefs.unit)"
+    }
+
     /// "4 rides, 11 trips · Precise", or "No rides yet" before any ride or trip counts.
     static func calibration(_ estimate: RangeEstimate) -> String {
         let counts = [(estimate.rides, "ride"), (estimate.trips, "trip")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
@@ -240,7 +245,7 @@ struct BatteryView: View {
             Section {
                 if let shown {
                     LeadFigure(title: shown.live ? Self.leftTitle : "Left at last reading",
-                               amount: "≈" + p.number(shown.estimate.miles), unit: p.unit, note: Self.band(shown.estimate, prefs: p))
+                               amount: "≈" + p.number(shown.estimate.shown), unit: p.unit, note: Self.band(shown.estimate, prefs: p))
                 } else {
                     Text(missing).foregroundStyle(Color.quiet).listRowBackground(Color.clear)
                 }
@@ -248,7 +253,7 @@ struct BatteryView: View {
             Section {
                 LabeledContent("Battery", value: session.board.display(.battery) + charging)
                 if let estimate = shown?.estimate {
-                    let full = "≈\(p.number(estimate.full)) \(p.unit)"
+                    let full = Self.full(estimate, prefs: p)
                     LabeledContent(Self.fullTitle) { Text(full).accessibilityLabel(full.spokenFigure) }
                 }
                 Stepper(value: $session.prefs.reserve, in: 0...50, step: 5) {

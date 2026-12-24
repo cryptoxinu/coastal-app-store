@@ -28,7 +28,7 @@ extension BoardSession {
         // A service refresh keeps the link and its readings, so it isn't a gap.
         let quiet = rideGap != nil || !(connected || refreshingServices || unlocking)
         let mph = quiet ? nil : correctedSpeed(at: now)
-        let miles = quiet ? nil : rangeEstimate?.miles
+        let miles = quiet ? nil : rangeEstimate?.shown
         let lit = !quiet && board.values[.lights] != nil
         return RideReadings(name: boardName, link: quiet ? .reconnecting : (demo ? .demo : .connected),
                             speed: mph.map { prefs.number($0) }, speedUnit: prefs.speedUnit,

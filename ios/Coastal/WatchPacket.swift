@@ -347,7 +347,7 @@ extension BoardSession {
             add(.trip, prefs.number(mileage?.shownTrip(on: prefs.setup)?.miles), prefs.unit, [.odometer], odometer)
             add(.ride, prefs.number(active?.miles), prefs.unit, [.odometer], odometer)
             // Complications show range whatever the dashboard layout is.
-            add(.range, prefs.number(rangeEstimate?.miles), prefs.unit, [.battery, .mode, .modeCount], limits[.battery] ?? 35)
+            add(.range, prefs.number(rangeEstimate?.shown), prefs.unit, [.battery, .mode, .modeCount], limits[.battery] ?? 35)
         }
         let location = online && active != nil && prefs.useGPS ? gps.liveSpeed(at: now) : nil
         return WatchPacket(sentAt: now, connected: online, recording: online && active != nil,

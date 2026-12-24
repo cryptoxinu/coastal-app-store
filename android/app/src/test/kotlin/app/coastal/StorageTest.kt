@@ -207,6 +207,15 @@ class StorageTest {
         assertFalse(old.exists())
     }
 
+    @Test fun newWheelsOnASetupEndItsDistanceAdjustment() {
+        val kit = Kit("Street", Parts(90, 56), Wheel.Blue)
+        val garage = Garage().save(kit).save(demoBoard.copy(kit = kit.id, calibration = mapOf(kit.id to 0.95, "other" to 1.1)))
+        assertEquals(0.95, garage.save(kit.copy(name = "Commute")).setup!!.calibration, 0.0)
+        val changed = garage.save(kit.copy(parts = Parts(105, 68)))
+        assertEquals(1.0, changed.setup!!.calibration, 0.0)
+        assertEquals(mapOf("other" to 1.1), changed.board!!.calibration)
+    }
+
     @Test fun deletingASharedSetupPreservesRideParts() {
         val kit = Kit("Street", Parts(92, 56), Wheel.Blue)
         val garage = Garage().save(kit).save(demoBoard.copy(kit = kit.id))

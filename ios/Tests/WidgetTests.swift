@@ -205,7 +205,7 @@ final class WidgetBridgeTests: XCTestCase {
         XCTAssertEqual(live.mode?.value, session.board.modeName)
         XCTAssertEqual(live.lights?.value, true)
         XCTAssertEqual(live.charging?.value, false)
-        XCTAssertEqual(try XCTUnwrap(live.range?.value), try XCTUnwrap(session.rangeEstimate?.miles), accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(live.range?.value), try XCTUnwrap(session.rangeEstimate?.shown), accuracy: 0.001)
         XCTAssertEqual(try XCTUnwrap(live.odometer?.value), try XCTUnwrap(session.board.stockMiles), accuracy: 0.001)
         XCTAssertTrue(live.connected)
 

@@ -215,7 +215,7 @@ private struct LastCharge: View {
                     .accessibilityValue("\(last.battery) percent, " + last.date.formatted(.relative(presentation: .named)))
                     .accessibilityIdentifier("lastReading")
                 if let away = session.shownRange, !away.live {
-                    let left = "≈\(session.prefs.number(away.estimate.miles)) \(session.prefs.unit) left at last reading"
+                    let left = "≈\(session.prefs.number(away.estimate.shown)) \(session.prefs.unit) left at last reading"
                     Text(left).accessibilityLabel(left.spokenFigure).accessibilityIdentifier("offlineRange")
                 }
             }.font(.subheadline).foregroundStyle(Color.quiet).multilineTextAlignment(.center)

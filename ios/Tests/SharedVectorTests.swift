@@ -93,6 +93,13 @@ final class SharedVectorTests: XCTestCase {
             let trained: Bool
             let expected, tolerance: Double
         }
+        struct Pack: Decodable {
+            let model: Int, capacity: UInt32, pack: Int?, ratio: Double
+        }
+        struct Board: Decodable {
+            let model, pack, mode: Int
+            let starting, low, learned: Double
+        }
         struct TwoMode: Decodable {
             let count, slot, excluded: UInt8
             let name: String
@@ -108,6 +115,9 @@ final class SharedVectorTests: XCTestCase {
         let formulaTolerance: Double
         let history: History
         let cases: [Row]
+        let packs: [Pack]
+        let boardHistory: History
+        let boards: [Board]
         let twoMode: TwoMode
         let trip: Trip
     }
@@ -124,21 +134,38 @@ final class SharedVectorTests: XCTestCase {
             let miles = RangeModel.Boosted.miles(mode: mode, ratio: 1, pounds: 0)
             XCTAssertEqual(miles, v.unweighted[mode], accuracy: v.formulaTolerance)
         }
+        for row in v.packs {
+            let ratio = try XCTUnwrap(RangeModel.Boosted.ratio(capacity: row.capacity, model: BoardModel(rawValue: row.model), pack: row.pack))
+            XCTAssertEqual(ratio, row.ratio, accuracy: 0.00001, "\(row)")
+        }
         let h = v.history
         var board = Snapshot.demo
-        board.ingest(.model, [UInt8(v.model)])
-        board.ingest(.modeCount, [UInt8(v.modes.count)])
-        board.ingest(.mode, [UInt8(h.mode)])
-        board.ingest(.battery, [UInt8(h.initial)])
-        var history: [Ride] = []
-        for day in 0..<h.rides {
-            let start = Date(timeIntervalSince1970: Double(day) * 86400)
-            var ride = try XCTUnwrap(Ride(board: board, source: "deck", setup: setup, at: start))
-            ride.ticks += UInt32(setup.ticks(miles: h.miles).rounded())
-            ride.remaining = h.initial - h.spent
-            ride.end = start.addingTimeInterval(h.seconds)
-            history.append(ride)
+        func rides(_ h: RangeVectors.History, model: Int, setup: Setup) throws -> [Ride] {
+            board.ingest(.model, [UInt8(model)])
+            board.ingest(.modeCount, [UInt8(v.modes.count)])
+            board.ingest(.mode, [UInt8(h.mode)])
+            board.ingest(.battery, [UInt8(h.initial)])
+            return try (0..<h.rides).map { day in
+                let start = Date(timeIntervalSince1970: Double(day) * 86400)
+                var ride = try XCTUnwrap(Ride(board: board, source: "deck", setup: setup, at: start))
+                ride.ticks += UInt32(setup.ticks(miles: h.miles).rounded())
+                ride.remaining = h.initial - h.spent
+                ride.end = start.addingTimeInterval(h.seconds)
+                return ride
+            }
         }
+        for row in v.boards {
+            let model = try XCTUnwrap(BoardModel(rawValue: row.model)), setup = Setup(model: model)
+            func range(_ history: [Ride]) throws -> RangeEstimate {
+                try XCTUnwrap(RangeModel(history: history, source: "deck", setup: setup, modes: v.modes.count, model: model, pack: row.pack)
+                    .range(mode: row.mode, charge: 100, reserve: 15))
+            }
+            let starting = try range([]), learned = try range(rides(v.boardHistory, model: row.model, setup: setup))
+            XCTAssertEqual(starting.miles, row.starting, accuracy: 0.001, "\(row)")
+            XCTAssertEqual(starting.shown, row.low, accuracy: 0.001, "Nothing learned shows the careful end: \(row)")
+            XCTAssertEqual(learned.shown, row.learned, accuracy: 0.001, "\(row)")
+        }
+        let history = try rides(h, model: v.model, setup: setup)
         for row in v.cases {
             let range = RangeModel(history: row.trained ? history : [], source: "deck", setup: setup,
                                    modes: v.modes.count, model: model)

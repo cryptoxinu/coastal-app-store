@@ -45,7 +45,7 @@ private fun Charge(battery: Int, reserve: Int, charging: Boolean, estimate: Esti
         }
         val range = @Composable {
             Label(if (last != null) "Last range" else "Estimated range")
-            Text(estimate?.let { formatDistance(it.miles, metric) } ?: "Waiting for mode", color = valueColor,
+            Text(estimate?.let { formatDistance(it.shown, metric) } ?: "Waiting for mode", color = valueColor,
                 style = if (estimate == null) heading else title)
         }
         if (largeText) {

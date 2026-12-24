@@ -87,7 +87,7 @@ struct RideModes: View {
                     Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                     if !typeSize.isAccessibilitySize { Spacer() }
                     if let range {
-                        Text("\(session.prefs.number(range.miles)) \(session.prefs.unit)").foregroundStyle(Color.quiet)
+                        Text("\(session.prefs.number(range.shown)) \(session.prefs.unit)").foregroundStyle(Color.quiet)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if selected { Image(systemName: "checkmark").font(.headline).foregroundStyle(Color.ember) }

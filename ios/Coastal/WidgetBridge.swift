@@ -103,7 +103,7 @@ extension WidgetSnapshot {
             battery = sample(board.byte(.battery), .battery) ?? battery
             if packet.readings[.mode] != nil {
                 mode = sample(board.modeName, .mode) ?? mode
-                range = sample(session.rangeEstimate?.miles, .battery) ?? range
+                range = sample(session.rangeEstimate?.shown, .battery) ?? range
             }
         }
         if packet.readings[.odometer] != nil {

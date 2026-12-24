@@ -18,7 +18,7 @@ struct DashboardDetail: View {
         case .batteryDetails:
             NavigationLink { BatteryView(session: session) } label: {
                 if let estimate = session.shownRange?.estimate {
-                    detail("≈\(prefs.number(estimate.full)) \(prefs.unit) on a full charge")
+                    detail(BatteryView.full(estimate, prefs: prefs) + " on a full charge")
                 } else { detail("Range unavailable") }
             }
         case .lastRide:
