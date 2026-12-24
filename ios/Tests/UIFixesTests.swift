@@ -94,7 +94,7 @@ final class UIFixesTests: XCTestCase {
         session.beginRide()
         XCTAssertNil(session.active)
         XCTAssertNil(session.message, "A start that can't happen yet isn't an alert")
-        XCTAssertEqual(session.notice, "Waiting for battery and mileage readings. Try again.")
+        XCTAssertEqual(session.notice, "Readings not ready. Try again.")
     }
 
     @MainActor

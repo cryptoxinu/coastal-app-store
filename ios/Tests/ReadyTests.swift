@@ -40,6 +40,14 @@ final class ReadyTests: XCTestCase {
         XCTAssertTrue(RiderAccess(defaults: defaults, arguments: [], documents: updated).firstRun)
     }
 
+    /// Both apps ask for the same two things in the same words, and each sentence names the document it opens.
+    func testTheTwoAgreementsSayWhatTheRiderAccepts() throws {
+        XCTAssertEqual(AssentCopy.terms.sentence, "I’m 18 or older and agree to the Terms of Use.")
+        XCTAssertEqual(AssentCopy.risks.sentence, "I accept the risks in the Risk Agreement and give up the right to sue for the publisher’s ordinary negligence.")
+        let legal = try XCTUnwrap(LegalDocuments.bundled)
+        XCTAssertEqual(Set([AssentCopy.terms, .risks].map(\.document)), Set(legal.documents.filter(\.agreement).map(\.id)))
+    }
+
     @MainActor func testNeitherOneBoxNorDecliningWithBothCheckedUnlocksTheApp() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
