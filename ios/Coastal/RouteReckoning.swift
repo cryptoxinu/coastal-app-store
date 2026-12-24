@@ -14,6 +14,8 @@ struct RouteReckoning: Sendable {
     private(set) var place: SIMD2<Double>?
     /// Meters carried on since the anchor.
     private(set) var traveled = 0.0
+    /// Of those, meters ridden across the line rather than along it.
+    private(set) var across = 0.0
     private var since: Date?
     private var last: TripFix?
 
@@ -47,7 +49,10 @@ struct RouteReckoning: Sendable {
         place = point
         since = fix.time
         traveled = 0
+        across = 0
     }
+
+    mutating func cross(_ meters: Double) { across += meters }
 
     mutating func drop() { place = nil }
 }

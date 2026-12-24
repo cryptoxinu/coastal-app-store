@@ -200,6 +200,8 @@ final class TripSession {
     @ObservationIgnored private var joining: (leg: Int, way: RouteIndex, lead: Double, merge: Double)?
     /// Reroutes in a row that turned the rider around and weren't joined.
     @ObservationIgnored private var turnBacks = 0
+    /// The turn last said at its corner, which one rough fix doesn't cut off.
+    @ObservationIgnored private var saying: RouteCue?
     /// What the location stream was last asked for.
     @ObservationIgnored private var asked: TripLocation.Precision?
     @ObservationIgnored private var sequence: Int64 = 0
@@ -902,17 +904,18 @@ final class TripSession {
             }
             if var follower {
                 let previous = follower.guiding ? follower.next : nil
-                let joined = follower.phase == .following
                 let events = follower.ingest(fix, now: clock())
                 self.follower = follower
-                if !joined, follower.phase == .following {
-                    gate.joined()
+                if follower.takenUp {
+                    gate.takenUp()
                     turnBacks = 0
                 }
                 let matched = follower.guiding && follower.fix?.time == fix.time
                 guide.track(fix, remaining: matched ? follower.remaining : nil)
                 if let previous, follower.currentCue(at: clock()) != previous {
-                    voice.stop()
+                    // Passing the turn or leaving the route ends its words. A rough fix on the way to it doesn't: it was
+                    // said, and won't be again.
+                    if follower.phase != .following || follower.next != previous || saying != previous { voice.stop() }
                     pendingCue = nil
                 }
                 // A batch can cross a corner. Only announce the cue still ahead at its end.
@@ -965,11 +968,11 @@ final class TripSession {
     }
 
     /// A subway entrance is where the signal goes. Gone this long at the end of a leg to a station, the rider is most
-    /// likely on the way down. A bus stop is in the open, and location turned off isn't a lost signal: neither says
-    /// anything.
+    /// likely on the way down. Rough fixes still coming are not a lost signal: under elevated tracks they are all there
+    /// is. A bus stop is in the open, and location may be turned off: neither says anything.
     static let undergroundAfter: TimeInterval = 20
     private var undergroundAt: Date? {
-        guard live, navigator == .coast, location.state == .on, let guide, let follower, let last = follower.lastGood, let here = follower.fix?.spot,
+        guard live, navigator == .coast, location.state == .on, let guide, let follower, let last = follower.lastTime, let here = follower.fix?.spot,
               follower.phase == .following || follower.phase == .uncertain, guide.legs.indices.contains(guide.index + 1),
               let ride = guide.legs[guide.index + 1].ride, !ride.bus, follower.remaining <= TripMonitor.arriveMeters,
               here.meters(to: guide.leg.end) <= TripMonitor.finalStretch else { return nil }
@@ -1189,12 +1192,13 @@ final class TripSession {
                     voice.say(TurnWords.approach(cue.text, meters: meters, metric: metric()), short: cue.text)
                     continue
                 }
+                let text = TurnWords.then(cue.text, follower?.also?.text)
                 if stage == .approach {
-                    let text = TurnWords.then(cue.text, follower?.close(after: cue)?.text)
                     voice.say(TurnWords.approach(text, meters: meters, metric: metric()), short: text)
-                    alert = AlertConfiguration(title: "\(TurnWords.distance(meters, metric: metric()))", body: "\(cue.text)", sound: .default)
+                    alert = AlertConfiguration(title: "\(TurnWords.distance(meters, metric: metric()))", body: "\(text)", sound: .default)
                 } else {
-                    voice.say(cue.text)
+                    voice.say(text)
+                    saying = cue
                 }
                 tap = WatchNav.Tap(id: "\(revision).\(cue.ordinal).\(stage.rawValue)", kind: .turn)
             case .offRoute:
@@ -1300,6 +1304,7 @@ final class TripSession {
         let route = navigator == .coast && guide.leg.kind != .ride ? routes[guide.leg.id] : nil
         follower = route.map { RouteFollower(route: $0) }
         turnBacks = 0
+        saying = nil
         startLocation()
         if speak, navigator == .coast { voice.say(guide.leg.title.replacingOccurrences(of: " · ", with: ", ")) }
         save(force: true)
@@ -1525,6 +1530,9 @@ final class TripSession {
             nav.path = Self.thin(slice, to: WatchNav.maximumPoints).map { WatchNav.Point(lat: $0.lat, lon: $0.lon) }
             nav.position = WatchNav.Point(lat: here.lat, lon: here.lon)
         }
+        if state.phase == .turn, let follower, let cue = follower.next {
+            nav.thenSymbol = follower.close(after: cue)?.turn.symbol
+        }
         // Maps has the rest of the trip: no Coastal train card or action on the wrist.
         if let ride = guide.leg.ride, !silent {
             nav.transit = transit(ride, guide: guide, now: guide.now)
@@ -1532,7 +1540,7 @@ final class TripSession {
         // Moving along changes the distance every second. Send when what the Watch shows changes, a tap is due,
         // or every five seconds so it stays fresh.
         if tap == nil, let last = lastNav, last.text == nav.text, last.distance == nav.distance, last.status == nav.status,
-           last.transit == nav.transit, last.symbol == nav.symbol, last.workout == nav.workout, nav.validUntil >= last.validUntil,
+           last.transit == nav.transit, last.symbol == nav.symbol, last.thenSymbol == nav.thenSymbol, last.workout == nav.workout, nav.validUntil >= last.validUntil,
            now.timeIntervalSince(last.sentAt) < 5 { return }
         sequence = nav.sequence
         lastNav = nav
