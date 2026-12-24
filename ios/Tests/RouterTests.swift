@@ -162,6 +162,8 @@ final class RouterTests: XCTestCase {
                 for position in 0..<pattern.stopCount {
                     let times = trips.map { part.departure(trip: $0, position) }
                     XCTAssertEqual(times, times.sorted(), "No run overtakes another in one pattern on \(day)")
+                    let arrivals = trips.map { part.arrival(trip: $0, position) }
+                    XCTAssertEqual(arrivals, arrivals.sorted(), "Nor arrives before it: a search back from an arrival time relies on it")
                 }
             }
         }
@@ -200,6 +202,33 @@ final class RouterTests: XCTestCase {
             }
         }
         XCTAssertGreaterThanOrEqual(checked, 190)
+    }
+
+    func testSearchingBackFromATimeFindsTheLastWayThere() throws {
+        var rng = SeededGenerator(seed: 77)
+        var checked = 0
+        for seed in 1...3 {
+            let writer = F.random(seed: UInt64(seed)), part = try Timetable(data: writer.data(), generation: "random"), reference = ReferenceScan(part: part)
+            for _ in 0..<60 {
+                let date = F.at([20261218, 20261219, 20261220].randomElement(using: &rng)!, String(format: "%02d:%02d", Int.random(in: 6...23, using: &rng), Int.random(in: 0...59, using: &rng)))
+                let from = writer.stops.randomElement(using: &rng)!, to = writer.stops.randomElement(using: &rng)!
+                let start = Spot(lat: from.lat, lon: from.lon), end = Spot(lat: to.lat, lon: to.lon)
+                func arrives(_ leaving: Date) -> Date? { reference.earliest(from: start, to: end, at: leaving, reach: 0.3, mph: 3, rides: 4) }
+                guard start != end, let map = TransitMap(parts: [part], at: date), let soonest = arrives(date) else { continue }
+                // Some minutes to spare, so the last way there isn't simply the first one found.
+                let deadline = soonest + Double(Int.random(in: 0...20, using: &rng) * 60)
+                var query = walk(start, end, deadline, reach: 0.3, rides: 4)
+                query.arriving = true
+                let trip = try XCTUnwrap(map.itineraries(query).last, "seed \(seed) \(from.id)→\(to.id) by \(deadline)")
+                let ride = try XCTUnwrap(trip.rides.first), access = try XCTUnwrap(trip.moves.first)
+                let leaves = try XCTUnwrap(ride.scheduledDeparts) - (ride.wait + access.minutes + access.station) * 60
+                XCTAssertGreaterThanOrEqual(leaves, date - 1)
+                XCTAssertLessThanOrEqual(try XCTUnwrap(arrives(leaves - 0.5)), deadline, "It gets there")
+                XCTAssertGreaterThan(arrives(leaves + 1.5) ?? .distantFuture, deadline, "Any later doesn't: \(from.id)→\(to.id) by \(deadline)")
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 25)
     }
 
     func testExpiredPartDropsOnlyItsMode() throws {
@@ -467,7 +496,7 @@ final class RouterTests: XCTestCase {
     }
 }
 
-/// Section 5.2, loosely, in Debug on the real slices: 5 times the `-O` budgets, to catch a regression. The budgets
+/// The search's speed, loosely, in Debug on the real slices: 5 times the `-O` budgets, to catch a regression. The budgets
 /// themselves are checked by `Tools/TransitBench/run.sh` on the bundled parts.
 final class RouterPerformanceTests: XCTestCase {
     typealias F = TransitFixtures
