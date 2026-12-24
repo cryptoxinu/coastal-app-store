@@ -19,6 +19,7 @@ WHEEL = 50           # Width.
 MOTOR = 59, 27, (12, 76)  # Distance from the axle, radius, and span across the board.
 VIEWS = {'top': (30, 41), 'under': (25, 54)}  # How far the camera is turned and raised, in degrees.
 DISTANCE = 52
+PULLEY_AT = 93  # Middle of the big pulley from the board's center line.
 
 
 # ---------- Materials ----------
@@ -91,11 +92,12 @@ def turned_metal(name, color, roughness=.26):
                     normal=n.bump(n.noise(90, 3), .12, .1, n.round_edges(.5)))
 
 
-def urethane(name, color):
+def urethane(name, color, gloss=True):
     n = Nodes(name)
     c = paint.rgb(color)
     cloud = n.add('ShaderNodeMix', {0: n.math('MULTIPLY', n.noise(1.4, 3), .22), 6: tuple(c), 7: tuple(c * .6)}, data_type='RGBA')
     return n.finish(base_color=cloud.outputs[2], roughness=n.math('ADD', n.math('MULTIPLY', n.noise(9, 4), .16), .3),
+                    specular_ior_level=.5 if gloss else 0.0,
                     subsurface_weight=.35, subsurface_scale=.05, subsurface_radius=(1.0, .8, .6), ior=1.5,
                     normal=n.bump(n.noise(45, 2), .05, .1))
 
@@ -265,7 +267,10 @@ class Model:
             tool = self.put(part, 'plastic', 'tools', name='tool')
             cut = item.modifiers.new('cut', 'BOOLEAN')
             cut.object, cut.operation, cut.solver = tool, 'DIFFERENCE', 'EXACT'
+        before = np.array(item.dimensions)
         self.bake(item, 34)
+        if not np.allclose(before, item.dimensions, atol=.02):
+            raise SystemExit(f'{item.name} lost its shape when it was cut')
         for tool in self.layers.pop('tools', []):
             bpy.data.objects.remove(tool)
         return item
@@ -418,7 +423,11 @@ def add_truck(m, axle_x, drive):
             m.put(frame((x0 + dx, dy, top - 14), down)(lathe([(0, 0), (2.3, 0), (2.3, 3), (0, 3)], 20)), 'steel', 'trucks')
 
     reach = s['track'] + 3
-    m.put(moved(lathe([(0, -reach), (4, -reach), (4, reach), (0, reach)], 32), axle), 'steel', 'trucks')
+    inside = s['track'] - 18  # The rest of the rod belongs to the wheel, which covers it.
+    m.put(moved(lathe([(0, -inside), (4, -inside), (4, inside), (0, inside)], 32), axle), 'steel', 'trucks')
+    for side in (-1, 1):
+        rod = lathe([(0, inside), (4, inside), (4, reach), (0, reach)], 32)
+        m.put((rod[0] * (1, side, 1) + axle, rod[1]), 'steel', 'wheels')
     if drive:
         add_drive(m, axle, -end, top)
     for side in (-1, 1):
@@ -484,7 +493,7 @@ def sprocket(y0, y1, teeth=68, radius=32.4):
 def add_wheel(m, axle, side, drive):
     s = m.spec
     middle = s['track']
-    big, w = s['wheel'] / 2, WHEEL / 2
+    big, w = s['wheel'] / 2, s.get('wide', WHEEL) / 2
     core = min(24.0, big * .56)
 
     def put(profile, material, segments=128, soft=0.0, ring=False):
@@ -520,7 +529,7 @@ def add_case(m, case):
     y0, y1 = case['y']
     high = case['high'] + s.get('case_extra', 0)
     outline = shape.case_outline(x0, x1, y0, y1, 40)
-    spine = x0 + min(y0, (x1 - x0) * .46), x1 - min(y1, (x1 - x0) * .46)
+    spine = x0 + 46, x1 - 46
 
     def settle(v):
         """Lays a part whose z is its height above the deck onto the board."""
@@ -554,7 +563,7 @@ def add_case(m, case):
             v, f = slab(run, 2.2, 1.1, 14, .2, (middle, k * 9, high - .3), 40)
             cutters.append((settle(v), f))
     if control and battery:  # The gap between the two lids.
-        v, f = box((1.5, 2 * max(y0, y1), 40), (control[1], 0, 4.6 + 20))
+        v, f = box((1.5, 2 * max(y0, y1), 80), (control[1], 0, 5.4 + 40))
         cutters.append((settle(v), f))
     m.carve(item, cutters)
 
@@ -698,6 +707,82 @@ def shoot(path):
     bpy.ops.render.render(write_still=True)
 
 
+def show(model, *layers, hold=()):
+    """Only these parts appear. The rest still cast shadows and reflections; parts in `hold` also hide what is behind them."""
+    for layer, objects in model.layers.items():
+        for item in objects:
+            item.visible_camera = item in layers or layer in layers or item in hold
+            item.is_holdout = item in hold
+
+
+def shoot_parts(model, camera, view, out):
+    """The camo board in pieces, so the apps can put any size and color of wheel between the deck and the trucks.
+
+    The deck and the trucks are full pictures. A wheel is two small pictures: its shape in white, which the app multiplies
+    by the wheel color, and the core and highlights that go on top. `mounts-<view>.json` says where they go.
+    """
+    spec = model.spec
+    scene, lens = bpy.context.scene, camera.item.data
+    show(model, 'deck')
+    shoot(out / f'camo-{view}.png')
+    show(model, 'trucks', *(['pulleys'] if view == 'top' else []))
+    shoot(out / f'camo-{view}-trucks.png')
+
+    turn = np.array(model.root.matrix_world)[:3, :3]
+    drop = {x: float(deck_height(spec, x + math.copysign(MOUNT, x), 0)) - spec['thick'] - DROP for x in spec['axles']}
+
+    def place(x, y):
+        return turn @ np.array([x, y, drop[x]]) * UNIT
+
+    def away(point):
+        return -(camera.inverse @ np.append(point, 1))[2]
+    rear = spec['axles'][0]
+    near = -1 if view == 'top' else 1  # The board is turned over for the underside.
+    mounts = []
+    for x in reversed(spec['axles']):
+        for side in (-near, near):
+            at = place(x, side * spec['track'])
+            mount = {'near': side == near, 'drive': x == rear, 'scale': round(away(place(rear, side * spec['track'])) / away(at), 3)}
+            mount['x'], mount['y'] = (round(float(v), 1) for v in camera.project(at)[0])
+            if x == rear:
+                mount['pulley'] = [round(float(v), 1) for v in camera.project(place(x, side * PULLEY_AT))[0]]
+            mounts.append(mount)
+    sides = {'wheel': 176, 'pulley': 92}  # The small pictures' sizes in the apps' units.
+    (out / f'mounts-{view}.json').write_text(json.dumps({'sides': sides, 'mounts': mounts}, indent=1))
+    for mount in mounts:
+        print(view, mount)
+
+    scale = scene.render.resolution_x / 700
+    white, shine = urethane('tire-white', '#F4F4F4', gloss=False), urethane('tire-shine', '#000000')
+
+    def close_up(at, units):
+        """Aims the same camera at a small square, so the piece keeps the exact angle it has on the board."""
+        u, v = (float(t[0]) for t in camera.tangents(np.atleast_2d(at)))
+        span = camera.span * units / 700
+        lens.lens, lens.shift_x, lens.shift_y = 36 / span, u / span, v / span
+        scene.render.resolution_x = scene.render.resolution_y = round(units * scale)
+
+    def objects(layer, side, of=None):
+        for item in model.layers[layer]:
+            if of is None or (item.data.materials[0].name.startswith('tire')) == of:
+                x, y = np.mean([v.co[:2] for v in item.data.vertices], axis=0) / UNIT
+                if abs(x - rear) < 60 and y * side > 0:
+                    yield item
+    for where, side in (('near', near), ('far', -near)):
+        tire, core = list(objects('wheels', side, True)), list(objects('wheels', side, False))
+        close_up(place(rear, side * spec['track']), sides['wheel'])
+        for name, material, seen, hold in (('body', white, tire, []), ('shine', shine, tire, core), ('core', shine, core, tire)):
+            for item in tire:
+                item.data.materials[0] = material
+            show(model, *seen, hold=hold)
+            shoot(out / f'wheel-{view}-{where}-{name}.png')
+    if view == 'under':
+        for item in objects('pulleys', near):
+            show(model, item)
+        close_up(place(rear, near * PULLEY_AT), sides['pulley'])
+        shoot(out / 'pulley.png')
+
+
 def main():
     parse = argparse.ArgumentParser()
     parse.add_argument('board', choices=BOARDS)
@@ -718,7 +803,10 @@ def main():
     everything = [o for group in model.layers.values() for o in group]
     camera = Camera(args.view, extent(everything))
     studio(args.view)
-    shoot(out / f'{args.board}-{args.view}.png')
+    if args.board == 'camo':
+        shoot_parts(model, camera, args.view, out)
+    else:
+        shoot(out / f'{args.board}-{args.view}.png')
 
 
 if __name__ == '__main__':
