@@ -42,8 +42,8 @@ private fun Speed(speed: Double?, metric: Boolean?, room: Dp) = BoxWithConstrain
         val widest = with(density) { maxWidth.toPx() } * 98f / sample
         with(density) { minOf(widest, room.value).dp.toSp() }
     }
-    // Digits have nothing below their line, so the unit moves up into that space.
-    val tuck = with(density) { (size * 0.14f).toDp() }
+    // Digits have nothing below their line, so the unit moves up into that space. Large words need more of it.
+    val tuck = with(density) { (size * if (largeText) 0.05f else 0.14f).toDp() }
     Column(Modifier.semantics(mergeDescendants = true) { contentDescription = "Speed" },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(-tuck)) {
         Text(speed?.let { number(it, metric) } ?: "—",

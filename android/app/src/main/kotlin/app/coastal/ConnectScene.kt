@@ -147,7 +147,9 @@ private fun ConnectWords(step: ConnectStep, saved: List<Profile>, connect: (Stri
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite; markHeading() },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(step.title, style = title, textAlign = TextAlign.Center)
-        if (step.presses) Box(Modifier.padding(vertical = 12.dp)) { PowerPress(72.dp) }
+        if (step.presses) Box(Modifier.padding(vertical = 12.dp)) {
+            PowerPress(if (largeText && windowWidth > windowHeight) 52.dp else 72.dp)
+        }
         if (step.found.isEmpty()) step.line?.let { advice(it) }
     }
     if (step.connected) step.charge?.let { charge ->
