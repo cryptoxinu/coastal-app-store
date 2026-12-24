@@ -122,6 +122,96 @@ final class WatchTests: XCTestCase {
         XCTAssertNil(WatchCommandReply.finishing.failure(in: failed, sent: tap, answered: tap))
     }
 
+    /// "Saving on iPhone" becomes "Ride saved" once a packet shows the ride is over, whichever arrives first.
+    func testSavingBecomesSavedWhenThePhoneStopsRecording() {
+        let tap = Date.now, ride = tap - 600
+        let riding = packet(at: tap - 1, rideStart: ride)
+        let end = WatchCommand(kind: .endRide, issuedAt: tap, ride: ride)
+        let over = packet(at: tap + 2, connected: false)
+
+        var replyFirst = WatchRideStatus()
+        replyFirst.sent(end, latest: riding)
+        replyFirst.answered(.finishing, to: end, latest: riding, at: tap + 1)
+        XCTAssertEqual(replyFirst.shown(at: tap + 1), .finishing)
+        XCTAssertFalse(replyFirst.heard(packet(at: tap + 1.5, rideStart: ride), at: tap + 1.5))
+        XCTAssertEqual(replyFirst.shown(at: tap + 1.5), .finishing, "Still recording")
+        XCTAssertFalse(replyFirst.heard(over, at: tap + 2))
+        XCTAssertEqual(replyFirst.shown(at: tap + 2), .saved)
+
+        var packetFirst = WatchRideStatus()
+        packetFirst.sent(end, latest: riding)
+        packetFirst.heard(over, at: tap + 2)
+        packetFirst.answered(.finishing, to: end, latest: over, at: tap + 3)
+        XCTAssertEqual(packetFirst.shown(at: tap + 3), .saved)
+
+        // The Watch clock runs ahead of iPhone's, and the packet is the last one before iPhone goes quiet.
+        var ahead = WatchRideStatus()
+        ahead.sent(end, latest: packet(at: tap - 4, rideStart: ride))
+        ahead.answered(.finishing, to: end, latest: packet(at: tap - 4, rideStart: ride), at: tap + 1)
+        ahead.heard(packet(at: tap - 2, connected: false), at: tap + 2)
+        XCTAssertEqual(ahead.shown(at: tap + 2), .saved)
+    }
+
+    func testSavedIsNeverClaimedForARideThatWasNot() {
+        let tap = Date.now, ride = tap - 600
+        let riding = packet(at: tap - 1, rideStart: ride)
+        let end = WatchCommand(kind: .endRide, issuedAt: tap, ride: ride)
+        var failed = packet(at: tap + 2, connected: false)
+        failed.rideNotice = "Ride not saved yet. Check iPhone"
+        var status = WatchRideStatus()
+        status.sent(end, latest: riding)
+        status.answered(.finishing, to: end, latest: riding, at: tap + 1)
+        XCTAssertTrue(status.heard(failed, at: tap + 2))
+        status.heard(packet(at: tap + 70, connected: false), at: tap + 70)
+        XCTAssertEqual(status.shown(at: tap + 70), .refused("Ride not saved yet. Check iPhone"),
+                       "The notice ending isn't the ride being saved")
+    }
+
+    func testStartingClearsOnceTheRideRecords() {
+        let tap = Date.now
+        let before = packet(at: tap - 1)
+        let riding = packet(at: tap + 3, rideStart: tap + 2)
+        let start = WatchCommand(kind: .startRide, issuedAt: tap)
+        for reply in [WatchCommandReply.starting, .connecting, .recording] {
+            var replyFirst = WatchRideStatus()
+            replyFirst.sent(start, latest: before)
+            replyFirst.answered(reply, to: start, latest: before, at: tap + 1)
+            replyFirst.heard(packet(at: tap + 2), at: tap + 2)
+            XCTAssertEqual(replyFirst.shown(at: tap + 2), reply)
+            replyFirst.heard(riding, at: tap + 3)
+            XCTAssertNil(replyFirst.shown(at: tap + 3))
+
+            var packetFirst = WatchRideStatus()
+            packetFirst.sent(start, latest: before)
+            packetFirst.heard(riding, at: tap + 3)
+            packetFirst.answered(reply, to: start, latest: riding, at: tap + 4)
+            XCTAssertNil(packetFirst.shown(at: tap + 4))
+        }
+    }
+
+    func testAnswersDoNotStayOnTheRidePageForEver() throws {
+        let tap = Date.now
+        let start = WatchCommand(kind: .startRide, issuedAt: tap)
+        var starting = WatchRideStatus()
+        starting.sent(start, latest: nil)
+        starting.answered(.connecting, to: start, latest: nil, at: tap)
+        XCTAssertEqual(starting.expires, tap + WatchCommand.startWindow, "The page is drawn again then")
+        XCTAssertEqual(starting.shown(at: tap + WatchCommand.startWindow - 1), .connecting)
+        XCTAssertNil(starting.shown(at: tap + WatchCommand.startWindow))
+
+        let end = WatchCommand(kind: .endRide, issuedAt: tap, ride: tap - 600)
+        var saved = WatchRideStatus()
+        saved.sent(end, latest: nil)
+        saved.answered(.saved, to: end, latest: nil, at: tap)
+        XCTAssertEqual(saved.shown(at: tap + 59), .saved)
+        XCTAssertNil(saved.shown(at: try XCTUnwrap(saved.expires)))
+
+        var refused = WatchRideStatus()
+        refused.show(.refused("Connect board on iPhone"), at: tap)
+        XCTAssertNil(refused.expires)
+        XCTAssertNotNil(refused.shown(at: tap + 600), "What to do stays until the next try")
+    }
+
     func testReplyDecodingIsBoundedAndRoundTrips() throws {
         let reply = WatchCommandReply.refused("Connect board on iPhone")
         XCTAssertEqual(WatchCommandReply.decode(try JSONEncoder().encode(reply)), reply)
@@ -270,6 +360,62 @@ final class WatchTests: XCTestCase {
         settings.startsWithPhoneRide = true
         XCTAssertEqual(link.observe(packet(at: end, rideStart: ride, dashboard: settings), at: end,
                                     workoutRunning: false, foreground: true), .none, "Not joined again by itself")
+    }
+
+    /// The board is off or iPhone is out of reach: no packets come, and the ride goes on.
+    func testAQuietPhoneIsStillRecording() throws {
+        let now = Date.now, ride = now - 60
+        let last = packet(at: now, connected: false, rideStart: ride)
+        XCTAssertEqual(last.standingRide(at: now, ended: nil), ride)
+        XCTAssertEqual(last.standingRide(at: now + 9, ended: nil), ride)
+        XCTAssertEqual(last.standingRide(at: now + 610, ended: nil), ride, "As long as a ride waits for its board")
+        XCTAssertEqual(last.rideStandsUntil, now + WatchRideLink.quiet, "The page is drawn again then")
+        XCTAssertNil(last.standingRide(at: now + WatchRideLink.quiet, ended: nil))
+        XCTAssertFalse(last.isRecent(at: now + 9), "Joining by itself and charging still need a recent packet")
+        let over = packet(at: now + 1)
+        XCTAssertNil(over.standingRide(at: now + 1, ended: nil))
+        XCTAssertNil(over.rideStandsUntil)
+    }
+
+    /// iPhone was killed mid-ride. It answers the End, and no packet follows.
+    func testAnAnswerThatTheRideIsOverClearsIt() {
+        let now = Date.now, ride = now - 600
+        let last = packet(at: now, rideStart: ride)
+        let end = WatchCommand(kind: .endRide, issuedAt: now + 60, ride: ride)
+        for reply in [WatchCommandReply.idle, .saved, .otherRide] {
+            var status = WatchRideStatus()
+            status.sent(end, latest: last)
+            status.answered(reply, to: end, latest: last, at: now + 61)
+            XCTAssertNil(last.standingRide(at: now + 61, ended: status.endedRide))
+            let next = packet(at: now + 90, rideStart: now + 80)
+            XCTAssertEqual(next.standingRide(at: now + 90, ended: status.endedRide), now + 80, "A newer ride shows")
+        }
+        for reply in [WatchCommandReply.finishing, .refused("iPhone not reachable")] {
+            var status = WatchRideStatus()
+            status.sent(end, latest: last)
+            status.answered(reply, to: end, latest: last, at: now + 61)
+            XCTAssertEqual(last.standingRide(at: now + 61, ended: status.endedRide), ride)
+        }
+        // Taking back a start says nothing about a ride begun on iPhone.
+        let withdrawal = WatchCommand(kind: .endRide, issuedAt: now + 60, withdraws: now + 50)
+        var status = WatchRideStatus()
+        status.sent(withdrawal, latest: last)
+        status.answered(.otherRide, to: withdrawal, latest: last, at: now + 61)
+        XCTAssertEqual(last.standingRide(at: now + 61, ended: status.endedRide), ride)
+    }
+
+    func testJoiningFromAnOldPacketAsksThePhoneFirst() {
+        let now = Date.now, ride = now - 300, sent = now - 120
+        let last = packet(at: sent, connected: false, rideStart: ride)
+        let check = WatchJoinCheck(ride: ride, asked: now)
+        XCTAssertEqual(check.result(last, answer: false, at: now), .wait, "The cached packet proves nothing")
+        XCTAssertEqual(check.result(last, answer: true, at: now + 1), .join, "iPhone says it's still the latest")
+        XCTAssertEqual(check.result(packet(at: now + 1, rideStart: ride), answer: false, at: now + 1), .join)
+        XCTAssertEqual(check.result(packet(at: now + 1), answer: false, at: now + 1), .over)
+        XCTAssertEqual(check.result(packet(at: sent + 5), answer: true, at: now + 1), .over)
+        XCTAssertEqual(check.result(packet(at: now + 1, rideStart: now), answer: true, at: now + 1), .over,
+                       "Another ride is the rider's to join")
+        XCTAssertEqual(check.result(last, answer: true, at: check.expires), .wait, "Long after the tap nothing starts")
     }
 
     func testARideOnThePhoneCanAlwaysBeEndedFromTheWatch() {
@@ -431,6 +577,27 @@ final class WatchTests: XCTestCase {
         XCTAssertFalse(current.isRecent(at: now.addingTimeInterval(-6)))
     }
 
+    /// The Watch clock can run a little behind iPhone's. Every reading allows for the same few seconds.
+    func testASlightlySlowWatchClockKeepsLiveReadings() {
+        let now = Date.now
+        var current = packet(at: now, rideStart: now - 30)
+        current.gpsSpeed = WatchReading(value: "11.8", unit: "mph", validUntil: now + 3)
+        current.chargingUntil = now + 25
+        for behind in [0.5, 5] {
+            let watch = now - behind
+            XCTAssertTrue(current.isFresh(at: watch))
+            XCTAssertEqual(current.reading(.speed, at: watch).value, "12.0")
+            XCTAssertEqual(current.liveGPS(at: watch).value, "11.8")
+            XCTAssertTrue(current.isCharging(at: watch))
+        }
+        XCTAssertFalse(current.isFresh(at: now - 6))
+        XCTAssertEqual(current.liveGPS(at: now - 6), .missing)
+        XCTAssertFalse(current.isCharging(at: now - 6))
+        XCTAssertTrue(current.isFresh(at: now + 7))
+        XCTAssertFalse(current.isFresh(at: now + 8), "Expiry is unchanged")
+        XCTAssertFalse(packet(at: now, connected: false).isFresh(at: now))
+    }
+
     func testWatchStoreRestoresLastPacketsAndThrottlesLiveWrites() throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -489,6 +656,14 @@ final class WatchTests: XCTestCase {
         summary.save(to: defaults)
         XCTAssertEqual(WatchComplication.load(from: defaults), summary)
         XCTAssertNil(WatchComplication.load(from: nil))
+    }
+
+    func testAnOldChargeSaysHowOldItIs() throws {
+        let read = Date(timeIntervalSince1970: 1_800_000_000)
+        let summary = try XCTUnwrap(WatchComplication(readings: packet(at: read), settings: WatchDashboard()))
+        XCTAssertEqual(summary.lastRead(at: read + 40), "Last read just now")
+        XCTAssertEqual(summary.lastRead(at: read + 9 * 3600), "Last read 9h ago")
+        XCTAssertEqual(summary.lastRead(at: read + 3 * 86400), "Last read 3d ago")
     }
 
     func testComplicationReloadsStayWithinWidgetBudget() {

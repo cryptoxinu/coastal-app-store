@@ -244,7 +244,7 @@ struct WatchPacket: Codable, Equatable, Sendable {
         noBoard != true || date > sentAt
     }
 
-    /// Sent recently enough to act on, whether or not the board is connected.
+    /// Sent recently enough to act on, whether or not the board is connected. The Watch clock may run a little behind.
     func isRecent(at time: Date) -> Bool {
         time >= sentAt.addingTimeInterval(-5) && time < expiresAt
     }
@@ -268,7 +268,7 @@ struct WatchPacket: Codable, Equatable, Sendable {
     }
 
     func isFresh(at time: Date) -> Bool {
-        connected && time >= sentAt && time < expiresAt
+        connected && isRecent(at: time)
     }
 
     func reading(_ metric: WatchMetric, at time: Date) -> WatchReading {

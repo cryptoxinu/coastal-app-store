@@ -39,6 +39,7 @@ final class RideActivity {
     private var ride: UUID?
     private var latest: RideAttributes.ContentState?
     private var showing = false
+    /// Whatever an earlier launch left behind is gone.
     private var swept = false
     private var gate = RideUpdateGate()
     /// A followed trip's activity is showing instead, with its own recording mark.
@@ -69,14 +70,15 @@ final class RideActivity {
         } else if !swept {
             // Coastal quit during a ride. Remove the activity it left behind.
             host.end(nil, dismissAt: nil)
+            swept = true
         }
-        swept = true
     }
 
     /// Hook: after `active = ride` in BoardSession.beginRide.
     func start(_ active: Ride, _ session: BoardSession, at now: Date = .now) {
         guard ride != active.id else { return }
         host.end(nil, dismissAt: nil)
+        swept = true
         // One attempt per ride. A refusal or dismissal is the rider's choice.
         ride = active.id
         showing = false

@@ -20,13 +20,14 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     /// The newest packet that carried board readings. Used for last known values and complications.
     private(set) var readings: WatchPacket?
     /// Result of the last ride request, for a short status line.
-    private(set) var commandStatus: WatchCommandReply?
-    private(set) var commandStatusAt: Date?
+    private(set) var status = WatchRideStatus()
     private(set) var reachable = false
     /// The followed trip's leg and next turn, while the phone navigates. Set by the controller, whose desk takes
     /// trip packets.
     private(set) var nav: WatchNav?
     @ObservationIgnored var onPacket: ((WatchPacket) -> Void)?
+    /// iPhone answered a refresh, and this is its latest packet, however old.
+    @ObservationIgnored var onAnswer: ((WatchPacket) -> Void)?
     /// Every trip packet, live, queued or from the application context, for the controller's desk (S18).
     @ObservationIgnored var onNavData: ((Data) -> Void)?
     /// The application context says there's no trip.
@@ -50,7 +51,6 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     @ObservationIgnored private var pendingAcks: [Data] = []
     /// A start the iPhone may still be acting on, so ending the workout must withdraw it.
     @ObservationIgnored private var startSentAt: Date?
-    @ObservationIgnored private var commandSentAt: Date?
     @ObservationIgnored private var store = WatchPacketStore(defaults: .standard)
     @ObservationIgnored private var reloads = ComplicationReloadPolicy()
     @ObservationIgnored private var savedSummary: WatchComplication?
@@ -63,6 +63,12 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         packet = saved.latest
         readings = saved.readings
     }
+
+    /// The ride in the last packet, unless iPhone has since said it's over.
+    var phoneRide: Date? { packet?.rideStart == status.endedRide ? nil : packet?.rideStart }
+
+    /// The ride iPhone is still recording, as far as the Watch knows.
+    func standingRide(at time: Date) -> Date? { packet?.standingRide(at: time, ended: status.endedRide) }
 
     func start() {
         guard WCSession.isSupported() else { return }
@@ -124,9 +130,19 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     /// be sent now is retried when iPhone becomes reachable, until it is 30 seconds old.
     func send(_ kind: WatchCommandKind, ride: Date? = nil, withdraws: Date? = nil) {
         pendingCommand = WatchCommand(kind: kind, issuedAt: .now, ride: ride, withdraws: withdraws)
-        commandStatus = nil
+        status.clear()
         sendPendingCommand()
     }
+
+    /// Before joining a ride from an old packet: is it still recording? The answer comes through `onAnswer` or `onPacket`.
+    func askAboutRide() {
+        status.show(.waiting, at: .now)
+        // The rider asked, so this one isn't held back by a refresh a moment ago.
+        lastRequest = nil
+        requestUpdate()
+    }
+
+    func rideUnanswered() { status.show(.refused("iPhone not reachable"), at: .now) }
 
     /// Queues one ride's heart rate for iPhone. `transferUserInfo` delivers it in order, in the
     /// background, even when Coastal on iPhone isn't running or reachable now.
@@ -161,21 +177,19 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     }
 
     func clearCommandStatus() {
-        commandStatus = nil
+        status.clear()
     }
 
     /// The rider ended a watch ride before the iPhone ride began: don't start one later.
     func cancelPendingStart() {
         if pendingCommand?.kind == .startRide { pendingCommand = nil }
-        if [.starting, .refused, .waiting].contains(commandStatus?.outcome) { commandStatus = nil }
+        if [.starting, .refused, .waiting].contains(status.reply?.outcome) { status.clear() }
         if let sent = startSentAt, WatchCommand.mayStillStart(sent: sent, at: .now) { send(.endRide, withdraws: sent) }
         startSentAt = nil
     }
 
-    private func setStatus(_ reply: WatchCommandReply) {
-        let now = Date.now
-        commandStatus = packet.flatMap { reply.failure(in: $0, sent: commandSentAt, answered: now) } ?? reply
-        commandStatusAt = now
+    private func setStatus(_ reply: WatchCommandReply, to command: WatchCommand) {
+        status.answered(reply, to: command, latest: packet, at: .now)
     }
 
     private func sendPendingCommand() {
@@ -183,13 +197,13 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         let unsent = command.unsent(at: .now)
         guard unsent == .waiting else {
             pendingCommand = nil
-            setStatus(unsent)
+            status.show(unsent, at: .now)
             return
         }
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,
               WCSession.default.isReachable, let data = try? command.encoded() else {
             // Retried when iPhone becomes reachable. Says so, and says it gave up once the request is too old.
-            setStatus(unsent)
+            status.show(unsent, at: .now)
             expiry?.cancel()
             expiry = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(max(0, command.issuedAt.addingTimeInterval(WatchCommand.maxAge).timeIntervalSinceNow)))
@@ -201,15 +215,15 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         expiry?.cancel()
         pendingCommand = nil
         startSentAt = command.kind == .startRide ? command.issuedAt : nil
-        commandSentAt = command.issuedAt
+        status.sent(command, latest: packet)
         WCSession.default.sendMessageData(data, replyHandler: { @Sendable [weak self] data in
             let reply = WatchCommandReply.decode(data) ?? .refused("Update Coastal on iPhone")
-            Task { @MainActor [weak self] in self?.setStatus(reply) }
+            Task { @MainActor [weak self] in self?.setStatus(reply, to: command) }
         }) { @Sendable [weak self] error in
             let code = (error as NSError).code
             Task { @MainActor [weak self] in
                 self?.logger.notice("Ride request missed, code \(code).")
-                self?.setStatus(.refused("iPhone not reachable"))
+                self?.setStatus(.refused("iPhone not reachable"), to: command)
             }
         }
     }
@@ -224,7 +238,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         lastRequest = now
         session.sendMessageData(WatchPacket.refresh, replyHandler: { @Sendable [weak self] data in
             guard !data.isEmpty else { return }
-            Task { @MainActor [weak self] in self?.receive(data) }
+            Task { @MainActor [weak self] in self?.receive(answer: data) }
         }) { @Sendable error in
             Logger(subsystem: "Coastal", category: "Watch").debug("Phone refresh missed, code \((error as NSError).code).")
         }
@@ -246,7 +260,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
             pendingAcks = []
             pendingCommand = nil
             startSentAt = nil
-            commandStatus = nil
+            status = WatchRideStatus()
             packet = nil
             nav = nil
             store = WatchPacketStore(defaults: .standard)
@@ -288,6 +302,13 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         return incoming
     }
 
+    /// While iPhone has nothing new to say, it answers with the packet the Watch already has.
+    private func receive(answer data: Data) {
+        receive(data)
+        guard let packet, decode(data)?.sentAt == packet.sentAt else { return }
+        onAnswer?(packet)
+    }
+
     private func receive(_ data: Data) {
         guard let incoming = decode(data) else { return }
         // Background context can arrive after a live message. Preserve the phone timestamp.
@@ -306,10 +327,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
             forgetBoard()
         }
         if incoming.rideStart != nil { startSentAt = nil }
-        if let failed = commandStatus?.failure(in: incoming, sent: commandSentAt, answered: commandStatusAt) {
-            startSentAt = nil
-            setStatus(failed)
-        }
+        if status.heard(incoming, at: .now) { startSentAt = nil }
         if incoming.connected && !incoming.readings.isEmpty { readings = incoming }
         store.save(incoming, readings: readings, at: .now)
         updateComplication()

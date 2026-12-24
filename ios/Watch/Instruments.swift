@@ -71,15 +71,17 @@ struct Instruments: View {
         case .dashboard:
             timed { time in dashboard(at: time) }
         case .ride:
-            timed { time in
+            // iPhone can be quiet for minutes, so the page also changes when its ride or the status line runs out.
+            timed(also: [packet.rideStandsUntil, bridge.status.expires]) { time in
                 RidePage(packet: packet, bridge: bridge, ride: ride, accent: accent, alwaysOn: alwaysOn, time: time)
             }
         }
     }
 
-    private func timed<Content: View>(@ViewBuilder content: @escaping (Date) -> Content) -> some View {
+    private func timed<Content: View>(also dates: [Date?] = [],
+                                      @ViewBuilder content: @escaping (Date) -> Content) -> some View {
         let now = Date.now
-        let ticks = resting ? [] : packet.expirations.filter { $0 > now }
+        let ticks = resting ? [] : (packet.expirations + dates.compactMap { $0 }).filter { $0 > now }.sorted()
         return TimelineView(.explicit([now] + ticks)) { tick in
             content(max(tick.date, Date.now))
         }
@@ -516,10 +518,11 @@ struct RidePage: View {
         if let summary = workout.summary, workout.phase == .idle {
             RideSummary(summary: summary, accent: accent)
         }
-        let actions = WatchRideAction.offered(phoneRecording: ride.phoneRideWaiting, healthAllowed: bridge.healthAllowed)
+        let actions = WatchRideAction.offered(phoneRecording: ride.phoneRideWaiting(at: time), healthAllowed: bridge.healthAllowed)
         if actions == [.end] {
             endButton("End Ride", scale: compact ? 0.8 : 1)
-            status("Riding on iPhone")
+            // A quiet iPhone may also be out of reach, and End must say so.
+            status(bridge.status.shown(at: time)?.message ?? "Riding on iPhone")
         } else {
             startButton(compact: compact, at: time, ends: actions.contains(.end))
         }
@@ -533,7 +536,7 @@ struct RidePage: View {
 
     /// `ends`: End sits beside Join, so a ride is never stuck when the workout can't start.
     @ViewBuilder private func startButton(compact: Bool, at time: Date, ends: Bool) -> some View {
-        let charging = bridge.setupComplete && !ride.phoneRideWaiting && packet.isCharging(at: time)
+        let charging = bridge.setupComplete && !ride.phoneRideWaiting(at: time) && packet.isCharging(at: time)
         let disabled = !bridge.setupComplete || charging || workout.phase == .starting
         if ends {
             let scale: CGFloat = compact ? 0.65 : 0.8
@@ -552,19 +555,17 @@ struct RidePage: View {
         }
         if workout.phase == .starting { ProgressView().frame(height: 20) }
         if let problem = workout.problem { status(problem) }
-        if !bridge.setupComplete { status(SetupGate.instruction) }
+        if !bridge.setupComplete { status(SetupGate.watchInstruction(bridge.packet)) }
         else if charging { status("Unplug to start a ride") }
-        else if let reply = bridge.commandStatus { status(reply.message) }
-        else if ride.phoneRideWaiting { status("Riding on iPhone") }
+        else if let reply = bridge.status.shown(at: time) { status(reply.message) }
+        else if ride.phoneRideWaiting(at: time) { status("Riding on iPhone") }
         else if let line = packet.chargingStatus(at: time, last: bridge.readings) { status(line) }
     }
 
     private var phoneLine: String {
-        if packet.rideStart != nil && packet.isRecent(at: .now) { return "Riding on iPhone" }
+        if bridge.standingRide(at: time) != nil { return "Riding on iPhone" }
         // "Starting" means the phone accepted the request; if no ride follows, say so.
-        if let status = bridge.commandStatus, let at = bridge.commandStatusAt,
-           status.outcome != .starting || Date.now.timeIntervalSince(at) < WatchCommand.startWindow { return status.message }
-        return WatchCommandReply.idle.message
+        return (bridge.status.shown(at: time) ?? .idle).message
     }
 
     private func status(_ text: String) -> some View {

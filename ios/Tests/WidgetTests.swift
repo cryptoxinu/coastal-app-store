@@ -401,6 +401,20 @@ final class WidgetBridgeTests: XCTestCase {
         XCTAssertNil(host.ends[0])
     }
 
+    /// iOS restarted Coastal during a ride, in the background. The activity from before is still on the Lock Screen.
+    func testLeftoverActivityIsRemovedAfterARideResumedInTheBackground() {
+        let host = FakeHost()
+        let activity = RideActivity(host: host)
+        let session = ridingSession()
+        activity.sync(session, foreground: false)
+        XCTAssertTrue(host.ends.isEmpty, "The ride goes on, and so does its activity")
+        session.endRide()
+        activity.sync(session, foreground: false)
+        activity.sync(session, foreground: false)
+        XCTAssertEqual(host.ends.count, 1)
+        XCTAssertNil(host.ends.first ?? nil)
+    }
+
     func testUpdateGateRenewsAnUnchangedSpeedBeforeItExpires() {
         var gate = RideUpdateGate()
         let now = Date.now

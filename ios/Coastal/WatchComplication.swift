@@ -60,6 +60,12 @@ struct WatchComplication: Codable, Equatable, Sendable {
         }
     }
 
+    /// The rectangular complication's line for old values. A clock time alone could be from any day.
+    func lastRead(at time: Date) -> String {
+        let age = shortAge(at: time)
+        return age == "now" ? "Last read just now" : "Last read \(age) ago"
+    }
+
     /// Times after it goes stale when the short age changes. Entries cost no reloads.
     func ageSteps(after now: Date) -> [Date] {
         let stale = asOf.addingTimeInterval(Self.staleAfter)

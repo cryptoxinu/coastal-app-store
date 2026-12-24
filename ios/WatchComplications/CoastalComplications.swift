@@ -157,7 +157,7 @@ struct BoardComplicationView: View {
                     .font(.body.bold()).monospacedDigit()
                 Group {
                     if entry.stale {
-                        Text("As of \(summary.asOf, style: .time)")
+                        Text(summary.lastRead(at: entry.date))
                     } else {
                         Text("Stock odometer \(summary.odometerText)")
                     }
