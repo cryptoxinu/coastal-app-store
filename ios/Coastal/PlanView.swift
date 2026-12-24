@@ -29,6 +29,8 @@ struct PlanView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var rangeSize: CGFloat = 44
+    @ScaledMetric(relativeTo: .largeTitle) private var totalSize: CGFloat = 46
+    @ScaledMetric(relativeTo: .title2) private var totalUnitSize: CGFloat = 22
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var prefs: Preferences { session.prefs }
@@ -667,12 +669,13 @@ struct PlanView: View {
     /// MTA terms, clause 2: say the times come through Coastal's server and may lag.
     static let liveCredit = RegionPack.bundled.liveCredit
 
+    /// Grows with the rider's text up to the first accessibility size, so it is never smaller than its own caption.
     private func bigNumber(_ value: Int, unit: String, color: Color = .white) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: unit == "%" ? 1 : 5) {
-            Text("\(value)").font(.system(size: 46, weight: .bold, design: .rounded)).monospacedDigit()
+            Text("\(value)").font(.system(size: min(totalSize, 60), weight: .bold, design: .rounded)).monospacedDigit()
                 .contentTransition(.numericText(value: Double(value)))
-            Text(unit).font(.system(size: 22, weight: .semibold, design: .rounded)).foregroundStyle(unit == "%" ? color : Color.quiet)
-        }.foregroundStyle(color).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            Text(unit).font(.system(size: min(totalUnitSize, 34), weight: .semibold, design: .rounded)).foregroundStyle(unit == "%" ? color : Color.quiet)
+        }.foregroundStyle(color)
     }
 
     /// Segments at default sizes. At accessibility sizes, full-width rows whose text keeps growing, since this is

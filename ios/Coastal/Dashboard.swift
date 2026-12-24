@@ -493,16 +493,19 @@ private struct RecordingPanel: View {
     let session: BoardSession
     let ride: Ride
     let openSpeed: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 112
 
     var body: some View {
         let p = session.prefs
+        // At accessibility sizes the charge goes under the time, so "82%" never breaks before its sign.
+        let top = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
         VStack(spacing: 26) {
-            HStack {
+            top {
                 Label { Text(ride.start, style: .timer).monospacedDigit() } icon: { Image(systemName: "record.circle").foregroundStyle(Color.ember) }
                     .accessibilityElement(children: .combine).accessibilityLabel("Ride time")
                     .accessibilityValue(Text(ride.start, style: .timer)).accessibilityAddTraits(.updatesFrequently)
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 let charge = session.board.byte(.battery)
                 Label(charge.map { "\($0)%" } ?? "Last \(ride.remaining)%", systemImage: "battery.75percent")
                     .foregroundStyle(charge == nil ? Color.quiet : Color.ink)
