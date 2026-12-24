@@ -1566,7 +1566,7 @@ final class BoardSession: NSObject {
     func candidateHints(_ item: Nearby) -> [String] {
         var hints: [String] = []
         if prefs.profiles.contains(where: { $0.peripheral == item.id }) { hints.append("Saved") }
-        if item.match.pairingHint == true { hints.append("Pairing signal") }
+        if item.match.pairingHint == true { hints.append("Ready to pair") }
         return hints
     }
 

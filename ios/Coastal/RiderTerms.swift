@@ -23,25 +23,67 @@ struct ActionScreen<Content: View, Actions: View>: View {
     }
 }
 
+/// Welcome, then the agreement. The board stays on screen from one to the other, and Board shows it again.
 struct Introduction: View {
     let demo: () -> Void
-    @State private var terms = false
+    @State private var agreeing = false
+    @State private var arrived = false
+    @State private var answers = Answers()
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var large: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        // The terms replace the welcome in place, so VoiceOver is told to start again at the top.
-        if terms {
-            NavigationStack { TermsView() }.onAppear { AccessibilityNotification.ScreenChanged().post() }
-        } else {
+        NavigationStack {
             ActionScreen {
-                BoardArtwork(setup: Setup(model: .miniS), underside: false)
-                    .frame(maxWidth: .infinity).accessibilityHidden(true)
-                Text("Coastal").font(.system(.largeTitle, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Text("Charge, range, rides and trips for your Boosted board.")
+                if !(agreeing && large) {
+                    BoardStage()
+                        .containerRelativeFrame(.vertical) { height, _ in artHeight(height) }
+                        .frame(maxWidth: .infinity)
+                        .offset(x: arrived ? 0 : 120).opacity(arrived ? 1 : 0)
+                        .animation(.spring(duration: 0.55, bounce: 0.12), value: arrived)
+                }
+                if agreeing {
+                    AssentPage(answers: $answers).transition(.opacity)
+                } else {
+                    VStack(spacing: 8) {
+                        Text("Coastal").font(.system(.largeTitle, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader).entrance(1, arrived)
+                        Text("Charge, range, rides and trips for your Boosted board.").foregroundStyle(Color.quiet).entrance(2, arrived)
+                    }.font(.title3).multilineTextAlignment(.center).frame(maxWidth: .infinity).transition(.opacity)
+                }
             } actions: {
-                Button { terms = true } label: { Text("Get started").primaryAction() }.buttonStyle(.plain)
-                Button(action: demo) { Text("Try the demo").quietAction() }.buttonStyle(.plain)
+                if agreeing {
+                    AssentActions(answers: answers)
+                } else {
+                    Button { withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0)) { agreeing = true } } label: {
+                        Text("Get started").primaryAction()
+                    }.buttonStyle(.plain).entrance(3, arrived)
+                    Button(action: demo) { Text("Try the demo").quietAction() }.buttonStyle(.plain).entrance(3, arrived)
+                }
             }
         }
+        .onAppear {
+            guard !arrived else { return }
+            var still = Transaction()
+            still.disablesAnimations = reduceMotion
+            withTransaction(still) { arrived = true }
+        }
+        // The agreement replaces the welcome in place, so VoiceOver is told to start again at the top.
+        .onChange(of: agreeing) { AccessibilityNotification.ScreenChanged().post() }
+    }
+
+    /// Large on the welcome. On the agreement it takes only the room the words leave, so nothing needs scrolling.
+    private func artHeight(_ height: CGFloat) -> CGFloat {
+        guard agreeing else { return min(340, max(140, height * (large ? 0.3 : 0.56))) }
+        let room = height - 400
+        return room < 70 ? 0 : min(200, room)
+    }
+}
+
+private extension View {
+    /// One after the other, all within a second.
+    func entrance(_ place: Double, _ arrived: Bool) -> some View {
+        opacity(arrived ? 1 : 0).offset(y: arrived ? 0 : 10).animation(.easeOut(duration: 0.35).delay(0.12 * place), value: arrived)
     }
 }
 
@@ -50,7 +92,7 @@ struct LimitedBoard: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                BoardArtwork(setup: Setup(model: .miniX), underside: false).frame(maxHeight: 196).frame(maxWidth: .infinity).accessibilityHidden(true)
+                BoardStage().frame(height: 220).frame(maxWidth: .infinity)
                 Text("Agree to the terms to connect, ride and plan.")
                 Button { access.reviewing = true } label: { Text("Review terms").primaryAction() }.buttonStyle(.plain)
             }.padding(20)
@@ -74,52 +116,82 @@ struct AssentCopy {
                             after: " and give up the right to sue for the publisher’s ordinary negligence.")
 }
 
+/// Both boxes start empty.
+struct Answers {
+    var terms = false
+    var risks = false
+    var both: Bool { terms && risks }
+}
+
+/// What the rider reads and checks before agreeing.
+private struct AssentPage: View {
+    @Environment(RiderAccess.self) private var access
+    @Binding var answers: Answers
+
+    var body: some View {
+        Text("Before you ride").font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
+        if !access.updates.isEmpty {
+            Text("What changed").font(.headline).accessibilityAddTraits(.isHeader)
+            DocumentChanges()
+        }
+        Text(AssentCopy.safetySummary).fixedSize(horizontal: false, vertical: true)
+        if let legal = LegalDocuments.bundled {
+            VStack(alignment: .leading, spacing: 12) {
+                AssentRow(copy: .terms, legal: legal, checked: $answers.terms, id: "termsBox")
+                AssentRow(copy: .risks, legal: legal, checked: $answers.risks, id: "riskBox")
+            }
+        } else {
+            Text("Couldn’t verify the documents. Update Coastal to finish setup.")
+        }
+    }
+}
+
+private struct AssentActions: View {
+    @Environment(RiderAccess.self) private var access
+    let answers: Answers
+
+    var body: some View {
+        if let legal = LegalDocuments.bundled {
+            Button { decide(true) } label: { Text("Agree and continue").primaryAction() }
+                .buttonStyle(.plain).disabled(!answers.both).opacity(answers.both ? 1 : 0.55)
+            Button { decide(false) } label: { Text("Not now").quietAction() }.buttonStyle(.plain)
+            PolicyLinks(legal: legal)
+        } else {
+            Button { access.continueWithoutSetup() } label: { Text("Continue without pairing").quietAction() }.buttonStyle(.plain)
+        }
+    }
+
+    /// Board fades in over the agreement instead of cutting to it.
+    private func decide(_ agreed: Bool) {
+        withAnimation(.easeInOut(duration: 0.3)) { access.decide(agreed, terms: answers.terms, risks: answers.risks) }
+    }
+}
+
+/// The agreement on its own: after a change, for another rider, or to read again from Garage.
 struct TermsView: View {
     @Environment(RiderAccess.self) private var access
     @Environment(\.dismiss) private var dismiss
-    @State private var terms = false
-    @State private var risks = false
+    @State private var answers = Answers()
 
     var body: some View {
         ActionScreen {
-            Text(access.allowed ? "Terms & safety" : "Before you ride")
-                .font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
-            if !access.updates.isEmpty {
-                Text("What changed").font(.headline).accessibilityAddTraits(.isHeader)
-                DocumentChanges()
-            }
-            Text(AssentCopy.safetySummary).fixedSize(horizontal: false, vertical: true)
-            if let legal = LegalDocuments.bundled {
-                if access.allowed {
-                    VStack(spacing: 0) {
-                        DocumentLinks(chevron: true)
-                        if let decision = access.decision {
-                            NavigationLink { DecisionScreen(decision: decision) } label: { DocumentRow(title: "Your decision", chevron: true) }
-                        }
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        AssentRow(copy: .terms, legal: legal, checked: $terms, id: "termsBox")
-                        AssentRow(copy: .risks, legal: legal, checked: $risks, id: "riskBox")
-                    }
-                }
-            } else {
-                Text("Couldn’t verify the documents. Update Coastal to finish setup.")
-            }
+            if access.allowed { agreed } else { AssentPage(answers: $answers) }
         } actions: {
-            if let legal = LegalDocuments.bundled {
-                if !access.allowed {
-                    Button { access.decide(true, terms: terms, risks: risks) } label: { Text("Agree and continue").primaryAction() }
-                        .buttonStyle(.plain).disabled(!terms || !risks).opacity(terms && risks ? 1 : 0.55)
-                    Button { access.decide(false, terms: terms, risks: risks) } label: { Text("Not now").quietAction() }.buttonStyle(.plain)
-                    PolicyLinks(legal: legal)
-                }
-            } else {
-                Button { access.continueWithoutSetup() } label: { Text("Continue without pairing").quietAction() }.buttonStyle(.plain)
-            }
+            if !access.allowed { AssentActions(answers: answers) }
         }
         .toolbar {
             if access.reviewing { Button("Done") { dismiss() } }
+        }
+    }
+
+    @ViewBuilder private var agreed: some View {
+        Text("Terms & safety").font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
+        Text(AssentCopy.safetySummary).fixedSize(horizontal: false, vertical: true)
+        VStack(spacing: 0) {
+            DocumentLinks(chevron: true)
+            if let decision = access.decision {
+                NavigationLink { DecisionScreen(decision: decision) } label: { DocumentRow(title: "Your decision", chevron: true) }
+            }
         }
     }
 }

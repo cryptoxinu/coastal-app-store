@@ -7,9 +7,8 @@ final class CoastalUITests: XCTestCase {
         app.launchArguments = ["-uitest"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
-        let demo = app.buttons["Try the demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 60))
-        demo.tap()
+        XCTAssertTrue(app.buttons["How to pair"].waitForExistence(timeout: 60))
+        app.startDemo()
         app.buttons["Start ride"].tap()
         app.buttons["Finish ride"].tap()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 20))
@@ -493,7 +492,7 @@ extension CoastalUITests {
         app.buttons["Close"].tap()
         XCTAssertTrue(guide.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["guideConnect"].exists)
-        app.buttons["Try the demo"].tap()
+        app.startDemo()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 20))
     }
 
@@ -707,7 +706,7 @@ extension CoastalUITests {
         let looking = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Looking for Boosted ", "…"))
         XCTAssertTrue(looking.firstMatch.waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["Turn it on and keep it close."].exists)
-        XCTAssertTrue(app.buttons["Scan"].exists)
+        XCTAssertTrue(app.buttons["Find another board"].exists)
         XCTAssertTrue(app.buttons["How to pair"].exists)
         XCTAssertFalse(app.buttons["Connect"].exists)
         XCTAssertFalse(app.buttons["Pair again"].exists)

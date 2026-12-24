@@ -24,8 +24,8 @@ struct BoardCheck: View {
     var body: some View {
         ActionScreen {
             if !large {
-                BoardArtwork(setup: p.setup, underside: false, look: p.profile.look, color: p.activeSetup?.color ?? .charcoal)
-                    .frame(maxWidth: .infinity).accessibilityHidden(true)
+                BoardStage(setup: p.setup, look: p.profile.look, color: p.activeSetup?.color ?? .charcoal)
+                    .containerRelativeFrame(.vertical) { height, _ in min(300, height * 0.5) }.frame(maxWidth: .infinity)
             }
             Text("Is this your board?")
                 .font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)

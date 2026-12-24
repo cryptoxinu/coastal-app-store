@@ -59,10 +59,9 @@ final class AccessibilityScreens: XCTestCase {
     @MainActor
     func testMainScreensHaveNamesForEveryControl() throws {
         var app = open(["-uitest"])
-        let demo = app.buttons["Try the demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["How to pair"].waitForExistence(timeout: 60))
         try audit(app, "Board, no board")
-        demo.tap()
+        app.startDemo()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
         try audit(app, "Board")
         app.tabBars.buttons["Rides"].tap()

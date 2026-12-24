@@ -24,10 +24,9 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments = ["-uitest"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
-        let demo = app.buttons["Try the demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["How to pair"].waitForExistence(timeout: 60))
         capture(app, "Board-disconnected")
-        demo.tap()
+        app.startDemo()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
         capture(app, "Board-demo")
         app.buttons["Start ride"].tap()
@@ -205,6 +204,8 @@ final class ReviewScreens: XCTestCase {
         readyScreens(large: false, small: true)
         readyScreens(large: true, small: true)
         boardCheck(large: false, small: true)
+        connectStates(large: false, small: true)
+        connectStates(large: true, small: true)
         reviewRemote(app, size: "smallest")
     }
 

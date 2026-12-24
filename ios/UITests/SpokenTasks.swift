@@ -64,16 +64,20 @@ final class SpokenTasks: XCTestCase {
     }
 
     @MainActor func testConnectABoard() {
-        let app = open(["-expired-board", "-skip-first-run"])
+        var app = open(["-uitest", "-skip-first-run"])
+        XCTAssertTrue(app.buttons["How to pair"].waitForExistence(timeout: 60))
+        tap(app.buttons["How to pair"], in: app)
+        XCTAssertTrue(named("Turn on the board", in: app).waitForExistence(timeout: 20))
+        tap(app.buttons["Close"], in: app)
+        app.terminate()
+        app = open(["-expired-board", "-skip-first-run"])
         XCTAssertTrue(app.staticTexts["Choose your board"].waitForExistence(timeout: 60))
         // The fixture's board is gone, so the end of this task is the reason and the next step.
         tap(app.buttons["Connect to Demo board"], in: app)
         XCTAssertTrue(app.staticTexts["Board not found"].waitForExistence(timeout: 20))
         shot(app, "board-not-found")
-        tap(app.buttons["How to pair"], in: app)
-        XCTAssertTrue(named("Turn on the board", in: app).waitForExistence(timeout: 20))
-        tap(app.buttons["Close"], in: app)
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Try again"].isHittable, "The way on shows without scrolling")
     }
 
     @MainActor func testReadChargeAndRange() {
