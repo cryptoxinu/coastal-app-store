@@ -273,7 +273,7 @@ class StorageTest {
             val list = launch { storage.rides.collect { shown.value = it } }
             suspend fun shows(ride: Ride, round: Int) = assertNotNull("Round $round. ${storage.error.value}",
                 withTimeoutOrNull(4000) { shown.first { it == listOf(ride) } })
-            repeat(20) { round ->
+            repeat(100) { round ->
                 val ride = short.copy(id = "before-$round")
                 storage.checkpoint(ride, false)
                 shows(ride, round)
@@ -281,7 +281,7 @@ class StorageTest {
                 storage.erase(true)
             }
             storage.checkpoint(short, false)
-            shows(short, 20)
+            shows(short, 100)
             list.cancel()
         }
     }
