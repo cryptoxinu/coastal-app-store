@@ -14,6 +14,23 @@ final class BoardArtworkTests: XCTestCase {
         }
     }
 
+    func testOrangeCamoHasEveryLayer() {
+        for side in ["top", "under"] {
+            for name in ["Look-orange-camo-\(side)", "Look-orange-camo-\(side)-trucks"] {
+                let image = UIImage(named: name)
+                XCTAssertEqual(image.map { $0.size.width / $0.size.height } ?? 0, 1.5, accuracy: 0.01, name)
+            }
+            for wheel in ["near", "far"] {
+                for part in ["", "-core"] {
+                    let name = "Look-wheel-\(side)-\(wheel)\(part)"
+                    let image = UIImage(named: name)
+                    XCTAssertEqual(image.map { $0.size.width / $0.size.height } ?? 0, 1, name)
+                }
+            }
+        }
+        XCTAssertNotNil(UIImage(named: "Look-pulley"))
+    }
+
     func testDualSharesTheDualPlusPicture() {
         XCTAssertEqual(BoardModel.dual.artwork, BoardModel.dualPlus.artwork)
         XCTAssertEqual(Set(BoardModel.allCases.map(\.artwork)).count, 5)

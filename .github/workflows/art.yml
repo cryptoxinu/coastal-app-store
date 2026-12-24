@@ -1,9 +1,6 @@
 # Renders the board pictures from the models in tools/art. The pictures come back as artifacts to look at and commit.
 name: Art
 on:
-  push:
-    branches: [lane/public-art]
-    paths: ['tools/art/**', '.github/workflows/art.yml']
   workflow_dispatch:
     inputs:
       width: { description: 'Picture width. 1536 is what ships.', type: string, default: '1536' }
@@ -23,8 +20,8 @@ jobs:
         board: [mini-s, mini-x, dual-plus, plus, stealth, camo]
         view: [top, under]
     env:
-      WIDTH: ${{ inputs.width || (contains(github.event.head_commit.message, 'full size') && '1536' || '768') }}
-      SAMPLES: ${{ inputs.samples || (contains(github.event.head_commit.message, 'full size') && '256' || '64') }}
+      WIDTH: ${{ inputs.width }}
+      SAMPLES: ${{ inputs.samples }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
