@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import app.coastal.board.*
+import app.coastal.core.*
 
 /// A board, a few words and what to do next. The words scroll when they don't fit.
 @Composable
