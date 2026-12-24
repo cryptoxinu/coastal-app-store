@@ -671,6 +671,7 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(summary(82, nil, nil).inlineText(at: read), "82%")
         XCTAssertEqual(summary(82, "6.8", nil).inlineText(at: read + 9 * 3600), "82% · 9h")
         XCTAssertEqual(summary(82, nil, nil).spokenText, "Battery 82 percent")
+        XCTAssertEqual(summary(82, "6.8", nil).spokenText, "Battery 82 percent, about 6.8 mi left")
         XCTAssertEqual(summary(82, "6.8", nil, focus: .range).focusText, "≈6.8 mi")
         XCTAssertNil(summary(82, nil, nil, focus: .range).focusText)
         XCTAssertEqual(summary(82, nil, nil, focus: .range).focusUnit, "", "No unit under a dash")

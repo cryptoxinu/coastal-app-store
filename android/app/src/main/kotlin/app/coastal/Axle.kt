@@ -18,8 +18,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.coastal.core.Parts
 
-private val metal = Color(0xffba9458)
-private val silver = Color(0xff999ca1)
+/// The same colors as the iPhone's, in Colors.swift.
+private val brass = Color(0xffd69e4f)
+private val steel = Color(0xff4a4a4a)
+private val redPulley = Color(0xffd10e1c)
+
+private fun pulleyPaint(teeth: Int) = when (teeth) {
+    56 -> steel
+    68 -> redPulley
+    else -> brass
+}
 
 /// Where a wheel sits on the orange camo pictures, in their 700-unit coordinate system. `tools/art/render.py` prints
 /// these numbers from the camera. BoardArtwork.swift holds the same ones.
@@ -68,7 +76,7 @@ fun Camo(underside: Boolean, parts: Parts, wheel: Wheel, modifier: Modifier) {
         val size105 = (parts.mm / 105f).coerceIn(0.63f, 1.08f)
         val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
         fun pulley(axle: Axle) = axle.pulley?.let { (x, y) ->
-            c.piece(pulley, x, y, 92 * axle.scale * parts.teeth / 68, if (parts.teeth == 56) silver else metal)
+            c.piece(pulley, x, y, 92 * axle.scale * parts.teeth / 68, pulleyPaint(parts.teeth))
         }
         c.save()
         c.translate((size.width - all.width() * fit) / 2, (size.height - all.height() * fit) / 2)

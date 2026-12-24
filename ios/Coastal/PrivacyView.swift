@@ -92,14 +92,14 @@ struct PrivacyView: View {
             if let publisher = PublisherInfo.bundled.name { LabeledContent("Publisher", value: publisher) }
             if let contact = PublisherInfo.bundled.contact {
                 SwiftUI.Link(destination: contact) {
-                    Label(PublisherInfo.messageLabel, systemImage: "bubble.left.and.bubble.right").tapArea()
+                    Label(PublisherInfo.bundled.messageLabel, systemImage: "bubble.left.and.bubble.right").tapArea()
                 }.accessibilityIdentifier("contactPublisher")
             } else {
                 Text("This build doesn’t name a contact.").foregroundStyle(Color.quiet)
             }
         } header: { Text("Legal") } footer: {
             if PublisherInfo.bundled.contact != nil {
-                Text("Reddit receives what you send there. Leave out health data, locations and serial numbers.")
+                Text(PublisherInfo.bundled.messageNote)
             }
         }
     }

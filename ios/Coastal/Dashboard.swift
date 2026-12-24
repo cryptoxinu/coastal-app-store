@@ -119,8 +119,8 @@ struct Dashboard: View {
             AccessibilityNotification.Announcement(status).post()
         }
         .onChange(of: session.active?.id) { before, after in
-            if let change = FinishedRide.announcement(from: before, to: after) {
-                AccessibilityNotification.Announcement(change).post()
+            if let change = FinishedRide.announcement(from: before, to: after, started: session.active?.start) {
+                AccessibilityNotification.Announcement(FinishedRide.queued(change)).post()
             }
             if session.active != nil, sheet == .edit { sheet = nil }
             startLanded()

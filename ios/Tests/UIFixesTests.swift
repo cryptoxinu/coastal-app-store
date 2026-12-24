@@ -253,6 +253,11 @@ final class RangeAndBeamsUITests: XCTestCase {
         XCTAssertNil(FinishedRide.announcement(from: ride, to: ride))
         XCTAssertEqual(FinishedRide.announcement(from: ride, to: nil), "Ride finished.")
         XCTAssertNil(FinishedRide.announcement(from: nil, to: nil))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(FinishedRide.announcement(from: nil, to: ride, started: now - 2, now: now), "Ride started.")
+        XCTAssertEqual(FinishedRide.announcement(from: nil, to: ride, started: now - 600, now: now), "Your ride is still recording.")
+        XCTAssertEqual(FinishedRide.queued("Ride finished.").accessibilitySpeechAnnouncementPriority, .low,
+                       "A trip's next step is said at the same moment and must not be cut off")
     }
 
     /// Review nit: "Rated" carries the unit like the estimate above it.

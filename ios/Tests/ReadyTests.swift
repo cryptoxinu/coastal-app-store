@@ -120,6 +120,10 @@ final class ReadyTests: XCTestCase {
         let set = PublisherInfo(name: " u/example ", contact: "https://www.reddit.com/user/example")
         XCTAssertEqual(set.name, "u/example")
         XCTAssertEqual(set.contact?.host(), "www.reddit.com")
+        XCTAssertEqual(set.messageLabel, "Message us on Reddit")
+        for other in ["https://example.com/help", "https://notreddit.com/user/example"] {
+            XCTAssertEqual(PublisherInfo(name: nil, contact: other).messageLabel, "Contact the publisher", other)
+        }
         for contact in ["", "$(COASTAL_CONTACT)", "http://www.reddit.com/user/example", "mailto:someone@example.com", "https://"] {
             XCTAssertNil(PublisherInfo(name: nil, contact: contact).contact, contact)
         }

@@ -1,6 +1,10 @@
 package app.coastal.android
 
 import android.app.Application
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
@@ -128,6 +132,24 @@ class ConnectAccessTest {
         } }
         compose.onNodeWithContentDescription("Connect to Mini X · 2").performScrollTo().performClick()
         assertEquals(listOf("two"), chosen)
+    }
+
+    @Test fun aMissedReadingIsNotAnnouncedButALongGapIs() {
+        var gap by mutableStateOf(false)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Text(steady(if (gap) "Ride paused" else "Connected", gap)) }
+        gap = true
+        compose.mainClock.advanceTimeBy(1000)
+        compose.onNodeWithText("Connected").assertExists()
+        gap = false
+        compose.mainClock.advanceTimeBy(5000)
+        compose.onNodeWithText("Connected").assertExists()
+        gap = true
+        compose.mainClock.advanceTimeBy(4000)
+        compose.onNodeWithText("Ride paused").assertExists()
+        gap = false
+        compose.mainClock.advanceTimeBy(100)
+        compose.onNodeWithText("Connected").assertExists()
     }
 
     @Test fun refusedAccessLeadsToSettings() {

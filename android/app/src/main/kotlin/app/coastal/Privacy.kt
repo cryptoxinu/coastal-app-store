@@ -131,6 +131,11 @@ class PublisherInfo(name: String, contact: String) {
     val name = name.trim().ifEmpty { null }
     val contact = contact.takeIf { it.startsWith("https://") && !Uri.parse(it).host.isNullOrEmpty() }
 
+    /// Someone else's build may use another site, and must not send its riders looking on Reddit.
+    private val onReddit = this.contact?.let { Uri.parse(it).host }?.let { it == "reddit.com" || it.endsWith(".reddit.com") } == true
+    val messageLabel = if (onReddit) "Message us on Reddit" else "Contact the publisher"
+    val messageNote = (if (onReddit) "Reddit" else "That website") + " receives what you send there. Leave out locations and serial numbers."
+
     companion object { val bundled = PublisherInfo(BuildConfig.PUBLISHER, BuildConfig.CONTACT) }
 }
 
@@ -149,9 +154,9 @@ private fun Contact(publisher: PublisherInfo) {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
         catch (_: android.content.ActivityNotFoundException) { missing = true }
     }, Modifier.heightIn(min = 48.dp), shape = RectangleShape, contentPadding = PaddingValues(0.dp)) {
-        Text("Message us on Reddit", color = ember, style = body, textDecoration = TextDecoration.Underline)
+        Text(publisher.messageLabel, color = ember, style = body, textDecoration = TextDecoration.Underline)
     }
-    Label("Reddit receives what you send there. Leave out locations and serial numbers.")
+    Label(publisher.messageNote)
     if (missing) Label("No browser found. Visit $link")
 }
 

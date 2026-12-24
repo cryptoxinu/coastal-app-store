@@ -2,9 +2,19 @@ import SwiftUI
 
 extension FinishedRide {
     /// What VoiceOver hears when a ride starts or ends. The haptics alone don't say which.
-    static func announcement(from before: UUID?, to after: UUID?) -> String? {
-        if after != nil { return before == after ? nil : "Ride started." }
-        return before == nil ? nil : "Ride finished."
+    /// A ride that Coastal picked up again after a restart isn't new.
+    static func announcement(from before: UUID?, to after: UUID?, started: Date? = nil, now: Date = .now) -> String? {
+        guard after != nil else { return before == nil ? nil : "Ride finished." }
+        guard before != after else { return nil }
+        if let started, now.timeIntervalSince(started) > 60 { return "Your ride is still recording." }
+        return "Ride started."
+    }
+
+    /// Spoken after whatever is being said. A trip's next step comes at the same moment and matters more.
+    static func queued(_ announcement: String) -> AttributedString {
+        var line = AttributedString(announcement)
+        line.accessibilitySpeechAnnouncementPriority = .low
+        return line
     }
 
     /// "2.4 mi · 18 min · 9% used". A partial ride leaves out the charge, which may be incomplete.

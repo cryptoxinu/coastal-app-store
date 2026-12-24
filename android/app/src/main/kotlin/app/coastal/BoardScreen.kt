@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 @Composable
 fun Welcome(demo: () -> Unit, find: () -> Unit, declined: Boolean = false,
@@ -230,6 +231,18 @@ fun RiskNotice(notice: Notice, dismiss: () -> Unit) {
     }
 }
 
+/// The value on screen, except that a short gap keeps the last good one. One missed reading mid-ride would otherwise
+/// have TalkBack say that the ride paused and came back.
+@Composable
+fun <T> steady(value: T, gap: Boolean): T {
+    var shown by remember { mutableStateOf(value) }
+    LaunchedEffect(value, gap) {
+        if (gap) delay(3000)
+        shown = value
+    }
+    return if (gap) shown else value
+}
+
 /// What TalkBack hears when a ride starts or ends.
 fun rideChange(before: Boolean, now: Boolean) = if (before == now) null else if (now) "Ride started." else "Ride finished."
 
@@ -261,9 +274,10 @@ fun Dashboard(
     }
     val estimate = if (mode != null && battery != null) range?.estimate(mode, battery, profile.reserve) else null
     val speed = setup?.let { board.speedFor(it.model)?.times(it.factor)?.let(::abs) }
+    val waiting = steady(paused, paused)
     val status = when {
         state.phase == Phase.Changed -> "Connection paused"
-        paused -> "Ride paused · " + (state.message ?: "Waiting for readings")
+        waiting -> "Ride paused · " + (state.message ?: "Waiting for readings")
         state.phase == Phase.Demo -> "Demo · Simulated readings"
         state.phase == Phase.Live && state.ready -> "Connected"
         state.phase == Phase.Live -> "Connected · Limited readings"
@@ -286,7 +300,7 @@ fun Dashboard(
             Page {
                 Column {
                     Heading(profile.name, title)
-                    Text(status, live, style = label, color = if (connected && !paused) charge else caution)
+                    Text(status, live, style = label, color = if (connected && !waiting) charge else caution)
                 }
                 if (warn) RiskNotice(fullBatteryNotice, dismissBattery)
                 if (recall && !profile.recallAcknowledged) BatteryRecall { acknowledgeRecall(profile) }
@@ -301,7 +315,7 @@ fun Dashboard(
                         if (active != null) Text("${formatDistance(active.miles, metric)}  ·  ${elapsed(active.seconds)}", style = heading)
                     }
                 }
-                if (active != null) Detail("Ride mode", mode?.let { modes[it] } ?: "—", live = true)
+                if (active != null) Detail("Ride mode", steady(mode, mode == null)?.let { modes[it] } ?: "—", live = true)
                 if (active == null && setup == null) {
                     BoardArt(profile, 108)
                     Action("Choose your model", click = edit)

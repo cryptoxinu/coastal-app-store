@@ -122,6 +122,7 @@ struct BoardComplicationView: View {
             }
             if let summary {
                 Text(summary.mainText)
+                    .accessibilityLabel(summary.spokenText)
                     .font(.body.bold()).monospacedDigit()
                     .foregroundStyle(summary.isLow && !entry.stale ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
                 Group {
