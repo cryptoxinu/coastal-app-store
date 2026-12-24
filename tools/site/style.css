@@ -1,0 +1,59 @@
+:root { color-scheme: dark; --road: #0c0d0f; --surface: #1b1c1e; --raised: #26282b; --line: rgb(255 255 255 / 8%);
+  --ink: #fff; --quiet: #b3b3b3; --ember: #ff671d; --charge: #00c7be; --caution: #ffd60a; --stop: #ff453a; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--road); color: var(--ink); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 20px; top: 8px; padding: 8px 12px; background: var(--raised); }
+header, main, footer { max-width: 720px; margin: 0 auto; padding: 0 20px; }
+.wide, .wide ~ footer, header.wide { max-width: 1040px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; padding-top: 12px; padding-bottom: 12px; }
+header a, footer nav a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); text-decoration: none; }
+header .home { gap: 8px; font-weight: 600; }
+header .home svg { width: 32px; height: 32px; }
+header nav { display: flex; gap: 20px; }
+header nav a { color: var(--quiet); }
+header a:hover, footer nav a:hover, header [aria-current], footer [aria-current] { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--ember); outline-offset: 3px; border-radius: 4px; }
+main { padding-top: 24px; padding-bottom: 32px; overflow-wrap: break-word; }
+main a { color: inherit; text-underline-offset: 3px; }
+h1 { margin: 0 0 16px; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; }
+h2 { margin: 40px 0 8px; font-size: 22px; line-height: 1.25; }
+h3 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+p { margin: 0 0 16px; }
+ul, ol { margin: 0 0 16px; padding-left: 24px; }
+li { margin-bottom: 8px; }
+.quiet { color: var(--quiet); }
+.date { color: var(--quiet); font-size: 13px; font-weight: 500; }
+.lead { font-size: 20px; line-height: 1.45; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 16px; }
+.card > :last-child { margin-bottom: 0; }
+.warn { border-color: var(--stop); }
+.warn h2 { margin-top: 0; }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding: 12px 24px; margin: 0 12px 12px 0;
+  border-radius: 18px; background: var(--raised); color: var(--ink); font-weight: 600; text-decoration: none; }
+.button.main { background: var(--ember); color: #000; }
+.grid { display: grid; gap: 12px; margin: 16px 0; }
+.topics { list-style: none; padding: 0; margin: 24px 0; display: grid; gap: 0 24px; }
+.topics li { margin: 0; border-bottom: 1px solid var(--line); }
+.topics a { display: flex; align-items: center; min-height: 48px; text-decoration: none; }
+.topics a:hover { text-decoration: underline; }
+.hero { display: grid; gap: 32px; }
+.reading { align-self: center; margin: 0; padding: 24px; }
+.reading b { display: block; font: 700 62px/1.05 ui-rounded, system-ui, sans-serif; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.reading .unit { font-size: 28px; letter-spacing: 0; }
+.bar { position: relative; height: 14px; margin: 20px 0 8px; border-radius: 7px; background: var(--raised); }
+.bar i { display: block; width: 82%; height: 100%; border-radius: 7px; background: var(--charge); }
+.bar u { position: absolute; left: 15%; top: -4px; width: 2px; height: 22px; background: var(--ink); }
+.ends { display: flex; justify-content: space-between; margin: 0; font-size: 13px; font-weight: 500; color: var(--quiet); }
+.reading figcaption { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--quiet); }
+footer { padding-top: 16px; padding-bottom: 40px; border-top: 1px solid var(--line); font-size: 15px; color: var(--quiet); }
+footer nav { display: flex; flex-wrap: wrap; gap: 0 16px; margin-bottom: 8px; }
+footer nav a { color: var(--quiet); }
+footer p { margin: 0 0 8px; }
+@media (min-width: 760px) {
+  h1 { font-size: 44px; }
+  .hero { grid-template-columns: 1.2fr 1fr; }
+  .grid { grid-template-columns: 1fr 1fr; }
+  .topics { grid-template-columns: 1fr 1fr; }
+}

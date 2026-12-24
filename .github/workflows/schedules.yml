@@ -25,7 +25,9 @@ jobs:
         id: build
         env: { SITE: 'https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}' }
         run: python3 -IB tools/timetable/daily.py | tee "$GITHUB_STEP_SUMMARY"
+      # The full site waits for the first public release. Set the repository variable COASTAL_SITE to "on" to publish it.
       - name: Write the page
+        if: vars.COASTAL_SITE != 'on'
         run: |
           cat > site/index.html <<'HTML'
           <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -34,6 +36,12 @@ jobs:
           Coastal isn't affiliated with or licensed by the MTA. Schedules may be inaccurate or out of date.</p>
           <p>San Francisco train schedules from <a href="https://www.bart.gov/">Bay Area Rapid Transit</a>.</p></html>
           HTML
+      - name: Write the site
+        if: vars.COASTAL_SITE == 'on'
+        env:
+          COASTAL_APP_STORE_URL: ${{ vars.COASTAL_APP_STORE_URL }}
+          COASTAL_ANDROID_URL: ${{ vars.COASTAL_ANDROID_URL }}
+        run: python3 -IB tools/site/build.py site
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with: { path: site }
   publish:
