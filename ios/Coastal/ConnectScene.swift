@@ -105,15 +105,9 @@ struct ConnectScene: View {
     var body: some View {
         let info = ConnectInfo(session)
         let moving = visible && !covered && scene == .active && !reduceMotion && !info.still
-        let p = session.prefs
         VStack(spacing: 20) {
-            // Before any board, it is the one from the welcome screen.
-            BoardStage(setup: p.setup.model == nil && !info.saved ? Setup(model: .miniS) : p.setup, look: p.profile.look,
-                       color: p.activeSetup?.color ?? .charcoal, underside: p.profile.underneath,
-                       light: info.light, signal: info.signal, moving: moving)
-                .containerRelativeFrame(.vertical) { height, _ in min(280, max(130, height * (large ? 0.24 : 0.38))) }
-                .scaleEffect(visible || reduceMotion ? 1 : 0.88)
-                .animation(.easeOut(duration: 0.45), value: visible)
+            // At the largest text a saved board's header or a list of boards needs the picture's room for its words.
+            if !large || (!info.saved && info.found.isEmpty) { stage(info, moving: moving) }
             VStack(spacing: 8) {
                 if let title = info.status.title {
                     // One long word shrinks at the largest text instead of splitting.
@@ -132,6 +126,18 @@ struct ConnectScene: View {
         .frame(maxWidth: .infinity)
         .onAppear { visible = true }
         .onDisappear { visible = false }
+    }
+
+    /// Before any board, it is the one from the welcome screen.
+    private func stage(_ info: ConnectInfo, moving: Bool) -> some View {
+        let p = session.prefs
+        return BoardStage(setup: p.setup.model == nil && !info.saved ? Setup(model: .miniS) : p.setup, look: p.profile.look,
+                          color: p.activeSetup?.color ?? .charcoal, underside: p.profile.underneath,
+                          light: info.light, signal: info.signal, moving: moving)
+            // Its size comes from the width, which no button or message changes, so nothing jumps between states.
+            .aspectRatio(large ? 2.4 : 1.5, contentMode: .fit).frame(maxWidth: 420)
+            .scaleEffect(visible || reduceMotion ? 1 : 0.88)
+            .animation(.easeOut(duration: 0.45), value: visible)
     }
 }
 

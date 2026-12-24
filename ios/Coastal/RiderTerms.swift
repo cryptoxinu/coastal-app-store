@@ -153,8 +153,13 @@ private struct AssentActions: View {
     var body: some View {
         if let legal = LegalDocuments.bundled {
             // The Terms say the rider accepts by tapping "I agree", so the button keeps those words.
-            Button { decide(true) } label: { Text("I agree").primaryAction() }
-                .buttonStyle(.plain).disabled(!answers.both).opacity(answers.both ? 1 : 0.55)
+            Button { decide(true) } label: {
+                if answers.both { Text("I agree").primaryAction() } else {
+                    // Off, and still easy to read.
+                    Text("I agree").font(.headline).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 56)
+                        .background(Color.raised, in: RoundedRectangle(cornerRadius: 18))
+                }
+            }.buttonStyle(OffAsDrawn()).disabled(!answers.both)
             Button { decide(false) } label: { Text("Not now").quietAction() }.buttonStyle(.plain)
             if !typeSize.isAccessibilitySize { PolicyLinks(legal: legal) }
         } else {
@@ -165,6 +170,13 @@ private struct AssentActions: View {
     /// Board fades in over the agreement instead of cutting to it.
     private func decide(_ agreed: Bool) {
         withAnimation(.easeInOut(duration: 0.3)) { access.decide(agreed, terms: answers.terms, risks: answers.risks) }
+    }
+}
+
+/// The plain style fades a button that is off, and this one is already drawn that way.
+private struct OffAsDrawn: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 

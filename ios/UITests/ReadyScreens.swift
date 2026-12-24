@@ -127,8 +127,14 @@ extension ReviewScreens {
         func shot(_ name: String) { capture(app, "Ready-" + name + (small ? "-small" : "") + (large ? "-largest" : "")) }
         func reveal(_ button: String) -> XCUIElement {
             let target = app.buttons[button].firstMatch
-            for _ in 0..<10 where !target.exists || !target.isHittable { app.swipeUp() }
+            // What scrolls under the pinned buttons still counts as hittable, but they take the tap.
+            let pinned = app.buttons["I agree"]
+            func covered() -> Bool {
+                ["Terms of Use", "Risk Agreement", "riskBox"].contains(button) && pinned.exists && target.frame.midY > pinned.frame.minY
+            }
+            for _ in 0..<16 where !target.exists || !target.isHittable || covered() { if covered() { app.scrollPage() } else { app.swipeUp() } }
             XCTAssertTrue(target.isHittable, button)
+            XCTAssertFalse(covered(), button)
             return target
         }
         XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
