@@ -457,6 +457,8 @@ extension WatchReceiver {
         case far, near, pair, roundabout, destination, start, lost, away, arrived, ended
         /// A train: about to leave, aboard, aboard without a stop count, and the stop to get off at next.
         case due, aboard, underground, exit
+        /// A board that went out of reach on its charger.
+        case unplugged
         /// A board that reported nothing yet, and an iPhone that has never been heard from.
         case unread, silent
     }
@@ -476,12 +478,12 @@ extension WatchReceiver {
                 }
                 if state == .silent { return }
                 let live = Self.samplePacket(page, state: state, at: now)
-                let last = live.connected ? live : Self.samplePacket(page, state: .parked, at: now.addingTimeInterval(-720))
+                let last = live.connected ? live : Self.samplePacket(page, state: state == .unplugged ? .charging : .parked, at: now.addingTimeInterval(-720))
                 self.packet = live
                 if state != .unread { self.readings = last }
                 // The aged trip is sent again: the ride controller clears one it didn't bring.
                 // A phone that went quiet, or let the board go, sends nothing more.
-                if [.offline, .quiet, .unread].contains(state) { return }
+                if [.offline, .unplugged, .quiet, .unread].contains(state) { return }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -494,7 +496,7 @@ extension WatchReceiver {
         if state == .long { settings.main = .odometer; settings.left = .range; settings.right = .trip }
         let sent = state == .quiet ? now.addingTimeInterval(-300) : now
         let until = sent.addingTimeInterval(3)
-        let connected = ![.offline, .unread].contains(state)
+        let connected = ![.offline, .unplugged, .unread].contains(state)
         let riding = connected && ![.parked, .charging].contains(state)
         let metric = state == .metric
         func reading(_ value: String, _ unit: String) -> WatchReading { WatchReading(value: value, unit: unit, validUntil: until) }

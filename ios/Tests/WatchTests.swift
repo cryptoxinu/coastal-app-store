@@ -529,6 +529,26 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(WatchDashboard.self, from: rewritten).openingPage, .ride)
     }
 
+    /// On a charger the charge leads instead of a speed of zero. The rider's own layout and symbols stay as stored.
+    func testAChargingBoardLeadsWithItsCharge() {
+        var layout = WatchDashboard()
+        layout.rightIcon = "star.fill"
+        XCTAssertEqual(layout.rows(charging: false).map(\.metric), [.speed, .battery, .odometer])
+        XCTAssertEqual(layout.rows(charging: true), [WatchRow(metric: .battery), WatchRow(metric: .range), WatchRow(metric: .odometer, icon: "star.fill")])
+        XCTAssertEqual(layout.main, .speed)
+
+        layout.left = .range
+        XCTAssertEqual(layout.rows(charging: true).map(\.metric), [.battery, .range, .odometer], "Range shows once")
+        layout.main = .odometer
+        layout.right = .trip
+        XCTAssertEqual(layout.rows(charging: true).map(\.metric), [.battery, .odometer, .range], "The charge leads even when it wasn't chosen")
+        layout = WatchDashboard()
+        layout.main = .battery
+        layout.left = .mode
+        layout.right = .trip
+        XCTAssertEqual(layout.rows(charging: true), layout.rows(charging: false))
+    }
+
     func testPagesKeepRideControlsAndOpenToAVisiblePage() {
         var layout = WatchDashboard()
         layout.pages = [.gps, .gps, .board]
@@ -1164,10 +1184,10 @@ final class WatchTests: XCTestCase {
     }
 
     func testTheBatteryGlyphMatchesTheCharge() {
-        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 0, width: 15), 0)
-        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 9, width: 15), 2, "a low charge still shows")
-        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 50, width: 15), 7.5)
-        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 100, width: 15), 15)
+        XCTAssertEqual(BatteryGlyph.fill(percent: 0, width: 15), 0)
+        XCTAssertEqual(BatteryGlyph.fill(percent: 9, width: 15), 2, "a low charge still shows")
+        XCTAssertEqual(BatteryGlyph.fill(percent: 50, width: 15), 7.5)
+        XCTAssertEqual(BatteryGlyph.fill(percent: 100, width: 15), 15)
     }
 
     /// Once the phone's own live time is too old, it sends no source word, the time and when it was

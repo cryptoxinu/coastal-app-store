@@ -51,12 +51,6 @@ struct WatchFaceLayout: Equatable {
         center = CGPoint(x: width / 2, y: y)
     }
 
-    /// How much of a battery glyph's inside, `width` points across, a charge fills. A sliver always shows until empty.
-    static func batteryFill(percent: Int, width: CGFloat) -> CGFloat {
-        guard percent > 0, width > 0 else { return 0 }
-        return min(width, max(2, width * CGFloat(percent) / 100))
-    }
-
     /// The clock's band, as the layout assumes it.
     static func clock(display: CGSize) -> CGRect {
         CGRect(x: display.width * (1 - clockShare), y: 0, width: display.width * clockShare,

@@ -93,6 +93,7 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 | ✅ | Board art with settled rights | Every board picture is our own render, made by the scripts in [tools/art](../tools/art/README.md) |
 | 🔨 | Accessibility pass on both apps | Automated tests finish every main task by spoken name. A person still has to try VoiceOver and TalkBack on real phones |
 | ✅ | Every Watch screen looked at | Smallest and largest Watch, large text, dimmed, disconnected |
+| 🔨 | Watch pages drawn for a glance | A large arrow, a map page, the stop to get off at, and a dashboard with one leading number. Looked at in the simulator. Taps, sunlight, Always On and tinted watch faces still need a real wrist |
 | ✅ | Web pages for help and the legal documents | Built from the same files as the apps, and off until the first public release |
 | ✅ | Store listing, review notes and pictures | Drafts in [store](store/listing.md), pictures from a workflow |
 | 🔒 | App Store and Play | The release checklist below. Test builds go only to the maintainer for now |

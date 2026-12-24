@@ -60,6 +60,7 @@ if [ "$set" = store ]; then
   # The trip pages on the largest Watch, for review and not for the store.
   mkdir -p "$out/../49mm" && out=$(cd "$out/../49mm" && pwd)
   trips
+  for state in riding low charging offline long; do shot "dashboard-$state" -watch-sample dashboard -watch-state "$state"; done
   exit 0
 fi
 
@@ -70,6 +71,7 @@ for page in board dashboard ride; do
 done
 for page in board gps dashboard; do shot "$page-metric" -watch-sample "$page" -watch-state metric; done
 for page in board dashboard; do shot "$page-low" -watch-sample "$page" -watch-state low; done
+shot dashboard-unplugged -watch-sample dashboard -watch-state unplugged
 shot ride-finished -watch-sample ride -watch-state parked -watch-finished
 trips
 shot not-set-up -watch-sample board -watch-state silent

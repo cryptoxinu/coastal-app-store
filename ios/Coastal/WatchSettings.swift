@@ -20,131 +20,226 @@ struct WatchShown: Equatable {
     static let missing = WatchShown(value: "—", unit: "")
 }
 
-/// The phone preview and the watch use the same layout: left-aligned rows like the Workout app,
-/// a small label above each value, the main reading largest.
-struct WatchReadout: View {
-    let dashboard: WatchDashboard
-    let setup: String
-    enum Density {
-        /// A label above each value.
-        case regular
-        /// One line per secondary reading, label beside the value.
-        case compact
-        /// Compact, with a smaller main value and no setup line, for the smallest watches.
-        case tight
-    }
+/// One reading on the dashboard, with the rider's own symbol for its place.
+struct WatchRow: Equatable {
+    let metric: WatchMetric
+    var icon: String?
+}
 
-    var density = Density.regular
-    private var compact: Bool { density != .regular }
+extension WatchDashboard {
+    /// The readings in order, the lead first. On a charger the charge leads: a parked board's speed says nothing, so
+    /// range takes its place. The rider's stored choices don't change.
+    func rows(charging: Bool) -> [WatchRow] {
+        let chosen = [WatchRow(metric: main, icon: mainIcon), WatchRow(metric: left, icon: leftIcon), WatchRow(metric: right, icon: rightIcon)]
+        guard charging else { return chosen }
+        var others = chosen.filter { $0.metric != .battery }
+        if let speed = others.firstIndex(where: { $0.metric == .speed }) {
+            if others.contains(where: { $0.metric == .range }) { others.remove(at: speed) } else { others[speed] = WatchRow(metric: .range) }
+        }
+        let charge = chosen.first { $0.metric == .battery } ?? WatchRow(metric: .battery)
+        return [charge] + others.prefix(2)
+    }
+}
+
+/// The dashboard, the same on the Watch and in the phone's preview: one large number, then a line for each other
+/// reading, with every number lined up on the right.
+struct WatchReadout: View {
+    let rows: [WatchRow]
+    let showIcons: Bool
+    /// The lead's unit, the only color here. Nil when something else on the page already has it.
+    let accent: Color?
+    /// A charge at or below this is low.
+    let reserve: Int
+    /// The display's width against the smallest Watch's.
+    let scale: CGFloat
+    /// A last line, such as the wheel setup.
+    var caption: String?
     let reading: (WatchMetric) -> WatchShown
     @Environment(\.isLuminanceReduced) private var dimmed
-    @ScaledMetric(relativeTo: .largeTitle) private var mainSize: CGFloat = 44
-    @ScaledMetric(relativeTo: .title2) private var rowSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .footnote) private var labelSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .title3) private var valueSize: CGFloat = 19
+
+    private static let quiet = Color(white: 0.7)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 3 : 6) {
-            row(dashboard.main, icon: dashboard.mainIcon, primary: true)
-            if compact {
-                line(dashboard.left, icon: dashboard.leftIcon)
-                line(dashboard.right, icon: dashboard.rightIcon)
-            } else {
-                row(dashboard.left, icon: dashboard.leftIcon)
-                row(dashboard.right, icon: dashboard.rightIcon)
+        VStack(alignment: .leading, spacing: 4 * scale) {
+            if let first = rows.first { lead(first) }
+            // Icons go before the words shrink much, and all the lines change together.
+            ViewThatFits(in: .horizontal) {
+                lines(icons: true, label: 1)
+                lines(icons: true, label: 0.85)
+                lines(icons: false, label: 1)
+                lines(icons: false, label: 0.8)
+                stacked
             }
-            // The smallest watches drop the setup line rather than scroll the readings.
-            if dashboard.showSetup && !setup.isEmpty && density != .tight {
-                Text(setup)
-                    .font(.caption2.weight(.medium)).foregroundStyle(.secondary)
-                    .accessibilityLabel("Wheel setup, \(setup)")
+            if let caption {
+                Text(caption).font(.system(size: labelSize * 0.9, weight: .medium)).foregroundStyle(Self.quiet)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
         }
-        // Readings aren't private, so the Always On dashboard stays readable.
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The longest title that fits.
-    private func name(_ metric: WatchMetric) -> some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(metric.titles, id: \.self) { Text($0.uppercased()) }
-        }
-        .tracking(0.6).foregroundStyle(.secondary)
-    }
-
-    /// Label leading, value trailing, on one line.
-    private func line(_ metric: WatchMetric, icon: String?) -> some View {
-        let sample = reading(metric)
-        let unavailable = sample.value.isEmpty || sample.value == "—"
-        return HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if dashboard.showIcons {
-                Image(systemName: icon ?? metric.icon)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(dashboard.accent.color))
-                    .accessibilityHidden(true)
-            }
-            name(metric).font(.caption2.weight(.semibold))
-            Spacer(minLength: 4)
-            // The value gets its width first; the label shrinks, then truncates.
-            Text(unavailable ? "—" : sample.value)
-                .font(.system(size: rowSize * (density == .tight ? 0.75 : 0.85), weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .layoutPriority(1)
-                .foregroundStyle(sample.stale || dimmed || unavailable ? Color.white.opacity(0.6) : .white)
-            if !unavailable && !sample.unit.isEmpty {
-                Text(sample.unit.uppercased())
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .lineLimit(1).minimumScaleFactor(0.6)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(metric.title)
-        .accessibilityValue(unavailable ? "Unavailable" :
-            "\(sample.value) \(sample.unit)" + (sample.stale ? ", last known" : ""))
-    }
-
-    private func row(_ metric: WatchMetric, icon: String?, primary: Bool = false) -> some View {
-        let sample = reading(metric)
-        let accent = dashboard.accent.color
-        let unavailable = sample.value.isEmpty || sample.value == "—"
-        let size = primary ? (density == .tight ? mainSize * 0.75 : mainSize) : rowSize
+    private func lead(_ row: WatchRow) -> some View {
+        let shown = Shown(row, reading(row.metric), reserve: reserve)
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
-                if dashboard.showIcons {
-                    Image(systemName: icon ?? metric.icon)
-                        .foregroundStyle(dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent))
-                        .accessibilityHidden(true)
-                }
-                name(metric)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if showIcons { icon(shown, size: labelSize) }
+                Text(row.metric.shortTitle).font(.system(size: labelSize, weight: .medium)).foregroundStyle(Self.quiet)
             }
-            // Clear of the Watch's page dots.
-            .padding(.trailing, primary ? 10 : 0)
-            .font(.caption2.weight(.semibold))
             .lineLimit(1)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                if unavailable {
-                    Text("Not available")
-                        .font(.system(.body, design: .rounded).weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text(sample.value)
-                        .font(.system(size: size, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(sample.stale || dimmed ? Color.white.opacity(0.6) :
-                            (primary ? accent : .white))
-                }
-                if !unavailable && !sample.unit.isEmpty {
-                    Text(sample.unit.uppercased())
-                        .font(.system(size: primary ? 15 : 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4 * scale) {
+                Text(shown.value).font(.system(size: 46 * scale, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(ink(shown))
+                if !shown.unit.isEmpty {
+                    Text(shown.unit).font(.system(size: 22 * scale, weight: .bold, design: .rounded))
+                        .foregroundStyle(shown.low || shown.stale || dimmed ? ink(shown) : accent ?? Self.quiet)
                 }
             }
-            .lineLimit(1).minimumScaleFactor(0.6)
+            .lineLimit(1).minimumScaleFactor(0.5)
+            // The font's own line is taller than its digits.
+            .frame(maxWidth: .infinity, minHeight: 42 * scale, maxHeight: 42 * scale, alignment: .trailing)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(metric.title)
-        .accessibilityValue(unavailable ? "Unavailable" :
-            "\(sample.value) \(sample.unit)" + (sample.stale ? ", last known" : ""))
+        .modifier(Spoken(shown: shown))
+    }
+
+    private func lines(icons: Bool, label: CGFloat) -> some View {
+        VStack(spacing: 2 * scale) {
+            ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { _, row in
+                line(row, icons: icons && showIcons, label: label)
+            }
+        }
+    }
+
+    private func line(_ row: WatchRow, icons: Bool, label: CGFloat) -> some View {
+        let shown = Shown(row, reading(row.metric), reserve: reserve)
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            if icons { icon(shown, size: labelSize) }
+            Text(row.metric.shortTitle).font(.system(size: labelSize * label, weight: .medium)).foregroundStyle(Self.quiet)
+            Spacer(minLength: 0)
+            // Without the icons the battery still shows how full it is, beside its number.
+            if !icons, showIcons, shown.percent != nil { icon(shown, size: labelSize) }
+            number(shown)
+        }
+        .lineLimit(1)
+        .modifier(Spoken(shown: shown))
+    }
+
+    /// For a long number beside a long name at the largest text sizes.
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 2 * scale) {
+            ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { _, row in
+                let shown = Shown(row, reading(row.metric), reserve: reserve)
+                ViewThatFits(in: .horizontal) {
+                    line(row, icons: false, label: 0.8)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(row.metric.shortTitle).font(.system(size: labelSize * 0.8, weight: .medium)).foregroundStyle(Self.quiet)
+                        number(shown).minimumScaleFactor(0.5).frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .lineLimit(1)
+                    .modifier(Spoken(shown: shown))
+                }
+            }
+        }
+    }
+
+    private func number(_ shown: Shown) -> some View {
+        // A percent sign belongs to its number. Any other unit steps back.
+        let percent = shown.unit == "%"
+        let value = Text(shown.value + (percent ? "%" : "")).font(.system(size: valueSize, weight: .semibold, design: .rounded)).monospacedDigit()
+            .foregroundStyle(ink(shown))
+        return (percent || shown.unit.isEmpty ? value :
+            value + Text(" " + shown.unit).font(.system(size: labelSize, weight: .semibold, design: .rounded)).foregroundStyle(Self.quiet))
+    }
+
+    private func ink(_ shown: Shown) -> Color {
+        if shown.missing || shown.stale || dimmed { return Color(white: 0.65) }
+        return shown.low ? .red : .white
+    }
+
+    @ViewBuilder private func icon(_ shown: Shown, size: CGFloat) -> some View {
+        if let percent = shown.percent, shown.icon == nil {
+            BatteryGlyph(percent: percent, tint: shown.low && !shown.stale && !dimmed ? .red : Self.quiet)
+                .frame(width: size * 1.4, height: size * 0.7)
+        } else {
+            Image(systemName: shown.icon ?? shown.metric.icon).font(.system(size: size * 0.9, weight: .semibold))
+                .foregroundStyle(shown.low && !shown.stale && !dimmed ? .red : Self.quiet)
+                // One width, so the names line up.
+                .frame(width: size * 1.4)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// A reading as the page writes it.
+    private struct Shown {
+        let metric: WatchMetric
+        let icon: String?
+        let value: String
+        let unit: String
+        let stale: Bool
+        let missing: Bool
+        /// The charge, for the battery's own symbol.
+        let percent: Int?
+        let low: Bool
+
+        init(_ row: WatchRow, _ sample: WatchShown, reserve: Int) {
+            metric = row.metric
+            icon = row.icon
+            missing = sample.value.isEmpty || sample.value == "—"
+            // An estimate looks like one.
+            value = missing ? "—" : (row.metric == .range ? "≈" : "") + sample.value
+            unit = missing ? "" : sample.unit
+            stale = sample.stale
+            percent = row.metric == .battery ? Int(sample.value) : nil
+            low = percent.map { $0 <= reserve } ?? false
+        }
+
+        var spoken: String {
+            guard !missing else { return "Unavailable" }
+            // The name already says that a range is an estimate.
+            return "\(value.replacingOccurrences(of: "≈", with: "")) \(unit)" + (low ? ", low" : "") + (stale ? ", last known" : "")
+        }
+    }
+
+    private struct Spoken: ViewModifier {
+        let shown: Shown
+        func body(content: Content) -> some View {
+            content.accessibilityElement(children: .ignore).accessibilityLabel(shown.metric.title).accessibilityValue(shown.spoken)
+        }
+    }
+}
+
+/// A small battery whose fill tracks the charge.
+struct BatteryGlyph: View {
+    /// Gap between the outline and the fill.
+    private static let inset: CGFloat = 2
+    let percent: Int
+    let tint: Color
+
+    /// How much of the inside, `width` points across, a charge fills. A sliver always shows until empty.
+    nonisolated static func fill(percent: Int, width: CGFloat) -> CGFloat {
+        guard percent > 0, width > 0 else { return 0 }
+        return min(width, max(2, width * CGFloat(percent) / 100))
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let cap = geometry.size.width * 0.08
+            let inside = geometry.size.width - cap - 1 - 2 * Self.inset
+            HStack(spacing: 1) {
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: geometry.size.height * 0.28, style: .continuous)
+                        .stroke(Color.white.opacity(0.45), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: geometry.size.height * 0.18, style: .continuous)
+                        .fill(tint)
+                        .frame(width: Self.fill(percent: percent, width: inside))
+                        .padding(Self.inset)
+                }
+                RoundedRectangle(cornerRadius: 1).fill(Color.white.opacity(0.45))
+                    .frame(width: cap, height: geometry.size.height * 0.4)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -165,7 +260,9 @@ struct WatchSettings: View {
     var body: some View {
         Form {
             Section {
-                WatchReadout(dashboard: dashboard, setup: setup, reading: example)
+                WatchReadout(rows: dashboard.rows(charging: false), showIcons: dashboard.showIcons, accent: dashboard.accent.color,
+                             reserve: preferences.reserve, scale: 1.27, caption: dashboard.showSetup && !setup.isEmpty ? setup : nil,
+                             reading: example)
                     .padding(16)
                     .frame(maxWidth: textSize.isAccessibilitySize ? .infinity : 236)
                     .background(.black, in: RoundedRectangle(cornerRadius: 40, style: .continuous))
