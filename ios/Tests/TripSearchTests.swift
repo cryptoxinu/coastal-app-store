@@ -95,10 +95,13 @@ final class TripSearchTests: XCTestCase {
     // MARK: The ways worth a row
 
     private let here = Spot(lat: 40.640, lon: -73.990), there = Spot(lat: 40.640, lon: -73.940)
-    private func ride(_ route: String, minutes: Double, wait: Double = 3) -> TransitStep {
+    /// `boards` names another station on the same train.
+    private func ride(_ route: String, minutes: Double, boards: String? = nil) -> TransitStep {
         func stop(_ id: String, _ spot: Spot) -> TransitStop { TransitStop(index: 0, id: id, name: id, spot: spot, accessible: true, bus: false) }
-        return .ride(TransitRide(route: route, toward: "", from: stop(route + "1", here), to: stop(route + "2", there), path: [here, there],
-                                 scheduledWait: wait, scheduled: minutes, wait: wait, minutes: minutes))
+        var ride = TransitRide(route: route, toward: "", from: stop(boards ?? route + "1", here), to: stop(route + "2", there), path: [here, there],
+                               scheduledWait: 3, scheduled: minutes, wait: 3, minutes: minutes)
+        ride.run = RunKey(part: .subway, generation: "test", day: ServiceDay(value: friday), trip: 1, match: Timetable.fnv1a(route))
+        return .ride(ride)
     }
     private func street(_ miles: Double, walking: Bool = false) -> TransitStep {
         .move(TransitMove(from: here, to: there, toward: "", miles: miles, minutes: 0, walking: walking))
@@ -119,12 +122,12 @@ final class TripSearchTests: XCTestCase {
 
     func testTheSameTrainsAreShownOnce() {
         let near = way("near", [street(0.2), ride("L", minutes: 15)])
-        XCTAssertEqual(shown([near, way("far", [street(0.5), ride("L", minutes: 14)])]).count, 1)
-        XCTAssertEqual(shown([near, way("quick", [street(1.2), ride("L", minutes: 6)])]).count, 2, "A mile more skating is another choice")
+        XCTAssertEqual(shown([near, way("far", [street(0.4), ride("L", minutes: 14, boards: "L0")])]).count, 1)
+        XCTAssertEqual(shown([near, way("quick", [street(1.2), ride("L", minutes: 6, boards: "L0")])]).count, 2, "A mile more skating is another choice")
     }
 
     func testATrainThatHardlySavesSkatingIsHidden() {
-        let skate = way("skate", [street(2)]), good = way("good", [street(0.2), ride("L", minutes: 6)])
+        let skate = way("skate", [street(2)]), good = way("good", [street(0.2), ride("L", minutes: 20)])
         let bad = way("bad", [street(1.4), ride("B", minutes: 4)])
         XCTAssertEqual(shown([skate, good, bad]), ["skate", "good"])
         XCTAssertEqual(shown([skate, bad]), ["skate", "bad"], "One train or bus always shows")

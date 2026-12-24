@@ -399,7 +399,7 @@ final class AppleTransitCardTests: XCTestCase {
         let clock = Clock(noon), apple = ScriptedApple([bryantPark: 30]), model = try model(apple, clock: clock), leave = noon + 7200
         go(model, to: bryantPark)
         try await settle { model.phase == .ready && model.plan?.apple.minutes != nil }
-        model.plan(for: .leave(leave))
+        model.schedule(.leave(leave))
         XCTAssertNil(model.plan, "Times for now never sit under a later choice")
         model.replan(model.rider)
         try await settle { model.phase == .ready && model.plan?.apple.minutes != nil }
@@ -415,7 +415,7 @@ final class AppleTransitCardTests: XCTestCase {
 
     func testAppleIsNotSetAgainstWaysThatArriveByATime() async throws {
         let clock = Clock(noon), model = try model(ScriptedApple([bryantPark: 5]), clock: clock)
-        model.plan(for: .arrive(noon + 7200))
+        model.schedule(.arrive(noon + 7200))
         go(model, to: bryantPark)
         try await settle { model.phase == .ready && model.plan?.apple.minutes != nil }
         let plan = try XCTUnwrap(model.plan)

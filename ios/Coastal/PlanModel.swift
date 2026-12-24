@@ -1078,7 +1078,7 @@ final class PlanModel {
     private(set) var destination: PlanPlace?
     private(set) var origin: PlanPlace?
     var selected: String?
-    /// When the trip is for. Set it with `plan(for:)`.
+    /// When the trip is for. Set it with `schedule(_:)`.
     private(set) var when = TripWhen.now
     /// A ride mode being compared. It never changes the board.
     private(set) var preview: Int?
@@ -1138,7 +1138,7 @@ final class PlanModel {
     }
 
     /// Plans the same trip for another time. The old plan goes at once, so its times never sit under the new choice.
-    func plan(for when: TripWhen) {
+    func schedule(_ when: TripWhen) {
         guard when != self.when else { return }
         self.when = when
         if origin != nil, destination != nil { replace(origin, destination) }
