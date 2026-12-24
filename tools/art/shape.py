@@ -62,17 +62,18 @@ def _smooth(at, value, x):
 
 
 def case_outline(x0, x1, y0, y1, corner, samples=280):
-    """A box seen from above, y0 half wide at x0 and y1 at x1, with round corners and slightly bowed sides."""
-    pts = []
-    for cx, cy, turn in ((x0 + corner, y0 - corner, 180), (x1 - corner, y1 - corner, 90)):
-        for a in np.linspace(turn, turn - 90, 9):
-            pts.append((cx + corner * math.cos(math.radians(a)), cy + corner * math.sin(math.radians(a))))
-        if turn == 180:
-            for t in np.linspace(0, 1, 11)[1:-1]:
-                x = x0 + corner + (x1 - x0 - 2 * corner) * t
-                pts.append((x, y0 + (y1 - y0) * t + 5 * t * (1 - t)))
-    pts = [(x0, 0)] + [(x0, y0 * k) for k in (.25, .5) if y0 * k < y0 - corner - 4] + pts
-    pts += [(x1, y1 * k) for k in (.5, .25) if y1 * k < y1 - corner - 4] + [(x1, 0)]
+    """A box seen from above, y0 half wide at x0 and y1 at x1. The round corners run smoothly into the sides."""
+    slope = (y1 - y0) / (x1 - x0)
+    lean = math.degrees(math.atan(slope))
+    drop = corner / math.cos(math.radians(lean))
+    left, right = (x0 + corner, y0 + slope * corner - drop), (x1 - corner, y1 - slope * corner - drop)
+
+    def arc(center, a, b):
+        return [(center[0] + corner * math.cos(math.radians(t)), center[1] + corner * math.sin(math.radians(t)))
+                for t in np.linspace(a, b, 9)]
+    first, last = arc(left, 180, 90 + lean), arc(right, 90 + lean, 0)
+    side = [tuple(np.array(first[-1]) * (1 - t) + np.array(last[0]) * t) for t in np.linspace(0, 1, 11)[1:-1]]
+    pts = [(x0, left[1] * k) for k in (0, .35, .7)] + first + side + last + [(x1, right[1] * k) for k in (.7, .35, 0)]
     return mirrored(pts, samples)
 
 
