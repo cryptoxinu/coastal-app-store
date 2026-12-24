@@ -146,12 +146,13 @@ fun Section(name: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/// A row to tap. Its value sits at the end, or under its name when text is large.
+/// A row in a list, to tap when `click` is given. Its value sits at the end, or under its name when text is large.
 @Composable
-fun Item(name: String, value: String? = null, enabled: Boolean = true, danger: Boolean = false, click: () -> Unit) {
+fun Item(name: String, value: String? = null, enabled: Boolean = true, danger: Boolean = false, click: (() -> Unit)? = null) {
     val color = when { !enabled -> quiet; danger -> stopText; else -> ink }
     val row = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-        .clickable(enabled = enabled, role = Role.Button, onClick = click).padding(vertical = 8.dp)
+        .then(if (click == null) Modifier.semantics(mergeDescendants = true) {}
+            else Modifier.clickable(enabled = enabled, role = Role.Button, onClick = click)).padding(vertical = 8.dp)
     if (largeText) Column(row, verticalArrangement = Arrangement.Center) {
         Text(name, color = color)
         if (value != null) Text(value, color = quiet)
@@ -184,18 +185,22 @@ fun Detail(name: String, value: String, live: Boolean = false) {
 
 @Composable
 fun Choices(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column {
         items.forEachIndexed { i, item ->
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
-                .background(if (selected == i) raised else Color.Transparent)
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .semantics { this.selected = selected == i }.clickable(role = Role.RadioButton) { onSelect(i) }
-                .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                .padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(item, Modifier.weight(1f), style = body)
                 if (i == selected) CheckMark()
             }
         }
     }
 }
+
+/// The three dots at the end of a row. The dots themselves line up with the edge of the page.
+@Composable
+fun MoreButton(name: String, enabled: Boolean = true, click: () -> Unit) =
+    IconButton(click, Modifier.offset(x = 12.dp), enabled = enabled) { Icon(painterResource(R.drawable.more), name) }
 
 /// The row it sits in says that it's selected.
 @Composable

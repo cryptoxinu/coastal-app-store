@@ -84,7 +84,7 @@ private fun KitRow(name: String, parts: Parts, wheel: Wheel, chosen: Boolean, se
             if (chosen) CheckMark()
         }
         if (actions.isNotEmpty()) Box {
-            IconButton({ expanded = true }) { Icon(painterResource(R.drawable.more), "Options for $name") }
+            MoreButton("Options for $name") { expanded = true }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 for ((label, action) in actions) DropdownMenuItem(text = { Text(label) }, onClick = {
                     expanded = false
@@ -144,7 +144,7 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                 Section("Board") {
                     OutlinedTextField(board.name, { update(board.copy(name = it.take(32))) },
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), label = { Text("Name") }, singleLine = true, shape = inputShape)
-                    if (garage.board?.model == null) Detail("Model", board.shownModel?.label ?: "Unknown")
+                    if (garage.board?.model == null) Item("Model", board.shownModel?.label ?: "Unknown")
                     else {
                         Item("Model", board.shownModel?.label ?: "Unknown") { pickModel = !pickModel }
                         if (pickModel) {
@@ -158,7 +158,7 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                             }
                         }
                     }
-                    Detail("Battery reserve", "${board.reserve}%")
+                    Item("Battery reserve", "${board.reserve}%")
                     Adjustment("Battery reserve", board.reserve.toFloat(), "${board.reserve} percent", 0f..50f) { update(board.copy(reserve = it.roundToInt())) }
                     Label("Estimated range stops at your reserve.")
                     if (setup != null) {

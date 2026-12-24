@@ -83,14 +83,20 @@ private fun RideSummary(ride: Ride, metric: Boolean?, leads: Boolean = false) {
 @Composable
 fun Rides(rides: List<Ride>, metric: Boolean?, route: @Composable (String) -> List<Point>, open: (Ride) -> Unit,
           board: () -> Unit) {
+    if (rides.isEmpty()) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                Page {
+                    Heading("Rides", title)
+                    Text("No rides yet", color = quiet)
+                }
+            }
+            Footer { Action("Go to Board", true, click = board) }
+        }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
         item { Heading("Rides", title) }
-        if (rides.isEmpty()) item {
-            Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Heading("No rides yet")
-                Action("Go to Board", true, click = board)
-            }
-        }
         itemsIndexed(rides, key = { _, ride -> ride.id }) { index, ride ->
             val points = route(ride.id)
             val tap = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open ride") { open(ride) }

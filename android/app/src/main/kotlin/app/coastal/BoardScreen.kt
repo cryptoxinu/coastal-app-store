@@ -79,9 +79,7 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
             Column(together.weight(1f)) { Label("Odometer"); Figure(total) }
         }
         Box {
-            IconButton(onClick = { menu = true }, enabled = mileage != null && !locked) {
-                Icon(painterResource(R.drawable.more), "Trip options")
-            }
+            MoreButton("Trip options", mileage != null && !locked) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Restart trip") }, onClick = { menu = false; restart() })
             }
@@ -217,6 +215,8 @@ fun Dashboard(
                     onClickLabel = "Customize board", onClick = edit), horizontalAlignment = Alignment.CenterHorizontally) {
                     BoardArt(profile, when {
                         largeText || windowHeight <= 680.dp -> 140
+                        // With no readings under it, the board has the screen to itself.
+                        battery == null && !connected -> 288
                         else -> 208
                     }, kit = garage.kit)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -262,7 +262,7 @@ fun Dashboard(
             Quiet("Forget board", danger = true) { confirm = true }
         } else Footer {
             if (state.phase == Phase.Pairing) Pairing(state, pair)
-            Action(if (garage.declined) "Review terms" else "Reconnect", primary = true, click = reconnect)
+            Action(if (garage.declined) "Review terms" else "Reconnect", primary = state.phase != Phase.Pairing, click = reconnect)
         }
     }
     if (confirm) ForgetBoard("this board", { confirm = false }, forget)

@@ -157,7 +157,7 @@ class PublisherInfo(name: String, contact: String) {
 private fun Contact(publisher: PublisherInfo) {
     val context = LocalContext.current
     var missing by remember { mutableStateOf(false) }
-    publisher.name?.let { Detail("Publisher", it) }
+    publisher.name?.let { Item("Publisher", it) }
     val link = publisher.contact
     if (link == null) {
         Label("This build doesn’t name a contact.")
@@ -211,7 +211,7 @@ fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review
             Item("Delete all Coastal data", danger = true, enabled = !recording) { confirm = true }
         }
         Section("Permissions") {
-            permissions.forEachIndexed { i, item -> Detail(item.first, if (granted[i]) "Allowed" else "Not allowed") }
+            permissions.forEachIndexed { i, item -> Item(item.first, if (granted[i]) "Allowed" else "Not allowed") }
             Item("Android settings") {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
             }
@@ -219,7 +219,7 @@ fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review
         Section("Legal") {
             for (doc in policies.documents) Item(doc.title) { open = doc.id }
             val record = garage.agreement
-            if (record == null) Detail("Your agreement", if (garage.declined) "Declined" else "None saved")
+            if (record == null) Item("Your agreement", if (garage.declined) "Declined" else "None saved")
             else {
                 val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(record.acceptedAt))
                 Item("Your agreement", date) { details = !details }
@@ -227,7 +227,10 @@ fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review
             }
             if (!recording) Item("Review terms", click = review)
         }
-        Section("Contact") { Contact(publisher) }
+        Section("Contact") {
+            Spacer(Modifier.height(8.dp))
+            Contact(publisher)
+        }
     }
     open?.let { DocumentDialog(policies, it) { open = null } }
     confirm?.takeUnless { recording }?.let { DeleteDialog(it, { confirm = null }, erase) }

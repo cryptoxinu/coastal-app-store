@@ -33,7 +33,7 @@ private fun BoardRow(garage: Garage, board: Profile, recording: Boolean, choose:
         if (!recording) {
             var menu by remember { mutableStateOf(false) }
             Box {
-                IconButton({ menu = true }) { Icon(painterResource(R.drawable.more), "Options for ${board.name}") }
+                MoreButton("Options for ${board.name}") { menu = true }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Customize") }, onClick = {
                         menu = false

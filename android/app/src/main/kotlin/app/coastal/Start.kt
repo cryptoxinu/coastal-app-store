@@ -19,11 +19,15 @@ import app.coastal.core.*
 @Composable
 private fun Opening(words: @Composable ColumnScope.() -> Unit, actions: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BoardArt(demoBoard, when { largeText -> 168; windowHeight < 700.dp -> 200; else -> 320 },
-                Modifier.clearAndSetSemantics {})
-            words()
+        // The words stay by the buttons, and the board has the middle of what's left.
+        BoxWithConstraints(Modifier.weight(1f)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(20.dp),
+                verticalArrangement = Arrangement.SpaceBetween) {
+                Spacer(Modifier)
+                BoardArt(demoBoard, when { largeText -> 168; windowHeight < 700.dp -> 200; else -> 320 },
+                    Modifier.clearAndSetSemantics {})
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = words)
+            }
         }
         Footer(actions)
     }
@@ -51,9 +55,9 @@ fun NoBoard(agreed: Boolean, connect: () -> Unit, help: () -> Unit) = Opening({
 }
 
 @Composable
-private fun SettingsButton(location: Boolean) {
+private fun SettingsButton(location: Boolean, primary: Boolean = false) {
     val context = LocalContext.current
-    Action(if (location) "Location settings" else "Bluetooth settings") {
+    Action(if (location) "Location settings" else "Bluetooth settings", primary) {
         val intent = Intent(if (location) Settings.ACTION_LOCATION_SOURCE_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS)
         if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
         else context.startActivity(Intent(Settings.ACTION_SETTINGS))
@@ -62,7 +66,7 @@ private fun SettingsButton(location: Boolean) {
 
 @Composable
 fun Pairing(state: BoardState, pair: () -> Unit) {
-    if (state.forgetPairing) SettingsButton(false) else Action("Pair", click = pair)
+    if (state.forgetPairing) SettingsButton(false, primary = true) else Action("Pair", primary = true, click = pair)
 }
 
 @Composable
@@ -84,22 +88,19 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
            saved: List<Profile> = emptyList(), help: () -> Unit = {}) {
     val busy = state.phase in setOf(Phase.Connecting, Phase.Services, Phase.Fields)
     val results = search.results
+    val pairing = state.phase == Phase.Pairing
     val only = results.count { it.unsupported == null } == 1
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             Page {
                 if (results.isEmpty()) {
                     BoardArt(demoBoard, if (largeText || windowHeight < 700.dp) 140 else 208, Modifier.clearAndSetSemantics {})
-                    if (search.note == null) Heading("Turn on your board")
-                    else Text(search.note, live, style = heading)
-                    if (!search.locationOff && state.message == null) Text("Press its power button 5 times quickly.", color = quiet)
+                    if (search.note != null) Text(search.note, live, style = heading)
+                    else Heading(if (pairing) "Pair your board" else "Turn on your board")
+                    if (!search.locationOff && state.message == null) Text("Press the board’s power button 5 times quickly.", color = quiet)
                 }
                 if (search.locationOff) SettingsButton(true)
                 state.message?.let { Text(it, live, color = caution) }
-                if (state.phase == Phase.Pairing) {
-                    Pairing(state, pair)
-                    state.address?.let { Action("Reconnect") { connect(it) } }
-                }
                 results.forEachIndexed { index, result ->
                     val known = saved.find { it.id == result.address }
                     val twins = results.count { it.hint.name == result.hint.name } > 1
@@ -108,15 +109,18 @@ fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String
                         ?: "Pairing signal".takeIf { result.hint.pairing == true }
                     Found(title, note, if (result.unsupported != null) caution else quiet) {
                         if (result.unsupported == null)
-                            Action("Connect", primary = only, enabled = !busy, spoken = "Connect to $title") { connect(result.address) }
+                            Action("Connect", primary = only && !pairing, enabled = !busy, spoken = "Connect to $title") { connect(result.address) }
                     }
                 }
-                if (results.size > 1) Label("Not sure? Move away from other boards and search again.")
+                if (results.count { it.unsupported == null } > 1) Label("Not sure? Move away from other boards and search again.")
             }
         }
         Footer {
-            Action(if (search.scanning) "Searching…" else if (busy) "Connecting…" else if (results.isNotEmpty()) "Search again" else "Search",
-                primary = !only, enabled = !search.scanning && !busy, click = scan)
+            if (pairing) {
+                Pairing(state, pair)
+                state.address?.let { Action("Reconnect") { connect(it) } }
+            } else Action(if (search.scanning) "Searching…" else if (busy) "Connecting…" else if (results.isNotEmpty()) "Search again" else "Search",
+                primary = results.isEmpty(), enabled = !search.scanning && !busy, click = scan)
             Quiet("How to pair", click = help)
         }
     }
