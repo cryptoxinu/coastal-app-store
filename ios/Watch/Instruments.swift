@@ -139,6 +139,9 @@ struct Instruments: View {
         return WatchShown(value: last.value, unit: last.unit, stale: true)
     }
 
+    /// The rider's low-battery level from iPhone.
+    private var reserve: Int { packet.reserve ?? bridge.readings?.reserve ?? WatchPacket.defaultReserve }
+
     // MARK: Speed
 
     private func face(_ source: WatchPage, at time: Date) -> SpeedFace.Model {
@@ -177,7 +180,7 @@ struct Instruments: View {
             since: problem != nil && bridge.readings != nil && problem != "Paused" ? bridge.readings?.sentAt : nil,
             battery: Int(battery.value).map {
                 SpeedFace.Battery(percent: $0, stale: battery.stale,
-                                  low: $0 <= packet.reserve ?? bridge.readings?.reserve ?? WatchPacket.defaultReserve)
+                                  low: $0 <= reserve)
             },
             detail: trailing,
             rideStart: workout.running ? workout.startDate : nil,
@@ -189,79 +192,82 @@ struct Instruments: View {
 
     private func dashboard(at time: Date) -> some View {
         let problem = issue(at: time)
-        let values = [settings.main, settings.left, settings.right].map { shown($0, at: time, problem: problem) }
+        let charging = resting ? nil : packet.chargingStatus(at: time, last: bridge.readings)
+        let rows = settings.rows(charging: charging != nil)
+        let values = rows.map { shown($0.metric, at: time, problem: problem) }
         let stale = values.contains(where: \.stale)
+        let plugged = charging != nil && packet.isCharging(at: time)
         return Group {
             if let problem, values.allSatisfy({ $0 == .missing }) {
-                // Nothing to read: say what to do once, not "Not available" three times.
+                // Nothing to read: say what to do once, not a dash three times.
                 Text(resting ? "Raise your wrist for readings" : problem).font(.headline)
                     .multilineTextAlignment(.center).padding(.horizontal, 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                // The fullest layout that fits without scrolling; scrolling only at large text sizes.
-                ViewThatFits(in: .vertical) {
-                    dashboardReadout(at: time, problem: problem, stale: stale, density: .regular)
-                    dashboardReadout(at: time, problem: problem, stale: stale, density: .compact)
-                    dashboardReadout(at: time, problem: problem, stale: stale, density: .tight)
-                    ScrollView { dashboardReadout(at: time, problem: problem, stale: stale, density: .compact) }
+                // On the whole display, as the other faces are, below the line beside the clock.
+                GeometryReader { geometry in
+                    let scale = geometry.size.width / 162
+                    let readout = { (caption: String?) in
+                        // One orange thing at a time: the bolt or the refresh arrow has it when either is there.
+                        WatchReadout(rows: rows, showIcons: settings.showIcons, accent: problem == nil && !plugged ? accent : nil,
+                                     reserve: reserve, scale: scale, caption: caption) { shown($0, at: time, problem: problem) }
+                            // Said again, because the pager doesn't always pass it on to its pages.
+                            .environment(\.isLuminanceReduced, dimmed)
+                    }
+                    // Beside the clock is either that it charges now or how old this is, so an old charge is said here.
+                    let note = plugged ? nil : charging
+                    // The setup gives way before anything scrolls. Scrolling is only for the largest text sizes.
+                    ViewThatFits(in: .vertical) {
+                        if note == nil, settings.showSetup, !packet.setup.isEmpty { readout(packet.setup) }
+                        readout(note)
+                        ScrollView { readout(note) }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(EdgeInsets(top: 36 * scale, leading: 8 * scale, bottom: 12 * scale, trailing: 9 * scale))
                 }
+                .ignoresSafeArea()
             }
         }
         .toolbar {
             // A one-word state beside the clock, so a snapshot never reads as live. A longer
             // item would push the clock off a small watch, so reasons go in the content.
             ToolbarItem(placement: .topBarLeading) {
-                dashboardStatus(problem: problem, stale: stale)
-            }
-            // In the bottom corner, which the readings can't use anyway.
-            if problem != nil && !resting {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    Spacer()
-                    Button { bridge.requestUpdate() } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise").labelStyle(.iconOnly)
-                            // The bar fills the button with the accent; the glyph needs its own color.
-                            .foregroundStyle(.black)
-                    }
-                    .accessibilityHint("Requests the latest readings from your iPhone.")
-                }
+                dashboardStatus(problem: problem, stale: stale, charging: plugged)
             }
         }
     }
 
-    private func dashboardReadout(at time: Date, problem: String?, stale: Bool,
-                                  density: WatchReadout.Density) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            // A stale snapshot already says "as of" beside the clock.
-            if !resting, let charging = packet.chargingStatus(at: time, last: bridge.readings) {
-                Label(charging, systemImage: "bolt.fill").font(.footnote.weight(.medium))
-            } else if let problem, !stale {
-                Text(problem).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            WatchReadout(dashboard: settings, setup: packet.setup, density: density) { metric in
-                shown(metric, at: time, problem: problem)
-            }
-            // Said again, because the pager doesn't always pass it on to its pages.
-            .environment(\.isLuminanceReduced, dimmed)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 4)
-    }
-
-    private func dashboardStatus(problem: String?, stale: Bool) -> some View {
+    private func dashboardStatus(problem: String?, stale: Bool, charging: Bool) -> some View {
         Group {
-            if stale, let since = bridge.readings?.sentAt {
-                AgeText(date: since, style: .narrow)
-                    .accessibilityLabel("Last known readings")
-            } else if problem != nil {
-                Text(resting ? "Paused" : "No data")
-            } else {
-                // Live readings need no word. A ride being recorded does.
-                if packet.recording {
+            if problem != nil, !resting {
+                // The age is the button, so nothing covers a reading.
+                Button { bridge.requestUpdate() } label: {
                     HStack(spacing: 4) {
-                        Circle().fill(alwaysOn ? Color.secondary : Color.red).frame(width: 6, height: 6).accessibilityHidden(true)
-                        Text("Riding")
+                        Image(systemName: "arrow.clockwise").fontWeight(.bold).foregroundStyle(dimmed ? Color(white: 0.7) : accent)
+                        snapshotAge(stale: stale)
                     }
+                    .padding(.horizontal, 9).frame(minHeight: 28)
+                    .background(Color(white: 0.16), in: Capsule())
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Refresh")
+                .accessibilityValue(stale ? bridge.readings.map { "Last known readings, \($0.sentAt.formatted(.relative(presentation: .numeric)))" } ?? "" : "No data")
+                .accessibilityHint("Requests the latest readings from your iPhone.")
+            } else if stale {
+                snapshotAge(stale: true).accessibilityLabel("Last known readings")
+            } else if resting {
+                Text("Paused")
+            } else if charging {
+                HStack(spacing: 4) {
+                    Image(systemName: "bolt.fill").foregroundStyle(dimmed ? Color(white: 0.7) : accent).accessibilityHidden(true)
+                    Text("Charging")
+                }
+            } else if packet.recording {
+                // Live readings need no word. A ride being recorded does.
+                HStack(spacing: 4) {
+                    Circle().fill(alwaysOn ? Color.secondary : Color.red).frame(width: 6, height: 6).accessibilityHidden(true)
+                    Text("Riding")
                 }
             }
         }
@@ -269,6 +275,10 @@ struct Instruments: View {
         // Explicit, so the toolbar doesn't tint it with the accent color.
         .foregroundStyle(Color(white: 0.7))
         .lineLimit(1)
+    }
+
+    @ViewBuilder private func snapshotAge(stale: Bool) -> some View {
+        if stale, let since = bridge.readings?.sentAt { AgeText(date: since, style: .narrow) } else { Text("No data") }
     }
 }
 
@@ -444,8 +454,8 @@ struct SpeedFace: View {
         return HStack(alignment: .center) {
             if let battery = model.battery {
                 HStack(spacing: 4) {
-                    BatteryBar(percent: battery.percent,
-                               tint: battery.stale || alwaysOn ? .gray : (battery.low ? .red : .green))
+                    BatteryGlyph(percent: battery.percent,
+                                 tint: battery.stale || alwaysOn ? .gray : (battery.low ? .red : .green))
                         .frame(width: size * 0.13, height: size * 0.06)
                     Text("\(battery.percent)%")
                         .foregroundStyle(battery.stale || alwaysOn ? AnyShapeStyle(.secondary) :
@@ -482,34 +492,6 @@ struct SpeedFace: View {
         }
         if let turn { parts.append("Next turn: \(turn.spoken)") }
         return parts.joined(separator: ". ")
-    }
-}
-
-/// A small battery glyph whose fill tracks the charge.
-struct BatteryBar: View {
-    /// Gap between the outline and the fill.
-    private static let inset: CGFloat = 2
-    let percent: Int
-    let tint: Color
-
-    var body: some View {
-        GeometryReader { geometry in
-            let cap = geometry.size.width * 0.08
-            let inside = geometry.size.width - cap - 1 - 2 * Self.inset
-            HStack(spacing: 1) {
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: geometry.size.height * 0.28, style: .continuous)
-                        .stroke(Color.white.opacity(0.45), lineWidth: 1)
-                    RoundedRectangle(cornerRadius: geometry.size.height * 0.18, style: .continuous)
-                        .fill(tint)
-                        .frame(width: WatchFaceLayout.batteryFill(percent: percent, width: inside))
-                        .padding(Self.inset)
-                }
-                RoundedRectangle(cornerRadius: 1).fill(Color.white.opacity(0.45))
-                    .frame(width: cap, height: geometry.size.height * 0.4)
-            }
-        }
-        .accessibilityHidden(true)
     }
 }
 
