@@ -51,7 +51,7 @@ struct RideDetail: View {
                     routeLeft = !deleted
                 }
             }
-        } message: { Text("Ride stats stay.") }
+        } message: { Text("Ride stats stay. This can’t be undone.") }
         .alert("Couldn’t delete the whole route", isPresented: $routeLeft) {
             Button("OK", role: .cancel) {}
         } message: { Text("Unlock your iPhone and try again.") }

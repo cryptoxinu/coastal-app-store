@@ -51,7 +51,7 @@ struct RideList: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("This can’t be undone.")
+            Text("Its route and heart rate go too. Health workouts stay. This can’t be undone.")
         }
         .alert("Couldn’t delete this ride", isPresented: $notDeleted) {
             Button("OK", role: .cancel) {}

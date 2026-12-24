@@ -38,6 +38,7 @@ final class ConnectSceneTests: XCTestCase {
         XCTAssertNil(line(.choosing, found: 1))
         XCTAssertNotNil(line(.choosing, found: 2), "Two boards: the rider is told how to be sure")
         XCTAssertEqual(line(.notFound, unsupported: ["Not this one."]), "Not this one.")
+        XCTAssertEqual(line(.searching, unsupported: ["Not this one."]), "Press the power button 5 times.", "A stranger's board hides no step")
         XCTAssertNil(line(.pairingPrompt), "Nothing competes with the question iOS asks")
     }
 

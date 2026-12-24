@@ -64,7 +64,7 @@ struct BatteryRecall: View {
 
 /// What the board reported, and the model to use when it reports the wrong one.
 struct BoardDetails: View {
-    static let modelNote = "Change this only if the board reports the wrong model."
+    static let modelNote = "Change this only if the board reports the wrong model. Distances can change and your trip count restarts."
     @Bindable var session: BoardSession
 
     var body: some View {

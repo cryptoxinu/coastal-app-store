@@ -424,7 +424,7 @@ struct TripPlan: Sendable {
     var riskNotice: String? { skating?.allowed != false && options.contains { $0.skateMiles > 0 } ? Self.ridingRisk : nil }
     /// One line that stays on screen beside Start. `ridingNotice` has all of it.
     var ridingCaption: String? {
-        ridingNotice == nil ? nil : "For information only. " + (placeHeadline ?? "You decide where to ride.")
+        ridingNotice == nil ? nil : (placeHeadline ?? "You decide where to ride.") + " For information only."
     }
     var ridingNotice: String? {
         let parts = [placeNotice, riskNotice].compactMap { $0 }

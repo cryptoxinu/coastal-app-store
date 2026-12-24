@@ -108,7 +108,7 @@ fun AgreementScreen(policies: Policies, agreed: Boolean = false, close: () -> Un
                 Text(riskSummary)
                 Consent("I’m 18 or older and agree to the ", "Terms of Use", ".", terms, { open = "terms" }) { terms = it }
                 Consent("I accept the risks in the ", "Risk Agreement",
-                    " and give up the right to sue for the publisher’s ordinary negligence.", risks, { open = "safety" }) { risks = it }
+                    " and, as it explains, give up the right to sue for the publisher’s ordinary negligence.", risks, { open = "safety" }) { risks = it }
                 if (largeText) actions()
             }
         }

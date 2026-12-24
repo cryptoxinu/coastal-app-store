@@ -285,10 +285,9 @@ final class BoardSession: NSObject {
     /// The rider wants to look around first. Nothing connects until they tap Connect, which shows the check again.
     func checkBoardLater() { boardCheckLater = true }
 
-    /// `pairing` is after the pairing steps, which a board that lost its pairing needs before it can connect.
-    func boardChecked(pairing: Bool = false) {
+    func boardChecked() {
         prefs.profile.checked = true
-        if pairing, hold == .pairing { scan() } else { connect() }
+        connect()
     }
 
     var riderDataUnavailable: Bool { !garageOpened || garage.blocked }

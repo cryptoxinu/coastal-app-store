@@ -261,7 +261,7 @@ private struct CoastalRoot: View {
             NavigationStack {
                 if access.permits(.pairing) || shown.demo || shown.active != nil {
                     Dashboard(session: shown, plan: plan, layoutData: layoutData, link: $link)
-                } else { LimitedBoard() }
+                } else { LimitedBoard(hasRides: !shown.prefs.rides.isEmpty) }
             }
                 .tabItem { Label("Board", systemImage: "gauge.with.dots.needle.50percent") }.tag(0)
             if access.allowed || shown.demo || shown.active != nil || trips.guide != nil {

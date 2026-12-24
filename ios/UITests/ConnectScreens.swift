@@ -77,11 +77,11 @@ extension ReviewScreens {
         app.buttons["Pair again"].tap()
         XCTAssertTrue(app.buttons["guideConnect"].waitForExistence(timeout: 20))
         capture(app, "Connect-guide-again" + size)
-        let settings = app.buttons["Open Settings"]
+        let forget = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Still not pairing'")).firstMatch
         let connect = app.buttons["guideConnect"].frame.minY
-        for _ in 0..<16 where !settings.exists || !settings.isHittable || settings.frame.maxY > connect { app.scrollPage() }
-        XCTAssertTrue(settings.isHittable)
-        XCTAssertLessThanOrEqual(settings.frame.maxY, connect, "Connect covers no step")
+        for _ in 0..<16 where !forget.exists || !forget.isHittable || forget.frame.maxY > connect { app.scrollPage() }
+        XCTAssertTrue(forget.isHittable)
+        XCTAssertLessThanOrEqual(forget.frame.maxY, connect, "Connect covers no step")
         capture(app, "Connect-guide-forget" + size)
 
         launch(["-uitest"])

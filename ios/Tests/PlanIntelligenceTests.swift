@@ -194,13 +194,13 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertTrue(allowed.placeNotice == city.skating.notice)
         XCTAssertTrue(allowed.riskNotice == TripPlan.ridingRisk)
         // One line stays beside Start, and a tap shows every word of the notice.
-        XCTAssertEqual(allowed.ridingCaption, "For information only. Not legal to ride in NYC. You decide.")
+        XCTAssertEqual(allowed.ridingCaption, "Not legal to ride in NYC. You decide. For information only.")
         XCTAssertEqual(allowed.ridingNotice, city.skating.notice + "\n\n" + TripPlan.ridingRisk)
         XCTAssertEqual(result.ridingNotice, city.skating.notice)
         let away = try await plan(from: Spot(lat: 52.52, lon: 13.41), to: Spot(lat: 52.54, lon: 13.41), data: .outside)
         XCTAssertNil(away.placeNotice)
         XCTAssertEqual(away.riskNotice, TripPlan.ridingRisk)
-        XCTAssertEqual(away.ridingCaption, "For information only. You decide where to ride.")
+        XCTAssertEqual(away.ridingCaption, "You decide where to ride. For information only.")
     }
 
     func testPlanDescribesWhatWasMeasuredWithoutPromisingSafety() throws {

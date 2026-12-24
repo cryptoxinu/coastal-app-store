@@ -8,7 +8,6 @@ struct PairingGuide: View {
     var demo: (() -> Void)?
     let start: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
@@ -53,12 +52,6 @@ struct PairingGuide: View {
                     Text(step.title).font(.headline)
                     if let hint = step.hint { Text(hint).font(.subheadline).foregroundStyle(Color.quiet) }
                 }.accessibilityElement(children: .combine)
-                if step.art == .forget {
-                    Button {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    } label: { Text("Open Settings").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).underline().tapArea() }
-                        .buttonStyle(.plain)
-                }
             }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
         }
     }

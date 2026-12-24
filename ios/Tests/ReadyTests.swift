@@ -43,7 +43,7 @@ final class ReadyTests: XCTestCase {
     /// Both apps ask for the same two things in the same words, and each sentence names the document it opens.
     func testTheTwoAgreementsSayWhatTheRiderAccepts() throws {
         XCTAssertEqual(AssentCopy.terms.sentence, "I’m 18 or older and agree to the Terms of Use.")
-        XCTAssertEqual(AssentCopy.risks.sentence, "I accept the risks in the Risk Agreement and give up the right to sue for the publisher’s ordinary negligence.")
+        XCTAssertEqual(AssentCopy.risks.sentence, "I accept the risks in the Risk Agreement and, as it explains, give up the right to sue for the publisher’s ordinary negligence.")
         let legal = try XCTUnwrap(LegalDocuments.bundled)
         XCTAssertEqual(Set([AssentCopy.terms, .risks].map(\.document)), Set(legal.documents.filter(\.agreement).map(\.id)))
     }
@@ -116,7 +116,7 @@ final class ReadyTests: XCTestCase {
             "terms@1.0": "241434082c8b0db840fa0fe56cf30bf2014e7186f9294f965505503e592f0619",
             "safety@1.0": "0cc172ca830c97486595332c24e588ff01ad10c01f28b3ffad205c8d6ccf495a",
             "privacy@1.0": "6ac83fcd77113894845478f66274f69545f2e442bc347a6cacc7d9cb1c46fe34",
-            "health-data@1.0": "0463a5532ba08a6331610fd75882beb463fc9435bec533627cb0369931ca747c",
+            "health-data@1.0": "62a381cb3ed142e758004a7592ebaa3c8e6f10a90cf68e156b6b1bcf38ac0fd9",
             "notices@1.0": "f1cffa971ecce5f2e49b672eaaac4409decb670c2a7f6752d405df219b638b4d",
         ]
         for doc in legal.documents {

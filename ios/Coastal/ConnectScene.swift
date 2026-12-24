@@ -54,7 +54,8 @@ struct ConnectInfo {
 
     static func line(for status: BoardStatus, longWait: Bool, found: Int, unsupported: [String]) -> String? {
         if longWait { return "Close other board apps and disconnect other phones." }
-        if !unsupported.isEmpty { return unsupported.joined(separator: " ") }
+        // Another board nearby that Coastal can't use matters only once the search has found nothing else.
+        if !unsupported.isEmpty, status == .notFound || status == .unsupported { return unsupported.joined(separator: " ") }
         if status == .newRider { return "Turn it on and keep it close." }
         if status == .choosing, found > 1 { return "Not sure? Move away from other boards." }
         return status.line

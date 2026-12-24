@@ -345,7 +345,7 @@ struct RidingCaption: View {
                 Text(short).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
             }
             .font(.caption).foregroundStyle(Color.quiet)
-            .frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
+            .frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle().inset(by: -6))
         }
         // It stays under Start at every size, so it can't grow until it covers the routes. A tap shows it all, full size.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

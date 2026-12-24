@@ -8,7 +8,7 @@ This policy covers consumer health data, including under the laws of Washington,
 
 Only if you choose **Use heart rate** and allow it in Apple Health:
 
-- **Heart rate,** to show it during a ride and add it to that ride's record on your iPhone.
+- **Heart rate,** to show it during a ride or trip and add it to a matching ride's record on your iPhone.
 - **Active energy,** to show it during a ride or trip on your Apple Watch.
 - **Workouts,** to keep Coastal running on your Watch during a ride or trip, and to save it in Apple Health if saving is on. A saved workout can include heart rate and active energy.
 
