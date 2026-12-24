@@ -69,10 +69,11 @@ struct BoardComplicationView: View {
                 .accessibilityValue(summary?.battery.map { spoken("\($0) percent") } ?? "Unavailable")
             } else {
                 VStack(spacing: 0) {
-                    Image(systemName: summary?.focusIcon ?? "skateboard").font(.caption2)
-                    Text(summary?.focusValue ?? WatchComplication.unknown).font(.system(.body, design: .rounded).bold())
-                        .minimumScaleFactor(0.5)
-                    Text(age ?? summary?.focusUnit ?? "").font(.caption2)
+                    // The circle doesn't grow with text size, so neither do these. The number leads.
+                    Image(systemName: summary?.focusIcon ?? "skateboard").font(.system(size: 10))
+                    Text(summary?.focusValue ?? WatchComplication.unknown).font(.system(size: 17, weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                    Text(age ?? summary?.focusUnit ?? "").font(.system(size: 10, weight: .medium))
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(summary?.focus.title ?? "Coastal")
@@ -106,14 +107,24 @@ struct BoardComplicationView: View {
         }
     }
 
+    /// Three lines where they fit. At large text sizes the app's name goes first, never a reading or its age.
     private func rectangular(_ summary: WatchComplication?) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 4) {
-                Image(systemName: "skateboard")
-                Text(summary?.riding == true && !entry.stale ? "Coastal · Riding" : "Coastal")
+        ViewThatFits(in: .vertical) {
+            lines(summary, named: true)
+            lines(summary, named: summary == nil)
+        }
+    }
+
+    private func lines(_ summary: WatchComplication?, named: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if named {
+                HStack(spacing: 4) {
+                    Image(systemName: "skateboard").imageScale(.small)
+                    Text(summary?.riding == true && !entry.stale ? "Coastal · Riding" : "Coastal")
+                }
+                .font(.headline)
+                .foregroundStyle(tint)
             }
-            .font(.headline)
-            .foregroundStyle(tint)
             if let summary {
                 Text(summary.mainText)
                     .font(.body.bold()).monospacedDigit()
@@ -129,8 +140,6 @@ struct BoardComplicationView: View {
                 Text("Open Coastal").font(.body)
             }
         }
-        // Three lines fit the 40 mm rectangle at the default size; larger text scales rather
-        // than clipping a line.
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, alignment: .leading)

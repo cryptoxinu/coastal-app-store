@@ -131,7 +131,7 @@ struct Instruments: View {
         } else {
             let range = shown(.range, at: time, problem: problem)
             trailing = range == .missing ? nil :
-                SpeedFace.Detail(value: range.value, unit: range.unit, icon: "location.north.fill", tint: accent,
+                SpeedFace.Detail(value: "≈" + range.value, unit: range.unit, icon: "location.north.fill", tint: accent,
                                  stale: range.stale, label: "Estimated range")
         }
         return SpeedFace.Model(
@@ -159,12 +159,21 @@ struct Instruments: View {
         let problem = issue(at: time)
         let values = [settings.main, settings.left, settings.right].map { shown($0, at: time, problem: problem) }
         let stale = values.contains(where: \.stale)
-        // The fullest layout that fits without scrolling; scrolling only at large text sizes.
-        return ViewThatFits(in: .vertical) {
-            dashboardReadout(at: time, problem: problem, stale: stale, density: .regular)
-            dashboardReadout(at: time, problem: problem, stale: stale, density: .compact)
-            dashboardReadout(at: time, problem: problem, stale: stale, density: .tight)
-            ScrollView { dashboardReadout(at: time, problem: problem, stale: stale, density: .regular) }
+        return Group {
+            if let problem, values.allSatisfy({ $0 == .missing }) {
+                // Nothing to read: say what to do once, not "Not available" three times.
+                Text(resting ? "Raise your wrist for readings" : problem).font(.headline)
+                    .multilineTextAlignment(.center).padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                // The fullest layout that fits without scrolling; scrolling only at large text sizes.
+                ViewThatFits(in: .vertical) {
+                    dashboardReadout(at: time, problem: problem, stale: stale, density: .regular)
+                    dashboardReadout(at: time, problem: problem, stale: stale, density: .compact)
+                    dashboardReadout(at: time, problem: problem, stale: stale, density: .tight)
+                    ScrollView { dashboardReadout(at: time, problem: problem, stale: stale, density: .regular) }
+                }
+            }
         }
         .toolbar {
             // A one-word state beside the clock, so a snapshot never reads as live. A longer
@@ -374,6 +383,13 @@ struct SpeedFace: View {
                     .font(.system(size: size * 0.07, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(alwaysOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(model.tint))
+            } else if model.value != nil, let status = model.status {
+                // A parked board on its charger still reports a speed.
+                Text(status)
+                    .font(.system(size: size * 0.08, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.white.opacity(alwaysOn ? 0.5 : 0.8))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: size * 0.66)
             }
         }
     }
@@ -387,7 +403,8 @@ struct SpeedFace: View {
                                tint: battery.stale || alwaysOn ? .gray : (battery.low ? .red : .green))
                         .frame(width: size * 0.13, height: size * 0.06)
                     Text("\(battery.percent)%")
-                        .foregroundStyle(battery.stale || alwaysOn ? .secondary : .primary)
+                        .foregroundStyle(battery.stale || alwaysOn ? AnyShapeStyle(.secondary) :
+                            battery.low ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
                 }
             }
             Spacer(minLength: 4)
@@ -414,7 +431,9 @@ struct SpeedFace: View {
             parts.append("Battery \(battery.percent) percent" + (battery.stale ? ", last known" : ""))
         }
         if let detail = model.detail {
-            parts.append("\(detail.label) \(detail.value) \(detail.unit)" + (detail.stale ? ", last known" : ""))
+            // The label already says that the range is an estimate.
+            let value = detail.value.replacingOccurrences(of: "≈", with: "")
+            parts.append("\(detail.label) \(value) \(detail.unit)" + (detail.stale ? ", last known" : ""))
         }
         return parts.joined(separator: ". ")
     }
@@ -422,20 +441,23 @@ struct SpeedFace: View {
 
 /// A small battery glyph whose fill tracks the charge.
 struct BatteryBar: View {
+    /// Gap between the outline and the fill.
+    private static let inset: CGFloat = 2
     let percent: Int
     let tint: Color
 
     var body: some View {
         GeometryReader { geometry in
             let cap = geometry.size.width * 0.08
+            let inside = geometry.size.width - cap - 1 - 2 * Self.inset
             HStack(spacing: 1) {
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: geometry.size.height * 0.28, style: .continuous)
                         .stroke(Color.white.opacity(0.45), lineWidth: 1)
                     RoundedRectangle(cornerRadius: geometry.size.height * 0.18, style: .continuous)
                         .fill(tint)
-                        .padding(2)
-                        .frame(width: max(4, (geometry.size.width - cap - 1) * CGFloat(percent) / 100))
+                        .frame(width: WatchFaceLayout.batteryFill(percent: percent, width: inside))
+                        .padding(Self.inset)
                 }
                 RoundedRectangle(cornerRadius: 1).fill(Color.white.opacity(0.45))
                     .frame(width: cap, height: geometry.size.height * 0.4)
@@ -515,16 +537,15 @@ struct RidePage: View {
 
     @ViewBuilder
     private func idle(compact: Bool) -> some View {
-        if let summary = workout.summary, workout.phase == .idle {
-            RideSummary(summary: summary, accent: accent)
-        }
+        let summary = workout.phase == .idle ? workout.summary : nil
+        if let summary { RideSummary(summary: summary, accent: accent) }
         let actions = WatchRideAction.offered(phoneRecording: ride.phoneRideWaiting(at: time), healthAllowed: bridge.healthAllowed)
         if actions == [.end] {
             endButton("End Ride", scale: compact ? 0.8 : 1)
             // A quiet iPhone may also be out of reach, and End must say so.
             status(bridge.status.shown(at: time)?.message ?? "Riding on iPhone")
         } else {
-            startButton(compact: compact, at: time, ends: actions.contains(.end))
+            startButton(compact: compact, inline: compact && summary != nil, at: time, ends: actions.contains(.end))
         }
     }
 
@@ -535,7 +556,8 @@ struct RidePage: View {
     }
 
     /// `ends`: End sits beside Join, so a ride is never stuck when the workout can't start.
-    @ViewBuilder private func startButton(compact: Bool, at time: Date, ends: Bool) -> some View {
+    /// `inline`: a small display shows the last ride above, so Start becomes a capsule that fits below it.
+    @ViewBuilder private func startButton(compact: Bool, inline: Bool, at time: Date, ends: Bool) -> some View {
         let charging = bridge.setupComplete && !ride.phoneRideWaiting(at: time) && packet.isCharging(at: time)
         let disabled = !bridge.setupComplete || charging || workout.phase == .starting
         if ends {
@@ -550,7 +572,7 @@ struct RidePage: View {
             }
         } else {
             RoundAction(title: "Start Ride", icon: "figure.skateboarding", tint: accent, disabled: disabled,
-                        prominent: true, scale: compact ? 0.8 : 1) { ride.startRide() }
+                        prominent: true, inline: inline, scale: compact ? 0.8 : 1) { ride.startRide() }
                 .accessibilityHint(bridge.healthAllowed ? "Starts a workout on your watch and records the ride on iPhone." : "Records the ride on iPhone.")
         }
         if workout.phase == .starting { ProgressView().frame(height: 20) }
@@ -587,7 +609,8 @@ private struct RoundAction: View {
     var scale: CGFloat = 1
     let action: () -> Void
     @ScaledMetric(relativeTo: .title) private var base: CGFloat = 64
-    private var diameter: CGFloat { base * scale }
+    /// Capped, so the title below stays on a small watch at large text sizes.
+    private var diameter: CGFloat { min(base, 72) * scale }
 
     var body: some View {
         Button(action: action) {

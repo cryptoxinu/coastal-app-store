@@ -59,7 +59,7 @@ jobs:
           set -o pipefail
           xcrun simctl bootstatus "$PHONE" -b > /dev/null
           xcrun simctl status_bar "$PHONE" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
-            --cellularMode active --cellularBars 4 --operatorName '' --batteryState charged --batteryLevel 100
+            --cellularMode active --cellularBars 4 --operatorName '' --batteryState discharging --batteryLevel 100
           run=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 1 -name '*.xctestrun' -print -quit)
           xcodebuild test-without-building -xctestrun "$run" -destination "id=$PHONE" -only-testing:CoastalUITests/StoreShots \
             -resultBundlePath "$RUNNER_TEMP/result.xcresult" | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions

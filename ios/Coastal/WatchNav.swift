@@ -187,6 +187,10 @@ struct WatchNav: Codable, Equatable, Sendable {
         return ([validUntil, expires] + minutes.map { seen + Double($0) * 60 }).sorted()
     }
 
+    /// The same, led by `now`. SwiftUI draws a timeline as if its first date had come, so one that starts later shows
+    /// a current turn as already old.
+    func redraws(from now: Date) -> [Date] { [now] + redraws.filter { $0 > now } }
+
     /// The train or bus as the Watch shows it now: as sent, or once expired an aged estimate.
     func shownTransit(at now: Date) -> Transit? {
         guard let transit, let expires = transitExpires, now >= expires else { return transit }

@@ -464,8 +464,9 @@ extension WatchReceiver {
                 let last = live.connected ? live : Self.samplePacket(page, state: .parked, at: now.addingTimeInterval(-720))
                 self.packet = live
                 if state != .unread { self.readings = last }
+                // The aged trip is sent again: the ride controller clears one it didn't bring.
                 // A phone that went quiet, or let the board go, sends nothing more.
-                if [.offline, .quiet, .old, .unread].contains(state) { return }
+                if [.offline, .quiet, .unread].contains(state) { return }
                 try? await Task.sleep(for: .seconds(1))
             }
         }

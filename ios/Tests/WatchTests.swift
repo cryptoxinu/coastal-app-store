@@ -937,6 +937,26 @@ final class WatchTests: XCTestCase {
                        ["L toward 8 Av", "about \(clock(sent - 5 * 60)) · last seen 5 min ago", "Get off at 14 St–Union Sq", "3 stops total"])
     }
 
+    /// SwiftUI draws a timeline as if its first date had come. The page once led with the turn's expiry, so every
+    /// fresh turn showed as paused.
+    func testTheWatchDrawsAFreshTurnAsCurrent() throws {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let nav = WatchNav(trip: UUID(), sequence: 1, sentAt: now, validUntil: now + 10, leg: .skate, title: "Skate to Grand St",
+                           symbol: "arrow.turn.up.left", distance: "350 ft", text: "Turn left onto Kent Ave", progress: 0.4)
+        let dates = nav.redraws(from: now + 1)
+        XCTAssertEqual(dates, [now + 1, now + 10])
+        XCTAssertEqual(nav.shown(at: try XCTUnwrap(dates.first)).text, "Turn left onto Kent Ave")
+        XCTAssertFalse(nav.shown(at: dates[1]).current)
+        XCTAssertEqual(nav.redraws(from: now + 20), [now + 20])
+    }
+
+    func testTheBatteryGlyphMatchesTheCharge() {
+        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 0, width: 15), 0)
+        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 9, width: 15), 2, "a low charge still shows")
+        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 50, width: 15), 7.5)
+        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 100, width: 15), 15)
+    }
+
     /// Once the phone's own live time is too old, it sends no source word, the time and when it was
     /// fetched. The Watch shows that as an aged estimate at once, never with a bare time that reads as current.
     func testAPhonesAgedTimeShowsAsAnEstimateOnTheWatch() throws {

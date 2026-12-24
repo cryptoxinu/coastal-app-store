@@ -11,6 +11,13 @@ name=$1 app=$2 set=$4
 out=$(mkdir -p "$3" && cd "$3" && pwd)
 bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
 watch=$(xcrun simctl list devices available -j | jq -er --arg name "$name" 'first(.devices | to_entries | sort_by(.key) | reverse[] | .value[] | select(.name == $name)) | .udid')
+# The clock can't be overridden on a Watch, so for the store this Mac's own clock is set, before the Watch starts
+# and again before each picture.
+store_clock() { sudo date "$(date +%m%d)1009$(date +%y).20" > /dev/null; }
+if [ "$set" = store ]; then
+  xcrun simctl shutdown "$watch" 2>/dev/null || true
+  store_clock
+fi
 xcrun simctl bootstatus "$watch" -b > /dev/null
 xcrun simctl install "$watch" "$app"
 if [ "$set" = large ]; then size=(-UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityL); else size=(); fi
@@ -18,8 +25,7 @@ if [ "$set" = large ]; then size=(-UIPreferredContentSizeCategoryName UICTConten
 shot() {
   local file=$1; shift
   xcrun simctl terminate "$watch" "$bundle" 2>/dev/null || true
-  # The clock can't be overridden on a Watch, so for the store this Mac's own clock is set first.
-  if [ "$set" = store ]; then sudo date "$(date +%m%d)1009$(date +%y).20" > /dev/null; fi
+  if [ "$set" = store ]; then store_clock; fi
   xcrun simctl launch "$watch" "$bundle" "$@" ${size[@]+"${size[@]}"} > /dev/null
   sleep "${WAIT:-4}"
   xcrun simctl io "$watch" screenshot --type=png "$out/$file.png" 2>/dev/null
@@ -48,7 +54,7 @@ for page in nav nav-transit; do
 done
 shot not-set-up -watch-sample board -watch-state silent
 for page in board dashboard ride nav; do shot "$page-dimmed" -watch-sample "$page" -watch-riding -watch-dimmed; done
-shot board-resting -watch-sample board -watch-dimmed
+for page in board dashboard; do shot "$page-resting" -watch-sample "$page" -watch-dimmed; done
 
 if [ "$set" = review ]; then
   scratch=$(mktemp -d)
