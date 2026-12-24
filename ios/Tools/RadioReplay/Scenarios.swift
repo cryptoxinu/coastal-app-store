@@ -836,7 +836,7 @@ extension BoardSession {
                 precondition(r.connects == attempts && r.central.isScanning && r.s.state == .scanning)
                 r.advertise(r.peer)
                 precondition(r.connects == attempts && r.s.status == .choosing)
-                r.s.connect()
+                r.s.pair(r.peer.identifier)
                 precondition(r.connects == attempts + 1)
             }
         }

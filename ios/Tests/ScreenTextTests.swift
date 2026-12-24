@@ -9,6 +9,7 @@ final class ScreenTextTests: XCTestCase {
         XCTAssertEqual(evening.localDay(in: .gmt), "2026-12-24")
     }
 
+    @MainActor
     func testSavedCountsReadNaturallyAndLeaveOutTheEmptyBoard() {
         var prefs = Preferences()
         XCTAssertEqual(SavedCounts.lines(prefs, places: 0), ["0 boards · 0 setups", "0 rides · 0 recent places"])
