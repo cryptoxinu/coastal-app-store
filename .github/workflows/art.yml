@@ -1,0 +1,36 @@
+# Renders the board pictures from the models in tools/art. The pictures come back as artifacts to look at and commit.
+name: Art
+on:
+  push:
+    branches: [lane/public-art]
+    paths: ['tools/art/**', '.github/workflows/art.yml']
+  workflow_dispatch:
+    inputs:
+      width: { description: 'Picture width. 1536 is what ships.', type: string, default: '1536' }
+      samples: { description: 'Samples for each pixel.', type: string, default: '256' }
+permissions: { contents: read }
+concurrency:
+  group: art-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render:
+    name: ${{ matrix.board }} ${{ matrix.view }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [mini-s, mini-x, dual-plus, plus, stealth, camo]
+        view: [top, under]
+    env:
+      WIDTH: ${{ inputs.width || (contains(github.event.head_commit.message, 'full size') && '1536' || '768') }}
+      SAMPLES: ${{ inputs.samples || (contains(github.event.head_commit.message, 'full size') && '256' || '64') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: '3.13', cache: pip, cache-dependency-path: tools/art/requirements.txt }
+      - run: pip install -q -r tools/art/requirements.txt
+      - run: python tools/art/render.py ${{ matrix.board }} ${{ matrix.view }} --out out --width "$WIDTH" --samples "$SAMPLES"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'art-${{ matrix.board }}-${{ matrix.view }}', path: out, retention-days: 5 }
