@@ -1,6 +1,12 @@
 import SwiftUI
 
 extension FinishedRide {
+    /// What VoiceOver hears when a ride starts or ends. The haptics alone don't say which.
+    static func announcement(from before: UUID?, to after: UUID?) -> String? {
+        if after != nil { return before == after ? nil : "Ride started." }
+        return before == nil ? nil : "Ride finished."
+    }
+
     /// "2.4 mi · 18 min · 9% used". A partial ride leaves out the charge, which may be incomplete.
     static func summary(_ ride: Ride, prefs: Preferences) -> String {
         let minutes = max(0, ride.duration)

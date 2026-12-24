@@ -50,7 +50,7 @@ struct DashboardDetail: View {
     private func detail(_ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(card.title).font(.subheadline).foregroundStyle(Color.quiet)
-            Text(value).font(.headline).monospacedDigit()
+            Text(value).font(.headline).monospacedDigit().accessibilityLabel(value.spokenFigure)
         }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).panel()
     }
 }
@@ -67,8 +67,9 @@ struct DashboardMileage: View {
         NavigationLink { MileageView(session: session) } label: {
             line {
                 ForEach(cards, id: \.self) { card in
-                    if card == .trip { Text("Trip  \(p.number(mileage?.shownTrip(on: p.setup)?.miles)) \(p.unit)") }
-                    else { Text("Odometer  \(p.number(mileage?.total)) \(p.unit)") }
+                    let miles = card == .trip ? mileage?.shownTrip(on: p.setup)?.miles : mileage?.total
+                    Text("\(card == .trip ? "Trip" : "Odometer")  \(p.number(miles)) \(p.unit)")
+                        .accessibilityLabel("\(card.title), " + (miles == nil ? "unavailable" : "\(p.number(miles)) \(p.unit)"))
                 }
                 Image(systemName: "chevron.right").accessibilityHidden(true)
             }

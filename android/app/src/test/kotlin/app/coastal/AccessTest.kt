@@ -1,0 +1,140 @@
+package app.coastal.android
+
+import android.app.Application
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import app.coastal.board.*
+import app.coastal.core.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/// Every main task from start to finish, finding each control by the words TalkBack and Voice Access use.
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
+class AccessTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private fun await(text: String) =
+        compose.waitUntil(10000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun demo() {
+        await("Try the demo")
+        compose.onNodeWithText("Try the demo").performClick()
+        await("Start ride")
+    }
+    private fun pane(title: String) = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)).assertExists()
+
+    @Test fun agreeAndStart() {
+        await("Connect a board")
+        compose.onNodeWithText("Connect a board").performClick()
+        await("I agree")
+        pane("Agreement")
+        for (words in listOf("I am 18", "I have read")) {
+            val box = compose.onNode(hasText(words, substring = true) and isToggleable()).performScrollTo()
+            box.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+            box.performClick().assertIsOn()
+        }
+        compose.onNodeWithText("I agree").performScrollTo().assertIsEnabled().performClick()
+        await("Search")
+        pane("Connect a board")
+    }
+
+    @Test fun readChargeAndRange() {
+        demo()
+        // Each figure is one stop, with its name.
+        compose.onNode(hasText("Charge") and hasText("82%")).assertExists()
+        compose.onNode(hasText("Estimated range") and (hasText(" mi", substring = true) or hasText(" km", substring = true))).assertExists()
+        compose.onNodeWithText("Demo · Simulated readings")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
+    @Test fun rideThenDeleteIt() {
+        demo()
+        compose.onNodeWithText("Start ride").performClick()
+        await("Finish ride")
+        compose.onNodeWithContentDescription("Speed").assertExists()
+        compose.onNodeWithText("Finish ride").performClick()
+        await("Start ride")
+        compose.onNodeWithText("Rides").performClick()
+        val ride = hasClickAction() and hasText("Mini X", substring = true)
+        compose.waitUntil(10000) { compose.onAllNodes(ride).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(ride).performClick()
+        pane("Ride details")
+        compose.onNodeWithText("Delete ride").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        await("No rides yet")
+    }
+
+    @Test fun makeAWheelSetup() {
+        demo()
+        compose.onNode(SemanticsMatcher("customizes the board") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Customize board" }).performScrollTo().performClick()
+        pane("Your board")
+        compose.onNodeWithText("New setup").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction() and hasText("Setup name")).performTextInput("Weekend")
+        compose.onNodeWithContentDescription("Increase Pulley teeth").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Orange").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("Save setup").performClick()
+        compose.onNode(hasText("Weekend") and hasClickAction()).performScrollTo().assertIsSelected()
+        compose.onNodeWithContentDescription("Options for Weekend").performClick()
+        compose.onNodeWithText("Edit").assertExists()
+        compose.onNodeWithText("Duplicate").performClick()
+        // The sliders say their value, not how far along the track it is.
+        compose.onNodeWithContentDescription("Battery reserve").performScrollTo()
+            .assert(SemanticsMatcher("says its percent") { it.config.getOrNull(SemanticsProperties.StateDescription)?.endsWith(" percent") == true })
+    }
+
+    @Test fun exportAndDeleteData() {
+        demo()
+        compose.onNodeWithText("Garage").performClick()
+        compose.onNode(hasText("Mini X") and hasClickAction()).assertIsSelected()
+        compose.onNodeWithText("Settings and privacy").performScrollTo().performClick()
+        pane("Settings and privacy")
+        compose.onNodeWithText("Export data").performScrollTo().assertIsEnabled().assertHasClickAction()
+        compose.onNodeWithText("Delete all Coastal data").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        await("Try the demo")
+    }
+
+    @Test fun figuresAndRidesAreSpokenInWords() {
+        assertEquals("Unavailable", spokenFigure("—"))
+        assertEquals("96% to 72%", spokenFigure("96% → 72%"))
+        assertEquals("Expert", spokenFigure("Expert"))
+        assertEquals("Ride started.", rideChange(before = false, now = true))
+        assertEquals("Ride finished.", rideChange(before = true, now = false))
+        assertNull(rideChange(before = true, now = true))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "w412dp-h892dp-mdpi")
+class ConnectAccessTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun eachNearbyBoardHasItsOwnConnectButton() {
+        val ad = Advertisement("Mini X", true, null)
+        val chosen = mutableListOf<String>()
+        compose.setContent { CoastalTheme {
+            Finder(Search(results = listOf(Nearby("one", ad), Nearby("two", ad))), BoardState(), {}, { chosen += it }, {})
+        } }
+        compose.onNodeWithContentDescription("Connect to Mini X · 2").performScrollTo().performClick()
+        assertEquals(listOf("two"), chosen)
+    }
+
+    @Test fun refusedAccessLeadsToSettings() {
+        var closed = false
+        compose.setContent { CoastalTheme { AccessRefused("Bluetooth access is needed to find your board.") { closed = true } } }
+        compose.onNodeWithText("Open Settings").assertHasClickAction()
+        compose.onNodeWithText("Not now").performClick()
+        assertTrue(closed)
+    }
+}

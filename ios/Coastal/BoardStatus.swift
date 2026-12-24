@@ -64,6 +64,9 @@ enum BoardStatus: Equatable {
         }
     }
 
+    /// What VoiceOver hears when the status changes. The screen shows a live board by its readings, not a title.
+    var spoken: String? { self == .live ? "Connected" : title }
+
     var action: Action? {
         switch self {
         case .noPermission: .openSettings
@@ -87,7 +90,12 @@ enum BoardStatus: Equatable {
 }
 
 extension BoardSession {
+    static let gapNotice = "Reconnecting. Your ride is still recording."
+
     var boardName: String { prefs.boardName }
+
+    /// Mid-ride the recording matters more than each step of the reconnection, so it is said once.
+    var spokenStatus: String? { rideGap == nil ? status.spoken : Self.gapNotice }
 
     /// First match wins.
     var status: BoardStatus {

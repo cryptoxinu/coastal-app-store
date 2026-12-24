@@ -33,7 +33,7 @@ struct BackupImportButton: View {
                 } catch {
                     guard !Task.isCancelled, (error as? CocoaError)?.code != .userCancelled else { return }
                     Logger(subsystem: "Coastal", category: "Import").error("Backup read failed, code \((error as NSError).code)")
-                    result = "Couldn’t read this file. Choose a Coastal version 1 JSON backup up to 64 MB."
+                    result = "Couldn’t read this file. Choose a backup exported from Coastal, up to 64 MB."
                 }
             }
         }

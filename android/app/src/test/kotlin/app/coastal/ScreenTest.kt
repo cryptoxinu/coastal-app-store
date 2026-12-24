@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import app.coastal.board.*
 import app.coastal.core.*
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -110,12 +113,30 @@ class ScreenTest {
                     "document" -> compose.onNodeWithText(policies.documents.first { it.id == "terms" }.title)
                         .performScrollTo().performClick()
                 }
+                everyControlHasAName("$size $name")
                 val file = File("build/outputs/roborazzi/$size-$name.png")
                 if (name in setOf("delete", "document")) compose.onNode(isDialog()).captureRoboImage(file)
                 else compose.onRoot().captureRoboImage(file)
                 assertTrue("No capture for $name", file.length() > 1000)
             }
         } finally { photo.delete(); RuntimeEnvironment.setFontScale(1f) }
+    }
+
+    /// What a TalkBack or Voice Access rider needs on every screen: a name for each control, a target of 48 dp and a
+    /// heading to jump to.
+    private fun everyControlHasAName(screen: String) {
+        val least = with(compose.density) { 48.dp.toPx() } - 1
+        for (node in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) {
+            val spoken = listOf(SemanticsProperties.Text, SemanticsProperties.ContentDescription)
+                .flatMap { node.config.getOrNull(it).orEmpty() }.joinToString(" ") +
+                node.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+            assertTrue("$screen has a control with no name at ${node.boundsInRoot}", spoken.isNotBlank())
+            val target = node.touchBoundsInRoot
+            // A control half scrolled off the page reports only the part that shows.
+            if (node.boundsInRoot.height >= node.size.height - 1)
+                assertTrue("$screen: $spoken is only $target", target.height >= least && target.width >= least)
+        }
+        assertTrue("$screen has no heading", compose.onAllNodes(isHeading()).fetchSemanticsNodes().isNotEmpty())
     }
 
     private val policies by lazy { Policies.load(RuntimeEnvironment.getApplication()) }

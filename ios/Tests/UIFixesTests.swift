@@ -232,6 +232,29 @@ final class RangeAndBeamsUITests: XCTestCase {
         XCTAssertEqual(ChargePanel.spoken(percent: nil, charging: false, full: nil), "Unavailable")
     }
 
+    /// VoiceOver reads "≈" and "→" as symbols and passes over a lone dash.
+    func testFiguresAreSpokenInWords() {
+        XCTAssertEqual("—".spokenFigure, "Unavailable")
+        XCTAssertEqual("≈12.5 mi left".spokenFigure, "about 12.5 mi left")
+        XCTAssertEqual("85% → 70%".spokenFigure, "85% to 70%")
+        XCTAssertEqual("Expert".spokenFigure, "Expert")
+    }
+
+    func testConnectingAndEveryLossOfTheBoardIsSpoken() {
+        XCTAssertEqual(BoardStatus.live.spoken, "Connected")
+        XCTAssertEqual(BoardStatus.disconnected("Mini X").spoken, "Disconnected")
+        XCTAssertEqual(BoardStatus.notFound.spoken, "Board not found")
+        XCTAssertNil(BoardStatus.demo.spoken)
+    }
+
+    func testRideStartAndEndAreSpokenOnce() {
+        let ride = UUID()
+        XCTAssertEqual(FinishedRide.announcement(from: nil, to: ride), "Ride started.")
+        XCTAssertNil(FinishedRide.announcement(from: ride, to: ride))
+        XCTAssertEqual(FinishedRide.announcement(from: ride, to: nil), "Ride finished.")
+        XCTAssertNil(FinishedRide.announcement(from: nil, to: nil))
+    }
+
     /// Review nit: "Rated" carries the unit like the estimate above it.
     func testRatedRangeHasItsUnit() {
         var prefs = Preferences()

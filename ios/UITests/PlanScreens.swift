@@ -33,7 +33,7 @@ extension ReviewScreens {
         app.buttons["Swap places"].tap()
         XCTAssertEqual(from.value as? String, "Civic Center Park")
         XCTAssertEqual(to.value as? String, "Union Station")
-        app.buttons["Clear destination"].tap()
+        app.buttons["Clear start and destination"].tap()
         from.tap()
         XCTAssertTrue(app.buttons["Choose on map"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["My location"].exists)
@@ -45,7 +45,7 @@ extension ReviewScreens {
         let use = app.buttons["Use this point"]
         XCTAssertTrue(use.waitForExistence(timeout: 20))
         use.tap()
-        XCTAssertTrue(app.buttons["Clear destination"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Clear start and destination"].waitForExistence(timeout: 20))
 
         app.terminate()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-earlier", "-plan-clock", "12:00"]

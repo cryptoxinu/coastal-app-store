@@ -31,7 +31,7 @@ private fun Route(points: List<Point>, compact: Boolean = false) {
         Label("No route recorded")
         return
     }
-    if (!compact) Text("Route", style = heading)
+    if (!compact) Heading("Route")
     val projected = remember(points) {
         val scale = cos(Math.toRadians(points.first().latitude))
         val min = points.minOf { it.longitude }
@@ -41,7 +41,8 @@ private fun Route(points: List<Point>, compact: Boolean = false) {
     val bounds = if (compact) Modifier.size(if (windowWidth < 360.dp || largeText) 64.dp else 96.dp)
         else Modifier.fillMaxWidth().height(156.dp)
     Canvas(bounds.background(road, RoundedCornerShape(16.dp))
-        .semantics { contentDescription = "Recorded route, ${points.size} locations" }.padding(if (compact) 10.dp else 16.dp)) {
+        // In a list the row already says which ride it is.
+        .then(if (compact) Modifier else Modifier.semantics { contentDescription = "Recorded route, ${points.size} locations" }).padding(if (compact) 10.dp else 16.dp)) {
         val width = projected.maxOf { it.x }.coerceAtLeast(1e-8f)
         val height = projected.maxOf { it.y }.coerceAtLeast(1e-8f)
         val scale = minOf(size.width / width, size.height / height)
@@ -81,16 +82,16 @@ fun Rides(rides: List<Ride>, metric: Boolean?, route: @Composable (String) -> Li
           board: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Text("Rides", style = title) }
+        item { Heading("Rides", title) }
         if (rides.isEmpty()) item {
             Panel {
-                Text("No rides yet", style = heading)
+                Heading("No rides yet")
                 Text("Start a ride from Board to keep your distance, time and peak speed.", color = quiet)
                 Action("Go to Board", true, click = board)
             }
         }
         items(rides, key = { it.id }) { ride ->
-            Panel(Modifier.clip(RoundedCornerShape(22.dp)).semantics { contentDescription = "Ride details" }
+            Panel(Modifier.clip(RoundedCornerShape(22.dp))
                 .clickable(role = Role.Button, onClickLabel = "Open ride") { open(ride) }) {
                 val points = route(ride.id)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -66,10 +66,13 @@ struct WheelSettings: View {
                         Button("Edit") { editor = item }.tint(Color.ember)
                     }
                     .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                        Button("Duplicate") {
-                            editor = WheelSetup(name: String(item.name.prefix(27)) + " copy", mm: item.mm,
-                                                teeth: item.teeth, color: item.color)
-                        }.tint(Color.raised)
+                        Button("Duplicate") { duplicate(item) }.tint(Color.raised)
+                    }
+                    // The same choices without a swipe.
+                    .contextMenu {
+                        Button("Edit") { editor = item }
+                        Button("Duplicate") { duplicate(item) }
+                        Button("Delete", role: .destructive) { remove = item }
                     }
             }
             .onMove { indices, offset in
@@ -89,8 +92,12 @@ struct WheelSettings: View {
                 }
             }
         } footer: {
-            if !p.setups.isEmpty { Text("Swipe left to edit or delete. Swipe right to duplicate.") }
+            if !p.setups.isEmpty { Text("Touch and hold a setup to edit, duplicate or delete it.") }
         }
+    }
+
+    private func duplicate(_ item: WheelSetup) {
+        editor = WheelSetup(name: String(item.name.prefix(27)) + " copy", mm: item.mm, teeth: item.teeth, color: item.color)
     }
 
     private func option(_ item: WheelSetup?) -> some View {

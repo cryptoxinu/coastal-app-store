@@ -1245,7 +1245,7 @@ extension CoastalUITests {
         let whole = app.buttons["Show whole route"]
         let screen = settledScreen(app)
         attach(app, "Search and map buttons at AX5")
-        for button in [app.buttons["Clear destination"], app.buttons["Street colors"], whole] {
+        for button in [app.buttons["Clear start and destination"], app.buttons["Street colors"], whole] {
             XCTAssertTrue(button.exists, button.description)
             XCTAssertTrue(screen.contains(button.frame), "\(button.label) at \(button.frame) leaves the window \(screen)")
             XCTAssertTrue(button.isHittable, "\(button.label) can be tapped")

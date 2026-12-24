@@ -501,6 +501,13 @@ struct Deck: View {
     }
 }
 
+extension String {
+    /// The same figure as VoiceOver should say it. It reads "≈" and "→" as symbols and skips a lone dash.
+    var spokenFigure: String {
+        self == "—" ? "Unavailable" : replacingOccurrences(of: "≈", with: "about ").replacingOccurrences(of: " → ", with: " to ")
+    }
+}
+
 struct Metric: View {
     let title: String
     let amount: String
@@ -512,6 +519,8 @@ struct Metric: View {
                 Text(amount).font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit()
                 Text(unit).font(.caption2.weight(.medium)).foregroundStyle(Color.quiet)
             }.lineLimit(1).minimumScaleFactor(0.55)
-        }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
+        }.frame(maxWidth: .infinity).accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityValue(amount == "—" || unit.isEmpty ? amount.spokenFigure : "\(amount) \(unit)")
     }
 }

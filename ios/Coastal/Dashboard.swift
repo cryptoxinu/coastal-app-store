@@ -113,10 +113,15 @@ struct Dashboard: View {
             review = false
             sheet = route == .beams && session.connected ? .beams : nil
         }
-        .onChange(of: session.status) { _, status in
-            if let title = status.title { AccessibilityNotification.Announcement(title).post() }
+        .onChange(of: session.spokenStatus) { _, status in
+            // The notice after a first connection already starts with it, and a second announcement would cut that off.
+            guard let status, session.notice?.hasPrefix(status) != true else { return }
+            AccessibilityNotification.Announcement(status).post()
         }
-        .onChange(of: session.active?.id) {
+        .onChange(of: session.active?.id) { before, after in
+            if let change = FinishedRide.announcement(from: before, to: after) {
+                AccessibilityNotification.Announcement(change).post()
+            }
             if session.active != nil, sheet == .edit { sheet = nil }
             startLanded()
         }
@@ -282,7 +287,7 @@ struct Dashboard: View {
                 Text(place ?? " ").font(.caption).foregroundStyle(Color.quiet)
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).panel()
         }
-        .accessibilityLabel("Ride mode, " + [name, place].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel("Ride mode, " + [name.spokenFigure, place].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("rideMode")
     }
 
@@ -307,7 +312,7 @@ struct Dashboard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(lock == .untested(.lights) ? .isButton : [.isButton, .isToggle])
             .accessibilityLabel("Beams")
-            .accessibilityValue(busy ? "Updating" : value)
+            .accessibilityValue(busy ? "Updating" : value.spokenFigure)
             .accessibilityHint(lock.flatMap(tileNote) ?? "")
             .accessibilityAction { if ready { tapLights(lock) } }
             .accessibilityActions {
@@ -455,7 +460,7 @@ struct ChargePanel: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery and Range")
         .accessibilityValue(Self.spoken(percent: percent, charging: charging, full: session.fullIn)
-            + ", " + estimate + ", \(p.reserve) percent reserve" + (charging ? ". Charge the remote too." : ""))
+            + ", " + estimate.spokenFigure + ", \(p.reserve) percent reserve" + (charging ? ". Charge the remote too." : ""))
     }
 }
 
@@ -488,14 +493,19 @@ private struct RecordingPanel: View {
     let session: BoardSession
     let ride: Ride
     let openSpeed: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 112
 
     var body: some View {
         let p = session.prefs
+        // At accessibility sizes the charge goes under the time, so "82%" never breaks before its sign.
+        let top = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
         VStack(spacing: 26) {
-            HStack {
+            top {
                 Label { Text(ride.start, style: .timer).monospacedDigit() } icon: { Image(systemName: "record.circle").foregroundStyle(Color.ember) }
-                Spacer()
+                    .accessibilityElement(children: .combine).accessibilityLabel("Ride time")
+                    .accessibilityValue(Text(ride.start, style: .timer)).accessibilityAddTraits(.updatesFrequently)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 let charge = session.board.byte(.battery)
                 Label(charge.map { "\($0)%" } ?? "Last \(ride.remaining)%", systemImage: "battery.75percent")
                     .foregroundStyle(charge == nil ? Color.quiet : Color.ink)
@@ -503,7 +513,7 @@ private struct RecordingPanel: View {
             }.font(.headline)
             LiveMode(name: session.rideGap == nil ? session.board.modeName : nil)
             if session.rideGap != nil {
-                Label("Reconnecting. Your ride is still recording.", systemImage: "antenna.radiowaves.left.and.right")
+                Label(BoardSession.gapNotice, systemImage: "antenna.radiowaves.left.and.right")
                     .font(.subheadline).foregroundStyle(Color.caution).accessibilityIdentifier("rideGap")
             }
             if let reserve = session.reserveWarning {
@@ -550,15 +560,17 @@ private struct RecordingPanel: View {
 struct StatusCard: View {
     let status: BoardStatus
     let perform: (BoardStatus.Action) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 if let title = status.title { Text(title).font(.headline) }
                 if let line = status.line { Text(line).font(.subheadline).foregroundStyle(Color.quiet) }
-            }
-            Spacer(minLength: 8)
+            }.frame(maxWidth: .infinity, alignment: .leading)
             if let action = status.action {
                 Button { perform(action) } label: { Text(status.actionTitle ?? action.title).tapArea() }
                     .font(.headline).foregroundStyle(.tint)
@@ -617,7 +629,8 @@ private struct ConnectPanel: View {
                 .accessibilityValue("\(last.battery) percent, " + last.date.formatted(.relative(presentation: .named)))
                 .accessibilityIdentifier("lastReading")
                 if let away = session.shownRange, !away.live {
-                    Text("≈\(session.prefs.number(away.estimate.miles)) \(session.prefs.unit) left at last reading")
+                    let left = "≈\(session.prefs.number(away.estimate.miles)) \(session.prefs.unit) left at last reading"
+                    Text(left).accessibilityLabel(left.spokenFigure)
                         .foregroundStyle(Color.quiet).accessibilityIdentifier("offlineRange")
                 }
             }

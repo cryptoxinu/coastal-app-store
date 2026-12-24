@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.semantics.heading as markHeading
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.coastal.board.*
@@ -99,23 +100,41 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 @Composable
 fun Label(text: String, color: Color = quiet) = Text(text, style = label, color = color)
 
+/// A title TalkBack can jump to.
 @Composable
-fun Action(text: String, primary: Boolean = false, enabled: Boolean = true, danger: Boolean = false, click: () -> Unit) {
+fun Heading(text: String, style: TextStyle = heading, color: Color = Color.Unspecified) =
+    Text(text, Modifier.semantics { markHeading() }, style = style, color = color)
+
+/// The same figure as TalkBack should say it. It reads "→" as a symbol and skips a lone dash.
+fun spokenFigure(text: String) = if (text == "—") "Unavailable" else text.replace(" → ", " to ")
+
+@Composable
+fun Figure(text: String) = Text(text,
+    if (spokenFigure(text) == text) Modifier else Modifier.semantics { contentDescription = spokenFigure(text) }, style = heading)
+
+/// `spoken` names the button when its words alone don't say which thing it acts on.
+@Composable
+fun Action(text: String, primary: Boolean = false, enabled: Boolean = true, danger: Boolean = false, spoken: String? = null,
+           click: () -> Unit) {
     Button(click, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = enabled,
         shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(
             containerColor = if (primary) ember else raised,
             disabledContainerColor = surface, disabledContentColor = quiet,
             contentColor = when { primary -> onEmber; danger -> stopText; else -> ink }
-        ), contentPadding = PaddingValues(12.dp)) { Text(text, style = heading) }
+        ), contentPadding = PaddingValues(12.dp)) {
+        Text(text, if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken }, style = heading)
+    }
 }
 
+/// `live` has TalkBack say the value again whenever it changes.
 @Composable
-fun Detail(name: String, value: String) {
-    if (largeText) Column { Label(name); Text(value, style = heading) }
-    else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+fun Detail(name: String, value: String, live: Boolean = false) {
+    val spoken = Modifier.semantics(mergeDescendants = true) { if (live) liveRegion = LiveRegionMode.Polite }
+    if (largeText) Column(spoken) { Label(name); Figure(value) }
+    else Row(spoken.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Label(name)
         Spacer(Modifier.weight(1f))
-        Text(value, style = heading)
+        Figure(value)
     }
 }
 
@@ -134,8 +153,9 @@ fun Choices(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
+/// The row it sits in says that it's selected.
 @Composable
-fun CheckMark() = Icon(painterResource(R.drawable.check), "Selected", tint = ember)
+fun CheckMark() = Icon(painterResource(R.drawable.check), null, tint = ember)
 
 @Composable
 fun Footer(content: @Composable ColumnScope.() -> Unit) {

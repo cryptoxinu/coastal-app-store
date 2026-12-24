@@ -481,7 +481,7 @@ final class ScheduleWarningTests: XCTestCase {
         let soon = ScheduleWarning.check(ends, now: at("20261226"))
         XCTAssertEqual(soon?.modes.map(\.line), ["Bus"])
         XCTAssertEqual(soon?.modes.map(\.ended), [false])
-        XCTAssertEqual(soon?.text, "Bus schedule ends Jan 2. Time for the schedule update.")
+        XCTAssertEqual(soon?.text, "Bus schedule ends Jan 2. Plan's times may be wrong after that.")
         XCTAssertEqual(ScheduleWarning.check(ends, now: at("20270102"))?.modes.map(\.ended), [false], "The last day is still covered")
         let late = ScheduleWarning.check(ends, now: at("20270103"))
         XCTAssertEqual(late?.modes.map(\.ended), [true])
@@ -502,7 +502,7 @@ final class ScheduleWarningTests: XCTestCase {
         XCTAssertEqual(trigger.dateComponents.timeZone, TimeZone(identifier: "America/New_York"))
         XCTAssertEqual([trigger.dateComponents.month, trigger.dateComponents.day, trigger.dateComponents.hour], [1, 7, 9])
         XCTAssertEqual(trigger.repeats, false)
-        XCTAssertEqual(request.content.body, "Subway schedule ends Jan 10. Time for the schedule update.")
+        XCTAssertEqual(request.content.body, "Subway schedule ends Jan 10. Plan's times may be wrong after that.")
         XCTAssertEqual(ScheduleWarning.reminders(ends, now: at("20990107")).map(\.identifier), ["schedule-ends-20990301"],
                        "Past 9 AM on the subway's day. The bus reminder is still ahead")
     }
@@ -629,9 +629,9 @@ final class ScheduleWarningTests: XCTestCase {
         XCTAssertNil(status.warning, "Thirteen days out")
         XCTAssertEqual(Set(center.pending.keys), ["schedule-ends-20270102", "schedule-ends-20270110"])
         XCTAssertEqual(trigger(center.pending["schedule-ends-20270102"]), [12, 30, 9])
-        XCTAssertEqual(center.pending["schedule-ends-20270102"]?.content.body, "Bus schedule ends Jan 2. Time for the schedule update.")
+        XCTAssertEqual(center.pending["schedule-ends-20270102"]?.content.body, "Bus schedule ends Jan 2. Plan's times may be wrong after that.")
         XCTAssertEqual(trigger(center.pending["schedule-ends-20270110"]), [1, 7, 9])
-        XCTAssertEqual(center.pending["schedule-ends-20270110"]?.content.body, "Subway schedule ends Jan 10. Time for the schedule update.")
+        XCTAssertEqual(center.pending["schedule-ends-20270110"]?.content.body, "Subway schedule ends Jan 10. Plan's times may be wrong after that.")
         // January 4: the bus reminder has gone off. The subway one is still due on the 7th.
         await status.check(now: at("20270104"))
         XCTAssertEqual(Set(center.pending.keys), ["schedule-ends-20270110"])
@@ -643,7 +643,7 @@ final class ScheduleWarningTests: XCTestCase {
     func testEveryMixOfEndedAndPendingReads() {
         let ends: [TransitPart: ServiceDay] = [.bus: ServiceDay(value: 20270102), .subway: ServiceDay(value: 20270105)]
         XCTAssertEqual(ScheduleWarning.check(ends, now: at("20261230"))?.text,
-                       "Bus schedule ends Jan 2. Subway schedule ends Jan 5. Time for the schedule update.")
+                       "Bus schedule ends Jan 2. Subway schedule ends Jan 5. Plan's times may be wrong after that.")
         XCTAssertEqual(ScheduleWarning.check(ends, now: at("20270107"))?.text,
                        "Bus schedule ended Jan 2. Subway schedule ended Jan 5. Plan's bus and subway times are out of date until they're updated.")
     }
@@ -657,7 +657,7 @@ final class ScheduleWarningTests: XCTestCase {
         XCTAssertEqual(last.formatted(Date.FormatStyle(timeZone: pacific).month(.abbreviated).day()), "Jan 9", "What Pacific time would say")
         XCTAssertEqual(last.formatted(ScheduleWarning.dayFormat), "Jan 10")
         XCTAssertEqual(ScheduleWarning.reminders(busFirst, now: at("20261220")).map(\.content.body),
-                       ["Bus schedule ends Jan 2. Time for the schedule update.", "Subway schedule ends Jan 10. Time for the schedule update."])
+                       ["Bus schedule ends Jan 2. Plan's times may be wrong after that.", "Subway schedule ends Jan 10. Plan's times may be wrong after that."])
     }
 
     /// Clocks go forward on Sunday 14 March 2027, the reminder day for a part ending Wednesday the 17th.
@@ -674,9 +674,9 @@ final class ScheduleWarningTests: XCTestCase {
         let tied: [TransitPart: ServiceDay] = [.bus: ServiceDay(value: 20270110), .subway: ServiceDay(value: 20270110)]
         let center = Center(), status = status(Server(tied), center)
         await status.check(now: at("20270104"))
-        XCTAssertEqual(status.warning?.text, "Bus and subway schedules end Jan 10. Time for the schedule update.")
+        XCTAssertEqual(status.warning?.text, "Bus and subway schedules end Jan 10. Plan's times may be wrong after that.")
         XCTAssertEqual(Array(center.pending.keys), ["schedule-ends-20270110"])
-        XCTAssertEqual(center.pending["schedule-ends-20270110"]?.content.body, "Bus and subway schedules end Jan 10. Time for the schedule update.")
+        XCTAssertEqual(center.pending["schedule-ends-20270110"]?.content.body, "Bus and subway schedules end Jan 10. Plan's times may be wrong after that.")
         XCTAssertEqual(trigger(center.pending["schedule-ends-20270110"]), [1, 7, 9])
         XCTAssertEqual(ScheduleWarning.check(tied, now: at("20270111"))?.text,
                        "Bus and subway schedules ended Jan 10. Plan's bus and subway times are out of date until they're updated.")
@@ -688,7 +688,7 @@ final class ScheduleWarningTests: XCTestCase {
         let center = Center(allowed: false, pending: ["schedule-ends", "schedule-ends-20261231", "ride-reminder"])
         let status = status(Server(busFirst), center)
         await status.check(now: at("20261228"))
-        XCTAssertEqual(status.warning?.text, "Bus schedule ends Jan 2. Time for the schedule update.", "The banner needs no permission")
+        XCTAssertEqual(status.warning?.text, "Bus schedule ends Jan 2. Plan's times may be wrong after that.", "The banner needs no permission")
         XCTAssertEqual(Array(center.pending.keys), ["ride-reminder"], "Other reminders are left alone")
         XCTAssertEqual(Set(center.removed), ["schedule-ends", "schedule-ends-20261231"])
     }
@@ -698,7 +698,7 @@ final class ScheduleWarningTests: XCTestCase {
         let center = Center(), server = Server(busFirst), status = status(server, center)
         await status.check(now: at("20261228"))
         XCTAssertEqual(server.refreshes, 1, "A showing warning checks for a newer timetable")
-        XCTAssertEqual(status.warning?.text, "Bus schedule ends Jan 2. Time for the schedule update.")
+        XCTAssertEqual(status.warning?.text, "Bus schedule ends Jan 2. Plan's times may be wrong after that.")
         XCTAssertEqual(status.updates, 0)
         XCTAssertEqual(Set(center.pending.keys), ["schedule-ends-20270102", "schedule-ends-20270110"])
         XCTAssertEqual(trigger(center.pending["schedule-ends-20270102"]), [12, 30, 9])

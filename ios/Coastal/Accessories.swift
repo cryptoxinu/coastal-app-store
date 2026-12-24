@@ -245,8 +245,8 @@ struct BatteryView: View {
             Stepper(value: Binding(get: { (automatic.miles * 2).rounded() / 2 },
                                    set: { session.prefs.choose(ChosenRange(miles: $0, mode: automatic.mode)) }),
                     in: Preferences.chosenMiles, step: 0.5) {
-                LabeledContent("Starting range", value: Self.startingRange(p.number(automatic.miles), unit: p.unit,
-                                                                           mode: Snapshot.modes[automatic.mode], automatic: true))
+                let value = Self.startingRange(p.number(automatic.miles), unit: p.unit, mode: Snapshot.modes[automatic.mode], automatic: true)
+                LabeledContent("Starting range", value: value).accessibilityValue(value.spokenFigure)
             }
         }
     }
@@ -290,7 +290,8 @@ struct BatteryView: View {
             }
             if let first = session.chargeHistory.points.first, let last = session.chargeHistory.points.last {
                 Section {
-                    LabeledContent("Observed charge", value: "\(first.percent)% → \(last.percent)%")
+                    let change = "\(first.percent)% → \(last.percent)%"
+                    LabeledContent("Observed charge", value: change).accessibilityValue(change.spokenFigure)
                     if first.date != last.date {
                         Chart(session.chargeHistory.points) { point in
                             LineMark(x: .value("Time", point.date), y: .value("Charge", point.percent))

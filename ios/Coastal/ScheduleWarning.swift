@@ -31,7 +31,7 @@ struct ScheduleWarning: Equatable, Sendable {
         }
         let ended = modes.filter(\.ended).map(\.line).uniqued()
         if ended.isEmpty {
-            sentences.append("Time for the schedule update.")
+            sentences.append("Plan's times may be wrong after that.")
         } else {
             sentences.append("Plan's \(Self.list(ended).lowercased()) times are out of date until \(ended.count == 1 ? "it's" : "they're") updated.")
         }

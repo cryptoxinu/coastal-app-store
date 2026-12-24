@@ -45,8 +45,8 @@ class DemoTest {
         compose.onNodeWithText("Finish ride").performClick()
         await("Start ride")
         compose.onNodeWithText("Rides").performClick()
-        compose.waitUntil(10000) { compose.onAllNodesWithContentDescription("Ride details").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithContentDescription("Ride details").performClick()
+        compose.waitUntil(10000) { compose.onAllNodes(hasClickAction() and hasText("Mini X", true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasClickAction() and hasText("Mini X", true)).performClick()
         compose.onNodeWithText("Delete ride").performScrollTo().performClick()
         compose.onNodeWithText("Keep ride").performClick()
         compose.onNodeWithText("Delete ride").assertExists()
