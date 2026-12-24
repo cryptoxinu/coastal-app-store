@@ -27,7 +27,7 @@ struct ReplayRide {
     static let city: [(Double, Double)] = [(0, 0), (400, 0), (400, 250), (490, 250), (490, 310), (990, 310), (990, 10)]
 
     /// Rides the whole route.
-    static func along(_ name: String, _ route: [(Double, Double)] = city, _ speed: Double, _ change: (inout ReplayRide) -> Void = { _ in }) -> ReplayRide {
+    static func along(_ name: String, _ speed: Double, on route: [(Double, Double)] = city, _ change: (inout ReplayRide) -> Void = { _ in }) -> ReplayRide {
         var ride = ReplayRide(name: name, route: route, parts: [Part(points: route, along: 0)], speed: speed)
         change(&ride)
         return ride
@@ -52,8 +52,8 @@ struct ReplayRide {
         along("dropouts at turns", 6.7) { $0.gaps = [49...55, 88...94, 178...184] },
         along("lights", 5.4) { $0.accuracy = 8; $0.stops = [(385, 40), (635, 45), (1050, 30), (1285, 40)] },
         along("tunnel", 5.4) { $0.gaps = [150...175] },
-        along("bridge ramp", [(0, 0), (300, 0), (312, 6), (312, 14), (300, 20), (0, 20), (0, 220)], 4.5) { $0.accuracy = 8 },
-        along("out and back", [(0, 0), (500, 0), (500, 7), (100, 7), (100, 200)], 5.4) { $0.accuracy = 8 },
+        along("bridge ramp", 4.5, on: [(0, 0), (300, 0), (312, 6), (312, 14), (300, 20), (0, 20), (0, 220)]) { $0.accuracy = 8 },
+        along("out and back", 5.4, on: [(0, 0), (500, 0), (500, 7), (100, 7), (100, 200)]) { $0.accuracy = 8 },
         missed("missed on foot", 1.35, walking: true),
         missed("missed 5 mph", 2.24),
         missed("missed 12 mph", 5.4),
