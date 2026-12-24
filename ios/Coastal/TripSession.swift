@@ -916,9 +916,9 @@ final class TripSession {
                     // Passing the turn or leaving the route ends its words. A rough fix on the way to it doesn't: it was
                     // said, and won't be again.
                     if follower.phase != .following || follower.next != previous || saying != previous { voice.stop() }
-                    pendingCue = nil
                 }
-                // A batch can cross a corner. Only announce the cue still ahead at its end.
+                // A batch can cross a corner. Only the cue still ahead at its end is announced, also when the batch ends
+                // with a rough fix: the follower won't give it again.
                 for event in events {
                     if case .cue = event { pendingCue = event }
                     else { handle([event], alert: &alert, tap: &tap) }
@@ -1186,7 +1186,7 @@ final class TripSession {
         for event in events {
             switch event {
             case .cue(let cue, let stage):
-                guard follower?.currentCue(at: clock()) == cue, let meters = follower?.toNext(at: clock()) else { continue }
+                guard let meters = follower?.ahead(cue, at: clock()) else { continue }
                 // Said well ahead, by voice alone: the wrist and the Lock Screen wait for the turn itself.
                 guard stage != .early else {
                     voice.say(TurnWords.approach(cue.text, meters: meters, metric: metric()), short: cue.text)

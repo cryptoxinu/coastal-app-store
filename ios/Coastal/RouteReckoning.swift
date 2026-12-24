@@ -45,14 +45,20 @@ struct RouteReckoning: Sendable {
     mutating func anchor(_ point: SIMD2<Double>, offset: Double, fix: TripFix, joining: Bool = false) {
         let lapsed = since.map { fix.time.timeIntervalSince($0) > Self.lasts } ?? true
         let agrees = place.map { ($0 - point).length <= max(8, 0.7 * fix.accuracy) } ?? true
-        guard joining || lapsed || (offset <= max(8, 0.8 * fix.accuracy) && agrees) else { return }
+        guard joining || lapsed || (offset <= Self.close(fix) && agrees) else { return }
         place = point
         since = fix.time
         traveled = 0
         across = 0
     }
 
+    /// A fix this near the line sits on it.
+    static func close(_ fix: TripFix) -> Double { max(8, 0.8 * fix.accuracy) }
+
     mutating func cross(_ meters: Double) { across += meters }
+
+    /// The rider is on the line and rides along it: what looked like crossing it wasn't.
+    mutating func straighten() { across = 0 }
 
     mutating func drop() { place = nil }
 }
