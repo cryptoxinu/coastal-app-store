@@ -2,6 +2,18 @@ import XCTest
 
 /// Apple's accessibility audit on every main screen: each control needs a name and the right kind, so VoiceOver can use it.
 /// Contrast, touch size and text size findings are attached for review, because maps and artwork trip them by design.
+///
+/// The findings were read one by one on December 24, 2026 (iPhone 17, iOS 26.5):
+/// - True, fixed: Plan's trip time and arrival charge kept one size, so their captions outgrew them.
+/// - Not true, contrast: the colors named measure 4.8:1 to 19:1 (`Colors.swift`). Most are rows caught passing behind
+///   the tab bar. New setup's Save is off until the setup has a name, and turned-off controls are exempt.
+/// - True, left as it is: the 18 pt station dots on Plan's map. A tap shows a name the steps below already give, and
+///   stations sit closer together than 44 pt, so bigger targets would cover each other.
+/// - Not ours, touch size: Apple's "Legal" link on the map.
+/// - Not true, text size: the bar buttons (Done, Cancel, Save, End, Leave demo) are the system's, which shows them large
+///   on touch and hold. The other texts named use the system's text styles and grow.
+/// - Not true, clipped text: the texts named have no line limit and wrap. The From and To fields are one line and scroll.
+/// - Not known: a ride's map runs the review audit out of time. Its names and traits are still checked.
 final class AccessibilityScreens: XCTestCase {
     private var blocking: [String] = []
     private var notes: [String] = []

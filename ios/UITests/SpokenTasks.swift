@@ -28,12 +28,16 @@ final class SpokenTasks: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
     }
 
-    /// Scrolls until the element is clear of the bars, then taps it.
+    /// Scrolls either way until the element is clear of the bars, then taps it.
     @MainActor private func tap(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         _ = element.waitForExistence(timeout: 20)
         let screen = app.windows.firstMatch.frame
-        for _ in 0..<14 where !element.exists || !element.isHittable || element.frame.midY > screen.height * 0.86 {
-            app.swipeUp(velocity: .slow)
+        for _ in 0..<14 {
+            let before = element.exists ? element.frame : .null
+            if element.exists, element.isHittable, before.midY <= screen.height * 0.86 { break }
+            if element.exists, before.midY < screen.height / 2 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+            // Nothing left to scroll: a button at the foot of a sheet stays where it is.
+            if element.exists, element.isHittable, element.frame == before { break }
         }
         XCTAssertTrue(element.exists && element.isHittable, "Not reachable: \(element)", file: file, line: line)
         element.tap()
@@ -106,8 +110,9 @@ final class SpokenTasks: XCTestCase {
 
         let rides = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", " mi", "% used"))
         let ride = rides.firstMatch
-        XCTAssertTrue(ride.waitForExistence(timeout: 20))
-        for _ in 0..<12 where !ride.isHittable || ride.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(app.staticTexts["Rides"].firstMatch.waitForExistence(timeout: 20))
+        // The rows load as they scroll into view.
+        for _ in 0..<12 where !ride.exists || !ride.isHittable || ride.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
         shot(app, "rides")
         let name = ride.label
         ride.press(forDuration: 1.2)
@@ -150,6 +155,8 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(app.buttons["Start trip"].waitForExistence(timeout: 60))
         shot(app, "plan")
         tap(app.buttons["Start trip"], in: app)
+        XCTAssertTrue(button("Follow in Coastal", in: app).waitForExistence(timeout: 20))
+        shot(app, "navigate-with")
         tap(button("Follow in Coastal", in: app), in: app)
         XCTAssertTrue(named("Step 1 of", in: app).waitForExistence(timeout: 20))
         shot(app, "trip")

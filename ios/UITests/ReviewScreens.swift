@@ -284,7 +284,9 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
         for (key, title) in [("rideMode", "Ride mode"), ("beamsSettings", "Beams")] {
             let control = app.buttons[key].firstMatch
-            for _ in 0..<5 where !control.isHittable { app.swipeUp(velocity: .slow) }
+            // Clear of the pinned bar: a control half under it counts as hittable, and the tap starts a ride.
+            let bar = app.buttons["Start ride"].frame.minY - 10
+            for _ in 0..<5 where !control.isHittable || control.frame.maxY > bar { app.swipeUp(velocity: .slow) }
             control.tap()
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 15))
             capture(app, title + "-largest-text")
