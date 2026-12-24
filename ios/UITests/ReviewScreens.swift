@@ -201,6 +201,15 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(mileage.isHittable)
         XCTAssertLessThanOrEqual(mileage.frame.maxY, start.frame.minY)
         capture(app, "Board-smallest-controls")
+        start.tap()
+        let finish = app.buttons["Finish ride"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 20))
+        let mode = app.staticTexts["liveMode"].firstMatch
+        XCTAssertTrue(mode.waitForExistence(timeout: 15))
+        XCTAssertLessThanOrEqual(mode.frame.maxY, finish.frame.minY, "A ride never needs scrolling")
+        capture(app, "Board-recording-smallest")
+        finish.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
         app.terminate()
         readyScreens(large: false, small: true)
         readyScreens(large: true, small: true)

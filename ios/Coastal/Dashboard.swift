@@ -25,7 +25,7 @@ struct Dashboard: View {
     /// Counts touch-and-holds on the Beams tile, for its haptic.
     @State private var beamsHolds = 0
     /// The room between the clock and the bottom bar, which a ride fills.
-    @State private var visible: CGFloat = 0
+    @State private var room = CGSize.zero
 
     private var p: Preferences { session.prefs }
     private var board: Snapshot { session.board }
@@ -36,13 +36,13 @@ struct Dashboard: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 12) {
-                    header
+                    if session.active == nil { header }
                     if session.active == nil, let finished = session.finished,
                        let ride = p.rides.first(where: { $0.id == finished.id }) {
                         FinishedRideCard(session: session, finished: finished, ride: ride)
                     }
                     if let ride = session.active {
-                        RecordingPanel(session: session, ride: ride) { sheet = .speed }
+                        RecordingPanel(session: session, ride: ride, width: room.width - 40) { sheet = .speed }
                     } else if parked {
                         // A fire risk comes before the charge.
                         if board.needsRecallCheck, !p.profile.recallChecked(board) {
@@ -58,10 +58,10 @@ struct Dashboard: View {
                         ConnectPanel(session: session, showSetup: layout.shows(.setup), perform: perform, showGuide: { sheet = .guide })
                     }
                 }
-                .frame(minHeight: session.active == nil ? nil : max(0, visible - 32), alignment: .top)
+                .frame(minHeight: session.active == nil ? nil : max(0, room.height - 32), alignment: .top)
                 .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { visible = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
             .coversStatusBar()
             VStack(spacing: 0) {
                 #if DEBUG && COASTAL_BOARD_TEST
@@ -196,11 +196,9 @@ struct Dashboard: View {
             NavigationLink { WheelSettings(session: session) } label: {
                 boardTitle.multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }.accessibilityIdentifier("boardTitle")
-            if session.active == nil {
-                Button { sheet = .edit } label: { Text("Edit").tapArea() }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("editBoard")
-            }
-            if session.connected && session.active == nil {
+            Button { sheet = .edit } label: { Text("Edit").tapArea() }
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("editBoard")
+            if session.connected {
                 Menu {
                     Button(session.demo ? "Leave demo" : "Disconnect") { session.disconnect() }
                 } label: {
@@ -422,7 +420,6 @@ struct ChargePanel: View {
     let session: BoardSession
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 62
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func spoken(percent: Int?, charging: Bool, full: String?) -> String {
         [percent.map { "\($0) percent" } ?? "Unavailable", charging ? ["charging", full.map { "full in \($0)" }].compactMap { $0 }.joined(separator: ", ") : nil]
@@ -463,17 +460,7 @@ struct ChargePanel: View {
                     }
                 }.font(.subheadline.weight(.medium))
             }
-            GeometryReader { space in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.raised)
-                    Capsule().fill((percent ?? 100) <= p.reserve ? Color.caution : Color.charge)
-                        .frame(width: space.size.width * CGFloat(percent ?? 0) / 100)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: percent)
-                    Capsule().fill(Color.ink).frame(width: 3, height: 16)
-                        .overlay(Capsule().stroke(Color.road, lineWidth: 1))
-                        .offset(x: (space.size.width - 3) * CGFloat(p.reserve) / 100)
-                }.frame(height: 8)
-            }.frame(height: 8)
+            ChargeBar(percent: percent, reserve: p.reserve)
             if charging { Text("Charge the remote too.").font(.subheadline).foregroundStyle(Color.quiet) }
         }
         .padding(.bottom, 12).contentShape(Rectangle())
@@ -489,8 +476,8 @@ struct LiveMode: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Text(name ?? "Mode unavailable")
-            .font(.headline)
+        Text(name.map { $0 + " mode" } ?? "Mode —")
+            .accessibilityLabel(name.map { $0 + " mode" } ?? "Mode unavailable")
             .id(name)
             .transition(.opacity)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: name)
@@ -508,105 +495,21 @@ struct LiveMode: View {
     }
 }
 
-/// Speed is the hero. Everything that can't be used while riding is gone.
+/// The ride being recorded, read again every second.
 private struct RecordingPanel: View {
     let session: BoardSession
     let ride: Ride
+    let width: CGFloat
     let openSpeed: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 132
-
-    private var large: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        let p = session.prefs
-        VStack(spacing: 24) {
-            // At accessibility sizes the speed comes first, or the smallest phone hides it under Finish ride.
-            if !large { state }
-            if session.rideGap != nil {
-                Label(BoardSession.gapNotice, systemImage: "antenna.radiowaves.left.and.right")
-                    .font(.subheadline).foregroundStyle(Color.caution).accessibilityIdentifier("rideGap")
-            }
-            if let reserve = session.reserveWarning {
-                Label("Battery at \(reserve)%.", systemImage: "battery.25percent")
-                    .font(.headline).foregroundStyle(Color.onEmber)
-                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.caution, in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityIdentifier("reserveBanner")
-            }
-            if !large { Spacer(minLength: 0) }
-            TimelineView(.periodic(from: .now, by: 1)) { clock in
-                let speed = session.correctedSpeed(at: max(clock.date, Date.now))
-                Button(action: openSpeed) {
-                    VStack(spacing: 0) {
-                        Text(p.number(speed)).font(.system(size: min(size, 160), weight: .heavy, design: .rounded))
-                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
-                        Text(p.speedUnit).font(.title2.weight(.medium)).foregroundStyle(Color.quiet)
-                    }.frame(maxWidth: .infinity).contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("liveSpeed")
-                .accessibilityLabel("Speed")
-                .accessibilityValue(speed == nil ? "Unavailable" : p.number(speed) + " " + p.speedUnit)
-                .accessibilityAddTraits(.updatesFrequently)
-            }
-            if !large { Spacer(minLength: 0) }
-            figures
-            if large { state }
+        TimelineView(.periodic(from: .now, by: 1)) { clock in
+            RidingView(ride: session.rideReadings(ride, at: max(clock.date, Date.now)), width: width, openSpeed: openSpeed)
         }
-        .padding(.top, 8)
         .sensoryFeedback(.warning, trigger: session.reserveWarning) { _, new in new != nil }
         .onChange(of: session.reserveWarning) { _, reserve in
             if let reserve { AccessibilityNotification.Announcement("Battery at \(reserve) percent").post() }
         }
-    }
-
-    /// Distance, charge and GPS speed, large enough to read at arm's length.
-    private var figures: some View {
-        let p = session.prefs
-        let charge = session.board.byte(.battery)
-        let layout = large ? AnyLayout(VStackLayout(spacing: 16)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
-        return layout {
-            RideFigure(title: "Distance", amount: p.number(ride.miles, digits: 2), unit: p.unit)
-            RideFigure(title: charge == nil ? "Last battery" : "Battery", amount: String(charge ?? ride.remaining), unit: "%")
-            if session.gps.tracking {
-                TimelineView(.periodic(from: .now, by: 1)) { clock in
-                    RideFigure(title: "GPS", amount: p.number(session.gps.liveSpeed(at: max(clock.date, Date.now))?.mph), unit: p.speedUnit)
-                }
-            }
-        }
-    }
-
-    /// Ride time and mode.
-    private var state: some View {
-        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
-        return layout {
-            Label { Text(ride.start, style: .timer).monospacedDigit() } icon: { Image(systemName: "record.circle").foregroundStyle(Color.ember) }
-                .accessibilityElement(children: .combine).accessibilityLabel("Ride time")
-                .accessibilityValue(Text(ride.start, style: .timer)).accessibilityAddTraits(.updatesFrequently)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            LiveMode(name: session.rideGap == nil ? session.board.modeName : nil)
-        }.font(.headline)
-    }
-}
-
-/// A number under the speed.
-private struct RideFigure: View {
-    let title: String
-    let amount: String
-    let unit: String
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(title).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
-            HStack(alignment: .firstTextBaseline, spacing: unit == "%" ? 1 : 4) {
-                Text(amount).font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit()
-                Text(unit).font(.headline).foregroundStyle(Color.quiet)
-            }.lineLimit(1).minimumScaleFactor(0.5)
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(amount == "—" ? "Unavailable" : amount + (unit == "%" ? " percent" : " " + unit))
     }
 }
 
