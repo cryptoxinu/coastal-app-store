@@ -204,7 +204,7 @@ private struct CoastalRoot: View {
             .disabled(access.erasing)
             .preferredColorScheme(.dark).tint(DashboardLayout.read(layoutData.wrappedValue).accent.color)
             .background(Color.road.ignoresSafeArea())
-            .sheet(isPresented: $access.reviewing) { NavigationStack { TermsView() }.environment(access) }
+            .sheet(isPresented: $access.reviewing) { NavigationStack { TermsView() }.environment(access).sessionAlerts(session) }
             .task { launched() }
             .onChange(of: access.allowed) { _, enabled in
                 if enabled {

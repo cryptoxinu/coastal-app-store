@@ -63,7 +63,7 @@ struct RiderData {
 
 extension CoastalState {
     var canErase: Bool {
-        session.canSwitchBoard && trips.guide == nil && !access.erasing && UIApplication.shared.isProtectedDataAvailable
+        session.canSwitchBoard && !session.importing && trips.guide == nil && !access.erasing && UIApplication.shared.isProtectedDataAvailable
     }
 
     /// The caller replaces this state on success. Keep the old callbacks silent until then.

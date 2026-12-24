@@ -40,7 +40,7 @@ struct PrivacyView: View {
             Button("OK", role: .cancel) {}
         }
         .sheet(item: $sharing, onDismiss: RiderArchive.cleanUp) { file in
-            ShareFiles(urls: file.urls) { sharing = nil }
+            ShareFiles(urls: file.urls) { sharing = nil }.sessionAlerts(state.session)
         }
         .onDisappear {
             exportTask?.cancel()

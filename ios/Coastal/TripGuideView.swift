@@ -27,7 +27,7 @@ struct TripGuideView: View {
             GeometryReader { proxy in
             VStack(spacing: 0) {
                 if follows {
-                    FollowPanel(trips: trips, metric: prefs.metric).frame(maxHeight: .infinity)
+                    FollowPanel(trips: trips, session: session, metric: prefs.metric).frame(maxHeight: .infinity)
                 }
                 TimelineView(.periodic(from: .now, by: 10)) { _ in
                     let now = guide.now

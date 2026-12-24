@@ -5,6 +5,7 @@ import SwiftUI
 /// dot from the trip's own fixes (no second location feed), the next turn and what to do off route.
 struct FollowPanel: View {
     let trips: TripSession
+    let session: BoardSession
     let metric: Bool
     @State private var camera = MapCameraPosition.automatic
     @State private var showsTurns = false
@@ -30,7 +31,7 @@ struct FollowPanel: View {
         .onChange(of: covered) { follow() }
         .onChange(of: trips.guide?.fix?.time) { follow() }
         .onAppear { follow() }
-        .sheet(isPresented: $showsTurns) { TurnList(trips: trips, metric: metric) }
+        .sheet(isPresented: $showsTurns) { TurnList(trips: trips, metric: metric).sessionAlerts(session) }
     }
 
     // MARK: Map
@@ -289,11 +290,14 @@ struct TripStart: Identifiable {
 
 extension View {
     /// Start shows the chooser. The trip opens once the sheet has gone, so its full-screen cover can show.
-    func tripChooser(_ start: Binding<TripStart?>) -> some View { modifier(TripChooser(start: start)) }
+    func tripChooser(_ start: Binding<TripStart?>, session: BoardSession) -> some View {
+        modifier(TripChooser(start: start, session: session))
+    }
 }
 
 private struct TripChooser: ViewModifier {
     @Binding var start: TripStart?
+    let session: BoardSession
     @Environment(TripSession.self) private var trips
     @State private var picked: Navigator?
     @State private var chosen: TripStart?
@@ -305,6 +309,7 @@ private struct TripChooser: ViewModifier {
                 chosen = start
                 picked = navigator
             }
+            .sessionAlerts(session)
         }
     }
 

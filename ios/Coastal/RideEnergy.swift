@@ -186,7 +186,9 @@ struct RideAnalysis: Sendable {
             }
         }
         let routeMiles = along[n - 1] / Self.metersPerMile
-        let gps = ride.gpsMiles ?? routeMiles
+        // A route that starts late or has a gap is shorter than the ride, so its length isn't the ride's distance.
+        let whole = breaks.isEmpty && points[0].time.timeIntervalSince(ride.start) <= GPSRideTrack.lateStart
+        let gps = ride.gpsMiles ?? (whole ? routeMiles : nil)
         gpsMiles = gps
         movingTime = moving
         movingMPH = moving > 0 ? movingMeters / moving * Self.mphPerMetersPerSecond : nil

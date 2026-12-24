@@ -116,6 +116,10 @@ struct BackupImport: Sendable {
     @MainActor
     func apply(to session: BoardSession, preview expected: Preview, store: RouteStore) async throws {
         guard !expected.empty else { return }
+        // Two at once would share files, and the one that failed would delete them.
+        guard !session.importing else { throw Problem.changed }
+        session.importing = true
+        defer { session.importing = false }
         let plan = try additions(to: session, preview: expected)
         let created = try await Task.detached(priority: .userInitiated) {
             try write(photos: plan.photos, rides: plan.rides, store: store)

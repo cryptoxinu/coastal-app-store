@@ -34,12 +34,13 @@ extension BoardSession {
 
     /// Moves heart rate that early lane builds kept in defaults into files: readings saved inside
     /// rides, and payloads still waiting for their ride. Runs at launch; does nothing once done.
+    /// Never deletes a reading, whatever the settings say: only the rider's own request does (`forgetHeartRate`).
     func migrateHeartRate(store: RouteStore = .shared, defaults: UserDefaults = .standard) {
         guard !demo else { return }
         if let data = defaults.data(forKey: HeartRateInbox.legacyKey) {
             let waiting = (try? JSONDecoder().decode([WatchHeartRate].self, from: data)) ?? []
             do {
-                if prefs.watchLayout.showsHeartRate, !waiting.isEmpty {
+                if !waiting.isEmpty {
                     var merged = try store.loadHeartRateInbox()
                     for payload in waiting where !merged.contains(payload) { merged.append(payload) }
                     try store.saveHeartRateInbox(Array(merged.suffix(HeartRateInbox.capacity)))
@@ -53,7 +54,7 @@ extension BoardSession {
         var rides = prefs.rides
         for index in rides.indices {
             guard let trace = rides[index].heartRate else { continue }
-            if prefs.watchLayout.showsHeartRate, let summary = HeartRateSummary(trace) {
+            if let summary = HeartRateSummary(trace) {
                 do { try store.save(trace, for: rides[index].id) }
                 catch {
                     // Keep it in the ride and try again next launch rather than lose it.

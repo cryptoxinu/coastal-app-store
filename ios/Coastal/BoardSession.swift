@@ -218,6 +218,8 @@ final class BoardSession: NSObject {
     @ObservationIgnored var onForget: ((String) -> Void)?
     /// Called with the old and new record keys when a board moves to a new controller, for the same learning.
     @ObservationIgnored var onTransfer: ((String, String) -> Void)?
+    /// A backup's files are being written. No second import and no deletion may start meanwhile.
+    var importing = false
     /// Looks up the weather when a ride starts and when a passive trip is saved. Nil looks up nothing.
     @ObservationIgnored var weather: (any RideWeatherSource)?
     /// The start check's note for the recording ride, for Board.
@@ -256,6 +258,8 @@ final class BoardSession: NSObject {
     private var discoveryPending = Set<String>()
     private var identityDiscoveryFailed = false
     @ObservationIgnored private var scanWanted = false
+    /// The rider left Coastal while choosing a board. Coming back looks again instead of picking the saved one.
+    @ObservationIgnored private var choosing = false
     private var lookup = false
     @ObservationIgnored private var releaseTask: Task<Void, Never>?
     @ObservationIgnored private var retryTask: Task<Void, Never>?
@@ -881,7 +885,10 @@ final class BoardSession: NSObject {
         // Core Location starts only in the foreground. A ride begun in the background gets GPS now.
         if let active, prefs.useGPS { gps.resume(rideStart: active.start) }
         updateSubscriptions()
-        ensureConnection()
+        // The old list is stale, so a rider who was choosing gets a new one.
+        let wasChoosing = choosing
+        choosing = false
+        if wasChoosing, peripheral == nil, !rideNeedsLink { scan() } else { ensureConnection() }
     }
 
     func resignedActive() {
@@ -931,6 +938,7 @@ final class BoardSession: NSObject {
             return
         }
         asked = false
+        choosing = !lookup && (scanWanted || !nearby.isEmpty)
         scanWanted = false
         guard state == .live else {
             // A pending request would reconnect a parked board behind the rider's back.
@@ -1101,9 +1109,12 @@ final class BoardSession: NSObject {
 
     func removeBaseline() {
         guard let key = recordKey, active == nil, pending == nil else { return }
+        // Without the old record, the next link can't tell that the controller is another one.
+        let swapped = ControllerRecord(board).map { prefs.controllerRecords[key]?.differentMotor(from: $0) == true } == true
         if !demo { disconnect() }
         forgetLightConfirmation(key)
         prefs.controllerRecords[key] = nil
+        if swapped { prefs.mileage?[key] = nil }
     }
 
     private func forgetLightConfirmation(_ key: String) {
@@ -1764,7 +1775,7 @@ final class BoardSession: NSObject {
         evaluateLink(at: now)
         saveMileage(force: true)
         checkpoint()
-        if prefs.useGPS { gps.start(at: ride.start, foreground: !background, partial: true) }
+        if prefs.useGPS { gps.start(at: ride.start, foreground: !background) }
         publishReadings()
         if background { pollInBackground(at: now) }
         endBackgroundTask()

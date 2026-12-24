@@ -159,7 +159,7 @@ struct PlanView: View {
             .sessionAlerts(session)
         }
         .sheet(isPresented: $showLegend) { legend.sessionAlerts(session) }
-        .tripChooser($starting)
+        .tripChooser($starting, session: session)
     }
 
     private func rememberCharge() {
