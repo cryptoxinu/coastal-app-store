@@ -13,8 +13,8 @@ if [ "$(uname)" = Linux ]; then
     mkdir "$scratch/zlib"
     printf '#include <zlib.h>\n' > "$scratch/zlib/shim.h"
     printf 'module CZlib { header "shim.h" link "z" export * }\n' > "$scratch/zlib/module.modulemap"
-    # Networking is its own module off Apple platforms.
-    printf 'import FoundationNetworking\n' | cat - "$scratch/src/PlanLive.swift" > "$scratch/live" && mv "$scratch/live" "$scratch/src/PlanLive.swift"
+    # Networking is its own module off Apple platforms, and one of its settings can't be changed there.
+    { echo 'import FoundationNetworking'; grep -v 'waitsForConnectivity = ' Coastal/PlanLive.swift; } > "$scratch/src/PlanLive.swift"
     swiftc -O -parse-as-library -emit-library -static -emit-module -module-name Compression -I "$scratch/zlib" \
         -emit-module-path "$scratch/Compression.swiftmodule" -o "$scratch/libCompression.a" Tools/TransitBench/linux/Compression.swift
     flags+=(-I "$scratch" -I "$scratch/zlib" -L "$scratch" -lCompression -lz)
