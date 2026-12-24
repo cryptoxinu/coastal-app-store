@@ -199,6 +199,10 @@ extension CoastalUITests {
         battery.tap()
         XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertFalse(app.staticTexts["Battery health"].exists)
+        openRangeDetails(app)
+        XCTAssertFalse(app.staticTexts["Battery health"].exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Battery & range"].waitForExistence(timeout: 15))
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
         let log = app.buttons["Battery log"]
@@ -245,16 +249,26 @@ extension CoastalUITests {
         reveal(battery, in: app)
         battery.tap()
         XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(labelled(app, "Coastal learns from your rides.").exists)
         XCTAssertFalse(labelled(app, "Calibration").exists)
-        let starting = labelled(app, "Starting range")
-        for _ in 0..<4 where !(starting.exists && starting.isHittable) { app.swipeUp() }
-        XCTAssertTrue(starting.exists)
-        XCTAssertTrue(labelled(app, "Used until Coastal learns from your rides.").exists)
         XCTAssertTrue(labelled(app, "Reserve, ").exists)
+        XCTAssertTrue(labelled(app, "Range left stops at your reserve.").exists)
         XCTAssertFalse(labelled(app, "Low-battery level").exists)
-        XCTAssertTrue(labelled(app, "Learned from").exists)
+        XCTAssertTrue(labelled(app, "No rides yet").exists)
         attach(app, "Battery and range")
+        openRangeDetails(app)
+        XCTAssertTrue(labelled(app, "Starting range").exists)
+        XCTAssertTrue(labelled(app, "Used until Coastal learns from your rides.").exists)
+        attach(app, "Range estimate, no rides")
+    }
+
+    /// Where the estimate comes from, one tap below Battery & range.
+    @MainActor
+    private func openRangeDetails(_ app: XCUIApplication) {
+        let details = app.buttons["rangeDetails"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 15))
+        reveal(details, in: app)
+        details.tap()
+        XCTAssertTrue(app.navigationBars["Range estimate"].waitForExistence(timeout: 15))
     }
 
     @MainActor
@@ -269,6 +283,7 @@ extension CoastalUITests {
         let battery = app.buttons["Battery & range"]
         reveal(battery, in: app)
         battery.tap()
+        openRangeDetails(app)
         XCTAssertTrue(app.staticTexts["Latest ride"].firstMatch.waitForExistence(timeout: 20))
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Battery"
@@ -432,8 +447,11 @@ extension CoastalUITests {
         add(capture)
         range.tap()
         XCTAssertTrue(app.staticTexts["Left now"].waitForExistence(timeout: 15))
-        XCTAssertTrue(app.staticTexts["Boosted’s figure for this charge"].exists)
-        XCTAssertTrue(app.staticTexts["On a full charge"].exists)
+        XCTAssertTrue(labelled(app, "Full charge to empty").exists)
+        XCTAssertTrue(labelled(app, "Likely ").exists)
+        attach(app, "Battery and range, learned")
+        openRangeDetails(app)
+        XCTAssertTrue(labelled(app, "Boosted’s figure for this charge").exists)
         XCTAssertFalse(labelled(app, "Starting range").exists, "The demo has learned from rides")
     }
 

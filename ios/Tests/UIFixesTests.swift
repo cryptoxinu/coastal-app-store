@@ -266,9 +266,9 @@ final class RangeAndBeamsUITests: XCTestCase {
     func testRatedRangeHasItsUnit() {
         var prefs = Preferences()
         prefs.metric = false
-        XCTAssertEqual(BatteryView.rated(7.9, prefs: prefs), "Boosted’s figure for this charge 7.9 mi")
+        XCTAssertEqual(RangeDetails.rated(7.9, prefs: prefs), "Boosted’s figure for this charge 7.9 mi")
         prefs.metric = true
-        XCTAssertTrue(BatteryView.rated(7.9, prefs: prefs).hasSuffix(" km"))
+        XCTAssertTrue(RangeDetails.rated(7.9, prefs: prefs).hasSuffix(" km"))
     }
 
     /// N2: "Automatic" only for lights and startup. Any byte a toggle can't show is shown as reported.
@@ -374,7 +374,7 @@ final class Release20ScreenTests: XCTestCase {
     // MARK: H3, range kept, not battery health
 
     func testRangeKeptIsNotCalledBatteryHealth() {
-        XCTAssertEqual(BatteryView.keptTitle, "Range kept")
+        XCTAssertEqual(RangeDetails.keptTitle, "Range kept")
         XCTAssertEqual(BatteryLog.footer, "Coastal can’t read cell voltages. Enter them from another tool.")
         XCTAssertFalse(BatteryLog.footer.contains("health"))
     }
@@ -382,17 +382,23 @@ final class Release20ScreenTests: XCTestCase {
     // MARK: M4 and M5, range setup on Battery & range
 
     func testBatteryAndRangeCopy() {
-        XCTAssertEqual(BatteryView.footer(reserve: 15),
-                       "Coastal learns from your rides. Both estimates for this charge stop at your 15% reserve. Full charge shows the distance from 100% to empty.")
+        XCTAssertEqual(BatteryView.reserveNote, "Range left stops at your reserve.")
+        XCTAssertEqual(BatteryView.fullTitle, "Full charge to empty")
         let estimate = RangeEstimate(miles: 8, low: 7, high: 9, full: 12, rated: 12, ratedLeft: 8, rides: 4, trips: 11,
                                      confidence: .precise, learned: nil)
         XCTAssertEqual(BatteryView.learnedTitle, "Learned from")
         XCTAssertEqual(BatteryView.calibration(estimate), "4 rides, 11 trips · Precise")
         let none = RangeEstimate(miles: 8, low: 7, high: 9, full: 12, rated: 12, ratedLeft: 8, rides: 0, trips: 0,
                                  confidence: .learning, learned: nil)
-        XCTAssertEqual(BatteryView.calibration(none), "Not yet")
-        XCTAssertEqual(BatteryView.startingRange("12.5", unit: "mi", mode: "Expert", automatic: true), "≈12.5 mi in Expert (automatic)")
-        XCTAssertEqual(BatteryView.startingRange("11", unit: "mi", mode: "Pro", automatic: false), "11 mi in Pro")
+        XCTAssertEqual(BatteryView.calibration(none), "No rides yet")
+        var prefs = Preferences()
+        prefs.metric = false
+        XCTAssertEqual(BatteryView.band(estimate, prefs: prefs), "Likely 7.0 to 9.0 mi")
+        let spent = RangeEstimate(miles: 0, low: 0, high: 0, full: 12, rated: 12, ratedLeft: 0, rides: 4, trips: 11,
+                                  confidence: .precise, learned: nil)
+        XCTAssertNil(BatteryView.band(spent, prefs: prefs), "Nothing is likely once the reserve is reached")
+        XCTAssertEqual(RangeDetails.startingRange("12.5", unit: "mi", mode: "Expert", automatic: true), "≈12.5 mi in Expert")
+        XCTAssertEqual(RangeDetails.startingRange("11", unit: "mi", mode: "Pro", automatic: false), "11 mi in Pro")
         XCTAssertEqual(BatteryView.reserveTitle(15), "Reserve, 15%")
     }
 

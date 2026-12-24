@@ -24,9 +24,8 @@ final class BoardGuideReviewTests: XCTestCase {
         ] {
             try capture(VStack(spacing: 12) {
                 FullBatteryNotice {}
-                Text(dual.fewerModes ?? "")
-                BoardFindingsCard(board: dual, discovered: Set(dual.values.keys))
-            }.padding(20), "Findings-" + size, width, type)
+                if dual.needsRecallCheck { BatteryRecall {}.panel() }
+            }.padding(20), "Battery-warnings-" + size, width, type)
             try capture(ControllerView(session: session).guideContent, "Remote-" + size, width, type)
             try capture(RideModeGuide(prefs: session.prefs).content, "Ride-mode-" + size, width, type)
             try capture(VStack(spacing: 16) {

@@ -38,38 +38,35 @@ struct FinishedRideCard: View {
     let ride: Ride
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(session.archivePending ? "Ride not saved yet" : "Ride saved").eyebrow()
-                Spacer()
-                Button { session.finished = nil } label: {
-                    Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(Color.quiet)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+        let summary = FinishedRide.summary(ride, prefs: session.prefs)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                NavigationLink { RideDetail(session: session, ride: ride) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(session.archivePending ? "Ride not saved yet" : "Ride saved")
+                            .font(.footnote.weight(.medium)).foregroundStyle(session.archivePending ? Color.caution : Color.quiet)
+                        HStack(spacing: 8) {
+                            Text(summary).font(.system(.headline, design: .rounded)).monospacedDigit().multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.quiet)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                 }
-                .padding(-12)
+                .accessibilityLabel("Last ride, " + summary + (session.archivePending ? ", not saved yet" : ""))
+                .accessibilityHint("Opens the ride.")
+                .accessibilityIdentifier("finishedRide")
+                Button { session.finished = nil } label: {
+                    Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(Color.quiet).tapArea()
+                }
                 .accessibilityLabel("Dismiss")
                 .accessibilityIdentifier("dismissFinishedRide")
             }
-            NavigationLink { RideDetail(session: session, ride: ride) } label: {
-                HStack {
-                    Text(FinishedRide.summary(ride, prefs: session.prefs))
-                        .font(.system(.headline, design: .rounded)).monospacedDigit()
-                        .lineLimit(2).minimumScaleFactor(0.8)
-                    Spacer(minLength: 8)
-                    Text("View").font(.headline).foregroundStyle(Color.ember)
-                }
-                .frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel("Last ride, " + FinishedRide.summary(ride, prefs: session.prefs))
-            .accessibilityHint("Opens the ride.")
-            .accessibilityIdentifier("finishedRide")
             if ride.interrupted {
                 Label(finished.partialLine, systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline).foregroundStyle(.yellow)
+                    .font(.subheadline).foregroundStyle(Color.caution)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("partialNote")
             }
         }
-        .panel()
     }
 }

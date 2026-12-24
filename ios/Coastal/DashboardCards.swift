@@ -18,8 +18,8 @@ struct DashboardDetail: View {
         case .batteryDetails:
             NavigationLink { BatteryView(session: session) } label: {
                 if let estimate = session.shownRange?.estimate {
-                    detail("Full charge ≈\(prefs.number(estimate.full)) \(prefs.unit) · " + BatteryView.calibration(estimate))
-                } else { detail("Full range unavailable") }
+                    detail("≈\(prefs.number(estimate.full)) \(prefs.unit) on a full charge")
+                } else { detail("Range unavailable") }
             }
         case .lastRide:
             if let ride = prefs.rides.first {
@@ -31,7 +31,7 @@ struct DashboardDetail: View {
             if let plan = model.plan, let option = model.option, let weather = plan.context(for: option).weather {
                 detail(forecast(weather, at: plan.updated) + "\nPlan · " + plan.updated.formatted(date: .abbreviated, time: .shortened)
                        + (plan.credit.map { " · " + $0.name } ?? ""))
-            } else { detail("Choose a route in Plan to see its forecast.") }
+            } else { detail("No route in Plan") }
         default: EmptyView()
         }
     }
@@ -63,18 +63,59 @@ struct DashboardMileage: View {
     var body: some View {
         let p = session.prefs
         let mileage = session.currentMileage ?? (session.connected ? nil : session.lastMileage)
-        let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        let trip = mileage?.shownTrip(on: p.setup)?.miles
+        let line = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 16))
         NavigationLink { MileageView(session: session) } label: {
-            line {
-                ForEach(cards, id: \.self) { card in
-                    let miles = card == .trip ? mileage?.shownTrip(on: p.setup)?.miles : mileage?.total
-                    Text("\(card == .trip ? "Trip" : "Odometer")  \(p.number(miles)) \(p.unit)")
-                        .accessibilityLabel("\(card.title), " + (miles == nil ? "unavailable" : "\(p.number(miles)) \(p.unit)"))
+            QuietLink {
+                line {
+                    // Without a trip the odometer stands alone.
+                    ForEach(cards.filter { $0 != .trip || trip != nil || !cards.contains(.odometer) }, id: \.self) { card in
+                        let miles = card == .trip ? trip : mileage?.total
+                        let value = miles == nil ? "—" : "\(p.number(miles)) \(p.unit)"
+                        Text("\(card == .trip ? "Trip" : "Odometer") \(Text(value).foregroundStyle(Color.ink))")
+                            .accessibilityLabel("\(card.title), " + (miles == nil ? "unavailable" : value))
+                    }
                 }
-                Image(systemName: "chevron.right").accessibilityHidden(true)
             }
-            .font(.system(.footnote, design: .rounded, weight: .medium)).monospacedDigit()
-            .foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
         }.accessibilityIdentifier("openMileage")
+    }
+}
+
+/// A line that opens a screen without asking for attention.
+struct QuietLink<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 8) {
+            content
+            Image(systemName: "chevron.right").font(.caption.bold()).accessibilityHidden(true)
+        }
+        .font(.system(.subheadline, design: .rounded, weight: .medium)).monospacedDigit()
+        .foregroundStyle(Color.quiet).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+    }
+}
+
+/// The one number that leads a screen of rows. It sits on the background, not in a card.
+struct LeadFigure: View {
+    let title: String
+    let amount: String
+    let unit: String
+    var note: String?
+    var identifier = "leadFigure"
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 62
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
+            Text("\(Text(amount).font(.system(size: size, weight: .bold, design: .rounded))) \(Text(unit).font(.system(.title2, design: .rounded, weight: .semibold)).foregroundStyle(Color.quiet))")
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
+                .accessibilityLabel("\(amount) \(unit)".spokenFigure)
+                .accessibilityIdentifier(identifier)
+            if let note { Text(note).foregroundStyle(Color.quiet) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+        .listRowSeparator(.hidden)
     }
 }

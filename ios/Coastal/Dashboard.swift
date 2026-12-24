@@ -24,6 +24,8 @@ struct Dashboard: View {
     @State private var weatherGate = StartWeatherGate()
     /// Counts touch-and-holds on the Beams tile, for its haptic.
     @State private var beamsHolds = 0
+    /// The room between the clock and the bottom bar, which a ride fills.
+    @State private var room = CGSize.zero
 
     private var p: Preferences { session.prefs }
     private var board: Snapshot { session.board }
@@ -34,35 +36,34 @@ struct Dashboard: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 12) {
-                    // Before the first board there is nothing to name or edit.
-                    if parked || session.active != nil || session.savedID != nil { header }
+                    // Before the first board there is nothing to name or edit, and a ride has its own screen.
+                    if session.active == nil, parked || session.savedID != nil { header }
                     if session.active == nil, let finished = session.finished,
                        let ride = p.rides.first(where: { $0.id == finished.id }) {
                         FinishedRideCard(session: session, finished: finished, ride: ride)
                     }
                     if let ride = session.active {
-                        RecordingPanel(session: session, ride: ride) { sheet = .speed }
+                        RecordingPanel(session: session, ride: ride, width: room.width - 40) { sheet = .speed }
                     } else if parked {
                         // A fire risk comes before the charge.
                         if board.needsRecallCheck, !p.profile.recallChecked(board) {
                             BatteryRecall { session.prefs.profile.checkRecall(board) }.panel()
                         }
                         parkedPanel
-                        if let note = board.fewerModes {
-                            Text(note).foregroundStyle(Color.caution).frame(maxWidth: .infinity, alignment: .leading)
-                        }
+                        // What the board reported, once. After that it stays in Your board.
                         if session.firstConnection, session.discoveryComplete, !session.boardChanged {
-                            BoardFindingsCard(board: board, discovered: session.discovered)
-                            NavigationLink { WheelSettings(session: session) } label: {
-                                Text("Wrong model? Choose your board").font(.headline).foregroundStyle(Color.ember).tapArea()
-                            }.accessibilityIdentifier("wrongModel")
+                            NavigationLink { BoardDetails(session: session) } label: { QuietLink { Text("Board details") } }
+                                .accessibilityIdentifier("boardDetails")
                         }
                     } else {
                         ConnectScene(session: session, covered: sheet != nil || review)
                     }
                 }
-                .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
-            }.coversStatusBar()
+                .frame(minHeight: session.active == nil ? nil : max(0, room.height - 32), alignment: .top)
+                .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+            .coversStatusBar()
             VStack(spacing: 0) {
                 #if DEBUG && COASTAL_BOARD_TEST
                 Text("Test build").font(.headline).foregroundStyle(Color.caution)
@@ -197,28 +198,36 @@ struct Dashboard: View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
         return layout {
             NavigationLink { WheelSettings(session: session) } label: {
-                Text(session.boardName).font(.system(.title, design: .rounded, weight: .bold))
-                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                boardTitle.multilineTextAlignment(.leading).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }.accessibilityIdentifier("boardTitle")
-            if session.active == nil {
-                Button { sheet = .edit } label: { Text("Edit").tapArea() }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.tint).accessibilityIdentifier("editBoard")
-            }
-            if session.connected && session.active == nil {
+            Button { sheet = .edit } label: { Text("Edit").tapArea() }
+                .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("editBoard")
+            if session.connected {
                 Menu {
                     Button(session.demo ? "Leave demo" : "Disconnect") { session.disconnect() }
                 } label: {
                     HStack(spacing: 7) {
                         Circle().fill(session.demo || session.limited ? Color.caution : Color.charge).frame(width: 7, height: 7)
                         Text(session.demo ? "Demo" : (session.limited ? "No battery reading" : "Connected")).font(.caption.bold())
-
                         Image(systemName: "chevron.down").font(.caption2.bold())
                     }
                     .padding(.horizontal, 12).frame(minHeight: 44)
                     .background(Color.raised, in: Capsule())
                 }
-            } else if !session.connected {
-                Text("Offline").font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
+            }
+        }
+    }
+
+    /// On one line when a slightly smaller size allows it. A long name still wraps.
+    @ViewBuilder private var boardTitle: some View {
+        let name = Text(session.boardName)
+        if typeSize.isAccessibilitySize {
+            name.font(.system(.title, design: .rounded, weight: .bold))
+        } else {
+            ViewThatFits(in: .horizontal) {
+                name.font(.system(.title, design: .rounded, weight: .bold)).lineLimit(1)
+                name.font(.system(.title2, design: .rounded, weight: .bold)).lineLimit(1)
+                name.font(.system(.title2, design: .rounded, weight: .bold))
             }
         }
     }
@@ -285,12 +294,8 @@ struct Dashboard: View {
         let name = board.modeName ?? "—"
         let place = board.selection.flatMap { board.modeValues.firstIndex(of: $0) }.map { "\($0 + 1) of \(board.modeValues.count)" }
         return Button { sheet = .modes } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                tileIcon("speedometer", lit: false, busy: session.pending == .mode || session.unlocking)
-                Text("Ride mode").font(.caption).foregroundStyle(Color.quiet)
-                Text(name).font(.headline)
-                Text(place ?? " ").font(.caption).foregroundStyle(Color.quiet)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).panel()
+            tile("Ride mode", value: name, busy: session.pending == .mode || session.unlocking)
+                .frame(maxHeight: .infinity, alignment: .top).panel()
         }
         .accessibilityLabel("Ride mode, " + [name.spokenFigure, place].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("rideMode")
@@ -303,14 +308,8 @@ struct Dashboard: View {
         let value = board.values[.lights] == nil ? "—" : board.display(.lights)
         let ready = session.pending == nil && !session.unlocking
         return HStack(alignment: .top, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                tileIcon("headlight.low.beam.fill", lit: on, busy: busy || session.unlocking)
-                Text("Beams").font(.caption).foregroundStyle(Color.quiet)
-                Text(value).font(.headline)
-                Text(busy ? "Updating…" : (session.unlocking ? "Connecting…" : lock.flatMap(tileNote) ?? " "))
-                    .font(.caption).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            tile("Beams", value: value, note: busy || session.unlocking ? nil : lock.flatMap(tileNote), busy: busy || session.unlocking)
+                .contentShape(Rectangle())
             // Tap turns Beams on or off. Touch and hold opens every setting, like the settings button beside it.
             .onTapGesture { if ready { tapLights(lock) } }
             .onLongPressGesture(minimumDuration: 0.5) { openBeamsSettings() }
@@ -355,10 +354,18 @@ struct Dashboard: View {
         }
     }
 
-    private func tileIcon(_ symbol: String, lit: Bool, busy: Bool) -> some View {
-        Group {
-            if busy { ProgressView() } else { Image(systemName: symbol).font(.title3).foregroundStyle(lit ? Color.ember : .ink) }
-        }.frame(height: 26)
+    /// A control's name and what it is set to. The note appears only when the rider can't use it yet.
+    private func tile(_ title: String, value: String, note: String? = nil, busy: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
+            HStack(spacing: 8) {
+                Text(value).font(.system(.title3, design: .rounded, weight: .semibold))
+                if busy { ProgressView().controlSize(.small) }
+            }
+            if let note {
+                Text(note).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -418,7 +425,6 @@ struct ChargePanel: View {
     let session: BoardSession
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 62
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func spoken(percent: Int?, charging: Bool, full: String?) -> String {
         [percent.map { "\($0) percent" } ?? "Unavailable", charging ? ["charging", full.map { "full in \($0)" }].compactMap { $0 }.joined(separator: ", ") : nil]
@@ -433,35 +439,36 @@ struct ChargePanel: View {
         let estimate = miles.map { "≈\(p.number($0)) \(p.unit) left" } ?? "Range unavailable"
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-        VStack(alignment: .leading, spacing: 12) {
+        // The bar already marks the reserve, so words say it only once the charge is in it.
+        let inReserve = percent.map { p.reserve > 0 && $0 <= p.reserve } ?? false
+        VStack(alignment: .leading, spacing: 8) {
             layout {
-                ChargeCount(percent: percent, arriving: session.justConnected)
-                    .font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                if percent != nil {
+                    ChargeCount(percent: percent, arriving: session.justConnected)
+                        .font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                } else {
+                    Text("No reading").font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(Color.quiet)
+                }
                 Spacer(minLength: 0)
                 VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                    Text(estimate).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit()
+                    HStack(spacing: 8) {
+                        if percent != nil {
+                            Text(estimate).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit()
+                        }
+                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.quiet)
+                    }
                     if charging {
                         Text(session.fullIn.map { "Full in \($0)" } ?? "Charging").foregroundStyle(Color.charge)
-                    } else {
-                        Text("\(p.reserve)% reserve").foregroundStyle(Color.quiet)
+                    } else if inReserve {
+                        Text("In your \(p.reserve)% reserve").foregroundStyle(Color.caution)
                     }
-                }.font(.footnote.weight(.medium))
+                }.font(.subheadline.weight(.medium))
             }
-            GeometryReader { space in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.raised)
-                    Capsule().fill((percent ?? 100) <= p.reserve ? Color.caution : Color.charge)
-                        .frame(width: space.size.width * CGFloat(percent ?? 0) / 100)
-                        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: percent)
-                    Capsule().fill(Color.ink).frame(width: 3, height: 16)
-                        .overlay(Capsule().stroke(Color.road, lineWidth: 1))
-                        .offset(x: (space.size.width - 3) * CGFloat(p.reserve) / 100)
-                }.frame(height: 8)
-            }.frame(height: 8)
-            if charging { Text("Charge the remote too.").font(.footnote).foregroundStyle(Color.quiet) }
+            ChargeBar(percent: percent, reserve: p.reserve)
+            if charging { Text("Charge the remote too.").font(.subheadline).foregroundStyle(Color.quiet) }
         }
-        .padding(.bottom, 4).panel()
+        .padding(.bottom, 12).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery and Range")
         .accessibilityValue(Self.spoken(percent: percent, charging: charging, full: session.fullIn)
@@ -474,8 +481,8 @@ struct LiveMode: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Text(name ?? "Mode unavailable")
-            .font(.headline)
+        Text(name.map { $0 + " mode" } ?? "Mode —")
+            .accessibilityLabel(name.map { $0 + " mode" } ?? "Mode unavailable")
             .id(name)
             .transition(.opacity)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: name)
@@ -493,80 +500,21 @@ struct LiveMode: View {
     }
 }
 
-/// Speed is the hero. Everything that can't be used while riding is gone.
+/// The ride being recorded, read again every second.
 private struct RecordingPanel: View {
     let session: BoardSession
     let ride: Ride
+    let width: CGFloat
     let openSpeed: () -> Void
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 112
-
-    private var large: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        let p = session.prefs
-        VStack(spacing: 26) {
-            // At accessibility sizes the speed comes first, or the smallest phone hides it under Finish ride.
-            if !large { state }
-            if session.rideGap != nil {
-                Label(BoardSession.gapNotice, systemImage: "antenna.radiowaves.left.and.right")
-                    .font(.subheadline).foregroundStyle(Color.caution).accessibilityIdentifier("rideGap")
-            }
-            if let reserve = session.reserveWarning {
-                Label("Battery at \(reserve)%.", systemImage: "battery.25percent")
-                    .font(.headline).foregroundStyle(Color.onEmber)
-                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 44)
-                    .background(Color.caution, in: RoundedRectangle(cornerRadius: 14))
-                    .accessibilityIdentifier("reserveBanner")
-            }
-            TimelineView(.periodic(from: .now, by: 1)) { clock in
-                let now = max(clock.date, Date.now)
-                let speed = session.correctedSpeed(at: now)
-                VStack(spacing: 30) {
-                    Button(action: openSpeed) {
-                        VStack(spacing: 0) {
-                            Text(p.number(speed)).font(.system(size: min(size, 150), weight: .heavy, design: .rounded))
-                                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
-                            Text(p.speedUnit).font(.title3.weight(.medium)).foregroundStyle(Color.quiet)
-                        }.frame(maxWidth: .infinity).contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("liveSpeed")
-                    .accessibilityLabel("Speed")
-                    .accessibilityValue(speed == nil ? "Unavailable" : p.number(speed) + " " + p.speedUnit)
-                    .accessibilityAddTraits(.updatesFrequently)
-                    HStack(spacing: 4) {
-                        Metric(title: "Distance", amount: p.number(ride.miles, digits: 2), unit: p.unit)
-                        if session.gps.tracking {
-                            Divider().frame(height: 36)
-                            Metric(title: "GPS", amount: p.number(session.gps.liveSpeed(at: now)?.mph), unit: p.speedUnit)
-                        }
-                    }
-                }
-            }
-            if large { state }
+        TimelineView(.periodic(from: .now, by: 1)) { clock in
+            RidingView(ride: session.rideReadings(ride, at: max(clock.date, Date.now)), width: width, openSpeed: openSpeed)
         }
-        .padding(.top, 10)
         .sensoryFeedback(.warning, trigger: session.reserveWarning) { _, new in new != nil }
         .onChange(of: session.reserveWarning) { _, reserve in
             if let reserve { AccessibilityNotification.Announcement("Battery at \(reserve) percent").post() }
         }
-    }
-
-    /// Ride time, charge and mode.
-    @ViewBuilder private var state: some View {
-        // Stacked at accessibility sizes, so "82%" never breaks before its sign.
-        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
-        layout {
-            Label { Text(ride.start, style: .timer).monospacedDigit() } icon: { Image(systemName: "record.circle").foregroundStyle(Color.ember) }
-                .accessibilityElement(children: .combine).accessibilityLabel("Ride time")
-                .accessibilityValue(Text(ride.start, style: .timer)).accessibilityAddTraits(.updatesFrequently)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            let charge = session.board.byte(.battery)
-            Label(charge.map { "\($0)%" } ?? "Last \(ride.remaining)%", systemImage: "battery.75percent")
-                .foregroundStyle(charge == nil ? Color.quiet : Color.ink)
-                .accessibilityLabel(charge.map { "Battery \($0) percent" } ?? "Last battery reading \(ride.remaining) percent")
-        }.font(.headline)
-        LiveMode(name: session.rideGap == nil ? session.board.modeName : nil)
     }
 }
 

@@ -34,11 +34,12 @@ struct SetupEditor: View {
               parts: Parts(mm: min(130, max(60, draft.mm)), teeth: min(100, max(40, draft.teeth))))
     }
 
-    private var comparison: String {
-        guard (60...130).contains(draft.mm), (40...100).contains(draft.teeth) else { return "Check the sizes below." }
-        guard preview.model != nil else { return "Choose a board model to compare with stock." }
+    /// Said only when these parts read differently from stock.
+    private var comparison: String? {
+        guard (60...130).contains(draft.mm), (40...100).contains(draft.teeth) else { return "Check the sizes" }
+        guard preview.model != nil else { return nil }
         let difference = Int(((preview.factor - 1) * 100).rounded())
-        if difference == 0 { return "Reads the same distance as stock" }
+        if difference == 0 { return nil }
         return "Reads \(abs(difference))% \(difference > 0 ? "farther" : "shorter") than stock"
     }
 
@@ -47,7 +48,7 @@ struct SetupEditor: View {
             ScrollView {
                 VStack(spacing: 20) {
                     HubDetail(setup: preview, color: color).frame(width: 124, height: 124)
-                    Text(comparison).font(.headline).monospacedDigit().multilineTextAlignment(.center)
+                    if let comparison { Text(comparison).font(.headline).monospacedDigit().multilineTextAlignment(.center) }
                     VStack(alignment: .leading, spacing: 12) {
                         TextField("Setup name", text: $name)
                             .onChange(of: name) { _, value in name = String(value.prefix(32)) }
@@ -76,9 +77,6 @@ struct SetupEditor: View {
                         }
                     }.panel()
                     if !session.canSwitchBoard { Text("Finish your ride to change setups.") }
-                    else if draft.name.isEmpty {
-                        Text("Name this setup to save it").foregroundStyle(Color.quiet)
-                    }
                 }.padding(20)
             }
             .background(Color.road)
@@ -91,11 +89,12 @@ struct SetupEditor: View {
                     Button("Save") {
                         if let original, original.parts != draft.parts { confirm = true } else { save() }
                     }.disabled(!draft.valid || !session.canSwitchBoard || board != session.prefs.selected)
+                        .accessibilityHint(draft.name.isEmpty ? "Name the setup first." : "")
                 }
             }
             .confirmationDialog("Change these parts on every board?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Save changes") { save() }
-            } message: { Text("Distance adjustments and starting range reset for this setup. Saved rides stay as they were.") }
+            } message: { Text("Its distance adjustment and starting range reset. Saved rides don’t change.") }
         }
     }
 
@@ -117,7 +116,7 @@ struct SetupEditor: View {
             TextField(title, text: text)
                 .keyboardType(.numberPad).monospacedDigit().multilineTextAlignment(.center)
                 .onChange(of: text.wrappedValue) { _, input in text.wrappedValue = String(input.filter(\.isNumber).prefix(3)) }
-                .frame(minWidth: 56, minHeight: 44).background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
+                .frame(minWidth: 56, maxWidth: typeSize.isAccessibilitySize ? .infinity : 88, minHeight: 44).background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel(title + " in " + unit)
             Stepper(title, value: Binding(get: { value }, set: { text.wrappedValue = String($0) }), in: bounds)
                 .labelsHidden().accessibilityValue("\(value) \(unit)")
