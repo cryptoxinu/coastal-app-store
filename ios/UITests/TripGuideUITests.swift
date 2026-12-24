@@ -30,7 +30,6 @@ final class TripGuideUITests: XCTestCase {
         app.launch()
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
-        XCTAssertTrue(app.descendants(matching: .any)["tripDepartures"].firstMatch.exists)
         XCTAssertTrue(label(app, "Scheduled").exists, "No relay, so times are marked scheduled")
         start.tap()
 
@@ -253,7 +252,7 @@ final class TripGuideUITests: XCTestCase {
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
         let window = app.windows.firstMatch.frame
-        let departures = app.descendants(matching: .any)["tripDepartures"].firstMatch
+        let departures = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'option-' AND label CONTAINS 'cheduled'")).firstMatch
         XCTAssertTrue(departures.waitForExistence(timeout: 20))
         reveal(departures, in: app)
         XCTAssertTrue(departures.label.contains("scheduled") || departures.label.contains("Scheduled"),

@@ -992,7 +992,7 @@ extension CoastalUITests {
 
     private func choose(_ way: XCUIElement, in app: XCUIApplication) {
         showDetails(app)
-        for _ in 0..<12 where !(way.exists && way.isHittable) { nudge(app) }
+        for _ in 0..<12 where !reachable(way, in: app) { nudge(app) }
         way.tap()
         XCTAssertTrue(way.isSelected, "One tap chooses a way")
     }
@@ -1001,8 +1001,14 @@ extension CoastalUITests {
     private func openRouteDetails(_ app: XCUIApplication) {
         showDetails(app)
         let details = app.buttons["planDetails"]
-        for _ in 0..<40 where !(details.exists && details.isHittable) { nudge(app) }
+        for _ in 0..<40 where !reachable(details, in: app) { nudge(app) }
         details.tap()
+    }
+
+    /// A row behind the Start bar still counts as hittable, and a tap there lands on the bar.
+    private func reachable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let start = app.buttons.matching(NSPredicate(format: "identifier IN {'startTrip', 'openMaps'}")).firstMatch
+        return element.exists && element.isHittable && (!start.exists || element.frame.midY < start.frame.minY)
     }
 
     /// Every way that Coastal itself found by train or bus: its id names a line and two stops.
@@ -1027,8 +1033,7 @@ extension CoastalUITests {
         XCTAssertTrue(other.isHittable, "Both skate routes are offered, whichever the battery favours")
         XCTAssertTrue(labelled(app, "Skate, fastest").exists)
         XCTAssertTrue(labelled(app, "Skate, protected lanes").exists)
-        XCTAssertTrue(other.label.contains("Traffic"), other.label)
-        XCTAssertTrue(labelled(app, "Traffic: mostly protected lanes").exists, "The route names the measured protection")
+        XCTAssertTrue(labelled(app, "Mostly protected lanes").exists, "The route names the measured protection")
         let transit = transitWays(app)
         XCTAssertGreaterThanOrEqual(transit.count, 3, "Several ways by train and bus")
         for way in transit.allElementsBoundByIndex {
@@ -1104,12 +1109,16 @@ extension CoastalUITests {
             choose(way, in: app)
             XCTAssertLessThanOrEqual(way.frame.maxX, app.windows.firstMatch.frame.maxX + 1, "Nothing runs off the screen: \(way.frame)")
             attach(app, large ? "Transit way at AX5" : "Transit way")
-            let board = labelled(app, "Take the ")
+            XCTAssertTrue(way.label.contains(" from "), way.label)
+            let steps = app.buttons["routeSteps"], board = labelled(app, "Take the ")
+            for _ in 0..<20 where !reachable(steps, in: app) { nudge(app) }
+            XCTAssertFalse(board.exists, "The steps wait until they're asked for")
+            steps.tap()
             for _ in 0..<20 where !board.exists { nudge(app) }
             XCTAssertTrue(board.waitForExistence(timeout: 20), "The chosen way lists its steps")
-            XCTAssertTrue(board.label.contains(" from "), board.label)
+            XCTAssertTrue(labelled(app, "Leave ").exists, "The first step says when to set off")
             XCTAssertTrue(labelled(app, "Get off at ").exists)
-            XCTAssertTrue(labelled(app, "Scheduled · ").exists, "Timetable times say so in words")
+            XCTAssertTrue(labelled(app, "Scheduled").exists, "Timetable times say so in words")
             XCTAssertFalse(way.label.contains("Live"), way.label)
             if large { for _ in 0..<3 { nudge(app) } }
             attach(app, large ? "Transit steps at AX5" : "Transit steps")
@@ -1216,7 +1225,7 @@ extension CoastalUITests {
         let whole = app.buttons["Show whole route"]
         let screen = settledScreen(app)
         attach(app, "Search and map buttons at AX5")
-        for button in [app.buttons["Clear start and destination"], app.buttons["Street colors"], whole] {
+        for button in [app.buttons["Clear start and destination"], whole] {
             XCTAssertTrue(button.exists, button.description)
             XCTAssertTrue(screen.contains(button.frame), "\(button.label) at \(button.frame) leaves the window \(screen)")
             XCTAssertTrue(button.isHittable, "\(button.label) can be tapped")

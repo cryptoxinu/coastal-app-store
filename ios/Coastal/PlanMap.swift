@@ -25,7 +25,10 @@ extension StreetKind {
 }
 
 enum LineColor {
-    static let transit = UIColor(Color.quiet)
+    static let transit = UIColor(Color.ink)
+    static let walk = UIColor(Color.quiet)
+    /// Under every line, so it stands off the map's own streets.
+    static let edge = UIColor(white: 0.04, alpha: 0.9)
 }
 
 /// MKMapView draws each street type as one MKMultiPolyline, which SwiftUI’s Map can’t do.
@@ -34,6 +37,9 @@ struct PlanMap: UIViewRepresentable {
     let streets: StreetMap?
     let showStreets: Bool
     let option: TripOption?
+    /// Other street routes to the same place, drawn quietly. A tap on one chooses it.
+    var others: [TripOption] = []
+    var choose: (String) -> Void = { _ in }
     let origin: PlanPlace?
     let destination: PlanPlace?
     /// Space covered by the place rows and the results panel.
@@ -44,12 +50,63 @@ struct PlanMap: UIViewRepresentable {
 
     final class StreetOverlay: MKMultiPolyline { var kind = StreetKind.shared }
     final class RouteLine: MKPolyline { var casing = false; var style = TripPath.Style.skate; var approximate = false }
-    final class Pin: MKPointAnnotation { var isDestination = false; var color = UIColor.white }
+    final class OtherLine: MKPolyline { var id = "" }
+    final class Pin: MKPointAnnotation { var isDestination = false; var isStop = false; var rank = 0 }
     /// Names a ride drawn straight through its stops, at the middle of the line.
     final class Approximate: MKPointAnnotation {}
 
+    /// A station or stop on the way: a white dot with its name beside it, as on a transit map.
+    final class StopView: MKAnnotationView {
+        private let name = UILabel()
+
+        override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
+            super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+            image = PlanMap.dot(UIColor(Color.ink), size: 16)
+            zPriority = .max
+            name.font = .systemFont(ofSize: 13, weight: .bold)
+            name.textColor = UIColor(Color.ink)
+            name.layer.shadowColor = UIColor.black.cgColor
+            name.layer.shadowOpacity = 1
+            name.layer.shadowRadius = 2
+            name.layer.shadowOffset = .zero
+            name.isAccessibilityElement = false
+            addSubview(name)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError("Made in code only") }
+
+        enum Side { case trailing, leading }
+
+        func show(_ title: String?) {
+            name.text = title
+            name.sizeToFit()
+            place(.trailing)
+        }
+
+        /// Nil hides the name and keeps the dot.
+        func place(_ side: Side?) {
+            name.isHidden = side == nil
+            if let side { name.frame = frame(on: side) }
+        }
+
+        /// Where the name would be, from the dot's own corner.
+        func frame(on side: Side) -> CGRect {
+            let size = name.bounds.size
+            return CGRect(origin: CGPoint(x: side == .trailing ? bounds.maxX + 5 : bounds.minX - 5 - size.width, y: bounds.midY - size.height / 2), size: size)
+        }
+    }
+
+    static func dot(_ color: UIColor, size: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: size, height: size)).image { context in
+            LineColor.edge.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: size, height: size))
+            color.setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 2, y: 2, width: size - 4, height: size - 4))
+        }
+    }
+
     @MainActor
-    final class Coordinator: NSObject, MKMapViewDelegate {
+    final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var initialCenter: Spot?
         var hasStreets = false
         var paths: [TripPath] = []
@@ -57,7 +114,11 @@ struct PlanMap: UIViewRepresentable {
         var top: CGFloat = 0
         var bottom: CGFloat = 0
         var recenter = 0
+        var others: [TripOption] = []
+        var choose: (String) -> Void = { _ in }
         var area = MKMapRect.null
+        /// Fingertip distance from a line, in points.
+        private static let reach: CGFloat = 22
         private var drawing: Task<Void, Never>?
 
         func mapView(_ map: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
@@ -66,25 +127,94 @@ struct PlanMap: UIViewRepresentable {
                 renderer.strokeColor = street.kind.uiColor.withAlphaComponent(0.75)
                 renderer.lineWidth = street.kind.width
                 renderer.lineDashPattern = street.kind.dash
-                renderer.alpha = paths.isEmpty ? 1 : 0.35
+                renderer.alpha = alpha(street.kind, on: map)
+                return renderer
+            }
+            if let other = overlay as? OtherLine {
+                let renderer = MKPolylineRenderer(polyline: other)
+                renderer.strokeColor = UIColor(white: 0.62, alpha: 1)
+                renderer.lineWidth = 5
+                renderer.lineCap = .round
+                renderer.lineJoin = .round
                 return renderer
             }
             guard let line = overlay as? RouteLine else { return MKOverlayRenderer(overlay: overlay) }
             let renderer = MKPolylineRenderer(polyline: line)
             let color: UIColor = switch line.style {
             case .skate: UIColor(Color.ember)
-            case .walk: .white
+            case .walk: LineColor.walk
             case .ride: LineColor.transit
             }
-            renderer.strokeColor = line.casing ? UIColor(white: 0.04, alpha: 0.9) : color
+            renderer.strokeColor = line.casing ? LineColor.edge : color
             // Thinner for a walk, and for a leg whose real track isn't known, which also has its own label. No dashes:
             // MapKit keeps drawing those at the size of an earlier zoom, so they turn into wide blocks.
             let thin = line.style == .walk || line.approximate
-            renderer.lineWidth = (thin ? 4 : 6) + (line.casing ? 4 : 0)
+            renderer.lineWidth = (thin ? 4 : 7) + (line.casing ? 4 : 0)
             renderer.lineCap = .round
             renderer.lineJoin = .round
             renderer.strokeEnd = UIAccessibility.isReduceMotionEnabled ? 1 : 0
             return renderer
+        }
+
+        /// Street colors help choose where to ride before there is a route. With one, they would only bury it. Zoomed
+        /// out, only lanes show: the rest turns into noise.
+        func alpha(_ kind: StreetKind, on map: MKMapView) -> CGFloat {
+            guard paths.isEmpty else { return 0 }
+            let lane = kind == .greenway || kind == .protected || kind == .painted
+            return lane || map.region.span.latitudeDelta < 0.05 ? 1 : 0
+        }
+
+        func fadeStreets(on map: MKMapView) {
+            for case let street as StreetOverlay in map.overlays {
+                guard let renderer = map.renderer(for: street) else { continue }
+                let wanted = alpha(street.kind, on: map)
+                if renderer.alpha != wanted { renderer.alpha = wanted }
+            }
+        }
+
+        func mapView(_ map: MKMapView, regionDidChangeAnimated animated: Bool) { fadeStreets(on: map) }
+        func mapViewDidChangeVisibleRegion(_ map: MKMapView) { placeNames(on: map) }
+        func mapView(_ map: MKMapView, didAdd views: [MKAnnotationView]) { placeNames(on: map) }
+
+        /// Names that would cover each other or the destination move to the dot's other side, or wait for a closer look.
+        /// The stop to board at and the last one come first.
+        func placeNames(on map: MKMapView) {
+            let pins = map.annotations.compactMap { $0 as? Pin }
+            var taken = pins.filter(\.isDestination).map { pin in
+                let point = map.convert(pin.coordinate, toPointTo: map)
+                let width = ((pin.title ?? "") as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .caption1)]).width + 8
+                return CGRect(x: point.x - 18, y: point.y - 40, width: 36, height: 40)
+                    .union(CGRect(x: point.x - width / 2, y: point.y, width: width, height: 20))
+            }
+            for pin in pins.filter(\.isStop).sorted(by: { $0.rank < $1.rank }) {
+                guard let view = map.view(for: pin) as? StopView else { continue }
+                let point = map.convert(pin.coordinate, toPointTo: map), half = view.bounds.width / 2
+                let spots = [StopView.Side.trailing, .leading].map { side in
+                    (side, view.frame(on: side).offsetBy(dx: point.x - half, dy: point.y - half))
+                }
+                let free = spots.first { spot in map.bounds.contains(spot.1) && !taken.contains { $0.intersects(spot.1) } }
+                view.place(free?.0)
+                if let free { taken.append(free.1) }
+            }
+        }
+
+        @objc func tapped(_ tap: UITapGestureRecognizer) {
+            guard let map = tap.view as? MKMapView else { return }
+            let point = tap.location(in: map)
+            let lines = map.overlays.compactMap { $0 as? OtherLine }.map { ($0.id, distance(from: point, to: $0, on: map)) }
+            if let nearest = lines.min(by: { $0.1 < $1.1 }), nearest.1 <= Self.reach { choose(nearest.0) }
+        }
+
+        /// The map keeps its own taps and pans.
+        func gestureRecognizer(_ tap: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+        private func distance(from point: CGPoint, to line: MKPolyline, on map: MKMapView) -> CGFloat {
+            let corners = (0..<line.pointCount).map { map.convert(line.points()[$0].coordinate, toPointTo: map) }
+            return zip(corners, corners.dropFirst()).map { a, b in
+                let dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy
+                let along = length > 0 ? min(1, max(0, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length)) : 0
+                return hypot(point.x - a.x - along * dx, point.y - a.y - along * dy)
+            }.min() ?? .infinity
         }
 
         /// Draws the route from start to finish.
@@ -129,18 +259,18 @@ struct PlanMap: UIViewRepresentable {
                 view.displayPriority = .required
                 return view
             }
+            if pin.isStop {
+                let view = map.dequeueReusableAnnotationView(withIdentifier: "stop") as? StopView
+                    ?? StopView(annotation: pin, reuseIdentifier: "stop")
+                view.annotation = pin
+                view.show(pin.title)
+                return view
+            }
             let view = map.dequeueReusableAnnotationView(withIdentifier: "dot") ?? MKAnnotationView(annotation: pin, reuseIdentifier: "dot")
             view.annotation = pin
             view.canShowCallout = true
             view.zPriority = .max
-            view.image = UIGraphicsImageRenderer(size: CGSize(width: 18, height: 18)).image { context in
-                UIColor(white: 0.04, alpha: 1).setFill()
-                context.cgContext.fillEllipse(in: CGRect(x: 0, y: 0, width: 18, height: 18))
-                pin.color.setFill()
-                context.cgContext.fillEllipse(in: CGRect(x: 2, y: 2, width: 14, height: 14))
-                UIColor(white: 0.04, alpha: 1).setFill()
-                context.cgContext.fillEllipse(in: CGRect(x: 6, y: 6, width: 6, height: 6))
-            }
+            view.image = PlanMap.dot(UIColor(Color.ink), size: 20)
             return view
         }
     }
@@ -155,17 +285,22 @@ struct PlanMap: UIViewRepresentable {
         style.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration = style
         map.isPitchEnabled = false
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        map.addGestureRecognizer(tap)
         map.showsCompass = false
-        map.region = region
+        setRegion(map)
         return map
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
         let state = context.coordinator
+        state.choose = choose
         let center = Spot(lat: region.center.latitude, lon: region.center.longitude)
         if state.initialCenter != center, origin == nil, destination == nil {
             state.initialCenter = center
-            map.setRegion(region, animated: false)
+            setRegion(map)
         }
         let wanted = showStreets && streets != nil
         if wanted != state.hasStreets {
@@ -190,15 +325,23 @@ struct PlanMap: UIViewRepresentable {
         }
         // New train times alone shouldn't redraw or move the map.
         let paths = option?.paths ?? []
-        guard paths != state.paths || [origin, destination] != state.places else {
+        guard paths != state.paths || [origin, destination] != state.places || others.map(\.paths) != state.others.map(\.paths) else {
             if resized || recenter != state.recenter { show(map, state) }
             return
         }
         state.paths = paths
         state.places = [origin, destination]
-        for overlay in map.overlays where overlay is StreetOverlay { map.renderer(for: overlay)?.alpha = paths.isEmpty ? 1 : 0.35 }
-        map.removeOverlays(map.overlays.filter { $0 is RouteLine })
+        state.others = others
+        state.fadeStreets(on: map)
+        map.removeOverlays(map.overlays.filter { $0 is RouteLine || $0 is OtherLine })
         map.removeAnnotations(map.annotations)
+        for other in others {
+            for path in other.paths where path.spots.count > 1 {
+                let line = OtherLine(coordinates: path.spots.map(\.coordinate), count: path.spots.count)
+                line.id = other.id
+                map.addOverlay(line, level: .aboveRoads)
+            }
+        }
         for casing in [true, false] {
             for path in paths where path.spots.count > 1 {
                 let line = RouteLine(coordinates: path.spots.map(\.coordinate), count: path.spots.count)
@@ -215,25 +358,36 @@ struct PlanMap: UIViewRepresentable {
             map.addAnnotation(note)
         }
         state.draw(map)
-        func pin(_ name: String, _ spot: Spot, _ color: UIColor, end: Bool = false) {
+        func pin(_ name: String, _ spot: Spot, end: Bool = false, stop: Bool = false, rank: Int = 0) {
             let pin = Pin()
+            pin.rank = rank
             pin.title = name
             pin.coordinate = spot.coordinate
-            pin.color = color
             pin.isDestination = end
+            pin.isStop = stop
             map.addAnnotation(pin)
         }
-        if let origin { pin(origin.name, origin.spot, .white) }
-        for ride in option?.draft.rides ?? [] {
-            for stop in [ride.from, ride.to] { pin(stop.name, stop.spot, LineColor.transit) }
+        if let origin { pin(origin.name, origin.spot) }
+        // A change at one station has two platforms and one name.
+        var named: Set<String> = []
+        let stops = (option?.draft.rides ?? []).flatMap { [$0.from, $0.to] }
+        for (index, stop) in stops.enumerated() where named.insert(stop.name).inserted {
+            pin(stop.name, stop.spot, stop: true, rank: index == stops.count - 1 ? 1 : index * 2)
         }
-        if let destination { pin(destination.name, destination.spot, .white, end: true) }
+        if let destination { pin(destination.name, destination.spot, end: true) }
         let spots = [origin?.spot, destination?.spot].compactMap { $0 } + paths.flatMap(\.spots)
         guard !spots.isEmpty else { state.area = .null; return }
         let area = spots.reduce(MKMapRect.null) { $0.union(MKMapRect(origin: MKMapPoint($1.coordinate), size: .init(width: 1, height: 1))) }
         let padded = area.insetBy(dx: min(0, area.width - 8000) / 2, dy: min(0, area.height - 8000) / 2)
         state.area = padded
         show(map, state)
+    }
+
+    /// With no place known yet the search region is the whole world, which would open on the ocean. The map's own start
+    /// is the phone's country.
+    private func setRegion(_ map: MKMapView) {
+        guard region.span.longitudeDelta < 180 else { return }
+        map.setRegion(region, animated: false)
     }
 
     private func show(_ map: MKMapView, _ state: Coordinator) {

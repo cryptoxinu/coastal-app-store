@@ -72,11 +72,13 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 **Rides.** The latest ride leads. Each ride's map comes before its numbers.
 
 **Plan.** From and To are always there and always editable. Works with no board and no location permission.
-- *The answer is a list.* Every way there is one row: the way in icons, when it leaves with the next departures, minutes and arrival. Several by train and bus always show, even when skating is quicker. Live and scheduled are said in words.
-- *One way opens at a time.* It shows its steps in place. Battery, ride modes, hills, streets and weather wait under one button.
+- *The answer is a list.* Every way there is one row: the way in icons, when it leaves with the next departures, minutes and arrival. Several by train and bus always show, even when skating is quicker. Live and scheduled are said in words. The recommended way is first and the rest run in order of arrival. Only the chosen row has a background, and its steps and details open inside it. The recommended row says why, in one line.
+- *Nothing is said twice.* A departure time is in its row, not again in the steps. A time zone is named once above the list, and only when the phone's differs.
+- *Steps* open in place, one tap from the chosen row. Battery, ride modes, hills, streets and weather wait under one button.
+- *The map* shows one route at a time: orange to skate, white to ride, thin grey to walk, with every station named beside its dot. Another street route is a grey line that a tap chooses. Street colors show only before there is a route.
 - *Start directions* is pinned under the list and goes straight into turn by turn. Another maps app is a small button beside it.
 - *Apple's transit* is a link after Coastal's own ways. Apple gives apps a time but no steps.
-- *The local rule* is one line of small print by Start that never leaves the screen. A tap shows all of it. At the largest text sizes it comes first in the list instead.
+- *The local rule* is one line of small print by Start that never leaves the screen. A tap shows all of it. At the largest text sizes it stays there and stops growing, so it can't cover the routes.
 
 **Garage.** Boards first, then riding, devices, units and alerts, and help last.
 
