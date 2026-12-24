@@ -34,15 +34,17 @@ struct TurnArrow: Shape {
         let (x, y, degrees): (CGFloat, CGFloat, Double) = switch maneuver.shape {
         case .slight: (0.42, 0.56, 45)
         case .turn: (0.36, 0.45, 90)
-        case .sharp: (0.32, 0.34, 135)
+        case .sharp: (0.32, 0.33, 135)
         default: (0.5, 0.60, 0)
         }
         let radius: CGFloat = 0.17, half: CGFloat = 0.055
+        // A way out that turns back needs room between its head and the way in.
+        let length: CGFloat = maneuver.shape == .sharp ? 0.26 : 0.12
         let out = Self.direction(degrees)
         func ring(_ radius: CGFloat) -> Path {
             Path(ellipseIn: CGRect(x: (x - radius) * side, y: (y - radius) * side, width: 2 * radius * side, height: 2 * radius * side))
         }
-        let way = Self.arrow([(x + out.x * radius, y + out.y * radius), (x + out.x * (radius + 0.12), y + out.y * (radius + 0.12))],
+        let way = Self.arrow([(x + out.x * radius, y + out.y * radius), (x + out.x * (radius + length), y + out.y * (radius + length))],
                              corner: 0.05, degrees: degrees, side)
         let entry = Path(CGRect(x: (x - Self.stem / 2) * side, y: (y + radius) * side, width: Self.stem * side,
                                 height: (0.97 - y - radius) * side))

@@ -6,22 +6,22 @@ import SwiftUI
 struct TripMapPage: View {
     let nav: WatchNav
     let accent: Color
-    @Environment(\.isLuminanceReduced) private var dimmed
+    let dimmed: Bool
 
     var body: some View {
         TimelineView(.explicit(nav.redraws(from: .now))) { context in
             if !dimmed, nav.isFresh(at: context.date), let course = nav.course {
                 map(course, turn: nav.nextTurn(at: context.date))
             } else {
-                NavigationFace(face: nav.face(at: context.date), accent: accent)
+                NavigationFace(face: nav.face(at: context.date), accent: accent, dimmed: dimmed)
             }
         }
     }
 
     /// The street-level view, in meters from the camera to the ground.
-    private static let height: CLLocationDistance = 620
+    private static let height: CLLocationDistance = 760
     /// The rider sits this far below the middle, so most of the screen is the way ahead.
-    private static let lookAhead: CLLocationDistance = 75
+    private static let lookAhead: CLLocationDistance = 90
     /// Orange on a white accent, so the route never looks like a street.
     private var route: Color { accent == .white ? WatchAccent.orange.color : accent }
 
@@ -46,10 +46,12 @@ struct TripMapPage: View {
             .mapControlVisibility(.hidden)
             .overlay(alignment: .topLeading) {
                 if let turn {
-                    TurnCorner(turn: turn, scale: scale * 1.35, color: turn.near ? .black : .white)
+                    TurnCorner(turn: turn, scale: scale * 1.15, color: turn.near ? .black : .white)
                         .padding(.horizontal, 8 * scale).padding(.vertical, 5 * scale)
                         .background(turn.near ? route : Color.black.opacity(0.75), in: Capsule())
-                        .padding(.leading, 6 * scale).padding(.top, 34 * scale)
+                        // Level with the clock, clear of the way ahead.
+                        .frame(maxWidth: 106 * scale, alignment: .leading)
+                        .padding(.leading, 8 * scale).padding(.top, 7 * scale)
                 }
             }
         }

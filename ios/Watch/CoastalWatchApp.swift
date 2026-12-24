@@ -37,7 +37,7 @@ struct CoastalWatchApp: App {
                         .modifier(SampleDimming())
                 } else {
                     NavigationFace(face: .notice(.init(symbol: "iphone", title: SetupGate.watchInstruction(bridge.packet), mood: .plain)),
-                                   accent: WatchAccent.orange.color)
+                                   accent: WatchAccent.orange.color, dimmed: dimmed)
                 }
             }
                 .onAppear {

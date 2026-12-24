@@ -5,11 +5,12 @@ import SwiftUI
 struct NavigationPage: View {
     let nav: WatchNav
     let accent: Color
+    let dimmed: Bool
 
     var body: some View {
         // Redrawn when the turn's distance ages, as a departure counts down and when the train's times expire.
         TimelineView(.explicit(nav.redraws(from: .now))) { context in
-            NavigationFace(face: nav.face(at: context.date), accent: accent)
+            NavigationFace(face: nav.face(at: context.date), accent: accent, dimmed: dimmed)
         }
     }
 }
@@ -17,8 +18,8 @@ struct NavigationPage: View {
 struct NavigationFace: View {
     let face: WatchNav.Face
     let accent: Color
-    /// Read here and not from the workout: a dimmed screen never fills with color, with or without one.
-    @Environment(\.isLuminanceReduced) private var dimmed
+    /// The display itself, not the workout: a dimmed screen never fills with color, with or without one.
+    let dimmed: Bool
 
     /// The page fills with color for the two moments to act: the turn and the stop to get off at.
     private var acting: Bool {
@@ -131,7 +132,7 @@ private struct TurnFace: View {
             ApproachBar(share: turn.approach, colors: colors).frame(height: 5 * layout.scale)
                 .padding(.top, 2 * layout.scale).padding(.bottom, 5 * layout.scale)
             Text(turn.place).font(.title3.weight(.semibold)).foregroundStyle(colors.ink)
-                .lineLimit(2).minimumScaleFactor(0.7).layoutPriority(1)
+                .lineLimit(2).minimumScaleFactor(0.5).layoutPriority(1)
             if let note = turn.note { NavNote(text: note, colors: colors) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,14 +183,14 @@ private struct RideFace: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6 * layout.scale) {
-                badge
-                if let beside = ride.beside {
-                    Text(beside).font(.headline).foregroundStyle(ride.stage == .aboard ? colors.ink : colors.quiet)
-                        .lineLimit(2).minimumScaleFactor(0.7)
-                }
+            // Beside the clock, so a long line name takes nothing from the words below it.
+            badge.frame(maxWidth: 100 * layout.scale, alignment: .leading)
+            if let beside = ride.beside {
+                Text(beside).font(.headline).foregroundStyle(ride.stage == .aboard ? colors.ink : colors.quiet)
+                    .lineLimit(2).minimumScaleFactor(0.6)
+                    // Clear of the page dots.
+                    .padding(.trailing, 6 * layout.scale).padding(.top, 5 * layout.scale)
             }
-            .padding(.trailing, 6 * layout.scale)
             Spacer(minLength: 2 * layout.scale)
             switch ride.stage {
             case .board: waiting
@@ -200,7 +201,8 @@ private struct RideFace: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(layout.edges)
-        .padding(.top, layout.belowClock - layout.edges.top)
+        // The badge is centered on the clock.
+        .padding(.top, -2 * layout.scale)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([ride.spoken, ride.note].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("navTransit")
@@ -211,7 +213,7 @@ private struct RideFace: View {
             LeadNumber(amount: ride.lead, unit: ride.unit, layout: layout, color: ride.old ? colors.quiet : colors.ink)
             time
             Text(ride.stop ?? "").font(.title3.weight(.semibold)).foregroundStyle(colors.ink)
-                .lineLimit(2).minimumScaleFactor(0.7).padding(.top, 5 * layout.scale)
+                .lineLimit(2).minimumScaleFactor(0.6).layoutPriority(1).padding(.top, 5 * layout.scale)
         }
     }
 
@@ -235,18 +237,17 @@ private struct RideFace: View {
 
     @ViewBuilder private var time: some View {
         if let time = ride.time {
-            Text(time).font(.footnote.weight(.medium)).foregroundStyle(colors.quiet).lineLimit(2).minimumScaleFactor(0.75)
+            Text(time).font(.footnote.weight(.medium)).foregroundStyle(colors.quiet).lineLimit(1).minimumScaleFactor(0.6)
         }
     }
 
     /// The line's name as a sign shows it. The packet has no route color, so none is guessed.
     private var badge: some View {
-        Text(ride.line).font(.system(size: 19 * layout.scale, weight: .bold))
+        Text(ride.line).font(.system(size: 17 * layout.scale, weight: .bold))
             .foregroundStyle(colors.badgeText).lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, 7 * layout.scale)
-            .frame(minWidth: 30 * layout.scale, minHeight: 30 * layout.scale)
+            .frame(minWidth: 26 * layout.scale, minHeight: 26 * layout.scale)
             .background(colors.ink, in: Capsule())
-            .layoutPriority(1)
     }
 }
 
@@ -298,7 +299,7 @@ struct TurnCorner: View {
             Text("\(turn.amount) \(turn.unit)").font(.system(size: 14 * scale, weight: .bold, design: .rounded)).monospacedDigit()
                 .foregroundStyle(color)
         }
-        .lineLimit(1)
+        .lineLimit(1).minimumScaleFactor(0.7)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Next turn")
         .accessibilityValue(turn.spoken)

@@ -47,11 +47,11 @@ struct Instruments: View {
         NavigationStack {
             TabView(selection: $page) {
                 if let nav = bridge.nav {
-                    NavigationPage(nav: nav, accent: accent)
+                    NavigationPage(nav: nav, accent: accent, dimmed: dimmed)
                         .tag(Page.nav)
                         .containerBackground(Color.black, for: .tabView)
                     if showsMap {
-                        TripMapPage(nav: nav, accent: accent)
+                        TripMapPage(nav: nav, accent: accent, dimmed: dimmed)
                             .tag(Page.map)
                             .containerBackground(Color.black, for: .tabView)
                     }
@@ -203,7 +203,7 @@ struct Instruments: View {
                     dashboardReadout(at: time, problem: problem, stale: stale, density: .regular)
                     dashboardReadout(at: time, problem: problem, stale: stale, density: .compact)
                     dashboardReadout(at: time, problem: problem, stale: stale, density: .tight)
-                    ScrollView { dashboardReadout(at: time, problem: problem, stale: stale, density: .regular) }
+                    ScrollView { dashboardReadout(at: time, problem: problem, stale: stale, density: .compact) }
                 }
             }
         }
@@ -241,6 +241,8 @@ struct Instruments: View {
             WatchReadout(dashboard: settings, setup: packet.setup, density: density) { metric in
                 shown(metric, at: time, problem: problem)
             }
+            // Said again, because the pager doesn't always pass it on to its pages.
+            .environment(\.isLuminanceReduced, dimmed)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
@@ -333,7 +335,7 @@ struct SpeedFace: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The words grow with the Watch's text size as far as the dial has room.
     @ScaledMetric(relativeTo: .footnote) private var textScale: CGFloat = 1
-    private var words: CGFloat { min(1.15, max(1, textScale)) }
+    private var words: CGFloat { min(1.1, max(1, textScale)) }
 
     var body: some View {
         // Laid out on the whole display. The paged view's safe area keeps a wide band at the top
@@ -464,7 +466,7 @@ struct SpeedFace: View {
         .font(font)
         .monospacedDigit()
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .minimumScaleFactor(0.55)
     }
 
     private var accessibilityValue: String {
@@ -559,6 +561,8 @@ struct RidePage: View {
                 stats(units: true, spacing: compact ? 10 : 18)
                 stats(units: false, spacing: 10)
             }
+            // Clear of the display's edge and of the page dots.
+            .padding(.horizontal, 8)
             if !alwaysOn {
                 RoundAction(title: "End", icon: "xmark", tint: .red, disabled: workout.phase == .ending, compact: true,
                             inline: compact, scale: 0.8) {
@@ -709,7 +713,7 @@ private struct RideSummary: View {
                   summary.savedToHealth ? "Saved to Health" : nil].compactMap { $0 }.joined(separator: " · "))
                 .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, 4).padding(.horizontal, 8)
         .accessibilityElement(children: .combine)
     }
 }
