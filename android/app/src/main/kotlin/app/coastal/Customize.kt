@@ -42,14 +42,14 @@ private fun LookPicker(board: Profile, kit: Kit?, update: (Profile) -> Unit, pho
         if (board.shownModel?.mini == true) add(Finish.Camo to "Orange camo")
         add(Finish.Photo to "Your photo")
     }
-    Panel {
-        Heading("Look")
+    Section("Look") {
+        Spacer(Modifier.height(8.dp))
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (largeText) 1 else looks.size) {
             for ((look, name) in looks) {
                 val chosen = board.finish == look
                 val shape = RoundedCornerShape(16.dp)
-                Column(Modifier.weight(1f).clip(shape).background(raised).border(1.dp, if (chosen) ember else line, shape)
+                Column(Modifier.weight(1f).clip(shape).background(surface).border(1.dp, if (chosen) ember else line, shape)
                     .semantics { selected = chosen }.clickable(role = Role.RadioButton) {
                         if (look == Finish.Photo && board.photo == null) photo()
                         else update(board.copy(finish = look, underside = look == Finish.Camo))
@@ -63,7 +63,7 @@ private fun LookPicker(board: Profile, kit: Kit?, update: (Profile) -> Unit, pho
                 }
             }
         }
-        if (board.photo != null) Action("Replace photo", click = photo)
+        if (board.photo != null) Item("Replace photo", click = photo)
     }
 }
 
@@ -71,10 +71,9 @@ private fun LookPicker(board: Profile, kit: Kit?, update: (Profile) -> Unit, pho
 private fun KitRow(name: String, parts: Parts, wheel: Wheel, chosen: Boolean, select: () -> Unit,
                    actions: Map<String, () -> Unit> = emptyMap()) {
     var expanded by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(if (chosen) raised else surface),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).heightIn(min = 56.dp).semantics { selected = chosen }
-            .clickable(role = Role.RadioButton, onClick = select).padding(12.dp),
+            .clickable(role = Role.RadioButton, onClick = select).padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(24.dp).background(wheel.paint, CircleShape).border(1.dp, quiet, CircleShape)
                 .semantics { contentDescription = wheel.name })
@@ -85,7 +84,7 @@ private fun KitRow(name: String, parts: Parts, wheel: Wheel, chosen: Boolean, se
             if (chosen) CheckMark()
         }
         if (actions.isNotEmpty()) Box {
-            IconButton({ expanded = true }) { Icon(painterResource(R.drawable.more), "Options for $name") }
+            MoreButton("Options for $name") { expanded = true }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 for ((label, action) in actions) DropdownMenuItem(text = { Text(label) }, onClick = {
                     expanded = false
@@ -116,27 +115,20 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
     val setup = board.setup(kit?.parts)
     var remove by remember { mutableStateOf<Kit?>(null) }
     var pickModel by rememberSaveable { mutableStateOf(false) }
-    var advanced by rememberSaveable { mutableStateOf(false) }
+    var calibrate by rememberSaveable { mutableStateOf(false) }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(Modifier.fillMaxSize()) {
-        if (!keyboard) {
-            Preview(board, kit) { update(board.copy(underside = !board.underside)) }
-            if (setup != null) Box(Modifier.padding(horizontal = 20.dp)) {
-                Label("${kit?.name ?: "Stock"} · ${setup.fitted.detail}")
-            }
-        }
+        if (!keyboard) Preview(board, kit) { update(board.copy(underside = !board.underside)) }
         Box(Modifier.weight(1f)) {
             Page {
-                if (garage.board?.model == null) Panel {
-                    Heading("Choose your model")
+                if (garage.board?.model == null) Section("Choose model") {
                     Choices(BoardModel.entries.map { it.title }, BoardModel.entries.indexOf(board.model)) {
                         update(board.copy(model = BoardModel.entries[it], finish = Finish.Stock))
                     }
                 }
                 if (setup != null) {
                     LookPicker(board, kit, update, photo)
-                    Panel {
-                        Heading("Wheels & pulley")
+                    Section("Wheels and pulley") {
                         KitRow("Stock", Setup(setup.model).fitted, Wheel.Graphite, kit == null, { update(board.copy(kit = null)) })
                         for (item in garage.kits) key(item.id) {
                             KitRow(item.name, item.parts, item.wheel, item.id == kit?.id, { update(board.copy(kit = item.id)) },
@@ -146,18 +138,17 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                                     update(board.copy(kit = copy.id))
                                 }, "Delete" to { remove = item }))
                         }
-                        Action("New setup") { edit(null) }
+                        Item("New setup") { edit(null) }
                     }
                 }
-                Panel {
+                Section("Board") {
                     OutlinedTextField(board.name, { update(board.copy(name = it.take(32))) },
-                        modifier = Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true, shape = inputShape)
-                    Label("Only on this phone")
-                    Detail("Model", board.shownModel?.label ?: "Unknown")
-                    if (garage.board?.model != null) {
-                        Action(if (pickModel) "Close model choices" else "Choose model") { pickModel = !pickModel }
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), label = { Text("Name") }, singleLine = true, shape = inputShape)
+                    if (garage.board?.model == null) Item("Model", board.shownModel?.label ?: "Unknown")
+                    else {
+                        Item("Model", board.shownModel?.label ?: "Unknown") { pickModel = !pickModel }
                         if (pickModel) {
-                            Label("Your board reports ${board.model?.label}. Your choice changes the picture, speed, distance and range on this phone.")
+                            Label("Your board reports ${board.model?.label}. This changes its speed, distance and range here.")
                             val options = listOf<BoardModel?>(null) + BoardModel.entries
                             Choices(options.map { it?.title ?: "Automatic" }, options.indexOf(board.modelOverride)) { index ->
                                 val chosen = options[index]
@@ -167,16 +158,17 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                             }
                         }
                     }
-                    Label("Reserve · ${board.reserve}%")
+                    Item("Battery reserve", "${board.reserve}%")
                     Adjustment("Battery reserve", board.reserve.toFloat(), "${board.reserve} percent", 0f..50f) { update(board.copy(reserve = it.roundToInt())) }
-                }
-                if (setup != null) Panel {
-                    Action(if (advanced) "Hide advanced" else "Advanced") { advanced = !advanced }
-                    if (advanced) key(setup.key) {
-                        Text("Distance calibration · ${(setup.calibration * 100).roundToInt()}%", style = heading)
-                        Label("Adjust if distances read long or short.")
-                        Adjustment("Distance calibration", setup.calibration.toFloat(), "${(setup.calibration * 100).roundToInt()} percent", 0.6f..1.5f) {
-                            update(board.copy(calibration = board.calibration + (setup.key to (it * 100).roundToInt() / 100.0)))
+                    Label("Estimated range stops at your reserve.")
+                    if (setup != null) {
+                        val percent = (setup.calibration * 100).roundToInt()
+                        Item("Distance calibration", "$percent%") { calibrate = !calibrate }
+                        if (calibrate) key(setup.key) {
+                            Adjustment("Distance calibration", setup.calibration.toFloat(), "$percent percent", 0.6f..1.5f) {
+                                update(board.copy(calibration = board.calibration + (setup.key to (it * 100).roundToInt() / 100.0)))
+                            }
+                            Label("Raise it if distances read short.")
                         }
                     }
                 }
@@ -185,14 +177,11 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
         Footer { Action("Save board", primary = true, enabled = board.name.isNotBlank() && setup != null, click = save) }
     }
     remove?.let { item ->
-        AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete ${item.name}?") },
-            text = { Text("Boards using this setup return to stock. Saved rides keep their measurements.") },
-            confirmButton = { TextButton(onClick = {
-                library(garage.remove(item))
-                if (item.id == board.kit) update(board.copy(kit = null))
-                remove = null
-            }) { Text("Delete", color = stopText) } },
-            dismissButton = { TextButton(onClick = { remove = null }) { Text("Cancel") } })
+        Confirm("Delete ${item.name}?", "Boards using it go back to Stock. Saved rides keep their distances.", "Delete", "Cancel",
+            { remove = null }) {
+            library(garage.remove(item))
+            if (item.id == board.kit) update(board.copy(kit = null))
+        }
     }
 }
 
@@ -238,22 +227,18 @@ fun SetupEditor(board: Profile, original: Kit?, save: (Kit) -> Unit) {
         }
         Box(Modifier.weight(1f)) {
             Page {
-                if (original != null) Label("Changes apply to every board using this setup.")
-                Panel {
+                if (original != null) Label("Changes every board using this setup.")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(name, { name = it.take(32) }, modifier = Modifier.fillMaxWidth(),
                         label = { Text("Setup name") }, singleLine = true, shape = inputShape)
                     NumberInput("Wheel size (mm)", mm, 60..130) { mm = it }
                     NumberInput("Pulley teeth", teeth, 40..100) { teeth = it }
                     if (parts != null) {
                         val difference = ((Setup(model, parts).factor - 1) * 100).roundToInt()
-                        Text(when {
-                            difference > 0 -> "Reads $difference% farther than stock"
-                            difference < 0 -> "Reads ${abs(difference)}% shorter than stock"
-                            else -> "Same speed and distance as stock"
-                        }, style = heading)
+                        if (difference != 0) Text("Reads ${abs(difference)}% ${if (difference > 0) "farther" else "shorter"} than Stock", style = heading)
                     }
                 }
-                Panel {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Heading("Wheel color · ${wheel.name}")
                     for (row in Wheel.entries.chunked(4)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -273,8 +258,7 @@ fun SetupEditor(board: Profile, original: Kit?, save: (Kit) -> Unit) {
             }
         }
         Footer {
-            if (name.isBlank()) Label("Name this setup to save it")
-            else if (parts == null) Label("Check the wheel size and pulley teeth.", caution)
+            if (parts == null) Label("Check the wheel size and pulley teeth.", caution)
             Action("Save setup", primary = true, enabled = name.isNotBlank() && parts != null) {
                 save(original?.copy(name = name.trim(), parts = current, wheel = wheel) ?: Kit(name.trim(), current, wheel))
             }

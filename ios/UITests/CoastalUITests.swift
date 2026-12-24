@@ -991,7 +991,7 @@ extension CoastalUITests {
 
     private func choose(_ way: XCUIElement, in app: XCUIApplication) {
         showDetails(app)
-        for _ in 0..<12 where !(way.exists && way.isHittable) { nudge(app) }
+        for _ in 0..<12 where !reachable(way, in: app) { nudge(app) }
         way.tap()
         XCTAssertTrue(way.isSelected, "One tap chooses a way")
     }
@@ -1000,8 +1000,14 @@ extension CoastalUITests {
     private func openRouteDetails(_ app: XCUIApplication) {
         showDetails(app)
         let details = app.buttons["planDetails"]
-        for _ in 0..<40 where !(details.exists && details.isHittable) { nudge(app) }
+        for _ in 0..<40 where !reachable(details, in: app) { nudge(app) }
         details.tap()
+    }
+
+    /// A row behind the Start bar still counts as hittable, and a tap there lands on the bar.
+    private func reachable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let start = app.buttons.matching(NSPredicate(format: "identifier IN {'startTrip', 'openMaps'}")).firstMatch
+        return element.exists && element.isHittable && (!start.exists || element.frame.midY < start.frame.minY)
     }
 
     /// Every way that Coastal itself found by train or bus: its id names a line and two stops.
@@ -1104,7 +1110,7 @@ extension CoastalUITests {
             attach(app, large ? "Transit way at AX5" : "Transit way")
             XCTAssertTrue(way.label.contains(" from "), way.label)
             let steps = app.buttons["routeSteps"], board = labelled(app, "Take the ")
-            for _ in 0..<20 where !(steps.exists && steps.isHittable) { nudge(app) }
+            for _ in 0..<20 where !reachable(steps, in: app) { nudge(app) }
             XCTAssertFalse(board.exists, "The steps wait until they're asked for")
             steps.tap()
             for _ in 0..<20 where !board.exists { nudge(app) }

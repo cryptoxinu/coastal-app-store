@@ -506,16 +506,14 @@ struct PlanView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             if let note = RegionClock.zoneNote(at: plan.updated, in: option.zone) {
-                Text(note).font(.footnote).foregroundStyle(Color.quiet)
+                Text(note).font(.footnote).foregroundStyle(Color.quiet).dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
         }
-        // Larger text needs the room beside Start, so there the notice comes first instead.
-        if stacked { ridingCaption(plan) }
         if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {
             TripBatteryNotice(title: title)
         }
         if model.rider.charge == nil, option.skateMiles > 0 { batteryButton }
-        let ways = plan.options.filter { $0.kind != .apple }
+        let ways = Self.listed(plan)
         VStack(spacing: 0) {
             ForEach(ways) { way in
                 route(way, plan, chosen: way.id == option.id)
@@ -523,8 +521,17 @@ struct PlanView: View {
             }
             if let apple = plan.options.first(where: { $0.kind == .apple }) { appleRow(apple, plan) }
         }
-        if option.kind != .apple { details(plan, option) }
         footnotes(plan)
+    }
+
+    /// Coastal's own ways: the recommended one, then whichever arrives first. Ways with no train now come last.
+    static func listed(_ plan: TripPlan) -> [TripOption] {
+        let ways = plan.options.filter { $0.kind != .apple }
+        func group(_ way: TripOption) -> Int { way.id == plan.best ? 0 : way.running ? 1 : 2 }
+        // Equal minutes keep the plan's own order.
+        return ways.enumerated().sorted { a, b in
+            (group(a.element), a.element.minutes.rounded(), a.offset) < (group(b.element), b.element.minutes.rounded(), b.offset)
+        }.map(\.element)
     }
 
     /// One line in the list. Only the chosen one has a background, so the list reads as a list and not as boxes.
@@ -557,17 +564,26 @@ struct PlanView: View {
             Label(alert.header, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.caution)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if way.kind == .transit {
-            Button { withAnimation(motion) { showSteps.toggle() } } label: {
-                HStack(spacing: 6) {
-                    Text(showSteps ? "Hide steps" : "Steps")
-                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).rotationEffect(.degrees(showSteps ? 180 : 0)).accessibilityHidden(true)
-                }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).tapArea()
-            }
-            .buttonStyle(.plain).accessibilityIdentifier("routeSteps")
-            if showSteps { steps(way, plan.live).transition(.opacity) }
-        }
         if !way.notices.isEmpty { Text(way.notices.joined(separator: " · ")).font(.footnote).foregroundStyle(Color.quiet) }
+        (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))) {
+            if way.kind == .transit { opener("Steps", isOpen: $showSteps).accessibilityIdentifier("routeSteps") }
+            opener("Details", isOpen: $moreDetails)
+                .accessibilityLabel(way.skateMiles > 0 ? "Details, battery and route" : "Details").accessibilityIdentifier("planDetails")
+        }
+        // The tap area already leaves room under the words.
+        .padding(.bottom, showSteps || moreDetails ? 0 : -10)
+        if way.kind == .transit, showSteps { steps(way, plan.live).transition(.opacity) }
+        if moreDetails { details(plan, way).transition(.opacity) }
+    }
+
+    private func opener(_ title: String, isOpen: Binding<Bool>) -> some View {
+        Button { withAnimation(motion) { isOpen.wrappedValue.toggle() } } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                Image(systemName: "chevron.down").font(.caption.weight(.bold)).rotationEffect(.degrees(isOpen.wrappedValue ? 180 : 0)).accessibilityHidden(true)
+            }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).tapArea()
+        }
+        .buttonStyle(.plain).accessibilityValue(isOpen.wrappedValue ? "Shown" : "Hidden")
     }
 
     private func steps(_ way: TripOption, _ live: LiveTransit) -> some View {
@@ -583,9 +599,11 @@ struct PlanView: View {
                     Image(systemName: Self.actionIcon(maps: true)).foregroundStyle(Color.quiet).accessibilityHidden(true)
                     Text("Transit in Apple Maps").fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    if apple.timeKnown { Text("\(Int(apple.minutes.rounded())) min").monospacedDigit().foregroundStyle(Color.quiet).fixedSize() }
+                    if apple.timeKnown, !stacked { appleMinutes(apple) }
                     Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
                 }
+                // Beside the name, larger text would leave it one letter wide.
+                if apple.timeKnown, stacked { appleMinutes(apple) }
                 if let note = plan.notes[apple.id] {
                     Text(note).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
@@ -597,16 +615,12 @@ struct PlanView: View {
         .accessibilityIdentifier("option-apple")
     }
 
-    @ViewBuilder private func details(_ plan: TripPlan, _ option: TripOption) -> some View {
-        Button { withAnimation(motion) { moreDetails.toggle() } } label: {
-            HStack {
-                Text(option.skateMiles > 0 ? "Battery and route details" : "Route details").font(.subheadline.weight(.semibold))
-                Spacer()
-                Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).rotationEffect(.degrees(moreDetails ? 180 : 0))
-            }.frame(minHeight: 44).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityValue(moreDetails ? "Shown" : "Hidden").accessibilityIdentifier("planDetails")
-        if moreDetails {
+    private func appleMinutes(_ apple: TripOption) -> some View {
+        Text("\(Int(apple.minutes.rounded())) min").monospacedDigit().foregroundStyle(Color.quiet).fixedSize()
+    }
+
+    private func details(_ plan: TripPlan, _ option: TripOption) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
             if stacked, access.permits(.guidance) { sideActions(option, blocked: plan.isBlocked(option)) }
             battery(option)
             if !option.modes.isEmpty { modePicker(option) }
@@ -878,7 +892,7 @@ struct PlanView: View {
                 Text("Trip guidance and ride recording are off until you agree to the terms.").font(.footnote).fixedSize(horizontal: false, vertical: true)
                 Button { access.reviewing = true } label: { Text("Review terms").tapArea() }
             }
-            if !stacked { ridingCaption(plan) }
+            ridingCaption(plan)
         }
         .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 4)
         .background(Color.road)
@@ -890,7 +904,7 @@ struct PlanView: View {
     private func mainAction(_ option: TripOption, blocked: Bool) -> some View {
         let maps = PlanMaps.opens(option, blocked: blocked)
         return Button { if maps { openMaps(option) } else { startTrip(option) } } label: {
-            Label(maps ? PlanMaps.button : Self.startTitle, systemImage: Self.actionIcon(maps: maps)).font(.headline)
+            Label(maps ? PlanMaps.button : stacked ? "Start" : Self.startTitle, systemImage: Self.actionIcon(maps: maps)).font(.headline)
                 .foregroundStyle(blocked ? Color.ink : Color.onEmber)
                 .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 56)
                 .background(blocked ? Color.surface : Color.ember, in: RoundedRectangle(cornerRadius: 18, style: .continuous))

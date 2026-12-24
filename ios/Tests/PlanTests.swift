@@ -1222,6 +1222,17 @@ final class PlanExposureTests: XCTestCase {
         XCTAssertFalse(shown.contains("walk/Z/A"), "Far slower than the rest")
     }
 
+    /// Coastal ranks a quick way with a change under a slower one without. On screen, the times still run in order.
+    func testTheListRunsInOrderOfArrivalAfterTheRecommendedWay() throws {
+        let now = hour("2026-12-20T17:00:00Z")
+        let direct = draft("walk/L", [walk(0.1), ride("L", "A", "B", minutes: 8)])
+        let change = draft("walk/N/G", [walk(0.1), ride("N", "A", "C", minutes: 4), ride("G", "C", "B", minutes: 4)])
+        let slower = draft("walk/F", [walk(0.1), ride("F", "A", "B", minutes: 13)])
+        let ranked = plan([direct, change, slower], at: now)
+        XCTAssertEqual(ranked.options.map(\.id), ["walk/L", "walk/F", "walk/N/G"])
+        XCTAssertEqual(PlanView.listed(ranked).map(\.id), ["walk/L", "walk/N/G", "walk/F"])
+    }
+
     /// Before streets are asked for, one way of each kind is kept even when another kind fills the top four.
     func testTheShortlistKeepsOneOfEachKind() throws {
         let now = hour("2026-12-20T17:00:00Z")

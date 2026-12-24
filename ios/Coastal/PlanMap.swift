@@ -51,7 +51,7 @@ struct PlanMap: UIViewRepresentable {
     final class StreetOverlay: MKMultiPolyline { var kind = StreetKind.shared }
     final class RouteLine: MKPolyline { var casing = false; var style = TripPath.Style.skate; var approximate = false }
     final class OtherLine: MKPolyline { var id = "" }
-    final class Pin: MKPointAnnotation { var isDestination = false; var isStop = false }
+    final class Pin: MKPointAnnotation { var isDestination = false; var isStop = false; var rank = 0 }
     /// Names a ride drawn straight through its stops, at the middle of the line.
     final class Approximate: MKPointAnnotation {}
 
@@ -75,10 +75,24 @@ struct PlanMap: UIViewRepresentable {
 
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError("Made in code only") }
 
+        enum Side { case trailing, leading }
+
         func show(_ title: String?) {
             name.text = title
             name.sizeToFit()
-            name.frame.origin = CGPoint(x: bounds.maxX + 5, y: bounds.midY - name.bounds.height / 2)
+            place(.trailing)
+        }
+
+        /// Nil hides the name and keeps the dot.
+        func place(_ side: Side?) {
+            name.isHidden = side == nil
+            if let side { name.frame = frame(on: side) }
+        }
+
+        /// Where the name would be, from the dot's own corner.
+        func frame(on side: Side) -> CGRect {
+            let size = name.bounds.size
+            return CGRect(origin: CGPoint(x: side == .trailing ? bounds.maxX + 5 : bounds.minX - 5 - size.width, y: bounds.midY - size.height / 2), size: size)
         }
     }
 
@@ -159,6 +173,30 @@ struct PlanMap: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, regionDidChangeAnimated animated: Bool) { fadeStreets(on: map) }
+        func mapViewDidChangeVisibleRegion(_ map: MKMapView) { placeNames(on: map) }
+        func mapView(_ map: MKMapView, didAdd views: [MKAnnotationView]) { placeNames(on: map) }
+
+        /// Names that would cover each other or the destination move to the dot's other side, or wait for a closer look.
+        /// The stop to board at and the last one come first.
+        func placeNames(on map: MKMapView) {
+            let pins = map.annotations.compactMap { $0 as? Pin }
+            var taken = pins.filter(\.isDestination).map { pin in
+                let point = map.convert(pin.coordinate, toPointTo: map)
+                let width = ((pin.title ?? "") as NSString).size(withAttributes: [.font: UIFont.preferredFont(forTextStyle: .caption1)]).width + 8
+                return CGRect(x: point.x - 18, y: point.y - 40, width: 36, height: 40)
+                    .union(CGRect(x: point.x - width / 2, y: point.y, width: width, height: 20))
+            }
+            for pin in pins.filter(\.isStop).sorted(by: { $0.rank < $1.rank }) {
+                guard let view = map.view(for: pin) as? StopView else { continue }
+                let point = map.convert(pin.coordinate, toPointTo: map), half = view.bounds.width / 2
+                let spots = [StopView.Side.trailing, .leading].map { side in
+                    (side, view.frame(on: side).offsetBy(dx: point.x - half, dy: point.y - half))
+                }
+                let free = spots.first { spot in map.bounds.contains(spot.1) && !taken.contains { $0.intersects(spot.1) } }
+                view.place(free?.0)
+                if let free { taken.append(free.1) }
+            }
+        }
 
         @objc func tapped(_ tap: UITapGestureRecognizer) {
             guard let map = tap.view as? MKMapView else { return }
@@ -252,7 +290,7 @@ struct PlanMap: UIViewRepresentable {
         tap.delegate = context.coordinator
         map.addGestureRecognizer(tap)
         map.showsCompass = false
-        map.region = region
+        setRegion(map)
         return map
     }
 
@@ -262,7 +300,7 @@ struct PlanMap: UIViewRepresentable {
         let center = Spot(lat: region.center.latitude, lon: region.center.longitude)
         if state.initialCenter != center, origin == nil, destination == nil {
             state.initialCenter = center
-            map.setRegion(region, animated: false)
+            setRegion(map)
         }
         let wanted = showStreets && streets != nil
         if wanted != state.hasStreets {
@@ -320,8 +358,9 @@ struct PlanMap: UIViewRepresentable {
             map.addAnnotation(note)
         }
         state.draw(map)
-        func pin(_ name: String, _ spot: Spot, end: Bool = false, stop: Bool = false) {
+        func pin(_ name: String, _ spot: Spot, end: Bool = false, stop: Bool = false, rank: Int = 0) {
             let pin = Pin()
+            pin.rank = rank
             pin.title = name
             pin.coordinate = spot.coordinate
             pin.isDestination = end
@@ -331,8 +370,9 @@ struct PlanMap: UIViewRepresentable {
         if let origin { pin(origin.name, origin.spot) }
         // A change at one station has two platforms and one name.
         var named: Set<String> = []
-        for stop in (option?.draft.rides ?? []).flatMap({ [$0.from, $0.to] }) where named.insert(stop.name).inserted {
-            pin(stop.name, stop.spot, stop: true)
+        let stops = (option?.draft.rides ?? []).flatMap { [$0.from, $0.to] }
+        for (index, stop) in stops.enumerated() where named.insert(stop.name).inserted {
+            pin(stop.name, stop.spot, stop: true, rank: index == stops.count - 1 ? 1 : index * 2)
         }
         if let destination { pin(destination.name, destination.spot, end: true) }
         let spots = [origin?.spot, destination?.spot].compactMap { $0 } + paths.flatMap(\.spots)
@@ -341,6 +381,13 @@ struct PlanMap: UIViewRepresentable {
         let padded = area.insetBy(dx: min(0, area.width - 8000) / 2, dy: min(0, area.height - 8000) / 2)
         state.area = padded
         show(map, state)
+    }
+
+    /// With no place known yet the search region is the whole world, which would open on the ocean. The map's own start
+    /// is the phone's country.
+    private func setRegion(_ map: MKMapView) {
+        guard region.span.longitudeDelta < 180 else { return }
+        map.setRegion(region, animated: false)
     }
 
     private func show(_ map: MKMapView, _ state: Coordinator) {

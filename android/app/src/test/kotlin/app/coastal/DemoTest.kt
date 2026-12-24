@@ -1,5 +1,6 @@
 package app.coastal.android
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
@@ -83,27 +84,30 @@ class DemoTest {
         compose.onNodeWithText("Try the demo").performClick()
         compose.onNodeWithText("Garage").performClick()
         compose.onNodeWithContentDescription("Options for Mini X").performClick()
-        compose.onNodeWithText("Remove board").performClick()
+        compose.onNodeWithText("Forget board").performClick()
+        compose.onNodeWithText("Forget Mini X?").assertExists()
         compose.onNodeWithText("Forget board").performClick()
         compose.onNodeWithText("Try the demo").assertExists()
     }
 
 
     @Test fun noConsentIsAssumedAndNotNowKeepsPrivacyAndDemo() {
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Connect a board").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Connect a board").performClick()
-        compose.onNodeWithText("I agree").assertIsNotEnabled()
-        compose.onNodeWithText("I am 18", substring = true).performScrollTo().performClick()
-        compose.onNodeWithText("I agree").assertIsNotEnabled()
-        compose.onNodeWithText("I have read", substring = true).performScrollTo().performClick()
-        compose.onNodeWithText("I agree").assertIsEnabled()
-        compose.onNodeWithText("Not now").performScrollTo().performClick()
-        compose.waitUntil(10000) { compose.onAllNodesWithText("Review terms to connect a board and record rides.").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Settings and privacy").performClick()
+        await("Get started")
+        compose.onNodeWithText("Get started").performClick()
+        val agree = compose.onNodeWithText("I agree")
+        agree.assertIsNotEnabled()
+        compose.onNodeWithText("I’m 18", substring = true).performSemanticsAction(SemanticsActions.OnClick)
+        agree.assertIsNotEnabled()
+        compose.onNodeWithText("I accept the risks", substring = true).performSemanticsAction(SemanticsActions.OnClick)
+        agree.assertIsEnabled()
+        compose.onNodeWithText("Not now").performClick()
+        await("Agree to the terms to connect and ride.")
+        compose.onNodeWithText("Review terms").assertHasClickAction()
+        compose.onNodeWithText("Garage").performClick()
+        compose.onNodeWithText("Settings and privacy").performScrollTo().performClick()
         compose.onNodeWithText("Export data").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Board").performClick()
-        compose.onNodeWithText("Try the demo").performClick()
+        compose.onNodeWithText("Try the demo").performScrollTo().performClick()
         compose.onNodeWithText("82%").assertExists()
     }
 
@@ -128,7 +132,7 @@ class DemoTest {
                 .save(Profile("00:11:22:33:AA:BB", "My board", BoardModel.MiniX))
         }
         await("Reconnect")
-        compose.onNodeWithText("Reconnect").performScrollTo().performClick()
+        compose.onNodeWithText("Reconnect").performClick()
         compose.onNodeWithText("Find nearby boards").assertDoesNotExist()
         compose.onNodeWithText("My board").assertExists()
     }

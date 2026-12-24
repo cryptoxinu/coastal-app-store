@@ -66,7 +66,7 @@ class RideService : Service(), LocationListener {
             active = true
         } catch (error: RuntimeException) {
             Log.w("Coastal", "Recording unavailable (${error.javaClass.simpleName})")
-            host.problem("Open Coastal and check Bluetooth access before starting a ride.")
+            host.problem("Ride not started. Check Bluetooth access.")
         }
         if (!active) {
             stopSelf()

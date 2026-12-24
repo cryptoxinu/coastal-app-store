@@ -342,6 +342,8 @@ struct RidingCaption: View {
             .font(.caption).foregroundStyle(Color.quiet)
             .frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
         }
+        // It stays under Start at every size, so it can't grow until it covers the routes. A tap shows it all, full size.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .buttonStyle(.plain)
         .accessibilityHint("Shows the whole notice.")
         .accessibilityIdentifier("planRidingNotice")

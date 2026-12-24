@@ -73,6 +73,7 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 | | Step | Done when |
 | --- | --- | --- |
 | ✅ | Board, setups, looks, rides and demo, reading only | Installs from an APK, and its numbers match the iPhone's |
+| 🔨 | Connecting is drawn around the board, and a ride shows its speed as large as the screen allows | Checked with a real board and phone, and with TalkBack |
 | 🔨 | Signed releases | A new APK installs over the old one and keeps rides. The signing key is never in a job that runs Gradle |
 | 🔒 | First connections to real boards | Tested on Android 8 to 11 and 12 or later, on phones from two makers |
 | 💤 | Plan, with open maps and no billing key | |
