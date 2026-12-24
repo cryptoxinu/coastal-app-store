@@ -102,8 +102,9 @@ fun RideView(name: String, status: String, color: Color, speed: Double?, ride: R
     val scroll = Modifier.verticalScroll(rememberScrollState())
     if (windowWidth > windowHeight) Row(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1.2f).fillMaxHeight()) {
+            val room = maxHeight * if (largeText) 0.4f else 0.55f
             Column(scroll.heightIn(min = maxHeight).padding(horizontal = 20.dp), verticalArrangement = Arrangement.Center) {
-                hero(maxHeight * if (largeText) 0.4f else 0.55f)
+                hero(room)
             }
         }
         Column(Modifier.weight(1f)) {
@@ -118,10 +119,11 @@ fun RideView(name: String, status: String, color: Color, speed: Double?, ride: R
         }
     } else Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f)) {
+            val room = maxHeight * 0.45f
             Column(scroll.heightIn(min = maxHeight).padding(horizontal = 20.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween) {
                 header()
-                hero(maxHeight * 0.45f)
+                hero(room)
                 foot()
             }
         }
