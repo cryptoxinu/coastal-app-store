@@ -951,7 +951,7 @@ final class TripSessionTests: XCTestCase {
         XCTAssertEqual(trips.navigator, .apple)
         XCTAssertNil(trips.follower, "Coastal turns pause")
         XCTAssertEqual(location.starts.last, .coarse)
-        XCTAssertEqual(trips.status, "Using Maps · Coastal turns paused")
+        XCTAssertEqual(trips.status, "Using Maps · turns paused")
         XCTAssertEqual(trips.preferred, .apple)
         XCTAssertEqual(opener.opened.first?.via.count, 2, "Stops just past the two turns still ahead")
         XCTAssertEqual(host.updates.last?.phase, .maps)

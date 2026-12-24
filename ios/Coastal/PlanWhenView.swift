@@ -21,6 +21,8 @@ extension TripWhen {
 /// Leave now, leave at a time, or be there by one. The times are the trip's own, wherever the phone is.
 struct TripTimePicker: View {
     enum Choice: String, CaseIterable { case now = "Now", leave = "Leave at", arrive = "Arrive by" }
+    /// A week. Timetables change after that, and the forecast has long run out.
+    private static let farthest: TimeInterval = 7 * 86_400
     let now: Date
     let zone: TimeZone
     let save: (TripWhen) -> Void
@@ -48,7 +50,7 @@ struct TripTimePicker: View {
                         ForEach(Choice.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented)
                     if choice != .now {
-                        DatePicker(choice.rawValue, selection: $date, in: now..., displayedComponents: [.date, .hourAndMinute])
+                        DatePicker(choice.rawValue, selection: $date, in: now...now + Self.farthest, displayedComponents: [.date, .hourAndMinute])
                             .datePickerStyle(.wheel).labelsHidden()
                             .environment(\.timeZone, zone)
                     }

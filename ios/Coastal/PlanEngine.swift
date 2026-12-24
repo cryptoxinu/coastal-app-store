@@ -498,12 +498,14 @@ enum TripScore {
 
     /// Transit ways shown at once.
     static let transitWays = 6
+    /// With fewer kinds of line than this, slower ones fill in: a rider may still prefer them.
+    static let enoughLines = 4
 
     /// Live times can turn two options into the same trains. Show the better one. Every skate, walk and Apple option
     /// stays, with up to `transitWays` by train and bus, even when skating is quicker: the recommended and fastest ones,
     /// the best of each family, then the best on each set of lines, then the next best. A way another beats on everything
-    /// is left out, and so is one on the same trains that asks the same of the rider. A change at another station is
-    /// another way.
+    /// shows only when few lines do, and never when it adds a change. One on the same trains that asks the same of the
+    /// rider is left out. A change at another station is another way.
     static func distinct(_ ranked: [TripOption], keeping pinned: Set<String>) -> [TripOption] {
         func stops(_ option: TripOption) -> String { option.rides.map { "\($0.line)@\($0.from.id)>\($0.to.id)" }.joined(separator: "/") }
         let worth = worthwhile(ranked, keeping: pinned)
@@ -520,6 +522,11 @@ enum TripScore {
         func lines(_ option: TripOption) -> [String] { option.rides.map(\.line) }
         var shown = unique.filter { kept.contains($0.id) }
         for option in unique where shown.count < transitWays && !shown.contains(where: { lines($0) == lines(option) }) { shown.append(option) }
+        let changes = worth.filter { $0.kind == .transit }.map(\.rides.count).min() ?? 0, skate = ranked.first { $0.kind == .skate }
+        let slower = ranked.filter { option in
+            option.kind == .transit && option.running && option.rides.count <= changes && option.minutes <= longest && !pointless(option, beside: skate)
+        }
+        for option in slower where shown.count < enoughLines && !shown.contains(where: { lines($0) == lines(option) }) { shown.append(option) }
         for option in unique where shown.count < transitWays && !shown.contains(where: { $0.id == option.id }) { shown.append(option) }
         let ids = Set(shown.map(\.id))
         return ranked.filter { $0.kind != .transit || ids.contains($0.id) }

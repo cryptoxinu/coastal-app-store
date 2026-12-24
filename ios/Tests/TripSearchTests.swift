@@ -118,6 +118,7 @@ final class TripSearchTests: XCTestCase {
         let direct = way("direct", [street(0.3), ride("L", minutes: 15)])
         XCTAssertEqual(shown([direct, way("detour", [street(0.3), ride("L", minutes: 9), ride("G", minutes: 12)])]), ["direct"])
         XCTAssertEqual(shown([direct, way("easier", [street(0.05), ride("J", minutes: 19)])]), ["direct", "easier"], "Slower, but less skating")
+        XCTAssertEqual(shown([direct, way("slower", [street(0.3), ride("F", minutes: 22)])]), ["direct", "slower"], "Few ways, so another line shows")
     }
 
     func testTheSameTrainsAreShownOnce() {

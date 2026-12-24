@@ -1234,9 +1234,10 @@ final class PlanExposureTests: XCTestCase {
     /// Coastal ranks a quick way with a change under a slower one without. On screen, the times still run in order.
     func testTheListRunsInOrderOfArrivalAfterTheRecommendedWay() throws {
         let now = hour("2026-12-20T17:00:00Z")
-        let direct = draft("walk/L", [walk(0.1), ride("L", "A", "B", minutes: 8)])
+        // The change walks less, so the direct way doesn't beat it.
+        let direct = draft("walk/L", [walk(0.4), ride("L", "A", "B", minutes: 2)])
         let change = draft("walk/N/G", [walk(0.1), ride("N", "A", "C", minutes: 4), ride("G", "C", "B", minutes: 4)])
-        let slower = draft("walk/F", [walk(0.1), ride("F", "A", "B", minutes: 13)])
+        let slower = draft("walk/F", [walk(0.4), ride("F", "A", "B", minutes: 7)])
         let ranked = plan([direct, change, slower], at: now)
         XCTAssertEqual(ranked.options.map(\.id), ["walk/L", "walk/F", "walk/N/G"])
         XCTAssertEqual(PlanView.listed(ranked).map(\.id), ["walk/L", "walk/N/G", "walk/F"])
@@ -1350,7 +1351,7 @@ final class PlanScheduleTests: XCTestCase {
         XCTAssertFalse(row.live)
         XCTAssertEqual(row.source, "Scheduled")
         XCTAssertTrue(row.first.hasSuffix(" from Bedford Av"), row.first)
-        XCTAssertEqual(row.later?.components(separatedBy: ", ").count, 2, "The next two trains after it: \(row.later ?? "none")")
+        XCTAssertEqual(row.later, "then 1:57 AM", "The timetable's other train that night")
         XCTAssertEqual(PlanStep.source(ride, now: now), "Scheduled")
 
         // An alert on a scheduled ride is never "running live".

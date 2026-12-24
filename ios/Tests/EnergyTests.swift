@@ -9,9 +9,10 @@ final class PlanEnergyTests: XCTestCase {
     private let home = Spot(lat: 41.30, lon: -72.92), away = Spot(lat: 41.31, lon: -72.93)
 
     private struct Fixed: RouteSource {
-        let miles: Double
+        /// Nil for a street a third longer than the straight line.
+        let miles: Double?
         func routes(from: Spot, to: Spot, walking: Bool) async throws -> [PlannedRoute] {
-            [PlannedRoute(path: [from, to], miles: miles, notices: [])]
+            [PlannedRoute(path: [from, to], miles: miles ?? from.miles(to: to) * 1.3, notices: [])]
         }
         func transitMinutes(from: Spot, to: Spot) async throws -> Double { throw PlanFailure.noRoute }
     }
@@ -342,8 +343,8 @@ final class PlanEnergyTests: XCTestCase {
         model.follow(dashboard, rides: [], board: "board", guiding: false)
         XCTAssertNil(model.promise, "A Dashboard or Watch start isn't this plan")
 
-        let transit = PlanModel(planner: TripPlanner(routes: Fixed(miles: 1.5), forecast: Weather(celsius: nil), live: NoLiveTimes()), defaults: store)
-        try await plan(transit, rider(fresh()), from: Spot(lat: 40.7177, lon: -73.9571), to: Spot(lat: 40.7359, lon: -73.9911))
+        let transit = PlanModel(planner: TripPlanner(routes: Fixed(miles: nil), forecast: Weather(celsius: nil), live: NoLiveTimes()), defaults: store)
+        try await plan(transit, rider(fresh()), from: Spot(lat: 40.7125, lon: -73.9530), to: Spot(lat: 40.7359, lon: -73.9911))
         let mixed = try XCTUnwrap(transit.plan?.options.first { $0.kind == .transit && $0.skateMiles > 0.3 })
         transit.selected = mixed.id
         transit.expectRide()

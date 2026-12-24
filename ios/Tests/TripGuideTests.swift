@@ -1614,7 +1614,7 @@ final class TripGuideTests: XCTestCase {
         opener.succeeds = true
         await trips.recoverMissed(opener: opener)
         XCTAssertEqual(trips.navigator, .apple)
-        XCTAssertEqual(trips.status, "Using Maps · Coastal turns paused")
+        XCTAssertEqual(trips.status, "Using Maps · turns paused")
         XCTAssertEqual(trips.preferred, .coast, "A recovery isn't a new preference")
         XCTAssertEqual(rides.boundaries, [.start], "The skate keeps recording")
         XCTAssertTrue(trip.recording)
