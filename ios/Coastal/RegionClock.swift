@@ -18,6 +18,12 @@ enum RegionClock {
         return date.formatted(Date.FormatStyle(timeZone: zone).weekday(.abbreviated)) + " " + text
     }
 
+    /// "Times in EST", said once above a list of bare times. Nil when the phone's clock reads the same.
+    static func zoneNote(at date: Date, in zone: TimeZone, phone: TimeZone = .current) -> String? {
+        let name = suffix(date, in: zone, phone: phone)
+        return name.isEmpty ? nil : "Times in" + name
+    }
+
     /// "3 PM", for weather that comes by the hour.
     static func hour(_ date: Date, in zone: TimeZone, phone: TimeZone = .current) -> String {
         date.formatted(Date.FormatStyle(timeZone: zone).hour()) + suffix(date, in: zone, phone: phone)

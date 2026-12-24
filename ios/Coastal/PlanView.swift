@@ -18,6 +18,7 @@ struct PlanView: View {
     @State private var searchProblem: String?
     @State private var expanded = false
     @State private var moreDetails = false
+    @State private var showSteps = false
     @State private var headerHeight: CGFloat = 116
     @State private var visible = false
     @State private var recenter = 0
@@ -410,7 +411,7 @@ struct PlanView: View {
             riding(ride, promise)
             if let option = model.option {
                 RouteStrip(option: option)
-                if option.kind == .transit { steps(option) }
+                if option.kind == .transit { steps(option, model.plan?.live ?? LiveTransit()) }
                 if let road = option.road, let quality = option.quality { RoadDetails(road: road, quality: quality, distance: distance) }
             }
         } else if case .needsStart(let text) = model.phase {
@@ -486,8 +487,8 @@ struct PlanView: View {
 
     // MARK: Results
 
-    /// What to do in one line, then every way to get there. The chosen way opens in place; its battery, hills and
-    /// streets wait under one button.
+    /// Every way to get there. The chosen way opens its steps in place when asked; its battery, hills and streets wait
+    /// under one button.
     @ViewBuilder private func results(_ plan: TripPlan, _ option: TripOption) -> some View {
         if let warning = plan.banner(for: option) {
             WeatherBanner(text: warning, icy: plan.context(for: option).weather?.road == .ice)
@@ -497,10 +498,13 @@ struct PlanView: View {
             Button("Retry") { model.retry() }.buttonStyle(.bordered).disabled(model.phase == .planning)
                 .accessibilityIdentifier("retryStreetRoutes")
         } else {
-            let lead = lead(plan, option)
-            if !lead.isEmpty {
-                Text(lead).font(.headline).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+            // With a way to recommend, its own row says why.
+            if plan.best == nil, !plan.reason.isEmpty {
+                Text(plan.reason).font(.headline).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
                     .accessibilityAddTraits(.isHeader)
+            }
+            if let note = RegionClock.zoneNote(at: plan.updated, in: option.zone) {
+                Text(note).font(.footnote).foregroundStyle(Color.quiet)
             }
         }
         // Larger text needs the room beside Start, so there the notice comes first instead.
@@ -510,33 +514,38 @@ struct PlanView: View {
         }
         if model.rider.charge == nil, option.skateMiles > 0 { batteryButton }
         let ways = plan.options.filter { $0.kind != .apple }
-        VStack(spacing: 8) {
-            ForEach(ways) { way in route(way, plan, chosen: way.id == option.id) }
+        VStack(spacing: 0) {
+            ForEach(ways) { way in
+                route(way, plan, chosen: way.id == option.id)
+                Divider().opacity(way.id == option.id ? 0 : 1)
+            }
             if let apple = plan.options.first(where: { $0.kind == .apple }) { appleRow(apple, plan) }
         }
         if option.kind != .apple { details(plan, option) }
         footnotes(plan)
     }
 
+    /// One line in the list. Only the chosen one has a background, so the list reads as a list and not as boxes.
     private func route(_ way: TripOption, _ plan: TripPlan, chosen: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(motion) { model.selected = way.id } } label: {
                 RouteRow(option: way, live: plan.live, updated: plan.updated, distance: distance,
                          tag: way.id == plan.best ? .recommended : way.id == plan.fastest ? .fastest : nil,
-                         skateName: plan.skateName(way), clock: model.clock)
+                         skateName: plan.skateName(way), note: way.id == plan.best ? lead(plan, way) : nil, clock: model.clock)
             }
             .buttonStyle(PressStyle()).accessibilityAddTraits(chosen ? .isSelected : [])
             .accessibilityIdentifier("option-" + way.id)
             if chosen { opened(way, plan).transition(.opacity) }
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(chosen ? Color.raised : Color.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(chosen ? Color.ember : .white.opacity(0.08), lineWidth: chosen ? 1.5 : 1))
+        .background { if chosen { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.raised) } }
+        // The background reaches past the text, so every row's words line up with the title above.
+        .padding(.horizontal, -14)
     }
 
-    /// What the chosen way adds under its row: when to leave, each step, and anything wrong with it.
+    /// What the chosen way adds under its row: anything wrong with it, and its steps when asked.
     @ViewBuilder private func opened(_ way: TripOption, _ plan: TripPlan) -> some View {
-        if way.id != plan.best, let note = plan.cardReason(way) ?? plan.comparison(way) {
+        if way.id != plan.best, let note = plan.cardReason(way) {
             Text(note).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
         }
         if way.kind != .skate, let note = way.routeNote {
@@ -547,15 +556,21 @@ struct PlanView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         if way.kind == .transit {
-            Divider()
-            TripDepartureLine(option: way, live: plan.live, clock: model.clock)
-            steps(way)
+            Button { withAnimation(motion) { showSteps.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text(showSteps ? "Hide steps" : "Steps")
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).rotationEffect(.degrees(showSteps ? 180 : 0)).accessibilityHidden(true)
+                }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).tapArea()
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("routeSteps")
+            if showSteps { steps(way, plan.live).transition(.opacity) }
         }
         if !way.notices.isEmpty { Text(way.notices.joined(separator: " · ")).font(.footnote).foregroundStyle(Color.quiet) }
     }
 
-    private func steps(_ way: TripOption) -> some View {
-        RouteSteps(option: way, updated: model.plan?.updated ?? .now, distance: distance, destination: model.destination?.name ?? "your destination")
+    private func steps(_ way: TripOption, _ live: LiveTransit) -> some View {
+        RouteSteps(option: way, live: live, updated: model.plan?.updated ?? .now, distance: distance,
+                   destination: model.destination?.name ?? "your destination", clock: model.clock)
     }
 
     /// Apple gives apps a time but no steps, so its transit is a link after Coastal's own ways.
@@ -573,7 +588,7 @@ struct PlanView: View {
                     Text(note).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle()).accessibilityLabel(PlanMaps.label(apple)).accessibilityHint(PlanMaps.hint(apple))
@@ -595,7 +610,7 @@ struct PlanView: View {
             if !option.modes.isEmpty { modePicker(option) }
             if let road = option.road, let quality = option.quality {
                 RoadDetails(road: road, quality: quality, distance: distance, smoothest: option.id == plan.smoothest,
-                            transit: option.kind == .skate && plan.options.contains { $0.kind != .skate && $0.running })
+                            transit: option.kind == .skate && plan.options.contains { $0.kind != .skate && $0.running }, traffic: option.traffic)
             } else if option.skateMiles > 0 {
                 Text("Pavement unknown").font(.footnote).foregroundStyle(Color.quiet)
             }
@@ -637,10 +652,10 @@ struct PlanView: View {
 
     /// When a way arrives. Apple's comes from when it was asked; Coastal's ways are timed at `updated`, and a way
     /// whose timetable run is missed or unknown claims none.
-    nonisolated static func arrival(_ option: TripOption, at updated: Date) -> String? {
+    nonisolated static func arrival(_ option: TripOption, at updated: Date, phone: TimeZone = .current) -> String? {
         guard option.kind != .apple else { return PlanMaps.arrival(option, from: updated) }
         guard !option.estimated else { return nil }
-        let arrives = RegionClock.time(updated.addingTimeInterval(option.minutes * 60), in: option.zone)
+        let arrives = RegionClock.time(updated.addingTimeInterval(option.minutes * 60), in: option.zone, phone: phone)
         // A live departure with the ride's own timetable minutes: the arrival is inferred (delta audit R1). A straight-line
         // stretch makes it one too.
         if option.unverified || option.rides.first?.source.advisory != nil || (option.isLive && !option.liveArrival) { return "Arrive about \(arrives)" }
@@ -942,10 +957,10 @@ struct PlanView: View {
         return hint
     }
 
-    /// What to do and why, above the routes. When the weather banner already names the recommended way, it says why.
+    /// What to do and why, in the recommended row. When the weather banner already names the recommended way, it says why.
     private func lead(_ plan: TripPlan, _ option: TripOption) -> String {
-        if plan.best != nil, let banner = plan.banner(for: option), banner == plan.headline || plan.headline.hasPrefix("Rain ") { return plan.reason }
-        return plan.best == nil ? plan.reason : plan.headline
+        if let banner = plan.banner(for: option), banner == plan.headline || plan.headline.hasPrefix("Rain ") { return plan.reason }
+        return plan.headline
     }
 
     /// Opens Coastal's step-by-step trip, or with `asking` lets the rider pick another maps app for it. A skate leg first

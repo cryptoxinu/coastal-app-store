@@ -2074,8 +2074,8 @@ final class TripGuideTests: XCTestCase {
         let leave = try XCTUnwrap(plan.leaveBy, "A scheduled run gives a leave-by")
         XCTAssertEqual(TripTiming.leaveText(leave, for: plan.board.departures.first, now: now, in: newYorkZone),
                        "Leave by \(newYorkTime(leave)) (scheduled)")
-        XCTAssertEqual(TripDepartureLine.text(plan, now: now),
-                       "Leave by \(newYorkTime(leave)). Board at \(clockTime(12))")
+        XCTAssertEqual(RouteSteps.leave(option, live: times, now: now), "Leave by \(bareNewYorkTime(leave))")
+        XCTAssertEqual(RouteSteps.leave(option, live: times, now: leave - 30), "Leave now")
 
         // The scheduled time passes with the rider still short of the station.
         time = now + 900

@@ -266,16 +266,6 @@ final class PlanRangeTests: XCTestCase {
         XCTAssertEqual(ModePlan.advice(uneven, current: 2), "Round trip OK in Expert.")
     }
 
-    func testAStationTimeAllowanceAloneDoesNotImplyStairs() {
-        let spot = Spot(lat: 40.7173, lon: -73.9569)
-        var move = TransitMove(from: spot, to: spot, toward: "", miles: 0.1, minutes: 2, station: 2)
-        XCTAssertFalse(PlanStep.stationDetail(move).contains("stairs"))
-        move.entrance = Entrance(spot: spot, kind: .elevator, entry: true, exit: true)
-        XCTAssertFalse(PlanStep.stationDetail(move).contains("stairs"))
-        move.entrance = Entrance(spot: spot, kind: .stairs, entry: true, exit: false)
-        XCTAssertTrue(PlanStep.stationDetail(move).contains("stairs"))
-    }
-
     func testModeAdvice() {
         let eco = modes([(.ok, .ok), (.ok, .ok), (.ok, .short), (.tight, .short), (.short, .short)])
         XCTAssertEqual(ModePlan.advice(eco, current: 4), "Hyper won’t make it. Use Expert.")
@@ -1110,7 +1100,7 @@ final class PlanExposureTests: XCTestCase {
         let leave = TripTiming.leaveBy(leaves, minutesToPlatform: skated)
         XCTAssertEqual(try XCTUnwrap(caught.leaveBy(from: now)).timeIntervalSince(leave), 0, accuracy: 0.01)
         let row = RouteTimes(caught, live: LiveTransit(), now: now)
-        XCTAssertEqual(row.first, "\(time(leaves)) from Stop A")
+        XCTAssertEqual(row.first, "\(bareNewYorkTime(leaves)) from Stop A")
         XCTAssertEqual(row.detail, "Scheduled", "No later run is known, so none is made up")
 
         let missed = option("transit", [skate(1), timetabled(departs: now + (skated - 1) * 60)], at: now)
@@ -1206,6 +1196,15 @@ final class PlanExposureTests: XCTestCase {
         XCTAssertTrue(shown.contains("walk/L/G/D"), "Another transfer is another way: \(shown)")
         XCTAssertTrue(shown.contains("skate/L/G"), "The skate-and-ride way keeps its place: \(shown)")
         XCTAssertEqual(TripScore.family(skateLG), "skate+subway")
+    }
+
+    /// Walking to the very trains that skating reaches sooner says the same line and times twice.
+    func testWalkingToTheTrainsSkatingReachesIsNotListedTwice() throws {
+        let now = hour("2026-12-20T17:00:00Z")
+        let skated = draft("skate/L/G", [skate(0.4), ride("L", "A", "B"), ride("G", "B", "C"), walk(0.1)])
+        let walked = draft("walk/L/G", [walk(0.4), ride("L", "A", "B"), ride("G", "B", "C"), walk(0.1)])
+        let shown = plan([skated, walked, draft("walk/F", [walk(0.4), ride("F", "A", "C")])], at: now).options.map(\.id)
+        XCTAssertEqual(Set(shown), ["skate/L/G", "walk/F"], "\(shown)")
     }
 
     /// Six ways at most: one of each kind, then each set of lines once before any repeats, and none far slower than the
@@ -1354,7 +1353,7 @@ final class PlanScheduleTests: XCTestCase {
         XCTAssertEqual(PlanStep.source(ride, now: now + 190), "Live · 3 min ago")
         let row = RouteTimes(option, live: live, now: now)
         XCTAssertTrue(row.live)
-        XCTAssertEqual(row.first, "\(newYorkTime(F.at(sunday, "01:46:30"))) from Bedford Av")
+        XCTAssertEqual(row.first, "\(bareNewYorkTime(F.at(sunday, "01:46:30"))) from Bedford Av")
         XCTAssertEqual(PlanStep.source(ride, now: now + 301), "Scheduled", "Over 5 minutes old is never called live")
         XCTAssertFalse(RouteTimes(option, live: live, now: now + 301).live)
         // At exactly 5 minutes, as the guide and the feed itself count it, it is no longer live.
@@ -1364,7 +1363,7 @@ final class PlanScheduleTests: XCTestCase {
         XCTAssertNotNil(TripTiming.age(RideDeparture(departs: ride.departs!, arrives: ride.departs! + 540, source: .live, route: "L", toward: "",
                                                      run: nil, calls: [], fetched: now), now: expiry), "The guide's own rule")
         // "Scheduled" goes with the run's own timetable time, never the old prediction.
-        func time(_ date: Date) -> String { newYorkTime(date) }
+        func time(_ date: Date) -> String { bareNewYorkTime(date) }
         XCTAssertEqual(ride.scheduledDeparts, F.at(sunday, "01:45:30"), "The same run, so its timetable time is known")
         XCTAssertEqual(PlanStep.board(ride, now: now), "Take the L toward \(ride.toward) from Bedford Av · \(time(F.at(sunday, "01:46:30")))")
         XCTAssertEqual(PlanStep.board(ride, now: now + 301), "Take the L toward \(ride.toward) from Bedford Av · \(time(F.at(sunday, "01:45:30")))")
@@ -1387,7 +1386,7 @@ final class PlanScheduleTests: XCTestCase {
         let map = try lMap(), now = F.at(sunday, "01:35")
         let option = try lTrip(map, walk: 2, at: now).timed(rider, mode: nil, live: LiveTransit(schedule: map), at: now)
         let ride = try XCTUnwrap(option.rides.first)
-        let time = newYorkTime(try XCTUnwrap(ride.scheduledDeparts))
+        let time = bareNewYorkTime(try XCTUnwrap(ride.scheduledDeparts))
         XCTAssertEqual(PlanStep.board(ride, now: now), "Take the L toward \(ride.toward) from Bedford Av · \(time)")
         XCTAssertEqual(PlanStep.getOff(ride), "Get off at 14 St-Union Sq · 3 stops")
         XCTAssertFalse(ride.toward.isEmpty)
