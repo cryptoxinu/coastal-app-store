@@ -246,7 +246,7 @@ extension CoastalUITests {
         reveal(battery, in: app)
         battery.tap()
         XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(labelled(app, "This charge’s figures stop at your ").exists)
+        XCTAssertTrue(labelled(app, "Coastal learns from your rides.").exists)
         XCTAssertFalse(labelled(app, "Calibration").exists)
         let starting = labelled(app, "Starting range")
         for _ in 0..<4 where !(starting.exists && starting.isHittable) { app.swipeUp() }

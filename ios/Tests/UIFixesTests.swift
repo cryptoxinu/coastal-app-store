@@ -383,7 +383,7 @@ final class Release20ScreenTests: XCTestCase {
 
     func testBatteryAndRangeCopy() {
         XCTAssertEqual(BatteryView.footer(reserve: 15),
-                       "This charge’s figures stop at your 15% reserve. A full charge runs to empty.")
+                       "Coastal learns from your rides. Both estimates for this charge stop at your 15% reserve. Full charge shows the distance from 100% to empty.")
         let estimate = RangeEstimate(miles: 8, low: 7, high: 9, full: 12, rated: 12, ratedLeft: 8, rides: 4, trips: 11,
                                      confidence: .precise, learned: nil)
         XCTAssertEqual(BatteryView.learnedTitle, "Learned from")

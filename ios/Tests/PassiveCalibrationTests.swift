@@ -265,7 +265,7 @@ final class PassiveCalibrationTests: XCTestCase {
         XCTAssertEqual(BatteryView.calibration(trips), "3 trips · Learning")
         // Screens M4 and M5: the counts lead under "Learned from", and the footer is one plain line.
         XCTAssertEqual(BatteryView.footer(reserve: 15),
-                       "This charge’s figures stop at your 15% reserve. A full charge runs to empty.")
+                       "Coastal learns from your rides. Both estimates for this charge stop at your 15% reserve. Full charge shows the distance from 100% to empty.")
     }
 
     func testBuildingFromFiveHundredSamplesIsFast() throws {
