@@ -80,6 +80,13 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 - *Apple's transit* is a link after Coastal's own ways. Apple gives apps a time but no steps.
 - *The local rule* is one line of small print by Start that never leaves the screen. A tap shows all of it. At the largest text sizes it stays there and stops growing, so it can't cover the routes.
 
+**Trip.** One glance while standing on a street. One orange thing at a time: the route on the map, the button everywhere else.
+- *On a street* the map fills the screen, heading up and slightly tilted, with the rider low on it. It comes closer as a turn nears. The part done fades, later legs are thin and grey, and stops have their names. Recenter shows only after the rider moves the map. With Reduce Motion the map is flat and doesn't glide.
+- *The turn* is a solid card: a big arrow, the distance, the street. "Then" and a second arrow show when two turns are close.
+- *The bar* has minutes and distance left, the arrival, the next train or bus, End and the step's button. It pulls up to every step, the other ways and where the times come from.
+- *At a stop*, the time to board leads. *Aboard*, the stop to get off at leads, then what's left.
+- The Lock Screen and Dynamic Island show the same arrow and distance.
+
 **Garage.** Boards first, then riding, devices, units and alerts, and help last.
 
 ## Before a screen is done

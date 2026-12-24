@@ -160,9 +160,9 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(app.buttons["Start directions"].waitForExistence(timeout: 60))
         shot(app, "plan")
         tap(app.buttons["Start directions"], in: app)
-        XCTAssertTrue(named("Step 1 of", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["All steps"].waitForExistence(timeout: 20))
         shot(app, "trip")
-        for step in ["I’m at the station", "I’m off the train", "I’ve arrived"] {
+        for step in ["I’m at the station", "I’m on the train", "I’m off the train", "I’ve arrived"] {
             XCTAssertTrue(app.buttons[step].waitForExistence(timeout: 20), step)
             tap(app.buttons[step], in: app)
         }

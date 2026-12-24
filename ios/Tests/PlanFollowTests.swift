@@ -115,7 +115,7 @@ final class PlanFollowTests: XCTestCase {
             trips.start(guide, routes: option.followRoutes, navigator: .coast)
             XCTAssertEqual(trips.followed, route)
             XCTAssertNotNil(trips.follower)
-            XCTAssertNotEqual(trips.status, "Street directions unavailable")
+            XCTAssertNotEqual(trips.status, "No street directions")
             XCTAssertEqual(rides.boundaries, [.start], "A skate-only trip records through the ride boundary")
         }
 
@@ -246,9 +246,48 @@ final class PlanFollowTests: XCTestCase {
     }
 
     @MainActor func testTheTurnBannerNeverCoversTheRider() {
-        XCTAssertEqual(FollowPanel.covered(height: 419, banner: 105), 231, "Low on the map, with the way ahead above")
-        XCTAssertEqual(FollowPanel.covered(height: 419, banner: 290), 290, "Large text makes a tall banner")
-        XCTAssertEqual(FollowPanel.covered(height: 60, banner: 105), 0)
+        XCTAssertEqual(FollowCamera.covered(height: 419, banner: 105, bottom: 68), 231, "Low on the map, with the way ahead above")
+        XCTAssertEqual(FollowCamera.covered(height: 419, banner: 290, bottom: 68), 290, "Large text makes a tall banner")
+        XCTAssertEqual(FollowCamera.covered(height: 60, banner: 105, bottom: 68), 0)
+    }
+
+    func testTheCameraComesCloserAsATurnNears() {
+        XCTAssertEqual(FollowCamera.distance(toNext: 40), 340)
+        XCTAssertEqual(FollowCamera.distance(toNext: 180), 550, accuracy: 1)
+        XCTAssertEqual(FollowCamera.distance(toNext: 900), 760)
+        XCTAssertEqual(FollowCamera.distance(toNext: nil), 760)
+    }
+
+    /// Along the route while matched to it, else the way the rider moves. Never a made-up direction.
+    func testTheRidersArrowNeedsAKnownDirection() {
+        let spot = Grid.routeA.path[0]
+        XCTAssertNil(FollowCamera.direction(nil, fix: nil))
+        XCTAssertNil(FollowCamera.direction(nil, fix: TripFix(spot: spot, accuracy: 5, time: Grid.start)), "Standing still")
+        XCTAssertEqual(FollowCamera.direction(nil, fix: TripFix(spot: spot, accuracy: 5, time: Grid.start, speed: 4, course: 90)), 90)
+        let waiting = RouteFollower(route: Grid.routeA)
+        XCTAssertNil(FollowCamera.direction(waiting, fix: nil), "Not on the route yet")
+    }
+
+    func testTheBannerNamesTheStreet() {
+        XCTAssertEqual(TurnBanner.street("Turn left onto Kent Ave", turning: true), "Kent Ave")
+        XCTAssertEqual(TurnBanner.street("Keep right at the fork", turning: true), "Keep right at the fork")
+        XCTAssertEqual(TurnBanner.street("Take the path onto the bridge", turning: true), "Take the path onto the bridge")
+        XCTAssertEqual(TurnBanner.street("Skate to Bedford Av", turning: false), "Skate to Bedford Av")
+    }
+
+    /// A second turn close behind the first is shown with it, and one farther on isn't.
+    func testACloseSecondTurnFollowsThen() {
+        func follower(_ block: Double) -> RouteFollower {
+            let path = [Grid.spot(0, 0), Grid.spot(0, 300), Grid.spot(block, 300), Grid.spot(block, 600)]
+            func step(_ text: String, _ from: Int, _ to: Int) -> FrozenStep {
+                FrozenStep(instructions: text, notice: nil, meters: path[from].meters(to: path[to]), path: Array(path[from...to]))
+            }
+            return RouteFollower(route: FrozenRoute(path: path, steps: [step("", 0, 1), step("Turn right onto A St", 1, 2), step("Turn left onto B St", 2, 3),
+                                                                        step("Arrive", 3, 3)],
+                                                    mode: .cycling, meters: Spot.length(path), notices: []))
+        }
+        XCTAssertEqual(TurnBanner.then(follower(60))?.turn, .left)
+        XCTAssertNil(TurnBanner.then(follower(200)))
     }
 
     private func settle(_ done: () -> Bool) async throws {

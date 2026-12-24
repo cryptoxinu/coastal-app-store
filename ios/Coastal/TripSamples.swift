@@ -2,6 +2,7 @@
 import Foundation
 
 /// Fixtures for UI tests and screenshots. Never in a release build. `-trip-no-location` gives no fixes;
+/// `-trip-location-denied` is location turned off in Settings;
 /// `-trip-replay` skates the followed route at 7 m/s from a fake stream; `-trip-sample` starts a followed
 /// skate trip in Williamsburg at launch; `-trip-off-route` starts 80 m before the first turn and carries straight on past it;
 /// `-trip-overdue` moves the sample trip's clock 2 h on once it starts, so it ends on its own with Resume offered.
@@ -11,6 +12,7 @@ final class SampleLocation: TripLocating {
     var onFixes: (([TripFix]) -> Void)?
     private let replays: Bool
     private let strays: Bool
+    private let denied: Bool
     /// The route to skate: the session's followed one, set once the session exists.
     var route: () -> FrozenRoute? = { nil }
     private var task: Task<Void, Never>?
@@ -18,6 +20,8 @@ final class SampleLocation: TripLocating {
     init(arguments: [String]) {
         replays = arguments.contains("-trip-replay")
         strays = arguments.contains("-trip-off-route")
+        denied = arguments.contains("-trip-location-denied")
+        if denied { state = .denied }
     }
 
     func start(_ precision: TripLocation.Precision) {
@@ -52,7 +56,7 @@ final class SampleLocation: TripLocating {
     func stop() {
         task?.cancel()
         task = nil
-        state = .off
+        state = denied ? .denied : .off
     }
 }
 

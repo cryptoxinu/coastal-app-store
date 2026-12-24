@@ -536,7 +536,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(session.prefs.rides.first?.id, ride.id)
         XCTAssertEqual(session.prefs.rides.first?.interrupted, true)
         XCTAssertEqual(trip.state, .active)
-        XCTAssertEqual(trip.notice, "Recording stopped. Guidance continues.")
+        XCTAssertEqual(trip.notice, "Recording stopped.")
         XCTAssertFalse(trip.offersSkate)
     }
     #endif
@@ -562,7 +562,7 @@ final class TripGuideTests: XCTestCase {
         trip.sync()
         XCTAssertTrue(trip.offersSkate)
         XCTAssertEqual(trip.skateButton, "Start again")
-        XCTAssertEqual(trip.notice, "Recording stopped. Guidance continues.")
+        XCTAssertEqual(trip.notice, "Recording stopped.")
         XCTAssertEqual(rides.boundaries, [.start])
         trip.startSkating()
         trip.sync()
@@ -901,11 +901,21 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(TripTiming.Board(departures: [run(.liveBoarding)]).mark(now: now), .liveBoarding)
         XCTAssertNil(TripTiming.Board(departures: [run(.live)]).mark(now: now + LiveTransit.staleAfter))
         XCTAssertNil(TripTiming.Board(departures: []).mark(now: now), "No times, no source")
-        // VoiceOver hears the whole card, the later runs and the platform time included.
-        let two = TripTiming.Board(departures: [run(.scheduled), RideDeparture(departs: now + 600, arrives: now + 1140, source: .scheduled,
-                                                                                route: "L", toward: "8 Av", run: nil, calls: [], fetched: nil)])
-        XCTAssertEqual(TripGuideView.spokenCountdown(two, ride: lRide, reaching: now + 240, now: now),
-                       "L. Leaves \(at), scheduled time. Then \(clockTime(10)). You’ll reach the platform about \(clockTime(4)).")
+        // VoiceOver hears the whole boarding step, the later runs included.
+        let next = RideDeparture(departs: now + 600, arrives: now + 1140, source: .scheduled, route: "L", toward: "8 Av", run: nil, calls: [], fetched: nil)
+        let leg = TripLeg.build(mixed(), destination: "Kent Ave")[1]
+        XCTAssertEqual(TripGuideView.spokenBoarding(leg, run: run(.scheduled), later: [next], now: now),
+                       "\(leg.title). Leaves \(at), scheduled time. Then \(clockTime(10)).")
+        XCTAssertEqual(TripGuideView.spokenBoarding(leg, run: nil, later: [], stopped: true, now: now), "\(leg.title). Not running now.")
+        // The big time and the words that say where it comes from.
+        XCTAssertEqual(TripGuideView.split("1:45 AM · live, in 6 min").time, "1:45 AM")
+        XCTAssertEqual(TripGuideView.split("1:45 AM · live, in 6 min").source, "Live, in 6 min")
+        XCTAssertEqual(TripGuideView.split("about 1:45 AM · last seen 6 min ago").time, "About 1:45 AM")
+        // Stops passed are counted. Before that only the time says how long is left, and a scheduled one is an estimate.
+        XCTAssertEqual(TripGuideView.left(lRide, passed: 0, run: run(.scheduled), now: now + 400), "About 9 min left")
+        XCTAssertEqual(TripGuideView.left(lRide, passed: 0, run: run(.live, at: now + 400), now: now + 400), "9 min left")
+        XCTAssertNil(TripGuideView.left(lRide, passed: 0, run: run(.scheduled), now: now + 4000), "Late, so nothing is claimed")
+        XCTAssertNil(TripGuideView.left(lRide, passed: 0, run: nil, now: now))
         // The age is said as it is shown.
         XCTAssertEqual(TripGuideView.rideTimes(run(.live, at: now + 400), now: now + 580, in: newYorkZone).text, "Arrive \(clockTime(15)) · live · 3 min ago")
         XCTAssertEqual(TripGuideView.rideTimes(run(.live, at: now + 400), now: now + 580, in: newYorkZone).spoken,
@@ -1405,7 +1415,7 @@ final class TripGuideTests: XCTestCase {
         await pass(rig, to: 2.6, feed: feed(at: 2.6, [t1(late: 0)]))
         XCTAssertEqual(apple.asked.count, 2)
         XCTAssertEqual(rig.trips.appleFaster, 6)
-        XCTAssertEqual(TripGuideView.appleText(6), "Apple Maps now 6 min faster · Open in Maps")
+        XCTAssertEqual(TripGuideView.appleText(6), "Apple Maps is 6 min faster")
         XCTAssertEqual(rig.trips.navigator, .coast, "Never switched on its own")
 
         let opener = FakeOpener()
@@ -1599,7 +1609,7 @@ final class TripGuideTests: XCTestCase {
         await trips.recoverMissed(opener: opener)
         XCTAssertEqual(opener.opened, [offer])
         XCTAssertEqual(trips.navigator, .coast)
-        XCTAssertEqual(trips.status, "Couldn’t open Apple Maps. Stay in Coastal.")
+        XCTAssertEqual(trips.status, "Couldn’t open Apple Maps.")
 
         opener.succeeds = true
         await trips.recoverMissed(opener: opener)
@@ -2177,9 +2187,9 @@ final class TripGuideTests: XCTestCase {
         let summary = try XCTUnwrap(groups[trip])
         XCTAssertEqual(summary.rides.map(\.id), [first.id, second.id])
         XCTAssertEqual(summary.text(Preferences()), "Trip to Grand Central: 2 skate legs, 1.6 mi, 21 min door to door")
-        XCTAssertEqual(TripGuideView.arrivedSummary(minutes: 21, rides: 2), "Trip time: 21 min. See your 2 rides in Rides.")
-        XCTAssertEqual(TripGuideView.arrivedSummary(minutes: 0, rides: 1), "Trip time: under 1 min. See your ride in Rides.")
-        XCTAssertEqual(TripGuideView.arrivedSummary(minutes: 9, rides: 0), "Trip time: 9 min.")
+        XCTAssertEqual(TripGuideView.arrivedSummary(minutes: 21, rides: 2), "21 min · 2 rides")
+        XCTAssertEqual(TripGuideView.arrivedSummary(minutes: 0, rides: 1), "Under 1 min · 1 ride")
+        XCTAssertEqual(TripGuideView.arrivedSummary(minutes: 9, rides: 0), "9 min")
         XCTAssertEqual(summary.position(of: first), "Leg 1 of 2")
         let missing = try XCTUnwrap(TripSummary.group([first], trips: nil)[trip])
         XCTAssertEqual(missing.text(Preferences()), "Trip: 1 skate leg, 0.5 mi, 4 min door to door", "Without a record, the rides set the time")

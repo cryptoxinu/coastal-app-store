@@ -1,227 +1,96 @@
-import MapKit
 import SwiftUI
 
-/// The top of the trip screen while Coastal follows a street leg: the accepted line on the map, the rider's
-/// dot from the trip's own fixes (no second location feed), the next turn and what to do off route.
-struct FollowPanel: View {
+/// The next turn, read at arm's length: the arrow, how far, and the street. It is solid, so no street shows through.
+/// Off route it says the way back, with nothing to choose while skating (S22).
+struct TurnBanner: View {
     let trips: TripSession
-    let session: BoardSession
     let metric: Bool
-    @State private var camera = MapCameraPosition.automatic
-    @State private var showsTurns = false
-    @State private var height: CGFloat = 0
-    @State private var banner: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .largeTitle) private var number: CGFloat = 48
+    @ScaledMetric(relativeTo: .largeTitle) private var arrow: CGFloat = 54
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    private var follower: RouteFollower? { trips.follower }
-    private var here: Spot? { trips.guide?.fix?.spot }
+    private var state: TripAttributes.ContentState { trips.state }
+    private var turning: Bool { state.phase == .turn }
+    private var warns: Bool { state.phase == .offRoute || state.phase == .paused }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            map.ignoresSafeArea(edges: .horizontal)
-            VStack(alignment: .leading, spacing: 8) {
-                TurnBanner(state: trips.state, status: trips.status)
-                if follower?.phase == .offRoute || trips.recovery.state != .idle { OffRouteCard(trips: trips, metric: metric) }
-            }
-            .padding(.horizontal, 12).padding(.top, 8)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { banner = $0 }
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .overlay(alignment: .bottom) { controls.padding(10) }
-        .onChange(of: covered) { follow() }
-        .onChange(of: trips.guide?.fix?.time) { follow() }
-        .onAppear { follow() }
-        .sheet(isPresented: $showsTurns) { TurnList(trips: trips, metric: metric).sessionAlerts(session) }
-    }
-
-    // MARK: Map
-
-    private var map: some View {
-        Map(position: $camera) {
-            if let route = trips.followed {
-                let index = follower?.index ?? RouteIndex(route.path)
-                let along = follower?.along ?? 0
-                let ahead = index.slice(from: along, to: index.length)
-                MapPolyline(coordinates: ahead.map(\.coordinate)).stroke(Color(white: 0.04).opacity(0.9), lineWidth: 11)
-                MapPolyline(coordinates: ahead.map(\.coordinate))
-                    .stroke(route.walking ? .white : Color.ember,
-                            style: StrokeStyle(lineWidth: route.walking ? 4 : 6, lineCap: .round, lineJoin: .round))
-                if along > 0 {
-                    MapPolyline(coordinates: index.slice(from: 0, to: along).map(\.coordinate)).stroke(.gray.opacity(0.7), lineWidth: 5)
-                }
-                if trips.state.phase == .turn, let cue = follower?.next, cue.turn != .arrive {
-                    Annotation(cue.turn.name, coordinate: index.spot(at: cue.along).coordinate) {
-                        Image(systemName: cue.turn.symbol).font(.caption.bold()).foregroundStyle(.black)
-                            .frame(width: 26, height: 26).background(Color.ember, in: Circle())
+        VStack(alignment: .leading, spacing: 0) {
+            (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 16))) {
+                Image(systemName: state.symbol).font(.system(size: min(turning ? arrow : arrow * 0.6, 72), weight: .bold))
+                    .foregroundStyle(warns ? Color.caution : Color.ink).frame(minWidth: 60)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let distance = state.distance {
+                        Text(distance).font(.system(size: min(number, 72), weight: .bold, design: .rounded)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                    Text(Self.street(state.text, turning: turning)).font(.title2.weight(.semibold))
+                    if state.phase == .offRoute { wayBack }
+                    if let status = trips.status {
+                        Text(status).font(.headline).foregroundStyle(trips.problem == nil ? Color.quiet : Color.caution).padding(.top, 2)
                     }
                 }
-                if let end = route.path.last {
-                    Marker(trips.guide?.leg.endName ?? "", systemImage: "flag.fill", coordinate: end.coordinate).tint(Color.ember)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(16)
+            if turning, let follower = trips.follower, let then = Self.then(follower) {
+                Divider().overlay(Color.line)
+                HStack(spacing: 10) {
+                    Text("Then")
+                    Image(systemName: then.turn.symbol)
                 }
-            }
-            if trips.recovery.state != .idle, trips.recovery.state != .loading, let here, let back = trips.rejoin {
-                MapPolyline(coordinates: [here.coordinate, back.spot.coordinate])
-                    .stroke(.yellow, style: StrokeStyle(lineWidth: 3, dash: [4, 6]))
-            }
-            if let here {
-                Annotation("You", coordinate: here.coordinate) {
-                    Circle().fill(.blue).frame(width: 16, height: 16).overlay(Circle().stroke(.white, lineWidth: 3)).shadow(radius: 3)
-                }
-            }
-        }
-        .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        // The turn banner covers the compass's corner, and Recenter already turns the map back.
-        .mapControls {}
-        // The round buttons sit along the bottom. MapKit moves its logo and Legal link above them (Screens M6).
-        .safeAreaPadding(.bottom, Self.controlsHeight)
-        .safeAreaPadding(.top, covered)
-        .accessibilityLabel("Map of your route")
-    }
-
-    /// Map kept clear above the rider. They sit low, just over the buttons, so the banner doesn't cover them and the
-    /// way ahead shows between the two. Only the largest text on a small phone fills the map: there the words come first.
-    private var covered: CGFloat { Self.covered(height: height, banner: banner) }
-
-    static func covered(height: CGFloat, banner: CGFloat) -> CGFloat {
-        let open = height - controlsHeight
-        return max(0, min(max(banner, open - 120), open - 40))
-    }
-
-    /// Heading up, on the rider, until they pan. Recenter returns to it.
-    private func follow() {
-        guard !camera.positionedByUser, let center = here ?? trips.followed?.path.first else { return }
-        var heading = 0.0
-        if let follower {
-            heading = follower.index.spot(at: follower.along).bearing(to: follower.index.spot(at: follower.along + 40))
-        }
-        let next = MapCameraPosition.camera(MapCamera(centerCoordinate: center.coordinate, distance: 900, heading: heading))
-        if reduceMotion { camera = next } else { withAnimation(.easeInOut(duration: 0.6)) { camera = next } }
-    }
-
-    // MARK: Controls
-
-    /// A 48 pt button with 10 pt around it, and room to spare.
-    private static let controlsHeight: CGFloat = 68
-
-    private var controls: some View {
-        HStack(spacing: 10) {
-            if camera.positionedByUser {
-                round("location.fill", "Recenter") {
-                    camera = .automatic
-                    follow()
-                }
-            }
-            round("list.bullet", "Turns") { showsTurns = true }
-            round(trips.voice.on ? "speaker.wave.2.fill" : "speaker.slash.fill", trips.voice.on ? "Mute turns" : "Unmute turns") {
-                trips.setVoice(!trips.voice.on)
-            }
-            .accessibilityIdentifier("muteTurns")
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func round(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.title3.weight(.semibold)).foregroundStyle(.white)
-                .frame(width: 48, height: 48).background(.ultraThinMaterial, in: Circle())
-        }
-        .buttonStyle(PressStyle())
-        .accessibilityLabel(label)
-    }
-}
-
-/// "In 200 ft" above Apple's instruction, with one status line when something is off.
-struct TurnBanner: View {
-    let state: TripAttributes.ContentState
-    let status: String?
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            Image(systemName: state.symbol).font(.system(size: 38, weight: .bold))
-                .foregroundStyle(state.phase == .offRoute ? Color.yellow : Color.ember).frame(width: 52)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                if let distance = state.distance {
-                    Text(distance).font(.system(.title, design: .rounded).bold()).monospacedDigit()
-                }
-                Text(state.text).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                if let status {
-                    Text(status).font(.subheadline.weight(.medium)).foregroundStyle(.yellow).fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("followStatus")
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(Color(white: 0.09).opacity(0.94), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.08)))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("turnBanner")
-    }
-}
-
-/// Off route (S22): Coastal finds a new route on its own. Until it has one, or when a drift is small, a request isn't
-/// allowed yet or the trip's reroutes are used up, it points back to the route. No choices to make while skating.
-struct OffRouteCard: View {
-    let trips: TripSession
-    let metric: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if trips.recovery.state == .loading {
-                HStack(spacing: 10) { ProgressView(); Text("Rerouting…").font(.headline) }
-            } else if let back = trips.rejoin {
-                Label("\(TurnWords.distance(back.meters, metric: metric)) \(back.heading) to your route", systemImage: "arrow.triangle.merge")
-                    .font(.headline).accessibilityIdentifier("backToRoute")
-            }
-            if case .failed(let text) = trips.recovery.state {
-                Text(text).font(.subheadline).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+                .font(.title3.weight(.bold)).padding(.horizontal, 16).padding(.vertical, 10)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(white: 0.09).opacity(0.94), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("offRouteCard")
+        .foregroundStyle(Color.ink)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        // The street alone is shown. VoiceOver reads the whole instruction.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityIdentifier("turnBanner")
     }
-}
 
-/// Every Apple step of the accepted route in order, with the ones behind dimmed.
-struct TurnList: View {
-    let trips: TripSession
-    let metric: Bool
-    @Environment(\.dismiss) private var dismiss
+    /// Coastal finds a new route on its own. Until it has one, or when it may not ask yet, this points back to the route.
+    @ViewBuilder private var wayBack: some View {
+        if let back = Self.back(trips, metric: metric) { Text(back).font(.headline).padding(.top, 2) }
+        if case .failed(let text) = trips.recovery.state { Text(text).font(.subheadline).foregroundStyle(Color.quiet) }
+    }
 
-    var body: some View {
-        NavigationStack {
-            List {
-                if let follower = trips.follower {
-                    ForEach(follower.cues, id: \.ordinal) { cue in
-                        HStack(spacing: 12) {
-                            Image(systemName: cue.turn.symbol).foregroundStyle(Color.ember).frame(width: 28).accessibilityHidden(true)
-                            Text(cue.text)
-                            Spacer()
-                            if cue.along > follower.along {
-                                Text(TurnWords.distance(cue.along - follower.along, metric: metric)).foregroundStyle(Color.quiet).monospacedDigit()
-                            }
-                        }
-                        .opacity(cue.along > follower.along ? 1 : 0.45)
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                if let notices = trips.followed?.notices, !notices.isEmpty {
-                    Section { ForEach(notices, id: \.self) { Text($0).font(.footnote) } }
-                }
-            }
-            .navigationTitle("Turns").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+    private var spoken: String {
+        var parts = [state.distance, state.text].compactMap { $0 }
+        if state.phase == .offRoute {
+            parts += [Self.back(trips, metric: metric)].compactMap { $0 }
+            if case .failed(let text) = trips.recovery.state { parts.append(text) }
         }
-        .preferredColorScheme(.dark)
+        if turning, let follower = trips.follower, let then = Self.then(follower) { parts.append("Then \(then.turn.name.lowercased())") }
+        return (parts + [trips.status].compactMap { $0 }).joined(separator: ". ")
+    }
+
+    static func back(_ trips: TripSession, metric: Bool) -> String? {
+        if trips.recovery.state == .loading { return "Rerouting…" }
+        return trips.rejoin.map { "Route is \(TurnWords.distance($0.meters, metric: metric)) \($0.heading)" }
+    }
+
+    /// "Kent Ave" from "Turn left onto Kent Ave": the arrow already says which way. Any other instruction stays whole.
+    nonisolated static func street(_ text: String, turning: Bool) -> String {
+        guard turning, text.hasPrefix("Turn "), let onto = text.range(of: " onto ") else { return text }
+        let name = text[onto.upperBound...]
+        return name.isEmpty ? text : String(name)
+    }
+
+    /// Two turns this close are one move for a rider, so the second is shown with the first.
+    nonisolated static let thenMeters = 90.0
+
+    /// The turn right after the next one. Nil when there is room to see it coming.
+    nonisolated static func then(_ follower: RouteFollower) -> RouteCue? {
+        guard let next = follower.next, next.turn != .arrive,
+              let after = follower.cues.first(where: { $0.along > next.along && $0.turn != .straight }),
+              after.turn != .arrive, after.along - next.along <= thenMeters else { return nil }
+        return after
     }
 }
 
-/// How to navigate, when a trip starts: Coastal keeps the accepted route, other apps choose their own.
-/// The last pick is the highlighted one, and every choice stays one tap away.
+/// How to navigate, when a trip starts. The last pick has the check mark, and every choice is one tap.
 struct NavigatorChooser: View {
     let preferred: Navigator
     let coast: String
@@ -233,38 +102,44 @@ struct NavigatorChooser: View {
     var body: some View {
         // Scrolls when larger text makes the rows taller than the sheet.
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Navigate with").font(.headline).foregroundStyle(Color.quiet).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
-                row(.coast, "Follow in Coastal", coast, icon: "location.north.line.fill").accessibilityIdentifier("followInCoastal")
-                if let maps { row(.apple, "Open in Maps", maps.note, icon: "map.fill").accessibilityIdentifier("openInMaps") }
-                if let google { row(.google, "Google Maps", google.note, icon: "globe.americas.fill").accessibilityIdentifier("openInGoogle") }
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Navigate with").font(.title2.bold()).padding(.bottom, 8).accessibilityAddTraits(.isHeader)
+                row(.coast, "Coastal", coast).accessibilityIdentifier("followInCoastal")
+                if maps != nil {
+                    Divider()
+                    row(.apple, "Apple Maps", "May pick other streets").accessibilityIdentifier("openInMaps")
+                }
+                if google != nil {
+                    Divider()
+                    row(.google, "Google Maps", "May pick other streets").accessibilityIdentifier("openInGoogle")
+                }
             }
-            .padding(20)
+            .padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .presentationDetents([.height(google == nil ? 270 : 360), .large])
+        .presentationDetents([.height(google == nil ? 250 : 325), .large])
         .presentationDragIndicator(.visible)
+        .presentationBackground(Color.surface)
         .preferredColorScheme(.dark)
     }
 
-    private func row(_ navigator: Navigator, _ title: String, _ detail: String, icon: String) -> some View {
+    private func row(_ navigator: Navigator, _ title: String, _ detail: String) -> some View {
         let chosen = navigator == preferred
         return Button {
             dismiss()
             pick(navigator)
         } label: {
-            HStack(spacing: 14) {
-                Image(systemName: icon).font(.title3.weight(.semibold)).frame(width: 30).accessibilityHidden(true)
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline)
-                    Text(detail).font(.subheadline).foregroundStyle(chosen ? .black.opacity(0.75) : Color.quiet)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(detail).font(.subheadline).foregroundStyle(Color.quiet)
                 }
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
+                if chosen { Image(systemName: "checkmark").font(.headline).foregroundStyle(Color.ember).accessibilityHidden(true) }
             }
-            .foregroundStyle(chosen ? .black : .white)
-            .padding(14).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(chosen ? Color.ember : Color.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .foregroundStyle(Color.ink)
+            .padding(.vertical, 12).frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
