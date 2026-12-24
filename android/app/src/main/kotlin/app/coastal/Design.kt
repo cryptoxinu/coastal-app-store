@@ -208,10 +208,9 @@ fun MoreButton(name: String, enabled: Boolean = true, click: () -> Unit) =
 fun CheckMark() = Icon(painterResource(R.drawable.check), null, tint = ember)
 
 @Composable
-fun Footer(modifier: Modifier = Modifier, arrange: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
-           content: @Composable ColumnScope.() -> Unit) {
+fun Footer(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth().background(road).padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = arrange, content = content)
+        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
 @Composable

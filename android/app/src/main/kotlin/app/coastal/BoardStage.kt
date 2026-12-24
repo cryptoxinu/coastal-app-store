@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -43,7 +46,7 @@ fun counting(value: Int, run: Boolean): Int {
 enum class Rings { None, Spreading, Closed }
 
 /// The board in its own light. Welcome, connecting and Board all show it, and what it needs changes around it.
-/// `light` is 1 at full brightness. The rings reach a little past the picture and take no room of their own.
+/// `light` is 1 at full brightness. The rings use the whole space, and the board stays inside the closed one.
 @Composable
 fun BoardStage(profile: Profile, height: Int, modifier: Modifier = Modifier, kit: Kit? = null, light: Float = 1f,
                rings: Rings = Rings.None) {
@@ -53,14 +56,13 @@ fun BoardStage(profile: Profile, height: Int, modifier: Modifier = Modifier, kit
     val moves = motion
     val turn = turning(3.6f, 0.2f, moves && rings == Rings.Spreading)
     Box(modifier.fillMaxWidth().height(height.dp).drawBehind {
-        val reach = Size(size.width, size.height + 24.dp.toPx())
         fun ring(scale: Float, strength: Float) {
-            val oval = Size(reach.width * scale, reach.height * scale)
+            val oval = Size(size.width * scale, size.height * scale)
             drawOval(ink.copy(alpha = strength.coerceIn(0f, 1f)), Offset(center.x - oval.width / 2, center.y - oval.height / 2),
                 oval, style = Stroke(2.dp.toPx()))
         }
-        val far = reach.width / 2
-        scale(1f, reach.height / reach.width) {
+        val far = size.width / 2
+        scale(1f, 1.15f * size.height / size.width) {
             drawCircle(Brush.radialGradient(listOf(ink.copy(alpha = 0.18f * lit), ink.copy(alpha = 0.06f * lit), Color.Transparent),
                 center, far), far)
         }
@@ -71,6 +73,14 @@ fun BoardStage(profile: Profile, height: Int, modifier: Modifier = Modifier, kit
         }
         if (closed > 0f) ring(if (moves) 1.2f - 0.2f * closed else 1f, 0.8f * closed)
     }) {
-        BoardArt(profile, height, Modifier.graphicsLayer { alpha = 0.3f + 0.7f * lit }, kit)
+        // Darker rather than see-through, so the rings pass behind the board and not across it.
+        BoardArt(profile, height, Modifier.graphicsLayer {
+            scaleX = 0.86f
+            scaleY = 0.86f
+            compositingStrategy = CompositingStrategy.Offscreen
+        }.drawWithContent {
+            drawContent()
+            drawRect(road, alpha = 0.7f * (1 - lit), blendMode = BlendMode.SrcAtop)
+        }, kit)
     }
 }

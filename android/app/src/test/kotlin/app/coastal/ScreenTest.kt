@@ -125,8 +125,19 @@ class ScreenTest {
                         compose.onNodeWithText(choice).assertIsDisplayed().assertIsEnabled()
                     "fast" -> {
                         val laid = mutableListOf<TextLayoutResult>()
-                        compose.onNodeWithText("100.6", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
-                        assertFalse("$size cuts off three digits", laid.single().hasVisualOverflow)
+                        val digits = compose.onNodeWithText("100.6", useUnmergedTree = true)
+                        digits.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+                        // Compose lays this copy out in all the width there was, so hasVisualOverflow is true for any shorter
+                        // text. The digits themselves are compared with the space they were given.
+                        val text = laid.single()
+                        assertFalse("$size drops digits", text.multiParagraph.didExceedMaxLines)
+                        val drawn = text.getLineRight(0) - text.getLineLeft(0)
+                        val given = digits.fetchSemanticsNode()
+                        assertTrue("$size cuts off three digits: $drawn in ${given.size.width}", drawn <= given.size.width + 1)
+                        val screen = compose.onRoot().fetchSemanticsNode().size.width
+                        assertTrue("$size: ${given.positionInRoot.x} is off the screen",
+                            given.positionInRoot.x >= 0 && given.positionInRoot.x + given.size.width <= screen)
+                        digits.assertIsDisplayed()
                     }
                     "full" -> compose.onNodeWithText("Start").assertDoesNotExist()
                     "changed" -> compose.onNodeWithText("Keep using it").assertIsDisplayed()

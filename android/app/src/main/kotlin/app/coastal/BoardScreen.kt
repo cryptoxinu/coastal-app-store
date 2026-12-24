@@ -237,7 +237,8 @@ fun Dashboard(
                     Action("Choose model", click = edit)
                 } else if (setup != null && state.phase != Phase.Changed) Column(
                     Modifier.fillMaxWidth().clickable(role = Role.Button,
-                    onClickLabel = "Customize board", onClick = edit), horizontalAlignment = Alignment.CenterHorizontally) {
+                    onClickLabel = "Customize board", onClick = edit), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val height by animateIntAsState(when {
                         largeText || windowHeight <= 680.dp -> 140
                         // With no readings under it, the board has the screen to itself.

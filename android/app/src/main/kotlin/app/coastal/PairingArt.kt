@@ -127,7 +127,7 @@ fun StepArt(art: Art, modifier: Modifier) = Box(modifier.clip(RoundedCornerShape
         Art.TurnOn -> PowerButton(68.dp, glow = ink)
         Art.Presses -> PowerPress(60.dp)
         Art.Pair -> PairPrompt()
-        Art.BothOn -> Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        Art.BothOn -> Row(Modifier.widthIn(max = 188.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BoardArt(demoBoard, 72, Modifier.weight(1f))
             Remote(68.dp, ink)

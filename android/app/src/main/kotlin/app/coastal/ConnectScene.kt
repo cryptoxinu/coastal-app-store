@@ -57,7 +57,7 @@ fun connectStep(agreed: Boolean, search: Search, state: BoardState, asked: Boole
             ConnectStep("Connecting…", quiet = listOf(Next.Cancel), rings = Rings.Closed)
         // Android still holds a pairing that the board has dropped.
         state.phase == Phase.Pairing && state.forgetPairing -> ConnectStep("Pairing lost",
-            "Forget this board in Bluetooth settings, then pair it again.", Next.Bluetooth, listOf(Next.Reconnect), failed = true)
+            "Forget the board in Bluetooth settings.", Next.Bluetooth, listOf(Next.Reconnect), failed = true)
         state.phase == Phase.Pairing && asked -> ConnectStep("Pair your board", "Tap Pair when Android asks, then Reconnect.",
             Next.Reconnect, rings = Rings.Closed)
         state.phase == Phase.Pairing -> ConnectStep("Pair your board", "Tap Pair when Android asks.", Next.Pair, rings = Rings.Closed)
@@ -96,20 +96,24 @@ private fun Context.openSettings(action: String) {
     startActivity(if (intent.resolveActivity(packageManager) != null) intent else Intent(Settings.ACTION_SETTINGS))
 }
 
-/// The main action and the quiet ones. `scanning` keeps Search again in its place until it can be used.
+/// The main action and the quiet ones, side by side when `wide`. `scanning` keeps Search again in its place until it can be used.
 @Composable
-fun ColumnScope.ConnectActions(step: ConnectStep, scanning: Boolean = false, act: (Next) -> Unit) {
+fun ConnectActions(step: ConnectStep, scanning: Boolean = false, wide: Boolean = false, act: (Next) -> Unit) {
     val context = LocalContext.current
     fun perform(next: Next) = when (next) {
         Next.Bluetooth -> context.openSettings(Settings.ACTION_BLUETOOTH_SETTINGS)
         Next.Location -> context.openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
         else -> act(next)
     }
-    step.action?.let { Action(it.words, primary = true) { perform(it) } }
-    for (next in step.quiet) {
+    val button = @Composable { next: Next ->
         val waiting = next == Next.Search && scanning
-        Quiet(if (waiting) "Searching…" else next.words, enabled = !waiting) { perform(next) }
+        if (next == step.action) Action(next.words, primary = true) { perform(next) }
+        else Quiet(if (waiting) "Searching…" else next.words, enabled = !waiting) { perform(next) }
     }
+    val all = listOfNotNull(step.action) + step.quiet
+    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (next in all) Box(Modifier.weight(1f)) { button(next) }
+    } else for (next in all) button(next)
 }
 
 /// A board in range. The whole row connects to it.
@@ -136,12 +140,15 @@ private fun FoundBoard(name: String, board: Nearby, known: Profile?, connect: ()
 
 @Composable
 private fun ConnectWords(step: ConnectStep, saved: List<Profile>, connect: (String) -> Unit) {
+    val advice = @Composable { shown: String ->
+        Text(shown, color = if (step.presses) ink else quiet, textAlign = TextAlign.Center)
+    }
     // One stop for TalkBack, said again when the state changes. The drawing between the lines is silent.
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite; markHeading() },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(step.title, style = title, textAlign = TextAlign.Center)
-        if (step.presses) Box(Modifier.padding(vertical = 12.dp)) { PowerPress(if (largeText) 88.dp else 72.dp) }
-        step.line?.let { Text(it, color = if (step.presses) ink else quiet, textAlign = TextAlign.Center) }
+        if (step.presses) Box(Modifier.padding(vertical = 12.dp)) { PowerPress(72.dp) }
+        if (step.found.isEmpty()) step.line?.let { advice(it) }
     }
     if (step.connected) step.charge?.let { charge ->
         Text("${counting(charge, motion)}%", Modifier.clearAndSetSemantics { text = AnnotatedString("$charge%") }, style = lead)
@@ -154,6 +161,8 @@ private fun ConnectWords(step: ConnectStep, saved: List<Profile>, connect: (Stri
             }
         }
     }
+    // The boards come first, and the hint is there for a rider who can't tell.
+    if (step.found.isNotEmpty()) step.line?.let { advice(it) }
 }
 
 /// One place for the whole connection. The board stays where it is, and what it needs changes under it.
@@ -170,30 +179,28 @@ fun ConnectScene(step: ConnectStep, board: Profile = demoBoard, kit: Kit? = null
     val stage = @Composable { height: Int ->
         BoardStage(board, height, Modifier.clearAndSetSemantics {}, kit, light = step.light, rings = step.rings)
     }
-    // Room for two buttons is kept in every state, so nothing above them moves.
-    val actions = @Composable {
-        Footer(Modifier.heightIn(min = if (largeText) 144.dp else 128.dp), Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
-            ConnectActions(step, scanning, act)
-        }
-    }
     if (windowWidth > windowHeight) Row(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight().padding(20.dp), contentAlignment = Alignment.Center) {
             stage(maxHeight.coerceIn(120.dp, 260.dp).value.toInt())
         }
         Column(Modifier.weight(1f)) {
             Box(Modifier.weight(1f)) { Page(Alignment.CenterHorizontally) { ConnectWords(step, saved, connect) } }
-            actions()
+            Footer { ConnectActions(step, scanning, wide = true, act = act) }
         }
-    } else Column(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val height = (maxHeight * if (largeText) 0.28f else 0.42f).coerceIn(120.dp, 280.dp).value.toInt()
-            val above = (maxHeight * 0.06f).coerceIn(8.dp, 48.dp)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(top = above, bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    } else BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Sized as if two buttons were always there, so the board and the title stay put when the buttons change.
+        val room = maxHeight - if (largeText) 144.dp else 128.dp
+        val height = (room * if (largeText) 0.28f else 0.42f).coerceIn(120.dp, 280.dp).value.toInt()
+        val above = if (largeText) 8.dp else (room * 0.06f).coerceIn(8.dp, 48.dp)
+        Column {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp).padding(top = above, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (largeText) 12.dp else 20.dp)) {
                 stage(height)
                 ConnectWords(step, saved, connect)
             }
+            Footer { ConnectActions(step, scanning, act = act) }
         }
-        actions()
     }
 }

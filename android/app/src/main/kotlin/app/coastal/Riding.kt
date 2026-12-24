@@ -42,7 +42,10 @@ private fun Speed(speed: Double?, metric: Boolean?, room: Dp) = BoxWithConstrain
         val widest = with(density) { maxWidth.toPx() } * 98f / sample
         with(density) { minOf(widest, room.value).dp.toSp() }
     }
-    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = "Speed" }, horizontalAlignment = Alignment.CenterHorizontally) {
+    // Digits have nothing below their line, so the unit moves up into that space.
+    val tuck = with(density) { (size * 0.14f).toDp() }
+    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = "Speed" },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(-tuck)) {
         Text(speed?.let { number(it, metric) } ?: "—",
             if (speed == null) Modifier.semantics { contentDescription = "Unavailable" } else Modifier,
             style = lead.copy(fontSize = size, lineHeight = 1.em), maxLines = 1, softWrap = false)
@@ -61,7 +64,7 @@ private fun Strip(battery: Int?, reserve: Int, estimate: Estimate?, metric: Bool
         Told(battery?.let { "$it%" } ?: "—", "Charge, ${battery?.let { "$it%" } ?: "unavailable"}")
         Told(range?.let { "≈$it left" } ?: "—", "Estimated range, ${range ?: "unavailable"}")
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (largeText) figures() else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { figures() }
         ChargeBar(battery, reserve)
     }
