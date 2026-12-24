@@ -122,14 +122,13 @@ struct BoardComplicationView: View {
                     Spacer(minLength: 4)
                     if let range = summary.range {
                         Text("≈\(range) \(summary.unit)").font(.footnote.weight(.semibold)).monospacedDigit()
+                            .minimumScaleFactor(0.55)
                     }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(summary.spokenText)
-                if let battery = summary.battery {
-                    Gauge(value: Double(battery), in: 0...100) { EmptyView() }
-                        .gaugeStyle(.accessoryLinearCapacity).tint(tint).labelsHidden().accessibilityHidden(true)
-                }
+                // An old charge at large text sizes has room for its age or its bar, and the age matters more.
+                if let battery = summary.battery, !(entry.stale && textSize >= .xxxLarge) { ChargeBar(percent: battery, tint: tint) }
                 if entry.stale || textSize < .xxxLarge {
                     Text(entry.stale ? summary.lastRead(at: entry.date) : summary.odometer.map { "Stock odometer \($0) \(summary.unit)" } ?? "Odometer not read yet")
                         .font(.caption2).foregroundStyle(.secondary)
@@ -142,5 +141,23 @@ struct BoardComplicationView: View {
         .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A thin bar under the charge. The system's own is as thick as the number is tall.
+private struct ChargeBar: View {
+    let percent: Int
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(tint.opacity(0.3))
+                Capsule().fill(tint).frame(width: max(geometry.size.height, geometry.size.width * CGFloat(min(100, max(0, percent))) / 100))
+            }
+        }
+        .frame(height: 5)
+        .padding(.vertical, 2)
+        .accessibilityHidden(true)
     }
 }
