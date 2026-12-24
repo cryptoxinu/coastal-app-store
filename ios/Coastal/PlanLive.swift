@@ -706,6 +706,60 @@ struct LiveTransit: Equatable, Sendable {
         return marks
     }
 
+    /// The timetable runs current subway feeds have moved or cancelled, for a search. Nil when no feed is current.
+    func runs(at now: Date) -> LiveRuns? {
+        guard let network, let part = network.parts.firstIndex(where: { $0.part == .subway }) else { return nil }
+        var result = LiveRuns()
+        for name in feeds.keys.sorted() where isCurrent(name, at: now) {
+            guard let feed = feeds[name] else { continue }
+            for (index, train) in (feed.trains + feed.cancelled).enumerated() {
+                guard let key = train.matchKey else { continue }
+                let near = train.calls.first?.departs ?? now
+                let days = train.start.flatMap { Int32($0) }.map { [ServiceDay(value: $0)] } ?? daysAround(near)
+                let run = index < feed.trains.count ? moved(train, key: key, days: days, near: near, sparse: name == "bart") : nil
+                if let run { result.add(run) }
+                // A sparse feed says nothing about a train it can't place.
+                if run == nil, name == "bart", index < feed.trains.count { continue }
+                for trip in network.trips(part: part, key: Timetable.fnv1a(key)) {
+                    for day in days { result.hide(part: part, trip: trip, on: day) }
+                }
+            }
+        }
+        for kept in held where holds(kept, now: now) {
+            guard let part = network.parts.firstIndex(where: { $0.part == kept.key.part }) else { continue }
+            for trip in network.trips(part: part, key: kept.key.match) { result.hide(part: part, trip: trip, on: kept.key.day) }
+        }
+        return result.isEmpty ? nil : result
+    }
+
+    /// A live train laid over its timetable run. `sparse` feeds leave out calls they have no prediction for; the others
+    /// list every call left, so a stop missing from them is passed or skipped.
+    private func moved(_ train: LiveTrain, key: String, days: [ServiceDay], near: Date, sparse: Bool) -> LiveRuns.Run? {
+        guard let network, let found = match(key, part: .subway, days: days, near: near),
+              let index = network.pattern(part: found.part, trip: found.trip) else { return nil }
+        let pattern = network.patterns[index], part = network.parts[found.part], origin = found.day.origin(in: network.calendar)
+        var arrives: [Int32?] = Array(repeating: nil, count: pattern.stopCount), departs = arrives, next = 0
+        func stop(_ position: Int) -> String { network.stops[Int(network.patternStops[pattern.firstStop + position])].id }
+        for call in train.calls {
+            guard let position = (next..<pattern.stopCount).first(where: { stop($0) == call.stop }) else { continue }
+            arrives[position] = Int32(call.arrives.timeIntervalSince(origin).rounded())
+            departs[position] = Int32(call.departs.timeIntervalSince(origin).rounded())
+            next = position + 1
+        }
+        guard let first = departs.firstIndex(where: { $0 != nil }) else { return nil }
+        let calls = departs.indices.map { departs[$0] != nil || (sparse && !train.skipped.contains(stop($0))) }
+        // Between predictions the train keeps the delay of the last one.
+        var delay = departs[first]! - Int32(part.departure(trip: found.trip, first))
+        for position in departs.indices {
+            let planned = Int32(part.departure(trip: found.trip, position))
+            if let known = departs[position] { delay = known - planned; continue }
+            arrives[position] = Int32(part.arrival(trip: found.trip, position)) + delay
+            departs[position] = planned + delay
+        }
+        return LiveRuns.Run(pattern: Int32(index), trip: Int32(found.trip), day: found.day, arrives: arrives.map { $0! }, departs: departs.map { $0! },
+                            calls: calls)
+    }
+
     /// A held exclusion is in force until its run is done or a newer feed or bus list for its line, current or not,
     /// replaces the one that ruled it out. A bus that left holds until its scheduled time, unless its stop lists it again.
     private func holds(_ kept: Exclusion, now: Date) -> Bool {

@@ -21,8 +21,15 @@ struct Planned {
             let found = TransitOptions.search(map, from: trip.from, to: trip.to, at: trip.date, skateMPH: Self.mph, skating: skating)
             options = found.options
             timed = options.map { $0.timed(Self.rider, mode: nil, live: live, at: trip.date) }
+            let runs = live.runs(at: trip.date)
+            if let runs {
+                let extra = TransitOptions.search(map, from: trip.from, to: trip.to, at: trip.date, skateMPH: Self.mph, skating: skating, live: runs, others: false)
+                    .options.filter { option in !options.contains { $0.id == option.id } }
+                options += extra
+                timed += extra.map { $0.timed(Self.rider, mode: nil, live: live, at: trip.date) }
+            }
             if let lines = TransitOptions.extraBan(timed, after: found.bans) {
-                let extra = TransitOptions.banning(lines, map, from: trip.from, to: trip.to, at: trip.date, skateMPH: Self.mph, skating: skating)
+                let extra = TransitOptions.banning(lines, map, from: trip.from, to: trip.to, at: trip.date, skateMPH: Self.mph, skating: skating, live: runs)
                     .filter { option in !options.contains { $0.id == option.id } }
                 options += extra
                 timed += extra.map { $0.timed(Self.rider, mode: nil, live: live, at: trip.date) }
@@ -31,6 +38,11 @@ struct Planned {
         let leading = TripScore.ranked(timed, TripContext())
         var chosen = TripScore.shortlist(leading, count: TripScore.transitWays)
         if let walk = leading.first(where: { $0.walkMiles > 0 }), !chosen.contains(where: { $0.id == walk.id }) { chosen.append(walk) }
+        // Skating all the way sits beside them in the app.
+        if skating, let miles = WaterMap.bundled.miles(from: trip.from, to: trip.to), miles <= 25 {
+            let move = TransitMove(from: trip.from, to: trip.to, toward: "", miles: miles, minutes: 0)
+            chosen.append(TripOption(id: "skate", kind: .skate, draft: Itinerary(steps: [.move(move)], extraFares: 0)).timed(Self.rider, mode: nil, live: live, at: trip.date))
+        }
         let ranked = TripScore.ranked(chosen, TripContext())
         var pinned = Set([ranked.first?.id].compactMap { $0 })
         if let best = ranked.first, let quick = ranked.min(by: { $0.minutes < $1.minutes }), best.minutes - quick.minutes >= 2 { pinned.insert(quick.id) }

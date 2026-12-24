@@ -58,6 +58,9 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// A ride has neither a live time nor a timetable run the re-timed trip still catches, so its times are an
     /// estimate and no exact arrival is claimed (delta audit R1).
     private(set) var estimated = false
+    /// What changes with little time to spare are worth, in minutes: the chance of missing each train times the wait for
+    /// the next one.
+    private(set) var risk = 0.0
 
     /// The other skate route worth seeing: Apple's quickest when Coastal picked a different one, or the other route when
     /// Coastal picked the quickest.
@@ -88,6 +91,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     var skateMiles: Double { draft.moves.reduce(0) { $0 + ($1.walking ? 0 : $1.miles) } }
     var walkMiles: Double { draft.moves.reduce(0) { $0 + ($1.walking ? $1.miles : 0) } }
     var skateMinutes: Double { itinerary.moves.reduce(0) { $0 + ($1.walking ? 0 : $1.minutes) } }
+    var walkMinutes: Double { itinerary.moves.reduce(0) { $0 + ($1.walking ? $1.minutes : 0) } }
     /// The first ride leaves at a time from a live feed: a live departure, or live boarding with a scheduled arrival.
     var isLive: Bool { rides.first.map { $0.departs != nil && $0.source.confirmed } ?? false }
     /// Every ride's departure and arrival come from a live feed, so the arrival is live too.
@@ -150,6 +154,9 @@ struct TripOption: Identifiable, Equatable, Sendable {
         let leave = TripTiming.leaveBy(departs, minutesToPlatform: first.minutes)
         return leave.timeIntervalSince(now) >= 60 ? leave : nil
     }
+
+    /// Seconds to spare at a change under which a small delay loses the train, and how often a rider then does.
+    static let tightChange = 75.0, missChance = 0.2
 
     /// Needs no network, so previews are instant.
     func timed(_ rider: PlanRider, mode: Int?, live: LiveTransit, at now: Date) -> TripOption {
@@ -226,6 +233,11 @@ struct TripOption: Identifiable, Equatable, Sendable {
             result.minutes = result.itinerary.minutes
         }
         time(speed)
+        result.risk = result.itinerary.rides.dropFirst().reduce(0) { total, ride in
+            guard ride.wait * 60 < LiveTransit.margin + Self.tightChange, let departs = ride.departs ?? ride.timetableDeparts else { return total }
+            let next = live.runs(for: ride, after: departs, now: now, limit: 1).first
+            return total + Self.missChance * min(60, next.map { $0.departs.timeIntervalSince(departs) / 60 } ?? 60)
+        }
         result.alert = live.alert(for: result.rides.filter { !$0.bus }.map(\.route))
         result.impacts = result.rides.compactMap { ride in
             live.impact(for: ride).map { impact in
@@ -294,12 +306,15 @@ struct TripContext: Equatable, Sendable {
 
 /// Compares options in minutes. Every penalty is a project choice.
 enum TripScore {
+    /// Minutes of walking that cost nothing but their time, and what each one after them adds.
+    static let easyWalk = 10.0, walkWeight = 0.3
+
     /// In rain, favor short connections over boarding a train with a long skate at either end.
     static let shortSkate = 3.0
 
     /// What an option's cost is made of, so the card can say why it lost.
     enum Cause: Hashable, Sendable {
-        case ice, rain(Date), wet, batteryShort, batteryTight, busyRoads, dark, rough, changes, service(String)
+        case ice, rain(Date), wet, batteryShort, batteryTight, busyRoads, dark, rough, changes, longWalk, tightChange, service(String)
 
         /// Rain at another hour, or an alert on another line, is still the same kind of cost.
         fileprivate var family: String {
@@ -362,10 +377,13 @@ enum TripScore {
             if context.dark { verdict.add(.dark, skating * (option.roads.map { 0.2 * $0.busy } ?? 0.1)) }
         }
         if case .rain(let date) = context.weather?.road { verdict.add(.rain(date), option.walkMiles * 8) }
+        // A few blocks are nothing. After ten minutes, each more is worth waiting or changing a little to avoid.
+        verdict.add(.longWalk, max(0, option.walkMinutes - easyWalk) * walkWeight)
         if !option.rides.isEmpty {
             // A missed connection costs more than the average wait suggests.
             verdict.add(nil, 2)
             verdict.add(.changes, Double(option.rides.count - 1) * 3 + Double(option.draft.extraFares) * 3)
+            verdict.add(.tightChange, option.risk)
             for impact in option.impacts { verdict.add(.service(impact.label), cost(impact)) }
         }
         return verdict
@@ -404,18 +422,58 @@ enum TripScore {
         return option.skateMiles > 0 ? "skate+" + vehicles : vehicles
     }
 
-    /// The first `count` of `ranked`, keeping the best of each family of transit way first, in rank order.
-    static func shortlist(_ ranked: [TripOption], count: Int) -> [TripOption] {
-        var families: Set<String> = [], kept: Set<String> = []
-        for option in ranked where families.insert(option.kind == .transit ? family(option) : "\(option.kind)").inserted { kept.insert(option.id) }
-        let reserved = ranked.filter { kept.contains($0.id) }.prefix(count)
-        var room = count - reserved.count
-        let chosen = Set(reserved.map(\.id))
-        return ranked.filter { option in
-            if chosen.contains(option.id) { return true }
-            room -= 1
-            return room >= 0
+    /// Whether `a` leaves a rider no reason to take `b`: it arrives no later and sets off no sooner, with no more rides,
+    /// fares, skating or walking, and is clearly better in one of them.
+    static func beats(_ a: TripOption, _ b: TripOption) -> Bool {
+        guard a.id != b.id, a.kind == .transit, b.kind == .transit, a.running else { return false }
+        guard b.running else { return true }
+        func waits(_ option: TripOption) -> Double { option.rides.first?.wait ?? 0 }
+        let slack = 0.05
+        return a.minutes <= b.minutes + 0.01 && waits(a) >= waits(b) - 1 && a.rides.count <= b.rides.count
+            && a.draft.extraFares <= b.draft.extraFares && a.skateMiles <= b.skateMiles + slack && a.walkMiles <= b.walkMiles + slack
+            && (a.minutes <= b.minutes - 3 || a.rides.count < b.rides.count || a.skateMiles + a.walkMiles <= b.skateMiles + b.walkMiles - 0.25)
+    }
+
+    /// Whether two ways take the very same trains and buses and ask about the same of the rider, so only the stops at the
+    /// ends differ.
+    static func repeats(_ a: TripOption, _ b: TripOption) -> Bool {
+        guard a.rides.count == b.rides.count, abs(a.skateMiles - b.skateMiles) < 0.5 else { return false }
+        return zip(a.rides, b.rides).allSatisfy { x, y in
+            if let run = x.run, let other = y.run { return run == other }
+            return x.line == y.line && x.from.id == y.from.id && x.to.id == y.to.id
         }
+    }
+
+    /// Skating all the way arrives about as soon, and this way skates half of it anyway.
+    static func pointless(_ option: TripOption, beside skate: TripOption?) -> Bool {
+        guard let skate, option.kind == .transit else { return false }
+        return option.skateMiles >= skate.skateMiles / 2 && skate.minutes <= option.minutes + 2
+    }
+
+    /// The transit ways worth a row, in rank order: none another beats, none twice. The first always stays.
+    private static func worthwhile(_ ranked: [TripOption], keeping pinned: Set<String> = []) -> [TripOption] {
+        let transit = ranked.filter { $0.kind == .transit }, skate = ranked.first { $0.kind == .skate }
+        var kept: [TripOption] = []
+        for (index, option) in transit.enumerated() {
+            let better = transit[..<index]
+            if index > 0, !pinned.contains(option.id),
+               better.contains(where: { beats($0, option) }) || kept.contains(where: { repeats($0, option) }) || pointless(option, beside: skate) { continue }
+            kept.append(option)
+        }
+        return kept
+    }
+
+    /// The first `count` of `ranked`, keeping the best of each family of transit way first, in rank order. Ways another
+    /// beats come last: they fill the room left, in case a delay makes one worth showing.
+    static func shortlist(_ ranked: [TripOption], count: Int) -> [TripOption] {
+        let worth = Set(worthwhile(ranked).map(\.id))
+        let order = ranked.filter { $0.kind != .transit || worth.contains($0.id) } + ranked.filter { $0.kind == .transit && !worth.contains($0.id) }
+        var families: Set<String> = [], kept: Set<String> = []
+        for option in order where families.insert(option.kind == .transit ? family(option) : "\(option.kind)").inserted { kept.insert(option.id) }
+        let reserved = order.filter { kept.contains($0.id) }.prefix(count)
+        var chosen = Set(reserved.map(\.id))
+        for option in order where chosen.count < count { chosen.insert(option.id) }
+        return ranked.filter { chosen.contains($0.id) }
     }
 
     /// Transit ways shown at once.
@@ -423,13 +481,15 @@ enum TripScore {
 
     /// Live times can turn two options into the same trains. Show the better one. Every skate, walk and Apple option
     /// stays, with up to `transitWays` by train and bus, even when skating is quicker: the recommended and fastest ones,
-    /// the best of each family, then the best on each set of lines, then the next best. A repeat is the same family on
-    /// the same lines between the same stops: a change at another station is another way.
+    /// the best of each family, then the best on each set of lines, then the next best. A way another beats on everything
+    /// is left out, and so is one on the same trains that asks the same of the rider. A change at another station is
+    /// another way.
     static func distinct(_ ranked: [TripOption], keeping pinned: Set<String>) -> [TripOption] {
         func stops(_ option: TripOption) -> String { option.rides.map { "\($0.line)@\($0.from.id)>\($0.to.id)" }.joined(separator: "/") }
-        let skated = Dictionary(ranked.filter { $0.kind == .transit && $0.skateMiles > 0 }.map { (stops($0), $0.minutes) }, uniquingKeysWith: min)
+        let worth = worthwhile(ranked, keeping: pinned)
+        let skated = Dictionary(worth.filter { $0.skateMiles > 0 }.map { (stops($0), $0.minutes) }, uniquingKeysWith: min)
         // Walking to the very trains that skating reaches as soon is the same line on screen twice.
-        let transit = ranked.filter { $0.kind == .transit && ($0.skateMiles > 0 || pinned.contains($0.id) || $0.minutes < skated[stops($0)] ?? .infinity) }
+        let transit = worth.filter { $0.skateMiles > 0 || pinned.contains($0.id) || $0.minutes < skated[stops($0)] ?? .infinity }
         var kept = pinned.intersection(transit.map(\.id)), families: Set<String> = [], seen: Set<String> = []
         for option in transit where families.insert(family(option)).inserted { kept.insert(option.id) }
         // Far slower than the quickest, a way only pads the list.
@@ -506,6 +566,8 @@ enum TripScore {
         case .changes:
             let changes = option.rides.count - 1
             return changes > 0 ? "\(changes) change\(changes == 1 ? "" : "s")" : "\(option.draft.extraFares + 1) fares"
+        case .longWalk: return "a longer walk"
+        case .tightChange: return "a tight change"
         case .service(let label): return label
         }
     }
@@ -581,6 +643,8 @@ enum TripScore {
         case .dark: return "After dark. " + recommended
         case .rough: return "Smoother streets for \(extra) more min."
         case .changes: return "Fewer changes for \(extra) more min."
+        case .longWalk: return "Less walking for \(extra) more min."
+        case .tightChange: return "An easier change for \(extra) more min."
         case .service(let label): return "\(label). " + recommended
         }
     }
@@ -665,16 +729,28 @@ enum TransitOptions {
         search(map, from: start, to: end, at: date, skateMPH: skateMPH).options
     }
 
-    static func search(_ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double, skating: Bool = true) -> Found {
+    /// Farthest street miles to the first stop and from the last: skating, and on foot.
+    static let skateReach = 2.5, walkReach = 0.8, longWalkReach = 2.0
+    /// A minute of skating costs a rider about this much time, and a minute of walking this much. One search counts it, by
+    /// going that much slower, so it finds the way with the least effort for the time.
+    private static let skateEffort = 1.35, walkEffort = 1.6
+
+    /// `date` is when to leave, or with `arriving` when to be there. With `live`, trains are ridden where the feeds put
+    /// them. `others` adds the searches without the first ways' lines, for ways on different ones.
+    static func search(_ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double, skating: Bool = true,
+                       arriving: Bool = false, live: LiveRuns? = nil, others: Bool = true) -> Found {
         var found = Found(), seen: Set<String> = []
+        let foot = walkReach
+        var around = map.network.reach(from: start, to: end, miles: skating ? skateReach : foot)
         @discardableResult
         func add(_ change: (inout TransitQuery) -> Void) -> Itinerary? {
-            var query = TransitQuery(from: start, to: end, date: date, mph: skateMPH)
+            var query = TransitQuery(from: start, to: end, date: date, mph: skateMPH, reach: skateReach)
+            if !skating { (query.skating, query.mph, query.reach) = (false, walkingMPH, foot) }
             change(&query)
-            if !skating { query.skating = false; query.mph = walkingMPH }
+            (query.arriving, query.around) = (arriving, around)
             if !query.banned.isEmpty { found.bans.append(query.banned) }
             guard !Task.isCancelled else { return nil }
-            let trips = map.itineraries(query)
+            let trips = map.ways(query, live: live)
             for trip in trips {
                 let id = (query.skating ? "skate/" : "walk/") + trip.signature
                 if seen.insert(id).inserted { found.options.append(TripOption(id: id, kind: .transit, draft: trip)) }
@@ -682,11 +758,20 @@ enum TransitOptions {
             return trips.min { score($0) < score($1) }
         }
         // The first search allows a fourth ride; the variants keep the router's three.
-        let best = add { $0.maxRides = 4 }
-        add { $0.reach = 1.2 }
-        // The usual trip with changes, so a skipped change has something to beat.
-        let usual = add { $0.reach = 0.5; $0.hops = false }
-        add { $0.skating = false; $0.mph = walkingMPH; $0.reach = 0.8 }
+        var best = add { $0.maxRides = 4 }
+        if best == nil, !skating {
+            // Nothing within an ordinary walk.
+            around = map.network.reach(from: start, to: end, miles: longWalkReach)
+            best = add { $0.reach = longWalkReach }
+        }
+        add { $0.mph /= skating ? skateEffort : walkEffort }
+        var usual: Itinerary?
+        if skating {
+            // The usual trip with changes, so a skipped change has something to beat.
+            usual = add { $0.reach = 0.5; $0.hops = false }
+            add { $0.skating = false; $0.mph = walkingMPH; $0.reach = foot }
+        }
+        guard others else { return found }
         var lines: [String] = []
         for line in ((best?.rides ?? []) + (usual?.rides ?? [])).map(\.line) where !lines.contains(line) { lines.append(line) }
         for line in lines.prefix(3) { add { $0.banned = [line] } }
@@ -707,11 +792,12 @@ enum TransitOptions {
 
     /// The extra search respects the same regional rule as the first one.
     static func banning(_ lines: Set<String>, _ map: TransitMap, from start: Spot, to end: Spot, at date: Date, skateMPH: Double,
-                        skating: Bool = true) -> [TripOption] {
-        var query = TransitQuery(from: start, to: end, date: date, mph: skating ? skateMPH : walkingMPH)
+                        skating: Bool = true, arriving: Bool = false, live: LiveRuns? = nil) -> [TripOption] {
+        var query = TransitQuery(from: start, to: end, date: date, mph: skating ? skateMPH : walkingMPH, reach: skating ? skateReach : longWalkReach)
         query.skating = skating
         query.banned = lines
-        return map.itineraries(query).map { TripOption(id: (skating ? "skate/" : "walk/") + $0.signature, kind: .transit, draft: $0) }
+        query.arriving = arriving
+        return map.ways(query, live: live).map { TripOption(id: (skating ? "skate/" : "walk/") + $0.signature, kind: .transit, draft: $0) }
     }
 
     /// The router's own pick among one search's trips (`TransitMap.find`): earliest at the door, with 3 minutes for each
