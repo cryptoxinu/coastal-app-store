@@ -25,6 +25,8 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     /// The followed trip's leg and next turn, while the phone navigates. Set by the controller, whose desk takes
     /// trip packets.
     private(set) var nav: WatchNav?
+    /// Grows with each tap about the trip, so the page it is about can come forward.
+    private(set) var navTaps = 0
     @ObservationIgnored var onPacket: ((WatchPacket) -> Void)?
     /// iPhone answered a refresh, and this is its latest packet, however old.
     @ObservationIgnored var onAnswer: ((WatchPacket) -> Void)?
@@ -91,11 +93,20 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
         if self.nav != nav { self.nav = nav }
     }
 
-    /// One firm tap for a turn, Apple's failure pattern for leaving the route. watchOS plays them only while Coastal
-    /// is in front or a workout runs; otherwise the trip Live Activity's alert is what reaches the wrist. Taps are
-    /// best effort. Apple's turn haptics need a Watch location session, which Coastal doesn't run.
-    func play(_ kind: WatchNav.Tap.Kind) {
-        WKInterfaceDevice.current().play(kind == .turn ? .notification : .failure)
+    /// Each moment has its own pattern: two rising taps to get ready, the strongest one to turn, a double stop to get off,
+    /// a success to have arrived, a failure for leaving the route. Apple's own left and right turn patterns need a Watch
+    /// location session, which Coastal doesn't run. watchOS plays these only while Coastal is in front or a workout runs;
+    /// otherwise the trip Live Activity's alert is what reaches the wrist. Taps are best effort.
+    func play(_ feel: WatchNavFeel) {
+        navTaps += 1
+        let pattern: WKHapticType = switch feel {
+        case .ready: .directionUp
+        case .turn: .notification
+        case .getOff, .ended: .stop
+        case .arrived: .success
+        case .alert: .failure
+        }
+        WKInterfaceDevice.current().play(pattern)
     }
 
     /// Returning completes SwiftUI's watchConnectivity task. Never wake the phone for cached data.
@@ -439,9 +450,13 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
 #if DEBUG && targetEnvironment(simulator)
 extension WatchReceiver {
     /// Screenshot fixtures: `-watch-sample <page>`, a `WatchPage`, `nav` or `nav-transit`, with `-watch-state <state>` for what is
-    /// happening. Simulator debug builds only. Everything in them is made up.
+    /// happening and `-watch-page <map or a WatchPage>` for the page a trip opens on. Simulator debug builds only. Everything in them is made up.
     enum SampleState: String {
         case riding, parked, metric, low, charging, long, offline, quiet, old
+        /// A trip: how close the turn is, one that another follows, the other maneuvers and what stands in for a turn.
+        case far, near, pair, roundabout, destination, start, lost, away, arrived, ended
+        /// A train: about to leave, aboard, aboard without a stop count, and the stop to get off at next.
+        case due, aboard, underground, exit
         /// A board that reported nothing yet, and an iPhone that has never been heard from.
         case unread, silent
     }
@@ -454,7 +469,7 @@ extension WatchReceiver {
                 let now = Date.now
                 if page.hasPrefix("nav") {
                     sequence += 1
-                    var nav = Self.sampleNav(trip: trip, sequence: sequence, transit: page == "nav-transit", long: state == .long, at: now)
+                    var nav = Self.sampleNav(trip: trip, sequence: sequence, transit: page == "nav-transit", state: state, at: now)
                     // As a phone in a pocket leaves it: the last turn, long passed, or a train's times gone by.
                     if state == .old { nav = Self.aged(nav, by: 420) }
                     self.nav = nav
@@ -501,33 +516,90 @@ extension WatchReceiver {
         return packet
     }
 
-    private static func sampleNav(trip: UUID, sequence: Int64, transit: Bool, long: Bool, at now: Date) -> WatchNav {
+    private static func sampleNav(trip: UUID, sequence: Int64, transit: Bool, state: SampleState, at now: Date) -> WatchNav {
+        if state == .arrived || state == .ended {
+            return .end(trip: trip, sequence: sequence, at: now, text: state == .arrived ? WatchNav.arrived : "Trip ended · No movement for an hour",
+                        tap: nil, workout: nil, attempt: nil)
+        }
         let path = [(40.71935, -73.95716), (40.72203, -73.96197), (40.71662, -73.96610)].map { WatchNav.Point(lat: $0.0, lon: $0.1) }
         var nav = WatchNav(trip: trip, sequence: sequence, sentAt: now, validUntil: now.addingTimeInterval(10), leg: .skate,
                            title: "Skate to Grand St", symbol: "arrow.turn.up.left", distance: "350 ft",
                            text: "Turn left onto Kent Ave", progress: 0.42, path: path, position: WatchNav.Point(lat: 40.72085, lon: -73.95985))
-        if long {
+        if transit { return sampleTransit(nav, state: state, at: now) }
+        switch state {
+        case .long:
             nav.title = "Skate to Flatbush Av–Brooklyn College"
+            nav.symbol = "arrow.up.right"
             nav.distance = "1,250 ft"
             nav.text = WatchNav.clip("Turn slightly right onto the Hudson River Greenway toward West Side Highway and Pier 84")
-        }
-        if transit {
-            nav.leg = .transit
-            nav.title = "Take the L toward 8 Av from Bedford Av"
-            nav.symbol = "tram.fill"
+        case .metric:
+            nav.distance = "1.2 km"
+            nav.symbol = "arrow.turn.up.right"
+            nav.text = "Turn right onto Martin Luther King Jr. Boulevard"
+        case .far:
+            nav.distance = "0.8 mi"
+            nav.symbol = "arrow.up"
+            nav.text = "Continue onto Kent Ave"
+        case .near:
+            nav.distance = "100 ft"
+            nav.position = WatchNav.Point(lat: 40.72185, lon: -73.96165)
+        case .pair:
+            nav.distance = "200 ft"
+            nav.symbol = "arrow.turn.up.right"
+            nav.text = "Turn right onto Wythe Ave"
+            nav.thenSymbol = "arrow.turn.up.left"
+        case .roundabout:
+            nav.symbol = "arrow.up.right"
+            nav.roundabout = true
+            nav.text = "At the roundabout, take the second exit onto Ocean Pkwy"
+        case .destination:
+            nav.distance = "60 ft"
+            nav.symbol = "mappin.and.ellipse"
+            nav.text = "Arrive at your destination"
+        case .start, .lost, .away:
             nav.distance = nil
-            nav.text = "Take the L toward 8 Av from Bedford Av"
             nav.path = []
             nav.position = nil
-            nav.transit = .init(line: "L", board: "Bedford Av", exit: "14 St–Union Sq", stops: 3, stopsLeft: nil, action: "Board",
-                                toward: "8 Av", departs: now.addingTimeInterval(360), source: "scheduled", next: "Lorimer St")
-            if long {
-                nav.title = "Take the Bx12-SBS toward Bay Plaza from Broadway/W 207 St"
-                nav.text = nav.title
-                nav.transit = .init(line: "Bx12-SBS", board: "Broadway/W 207 St", exit: "Fordham Rd/Grand Concourse", stops: 12, stopsLeft: 9,
-                                    action: "Ride", toward: "Bay Plaza Shopping Center", departs: now, source: "live",
-                                    next: "Sedgwick Av/W Fordham Rd", arrives: now.addingTimeInterval(900))
-            }
+            nav.symbol = state == .start ? "skateboard.fill" : state == .lost ? "location.slash" : "exclamationmark.triangle.fill"
+            nav.text = state == .start ? nav.title : state == .lost ? WatchNav.paused : "Off route"
+            nav.status = state == .start ? "Head to the route" : state == .away ? "Rerouting" : nil
+        default: break
+        }
+        return nav
+    }
+
+    private static func sampleTransit(_ street: WatchNav, state: SampleState, at now: Date) -> WatchNav {
+        var nav = street
+        nav.leg = .transit
+        nav.title = "Take the L toward 8 Av from Bedford Av"
+        nav.symbol = "tram.fill"
+        nav.distance = nil
+        nav.text = nav.title
+        nav.path = []
+        nav.position = nil
+        nav.transit = .init(line: "L", board: "Bedford Av", exit: "14 St–Union Sq", stops: 3, stopsLeft: nil, action: "Board",
+                            toward: "8 Av", departs: now.addingTimeInterval(400), source: "scheduled", next: "1 Av")
+        switch state {
+        case .long:
+            nav.title = "Take the Bx12-SBS toward Bay Plaza from Broadway/W 207 St"
+            nav.text = nav.title
+            nav.transit = .init(line: "Bx12-SBS", board: "Broadway/W 207 St", exit: "Fordham Rd/Grand Concourse", stops: 12, stopsLeft: 9,
+                                action: "Ride", toward: "Bay Plaza Shopping Center", departs: now, source: "live",
+                                next: "Sedgwick Av/W Fordham Rd", arrives: now.addingTimeInterval(900))
+        case .metric:
+            // The longest names on the page before boarding.
+            nav.transit = .init(line: "Bx12-SBS", board: "Pelham Pkwy/White Plains Rd", exit: "Fordham Rd/Grand Concourse", stops: 12,
+                                stopsLeft: nil, action: "Board", toward: "Inwood 207 St via Fordham Rd", departs: now.addingTimeInterval(1500),
+                                source: "live")
+        case .due:
+            nav.transit?.departs = now.addingTimeInterval(45)
+            nav.transit?.source = "live"
+        case .aboard, .underground, .exit:
+            let left: Int? = state == .aboard ? 2 : state == .exit ? 1 : nil
+            nav.transit = .init(line: "L", board: "Bedford Av", exit: "14 St–Union Sq", stops: 3, stopsLeft: left, action: state == .exit ? "Exit" : "Ride",
+                                toward: "8 Av", departs: now.addingTimeInterval(-240), source: state == .underground ? "scheduled" : "live",
+                                arrives: now.addingTimeInterval(300))
+        default: break
         }
         return nav
     }

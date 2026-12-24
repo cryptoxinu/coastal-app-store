@@ -36,7 +36,8 @@ struct CoastalWatchApp: App {
                     Instruments(packet: bridge.packet ?? .placeholder, bridge: bridge, ride: ride)
                         .modifier(SampleDimming())
                 } else {
-                    ScrollView { Text(SetupGate.watchInstruction(bridge.packet)).multilineTextAlignment(.center).padding() }
+                    NavigationFace(face: .notice(.init(symbol: "iphone", title: SetupGate.watchInstruction(bridge.packet), mood: .plain)),
+                                   accent: WatchAccent.orange.color)
                 }
             }
                 .onAppear {
