@@ -9,7 +9,7 @@ Two build settings say who publishes the app. Legal & privacy shows both.
 | Setting | Value |
 | --- | --- |
 | `COASTAL_PUBLISHER` | The publisher's public name |
-| `COASTAL_CONTACT` | An `https` link to the publisher's Reddit profile, shown as **Message us on Reddit** |
+| `COASTAL_CONTACT` | An `https` link where riders can reach the publisher. A reddit.com link is shown as **Message us on Reddit** |
 
 A Release build for iPhone stops if either is missing or the contact isn't an `https` link. Simulator and debug builds can leave them empty, and the screen then says that the build doesn't name a contact.
 

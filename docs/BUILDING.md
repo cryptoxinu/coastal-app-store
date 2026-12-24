@@ -23,7 +23,14 @@ open Coastal.xcodeproj
 
 Run the **Coastal** scheme on a simulator and tap **Try the demo**.
 
-To put it on your own phone, replace `org.example.coastal` in `project.yml` with an identifier you own, generate the project again and pick your team in Xcode. Bluetooth needs a real phone. Live transit times are off unless you run your own relay. Coastal uses the schedules without one.
+To put it on your own phone, swap the sample identifier for one you own. It appears in several files, and widgets and Watch faces stay empty if one is missed, so change them all together from the `ios` folder:
+
+```bash
+git grep -lF org.example.coastal . | xargs sed -i '' 's/org\.example\.coastal/com.yourname.coastal/g'
+xcodegen generate
+```
+
+Then pick your team in Xcode for each target. Don't commit that change. Bluetooth needs a real phone. Live transit times are off unless you run your own relay. Coastal uses the schedules without one.
 
 A release build for a phone stops unless it names a publisher and a contact link. [RELEASE.md](../ios/RELEASE.md) explains those settings.
 
