@@ -496,22 +496,13 @@ private struct RecordingPanel: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 112
 
+    private var large: Bool { typeSize.isAccessibilitySize }
+
     var body: some View {
         let p = session.prefs
-        // At accessibility sizes the charge goes under the time, so "82%" never breaks before its sign.
-        let top = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
         VStack(spacing: 26) {
-            top {
-                Label { Text(ride.start, style: .timer).monospacedDigit() } icon: { Image(systemName: "record.circle").foregroundStyle(Color.ember) }
-                    .accessibilityElement(children: .combine).accessibilityLabel("Ride time")
-                    .accessibilityValue(Text(ride.start, style: .timer)).accessibilityAddTraits(.updatesFrequently)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                let charge = session.board.byte(.battery)
-                Label(charge.map { "\($0)%" } ?? "Last \(ride.remaining)%", systemImage: "battery.75percent")
-                    .foregroundStyle(charge == nil ? Color.quiet : Color.ink)
-                    .accessibilityLabel(charge.map { "Battery \($0) percent" } ?? "Last battery reading \(ride.remaining) percent")
-            }.font(.headline)
-            LiveMode(name: session.rideGap == nil ? session.board.modeName : nil)
+            // At accessibility sizes the speed comes first, or the smallest phone hides it under Finish ride.
+            if !large { state }
             if session.rideGap != nil {
                 Label(BoardSession.gapNotice, systemImage: "antenna.radiowaves.left.and.right")
                     .font(.subheadline).foregroundStyle(Color.caution).accessibilityIdentifier("rideGap")
@@ -547,12 +538,30 @@ private struct RecordingPanel: View {
                     }
                 }
             }
+            if large { state }
         }
         .padding(.top, 10)
         .sensoryFeedback(.warning, trigger: session.reserveWarning) { _, new in new != nil }
         .onChange(of: session.reserveWarning) { _, reserve in
             if let reserve { AccessibilityNotification.Announcement("Battery at \(reserve) percent").post() }
         }
+    }
+
+    /// Ride time, charge and mode.
+    @ViewBuilder private var state: some View {
+        // Stacked at accessibility sizes, so "82%" never breaks before its sign.
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout())
+        layout {
+            Label { Text(ride.start, style: .timer).monospacedDigit() } icon: { Image(systemName: "record.circle").foregroundStyle(Color.ember) }
+                .accessibilityElement(children: .combine).accessibilityLabel("Ride time")
+                .accessibilityValue(Text(ride.start, style: .timer)).accessibilityAddTraits(.updatesFrequently)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            let charge = session.board.byte(.battery)
+            Label(charge.map { "\($0)%" } ?? "Last \(ride.remaining)%", systemImage: "battery.75percent")
+                .foregroundStyle(charge == nil ? Color.quiet : Color.ink)
+                .accessibilityLabel(charge.map { "Battery \($0) percent" } ?? "Last battery reading \(ride.remaining) percent")
+        }.font(.headline)
+        LiveMode(name: session.rideGap == nil ? session.board.modeName : nil)
     }
 }
 
