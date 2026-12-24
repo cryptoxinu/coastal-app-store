@@ -78,6 +78,41 @@ struct WatchComplication: Codable, Equatable, Sendable {
         time.timeIntervalSince(asOf) >= Self.staleAfter
     }
 
+    static let unknown = "—"
+
+    /// The value of the chosen reading, or a dash. The unit stands alone under it, and goes with a missing value.
+    var focusValue: String { focused ?? Self.unknown }
+    var focusUnit: String { focused == nil || focus == .battery ? "" : unit }
+    /// The chosen reading with its unit. Nil when the board hasn't reported it. A range is an estimate and looks like one.
+    var focusText: String? {
+        focused.map { focus == .battery ? "\($0)%" : focus == .range ? "≈\($0) \(unit)" : "\($0) \(unit)" }
+    }
+
+    private var focused: String? {
+        switch focus {
+        case .battery: battery.map(String.init)
+        case .range: range
+        case .odometer: odometer
+        }
+    }
+
+    /// "82% · ≈6.8 mi left". Only what is known, so a missing range never reads as "— left".
+    var mainText: String { joined([battery.map { "\($0)%" }, range.map { "≈\($0) \(unit) left" }]) ?? "Charge not read yet" }
+
+    /// One line above the clock: the charge, then the range, or the age once it is old.
+    func inlineText(at time: Date) -> String {
+        joined([battery.map { "\($0)%" }, isStale(at: time) ? shortAge(at: time) : range.map { "≈\($0) \(unit)" }]) ?? "Coastal"
+    }
+
+    var spokenText: String {
+        joined([battery.map { "Battery \($0) percent" }, range.map { "about \($0) \(unit) left" }], by: ", ") ?? "Charge not read yet"
+    }
+
+    private func joined(_ parts: [String?], by separator: String = " · ") -> String? {
+        let known = parts.compactMap { $0 }
+        return known.isEmpty ? nil : known.joined(separator: separator)
+    }
+
     static func load(from defaults: UserDefaults?) -> WatchComplication? {
         guard let data = defaults?.data(forKey: key), data.count <= 4096 else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)

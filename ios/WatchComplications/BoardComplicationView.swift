@@ -13,18 +13,6 @@ extension WatchComplication {
     static let sample = WatchComplication(battery: 82, range: "6.8", odometer: "327.4", unit: "mi", asOf: .now,
                                           riding: false, accent: .orange, focus: .battery)
 
-    var batteryText: String { battery.map { "\($0)%" } ?? "—" }
-    var rangeText: String { range.map { "\($0) \(unit)" } ?? "—" }
-    var odometerText: String { odometer.map { "\($0) \(unit)" } ?? "—" }
-
-    var focusValue: String {
-        switch focus {
-        case .battery: battery.map(String.init) ?? "—"
-        case .range: range ?? "—"
-        case .odometer: odometer ?? "—"
-        }
-    }
-
     var focusIcon: String {
         switch focus {
         case .battery: "battery.75percent"
@@ -53,7 +41,9 @@ struct BoardComplicationView: View {
         return summary.shortAge(at: entry.date)
     }
 
-    private func spoken(_ value: String) -> String { age == nil ? value : value + ", last known" }
+    private func spoken(_ value: String) -> String {
+        value.replacingOccurrences(of: "≈", with: "about ") + (age == nil ? "" : ", last known")
+    }
 
     var body: some View {
         content
@@ -71,22 +61,22 @@ struct BoardComplicationView: View {
                 Gauge(value: Double(summary?.battery ?? 0), in: 0...100) {
                     if let age { Text(age) } else { Image(systemName: "skateboard") }
                 } currentValueLabel: {
-                    Text(summary?.battery.map(String.init) ?? "—")
+                    Text(summary?.battery.map(String.init) ?? WatchComplication.unknown)
                 }
                 .gaugeStyle(.accessoryCircularCapacity)
                 .tint(tint)
                 .accessibilityLabel("Board battery")
-                .accessibilityValue(summary.map { spoken($0.batteryText) } ?? "Unavailable")
+                .accessibilityValue(summary?.battery.map { spoken("\($0) percent") } ?? "Unavailable")
             } else {
                 VStack(spacing: 0) {
                     Image(systemName: summary?.focusIcon ?? "skateboard").font(.caption2)
-                    Text(summary?.focusValue ?? "—").font(.system(.body, design: .rounded).bold())
+                    Text(summary?.focusValue ?? WatchComplication.unknown).font(.system(.body, design: .rounded).bold())
                         .minimumScaleFactor(0.5)
-                    Text(age ?? summary?.unit ?? "").font(.caption2)
+                    Text(age ?? summary?.focusUnit ?? "").font(.caption2)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(summary?.focus.title ?? "Coastal")
-                .accessibilityValue(summary.map { spoken("\($0.focusValue) \($0.unit)") } ?? "Unavailable")
+                .accessibilityValue(summary?.focusText.map(spoken) ?? "Unavailable")
             }
         case .accessoryCorner:
             Image(systemName: summary?.focusIcon ?? "skateboard")
@@ -96,19 +86,18 @@ struct BoardComplicationView: View {
                         Gauge(value: Double(summary?.battery ?? 0), in: 0...100) {
                             Text("Battery")
                         } currentValueLabel: {
-                            Text([summary?.batteryText ?? "—", age].compactMap { $0 }.joined(separator: " · "))
+                            Text([summary?.focusText ?? WatchComplication.unknown, age].compactMap { $0 }.joined(separator: " · "))
                         }
                         .tint(tint)
                     } else {
-                        Text(summary.map { [$0.focusValue + " " + $0.unit, age].compactMap { $0 }.joined(separator: " · ") } ?? "Coastal")
+                        Text(summary.map { [$0.focusText ?? $0.focus.title, age].compactMap { $0 }.joined(separator: " · ") } ?? "Coastal")
                     }
                 }
                 .accessibilityLabel(summary?.focus.title ?? "Coastal")
-                .accessibilityValue(summary.map { spoken($0.focus == .battery ? $0.batteryText : "\($0.focusValue) \($0.unit)") } ?? "")
+                .accessibilityValue(summary?.focusText.map(spoken) ?? "Unavailable")
         case .accessoryInline:
             if let summary {
-                Label("\(summary.batteryText) · \(age ?? summary.rangeText)", systemImage: "skateboard")
-                    .accessibilityLabel(spoken("Battery \(summary.batteryText), range \(summary.rangeText)"))
+                Label(summary.inlineText(at: entry.date), systemImage: "skateboard").accessibilityLabel(spoken(summary.spokenText))
             } else {
                 Label("Coastal", systemImage: "skateboard")
             }
@@ -126,13 +115,13 @@ struct BoardComplicationView: View {
             .font(.headline)
             .foregroundStyle(tint)
             if let summary {
-                Text("\(summary.batteryText) · \(summary.rangeText) left")
+                Text(summary.mainText)
                     .font(.body.bold()).monospacedDigit()
                 Group {
                     if entry.stale {
                         Text(summary.lastRead(at: entry.date))
                     } else {
-                        Text("Stock odometer \(summary.odometerText)")
+                        Text(summary.odometer.map { "Stock odometer \($0) \(summary.unit)" } ?? "Odometer not read yet")
                     }
                 }
                 .font(.caption).foregroundStyle(.secondary)

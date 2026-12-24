@@ -658,6 +658,25 @@ final class WatchTests: XCTestCase {
         XCTAssertNil(WatchComplication.load(from: nil))
     }
 
+    /// A board that hasn't reported its mode has no range estimate. The complication then read "82% · — left".
+    func testAComplicationSaysOnlyWhatItKnows() {
+        let read = Date(timeIntervalSince1970: 1_800_000_000)
+        func summary(_ battery: Int?, _ range: String?, _ odometer: String?, focus: WatchComplicationFocus = .battery) -> WatchComplication {
+            WatchComplication(battery: battery, range: range, odometer: odometer, unit: "mi", asOf: read, riding: false, accent: .orange, focus: focus)
+        }
+        XCTAssertEqual(summary(82, "6.8", "327.4").mainText, "82% · ≈6.8 mi left")
+        XCTAssertEqual(summary(82, nil, "327.4").mainText, "82%")
+        XCTAssertEqual(summary(nil, nil, "327.4").mainText, "Charge not read yet")
+        XCTAssertEqual(summary(82, "6.8", nil).inlineText(at: read), "82% · ≈6.8 mi")
+        XCTAssertEqual(summary(82, nil, nil).inlineText(at: read), "82%")
+        XCTAssertEqual(summary(82, "6.8", nil).inlineText(at: read + 9 * 3600), "82% · 9h")
+        XCTAssertEqual(summary(82, nil, nil).spokenText, "Battery 82 percent")
+        XCTAssertEqual(summary(82, "6.8", nil, focus: .range).focusText, "≈6.8 mi")
+        XCTAssertNil(summary(82, nil, nil, focus: .range).focusText)
+        XCTAssertEqual(summary(82, nil, nil, focus: .range).focusUnit, "", "No unit under a dash")
+        XCTAssertEqual(summary(82, nil, nil).focusText, "82%")
+    }
+
     func testAnOldChargeSaysHowOldItIs() throws {
         let read = Date(timeIntervalSince1970: 1_800_000_000)
         let summary = try XCTUnwrap(WatchComplication(readings: packet(at: read), settings: WatchDashboard()))

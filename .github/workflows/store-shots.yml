@@ -11,7 +11,7 @@ on:
         default: all
   push: # Temporary, while this is built.
     branches: [lane/public-store]
-    paths: ['ios/Watch/**', 'ios/WatchComplications/**', 'ios/Tools/WatchShots/**', '.github/workflows/store-shots.yml']
+    paths: ['ios/Watch/**', 'ios/WatchComplications/**', 'ios/Tools/WatchShots/**', 'ios/UITests/StoreShots.swift', 'tools/store/**', '.github/workflows/store-shots.yml']
 permissions: { contents: read }
 concurrency:
   group: store-shots-${{ github.ref }}
@@ -22,9 +22,9 @@ env:
   XCODEGEN: 2.49.1
   XCODEGEN_SHA: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
 jobs:
-  watch:
-    name: Apple Watch
-    if: inputs.what != 'phone'
+  phone:
+    name: iPhone
+    if: inputs.what != 'watch'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -36,6 +36,57 @@ jobs:
           echo "$XCODEGEN_SHA  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Start the iPhone while the app builds
+        run: |
+          # Riders in California, where the pictures are, and the time Apple's own pictures show.
+          sudo systemsetup -settimezone America/Los_Angeles > /dev/null 2>&1 || true
+          for _ in {1..24}; do
+            xcrun simctl list devices available | grep -q "iPhone 17 Pro Max (" && break
+            sleep 5
+          done
+          phone=$(xcrun simctl list devices available -j | jq -er 'first(.devices | to_entries | sort_by(.key) | reverse[] | .value[] | select(.name == "iPhone 17 Pro Max")) | .udid')
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          xcrun simctl boot "$phone"
+      - name: Build the app and its screen tests
+        run: |
+          set -o pipefail
+          cd ios && xcodebuild build-for-testing -project Coastal.xcodeproj -scheme Coastal -destination "id=$PHONE" \
+            -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
+            | tee "$RUNNER_TEMP/build.log" | xcbeautify --renderer github-actions
+      - name: Take the pictures
+        env: { TEST_RUNNER_COASTAL_STORE: '1' }
+        run: |
+          set -o pipefail
+          xcrun simctl bootstatus "$PHONE" -b > /dev/null
+          xcrun simctl status_bar "$PHONE" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --operatorName '' --batteryState charged --batteryLevel 100
+          run=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 1 -name '*.xctestrun' -print -quit)
+          xcodebuild test-without-building -xctestrun "$run" -destination "id=$PHONE" -only-testing:CoastalUITests/StoreShots \
+            -resultBundlePath "$RUNNER_TEMP/result.xcresult" | tee "$RUNNER_TEMP/test.log" | xcbeautify --renderer github-actions
+      - name: Add the captions
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/result.xcresult" --output-path "$RUNNER_TEMP/raw"
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install --quiet pillow==13.0.0
+          "$RUNNER_TEMP/venv/bin/python" tools/store/frame.py "$RUNNER_TEMP/raw" "$RUNNER_TEMP/store"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-iphone
+          path: |
+            ${{ runner.temp }}/store
+            ${{ runner.temp }}/test.log
+          retention-days: 7
+  watch:
+    name: Apple Watch
+    if: inputs.what != 'phone'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Generate the project
+        run: *project
       - name: Start the Watches while the app builds
         run: |
           for _ in {1..24}; do
@@ -43,7 +94,10 @@ jobs:
             sleep 5
           done
           xcrun simctl list devices available | grep "Apple Watch"
-          (xcrun simctl boot "Apple Watch SE 3 (40mm)" || true) &
+          # A second small Watch, so the two sets of review pictures are taken side by side.
+          runtime=$(xcrun simctl list runtimes -j | jq -er '[.runtimes[] | select(.isAvailable and .platform == "watchOS")] | last | .identifier')
+          xcrun simctl boot "$(xcrun simctl create "Large text" "Apple Watch SE 3 (40mm)" "$runtime")" || true
+          xcrun simctl boot "$(xcrun simctl create "Small Watch" "Apple Watch SE 3 (40mm)" "$runtime")" || true
       - name: Build the Watch app
         run: |
           set -o pipefail
@@ -54,8 +108,9 @@ jobs:
         run: |
           app="$RUNNER_TEMP/dd/Build/Products/Debug-watchsimulator/CoastalWatch.app"
           sudo systemsetup -settimezone America/Los_Angeles > /dev/null 2>&1 || true
-          ios/Tools/WatchShots/run.sh "Apple Watch SE 3 (40mm)" "$app" "$RUNNER_TEMP/shots/40mm" review
-          ios/Tools/WatchShots/run.sh "Apple Watch SE 3 (40mm)" "$app" "$RUNNER_TEMP/shots/40mm-large-text" large
+          ios/Tools/WatchShots/run.sh "Large text" "$app" "$RUNNER_TEMP/shots/40mm-large-text" large & large=$!
+          ios/Tools/WatchShots/run.sh "Small Watch" "$app" "$RUNNER_TEMP/shots/40mm" review
+          wait "$large"
       - name: Take the store pictures
         run: |
           app="$RUNNER_TEMP/dd/Build/Products/Debug-watchsimulator/CoastalWatch.app"
