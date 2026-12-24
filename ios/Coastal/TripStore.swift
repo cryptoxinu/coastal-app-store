@@ -47,6 +47,8 @@ struct TripSnapshot: Codable, Equatable, Sendable {
     let platform: Date?
     /// Runs ahead a feed ruled out, with that feed's time, so a relaunch with no signal never offers them back. Nil when none, and in older files.
     let exclusions: [LiveTransit.Exclusion]?
+    /// Seconds behind the plan when the rider got off their last train or bus. Nil when none, and in older files.
+    let late: TimeInterval?
     let navigator: Navigator
     let skate: Bool
     let steps: [Step]
@@ -85,6 +87,7 @@ struct TripSnapshot: Codable, Equatable, Sendable {
         platform = guide.reachedPlatform
         let exclusions = guide.exclusions(at: now)
         self.exclusions = exclusions.isEmpty ? nil : exclusions
+        late = guide.late > 0 ? guide.late : nil
         self.navigator = navigator
         skate = guide.option.kind == .skate
         self.routes = routes
@@ -204,6 +207,7 @@ extension TripSnapshot {
         legStarted = try c.decodeIfPresent(Date.self, forKey: .legStarted)
         platform = try c.decodeIfPresent(Date.self, forKey: .platform)
         exclusions = try c.decodeIfPresent([LiveTransit.Exclusion].self, forKey: .exclusions)
+        late = try c.decodeIfPresent(TimeInterval.self, forKey: .late)
         navigator = try c.saved(.navigator, default: .coast)
         skate = try c.saved(.skate, default: false)
         // Keep the leg indices aligned. Dropping an unreadable step could skip a transfer.
