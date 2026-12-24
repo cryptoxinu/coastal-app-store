@@ -129,7 +129,7 @@ fun RideDetail(ride: Ride, metric: Boolean?, points: List<Point>, share: () -> U
             Detail("Setup", "${ride.setupName ?: if (ride.setup.parts == null) "Stock" else "Custom"} · ${ride.setup.fitted.detail}")
             ride.wheelColor?.let { Detail("Wheel color", it) }
         }
-        if (points.size >= 2) Action("Share route", true, click = share)
+        if (points.size >= 2) Action("Share route", click = share)
         Quiet("Delete ride", danger = true) { confirm = true }
     }
     if (confirm) Confirm("Delete this ride?", "Removes the ride and its route from this phone.", "Delete", "Keep ride",

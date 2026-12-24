@@ -48,7 +48,7 @@ private fun Speed(speed: Double?, metric: Boolean?, room: Dp) = BoxWithConstrain
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(-tuck)) {
         Text(speed?.let { number(it, metric) } ?: "—",
             if (speed == null) Modifier.semantics { contentDescription = "Unavailable" } else Modifier,
-            style = lead.copy(fontSize = size, lineHeight = 1.em), maxLines = 1, softWrap = false)
+            style = lead.copy(fontSize = size, lineHeight = 1.em), color = if (speed == null) quiet else ink, maxLines = 1, softWrap = false)
         Text(if (metric(metric)) "km/h" else "mph", style = title, color = quiet)
     }
 }
