@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 /// A ride's saved files and analysis. Built off the main thread when a ride opens.
@@ -62,10 +61,12 @@ enum RideAnalysisCache {
     static func removeAll() {
         items = [:]
         order = []
+        RouteThumbnails.forgetLatest()
         RideFilesGeneration.shared.value += 1
     }
 
     static func invalidate(_ id: UUID) {
+        RouteThumbnails.forgetLatest()
         RideFilesGeneration.shared.value += 1
         let prefix = id.uuidString
         items = items.filter { !$0.key.hasPrefix(prefix) }
@@ -73,47 +74,145 @@ enum RideAnalysisCache {
     }
 }
 
-struct EfficiencyPanel: View {
-    let analysis: RideAnalysis
-    let prefs: Preferences
-    let typical: Double?
+/// One number on a plain row. An estimate says so in sight and aloud.
+struct RideRow: View {
+    let title: String
+    let value: String
+    var estimate = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let columns = typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 104), spacing: 10)]
-        let compared = RideInsights.comparedToTypical(analysis.whPerMile, typical: typical)
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Efficiency").eyebrow()
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                if let compared {
-                    StatTile(title: "Vs usual", value: percent(compared), unit: compared > 0 ? "more" : "less", estimate: true)
-                }
-                if let range = analysis.projectedRange {
-                    StatTile(title: "Full range", value: prefs.number(range.full), unit: prefs.unit, estimate: true)
-                    StatTile(title: "Range left", value: prefs.number(range.left), unit: prefs.unit, estimate: true)
-                }
-                if let perMile = analysis.batteryPerMile {
-                    StatTile(title: prefs.metric ? "Per km" : "Per mile",
-                             value: (perMile / prefs.conversion).formatted(.number.precision(.fractionLength(1))), unit: "%")
-                }
-            }
-            if !analysis.gradeEnergy.isEmpty {
-                Text(analysis.gradeEnergy.map { "\($0.kind.rawValue) \(prefs.efficiency($0.whPerMile))" }
-                    .joined(separator: " · ") + " \(prefs.efficiencyUnit) Est.")
-                    .font(.caption.monospacedDigit()).foregroundStyle(Color.quiet)
-            }
-            if !analysis.modeSeconds.isEmpty { Text(modes).font(.caption).foregroundStyle(Color.quiet) }
-            if analysis.chargingSeen { Label("Charger detected", systemImage: "bolt.batteryblock").font(.caption) }
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
+        layout {
+            Text(title).foregroundStyle(Color.quiet).layoutPriority(1)
+            if !large { Spacer(minLength: 0) }
+            Text(estimate ? "≈" + value : value).monospacedDigit()
+                .multilineTextAlignment(large ? .leading : .trailing)
         }
-        .accessibilityElement(children: .contain)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(estimate ? "\(title), estimated" : title)
+        .accessibilityValue(value.spokenFigure)
     }
+}
+
+/// A row that opens in place.
+struct RideDisclosure<Content: View>: View {
+    let title: String
+    var detail: String?
+    let identifier: String
+    @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { open.toggle() }
+            } label: {
+                HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).foregroundStyle(Color.ink)
+                        if let detail { Text(detail).font(.subheadline).foregroundStyle(Color.quiet) }
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet)
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                }
+                .padding(.vertical, 12)
+                .frame(minHeight: 48).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+            .accessibilityValue([detail, open ? "Expanded" : "Collapsed"].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityIdentifier(identifier)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
+            if open { content() }
+        }
+    }
+}
+
+/// The technical numbers, most useful first. Only those the ride has.
+struct RideMoreRows: View {
+    let session: BoardSession
+    let ride: Ride
+    let analysis: RideAnalysis
+    private var prefs: Preferences { session.prefs }
+
+    var body: some View {
+        let a = analysis
+        RideRow(title: "Charge", value: "\(ride.initial)% → \(ride.remaining)%")
+        if let capacity = a.packWattHours {
+            RideRow(title: "Pack size", value: "\(Int(capacity)) Wh", estimate: !a.packReported)
+        }
+        if let energy = a.energyWh {
+            RideRow(title: "Energy", value: "\(energy.formatted(.number.precision(.fractionLength(0)))) Wh", estimate: true)
+        }
+        if a.whPerMile != nil { RideRow(title: "Efficiency", value: rate(a.whPerMile), estimate: true) }
+        if let compared = RideInsights.comparedToTypical(a.whPerMile, typical: RideInsights.typicalWhPerMile(prefs.rides, like: ride)) {
+            RideRow(title: "Energy vs usual", value: "\(percent(compared)) \(compared > 0 ? "more" : "less")", estimate: true)
+        }
+        if let perMile = a.batteryPerMile {
+            RideRow(title: prefs.metric ? "Battery per km" : "Battery per mile",
+                    value: (perMile / prefs.conversion).formatted(.number.precision(.fractionLength(1))) + "%")
+        }
+        if let range = a.projectedRange {
+            RideRow(title: "Range on a full charge", value: "\(prefs.number(range.full)) \(prefs.unit)", estimate: true)
+            RideRow(title: "Range left", value: "\(prefs.number(range.left)) \(prefs.unit)", estimate: true)
+        }
+        ForEach(a.gradeEnergy) { grade in
+            RideRow(title: "\(grade.kind.rawValue) efficiency", value: rate(grade.whPerMile), estimate: true)
+        }
+        if let loss = a.elevationLoss { RideRow(title: "Descent", value: prefs.elevation(loss)) }
+        if !a.modeSeconds.isEmpty { RideRow(title: a.modeSeconds.count == 1 ? "Mode" : "Modes", value: modes) }
+        if a.chargingSeen { RideRow(title: "Charger", value: "Detected") }
+        gps
+    }
+
+    @ViewBuilder private var gps: some View {
+        let a = analysis
+        if let moving = a.movingTime { RideRow(title: "GPS moving time", value: RideDetail.clock(moving)) }
+        if let moving = a.movingMPH { RideRow(title: "GPS moving average", value: "\(prefs.number(moving)) \(prefs.speedUnit)") }
+        if let miles = a.gpsMiles { RideRow(title: "GPS distance", value: "\(prefs.number(miles, digits: 2)) \(prefs.unit)") }
+        if let check = a.gpsCheck {
+            if let ratio = check.distanceRatio {
+                RideRow(title: "GPS distance vs board",
+                        value: ((ratio - 1) * 100).formatted(.number.precision(.fractionLength(0)).sign(strategy: .always())) + "%")
+            }
+            RideRow(title: "Board speed vs GPS", value: difference(check))
+            RideRow(title: "Compared over", value: "\(prefs.number(check.miles)) \(prefs.unit)")
+        }
+        let cause = a.gpsCheck.flatMap { check in
+            abs(check.ratio - 1) >= CalibrationAdvisor.minimumChange
+                ? CalibrationAdvisor.likelyCause(ratio: check.ratio, setup: ride.setup) : nil
+        }
+        if a.gpsMiles != nil || cause != nil {
+            Text([a.gpsMiles == nil ? nil : "The ride’s distance comes from the board, not GPS.", cause]
+                .compactMap { $0 }.joined(separator: " "))
+                .font(.footnote).foregroundStyle(Color.quiet).padding(.top, 12)
+        }
+    }
+
+    private func difference(_ check: GPSCheck) -> String {
+        let change = check.ratio - 1
+        guard abs(change) >= CalibrationAdvisor.minimumChange else { return "Matches" }
+        return "\(percent(change)) \(change > 0 ? "slow" : "fast")"
+    }
+
+    private func rate(_ whPerMile: Double?) -> String { "\(prefs.efficiency(whPerMile)) \(prefs.efficiencyUnit)" }
 
     private var modes: String {
         let total = analysis.modeSeconds.values.reduce(0, +)
-        return "Mode " + analysis.modeSeconds.sorted { $0.value > $1.value }.map { slot, seconds in
+        return analysis.modeSeconds.sorted { $0.value > $1.value }.map { slot, seconds in
             let name = Snapshot.modes.indices.contains(slot) ? Snapshot.modes[slot] : "Slot \(slot + 1)"
             return "\(name) \(Int((seconds / total * 100).rounded()))%"
-        }.joined(separator: " · ")
+        }.joined(separator: "\n")
     }
 
     private func percent(_ value: Double) -> String {
@@ -121,91 +220,60 @@ struct EfficiencyPanel: View {
     }
 }
 
-struct BehaviorPanel: View {
+/// Hard starts and brakes, stops and bursts of speed. A tap shows one on the map.
+struct RideEvents: View {
     let behavior: RideBehavior
     let prefs: Preferences
+    let mapped: Bool
+    @Binding var onMap: Bool
     let select: (RideEvent) -> Void
-    @State private var expanded = false
-    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// "2 hard brakes · 1 stop". Kinds that didn't happen are left out.
+    static func summary(_ behavior: RideBehavior) -> String {
+        let names: [(RideEventKind, String, String)] = [
+            (.hardBrake, "hard brake", "hard brakes"), (.hardStart, "hard start", "hard starts"),
+            (.topSpeed, "top-speed run", "top-speed runs"), (.stop, "stop", "stops"),
+        ]
+        return names.compactMap { kind, one, many in
+            let count = behavior.count(kind)
+            return count == 0 ? nil : "\(count) \(count == 1 ? one : many)"
+        }.joined(separator: " · ")
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Riding").eyebrow()
-                Spacer()
-                Text(behavior.source == .board ? "Board speed" : "GPS speed").font(.caption2).foregroundStyle(Color.quiet)
-            }
-            Text(behavior.summary).font(.subheadline.weight(.semibold)).accessibilityIdentifier("behaviorSummary")
-            HStack(spacing: 16) {
-                let bursts = behavior.count(.topSpeed)
-                if bursts > 0 {
-                    Label(bursts == 1 ? "1 top-speed run" : "\(bursts) top-speed runs", systemImage: RideEventKind.topSpeed.symbol)
+        let listed = behavior.events.filter { $0.kind != .stop }
+        if !behavior.events.isEmpty {
+            RideDisclosure(title: "Events", detail: Self.summary(behavior), identifier: "rideEvents") {
+                if mapped && !listed.isEmpty { Toggle("Show on map", isOn: $onMap).frame(minHeight: 48) }
+                ForEach(listed) { event in
+                    Button { select(event) } label: { row(event) }.buttonStyle(.plain).disabled(!mapped)
                 }
-                Label(Duration.seconds(behavior.idleSeconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow, maximumUnitCount: 2)) + " idle",
-                      systemImage: "pause.circle")
-            }
-            .font(.caption).foregroundStyle(Color.quiet)
-            bands
-            let listed = behavior.events.filter { $0.kind != .stop }
-            if !listed.isEmpty {
-                DisclosureGroup(isExpanded: $expanded) {
-                    ForEach(listed) { event in
-                        Button { select(event) } label: { row(event) }.buttonStyle(.plain)
-                    }
-                } label: {
-                    Text("Events (\(listed.count))").font(.subheadline)
+                let stops = behavior.events.filter { $0.kind == .stop }
+                if !stops.isEmpty {
+                    let seconds = stops.reduce(0) { $0 + $1.peak }
+                    RideRow(title: "Time stopped", value: Duration.seconds(seconds)
+                        .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)))
                 }
             }
         }
-        .panel()
-    }
-
-    private var bands: some View {
-        let total = max(1, behavior.bands.reduce(0) { $0 + $1.seconds })
-        return Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
-            ForEach(behavior.bands) { band in
-                let share = band.seconds / total
-                GridRow {
-                    Text(label(band))
-                    if !typeSize.isAccessibilitySize {
-                        ProgressView(value: share)
-                            .tint(band.upper == RideBehavior.stoppedMPH ? Color.quiet : Color.ember)
-                    }
-                    Text("\(Int((share * 100).rounded()))%")
-                        .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, alignment: .trailing)
-                        .gridColumnAlignment(.trailing)
-                }
-            }
-        }
-        .font(.caption.monospacedDigit())
-        .foregroundStyle(Color.quiet)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Time at speed")
-        .accessibilityValue(behavior.bands.filter { $0.seconds >= 1 }.map {
-            "\(label($0)): \(Int(($0.seconds / total * 100).rounded())) percent"
-        }.joined(separator: ", "))
-    }
-
-    private func label(_ band: SpeedBand) -> String {
-        if band.upper == RideBehavior.stoppedMPH { return "Idle" }
-        let low = prefs.number(band.lower, digits: 0)
-        guard let upper = band.upper else { return "\(low)+ \(prefs.speedUnit)" }
-        return "\(low)–\(prefs.number(upper, digits: 0))"
     }
 
     private func row(_ event: RideEvent) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: event.kind.symbol).frame(width: 22).foregroundStyle(event.kind.tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.kind.label).font(.subheadline)
-                Text(detail(event)).font(.caption.monospacedDigit()).foregroundStyle(Color.quiet)
+        HStack(spacing: 12) {
+            // The same mark as on the map.
+            Image(systemName: event.kind.symbol).frame(width: 24).foregroundStyle(event.kind.tint)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.kind.label)
+                Text(detail(event)).font(.subheadline.monospacedDigit()).foregroundStyle(Color.quiet)
+                Text(event.start, format: .dateTime.hour().minute().second()).font(.subheadline).foregroundStyle(Color.quiet)
             }
-            Spacer()
-            Text(event.start, format: .dateTime.hour().minute().second()).font(.caption2).foregroundStyle(Color.quiet)
+            Spacer(minLength: 0)
         }
-        .frame(minHeight: 44).contentShape(Rectangle())
+        .padding(.vertical, 8)
+        .frame(minHeight: 48).contentShape(Rectangle())
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.line).frame(height: 1) }
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Shows it on the map")
+        .accessibilityHint(mapped ? "Shows it on the map" : "")
     }
 
     private func detail(_ event: RideEvent) -> String {
@@ -230,37 +298,27 @@ extension RideEventKind {
     }
 }
 
-struct GPSCheckPanel: View {
-    let session: BoardSession
-    let ride: Ride
-    let check: GPSCheck?
+/// How long the ride spent in each speed band, and standing still.
+struct SpeedBands: View {
+    let behavior: RideBehavior
+    let prefs: Preferences
 
     var body: some View {
-        if let check {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("GPS speed check").eyebrow()
-                Text(headline(check)).font(.subheadline.weight(.semibold))
-                Text("Compared over \(session.prefs.number(check.miles)) \(session.prefs.unit) at a steady speed" +
-                     (check.distanceRatio.map { " · GPS distance \(percent($0 - 1))" } ?? ""))
-                    .font(.caption).foregroundStyle(Color.quiet)
-                if abs(check.ratio - 1) >= CalibrationAdvisor.minimumChange,
-                   let cause = CalibrationAdvisor.likelyCause(ratio: check.ratio, setup: ride.setup) {
-                    Text(cause).font(.caption.weight(.medium)).foregroundStyle(Color.ember)
-                }
-                // The card offers this board's calibration, so only its own rides show it.
-                if session.owns(ride), session.prefs.setup.sameParts(as: ride.setup) { CalibrationCard(session: session) }
+        let total = max(1, behavior.bands.reduce(0) { $0 + $1.seconds })
+        RideDisclosure(title: "Time at speed", identifier: "speedBands") {
+            ForEach(behavior.bands.filter { $0.seconds >= 1 }) { band in
+                RideRow(title: label(band), value: "\(Int((band.seconds / total * 100).rounded()))%")
             }
-            .panel()
+            RideRow(title: "Time idle", value: Duration.seconds(behavior.idleSeconds)
+                .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)))
+            RideRow(title: "Measured by", value: behavior.source == .board ? "Board" : "GPS")
         }
     }
 
-    private func headline(_ check: GPSCheck) -> String {
-        let change = check.ratio - 1
-        guard abs(change) >= CalibrationAdvisor.minimumChange else { return "Board speed matches GPS." }
-        return "Board reads \(abs(change * 100).formatted(.number.precision(.fractionLength(0))))% \(change > 0 ? "slow" : "fast")."
-    }
-
-    private func percent(_ value: Double) -> String {
-        (value * 100).formatted(.number.precision(.fractionLength(0)).sign(strategy: .always())) + "%"
+    private func label(_ band: SpeedBand) -> String {
+        if band.upper == RideBehavior.stoppedMPH { return "Idle" }
+        let low = prefs.number(band.lower, digits: 0)
+        guard let upper = band.upper else { return "\(low)+ \(prefs.speedUnit)" }
+        return "\(low)–\(prefs.number(upper, digits: 0)) \(prefs.speedUnit)"
     }
 }

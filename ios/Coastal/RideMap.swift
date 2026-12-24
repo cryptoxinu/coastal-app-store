@@ -2,12 +2,27 @@ import MapKit
 import SwiftUI
 
 enum RouteMetric: String, CaseIterable, Identifiable {
-    case energy = "Energy", speed = "Speed", elevation = "Elevation", heartRate = "Heart rate"
+    case speed = "Speed", energy = "Energy", elevation = "Elevation", heartRate = "Heart rate"
     var id: String { rawValue }
 
     /// Heart rate is offered only for rides that have it on the route.
     static func available(_ analysis: RideAnalysis) -> [RouteMetric] {
         allCases.filter { $0 != .heartRate || analysis.heart?.mapped == true }
+    }
+
+    /// Shorter than this, a ride has nothing to compare along its route.
+    static let shortRide = 0.05
+
+    /// The layers a rider can pick: only those with data. Heart rate keeps its chart without a route to color.
+    static func layers(_ analysis: RideAnalysis) -> [RouteMetric] {
+        guard max(analysis.boardMiles, analysis.gpsMiles ?? 0) >= shortRide else { return [] }
+        return allCases.filter { metric in
+            switch metric {
+            case .speed, .energy: analysis.hasRoute
+            case .elevation: analysis.hasRoute && analysis.elevationGain != nil
+            case .heartRate: analysis.heart != nil
+            }
+        }
     }
 
     func value(_ segment: RouteSegment) -> Double? {
@@ -78,7 +93,8 @@ struct RouteScale {
 
 struct RouteMap: View {
     let analysis: RideAnalysis
-    let metric: RouteMetric
+    /// Nil draws the plain route.
+    let metric: RouteMetric?
     var highlight: CLLocationCoordinate2D?
     var showEvents = false
     var prefs = Preferences()
@@ -90,11 +106,11 @@ struct RouteMap: View {
     }
 
     var body: some View {
-        let scale = RouteScale(metric, analysis: analysis)
+        let scale = metric.map { RouteScale($0, analysis: analysis) }
         Map(position: $position) {
             ForEach(analysis.segments) { segment in
                 MapPolyline(coordinates: segment.coordinates)
-                    .stroke(scale.color(segment), style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                    .stroke(scale?.color(segment) ?? Color.ember, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             }
             if let start = analysis.segments.first?.coordinates.first {
                 Annotation("Start", coordinate: start) {
@@ -106,6 +122,8 @@ struct RouteMap: View {
                     Image(systemName: "flag.checkered").font(.caption.bold()).padding(5)
                         .background(.black, in: Circle()).overlay(Circle().stroke(.white, lineWidth: 1.5))
                         .accessibilityLabel("Finish")
+                        // Larger markers would cover the route.
+                        .dynamicTypeSize(...DynamicTypeSize.large)
                 }
             }
             if metric == .energy {
@@ -129,8 +147,9 @@ struct RouteMap: View {
                                 .font(.caption2.bold()).monospacedDigit()
                                 .padding(.horizontal, 7).padding(.vertical, 4)
                                 .foregroundStyle(.black)
-                                .background(scale.color(Double(peak.bpm)), in: Capsule())
+                                .background(RouteScale(.heartRate, analysis: analysis).color(Double(peak.bpm)), in: Capsule())
                                 .overlay(Capsule().stroke(.white, lineWidth: 1))
+                                .dynamicTypeSize(...DynamicTypeSize.large)
                         }
                         .annotationTitles(.hidden)
                     }
@@ -162,19 +181,22 @@ struct RouteMap: View {
 }
 
 extension RouteMap {
-    /// The energy labels are wide, so the map leaves room beside a route whose edge has one.
+    /// The energy labels are wide, so the map leaves room beside a route whose edge has one. A ride of a few steps
+    /// still shows the streets around it.
     private var framing: MapCameraPosition {
-        guard metric == .energy, !analysis.stretches.isEmpty else { return .automatic }
         let area = analysis.segments.flatMap(\.coordinates).reduce(MKMapRect.null) {
             $0.union(MKMapRect(origin: MKMapPoint($1), size: MKMapSize(width: 1, height: 1)))
         }
         guard !area.isNull else { return .automatic }
-        return .rect(area.insetBy(dx: -area.width * 0.35 - 200, dy: -area.height * 0.2 - 200))
+        let labels = metric == .energy && !analysis.stretches.isEmpty
+        let least = 300 * MKMapPointsPerMeterAtLatitude(MKMapPoint(x: area.midX, y: area.midY).coordinate.latitude)
+        let framed = area.insetBy(dx: -area.width * (labels ? 0.35 : 0.15) - 200, dy: -area.height * 0.2 - 200)
+        return .rect(framed.insetBy(dx: min(0, (framed.width - least) / 2), dy: min(0, (framed.height - least) / 2)))
     }
 
     private var accessibilityValue: String {
         var parts: [String] = []
-        if metric == .heartRate, let heart = analysis.heart {
+        if metric == .heartRate, let heart = analysis.heart, heart.mapped {
             parts.append("Colored by heart rate, \(heart.minimum) to \(heart.maximum) bpm")
             if let peak = heart.peaks.first { parts.append("Peak of \(peak.bpm) bpm marked") }
         }
@@ -184,7 +206,7 @@ extension RouteMap {
 
     private func callout(_ stretch: RideAnalysis.Stretch) -> String {
         guard let whPerMile = stretch.whPerMile else { return stretch.kind.rawValue }
-        return "\(stretch.kind.rawValue) · \(prefs.efficiency(whPerMile)) \(prefs.efficiencyUnit)"
+        return "\(stretch.kind.rawValue) ≈\(prefs.efficiency(whPerMile)) \(prefs.efficiencyUnit)"
     }
 }
 
@@ -199,7 +221,7 @@ struct RouteLegend: View {
                 .frame(height: 6).frame(maxWidth: 140)
             Text(label(scale.high, low: false)).monospacedDigit()
         }
-        .font(.caption2.weight(.medium)).foregroundStyle(Color.quiet)
+        .font(.footnote).foregroundStyle(Color.quiet)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Color scale")
         .accessibilityValue("\(label(scale.low, low: true)) to \(label(scale.high, low: false))")
@@ -230,39 +252,70 @@ extension Preferences {
     var efficiencyUnit: String { metric ? "Wh/km" : "Wh/mi" }
 }
 
-/// A small route image for the ride list. Generated once, then read from Caches.
+/// A route picture for the ride list. The small one is generated once, then read from Caches. The wide one is for
+/// the latest ride only and stays in memory.
 struct RouteThumbnail: View {
     let ride: Ride
     let demo: Bool
+    var wide = false
     @State private var image: UIImage?
     @Environment(\.displayScale) private var displayScale
     static let side: CGFloat = 56
+    static let wideSize = CGSize(width: 380, height: 180)
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.surface)
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Image(systemName: "map").foregroundStyle(Color.quiet)
+        // The frame belongs to the empty color, so a wide picture never pushes the row wider than the screen.
+        Color.raised
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else if !wide {
+                    Image(systemName: "map").foregroundStyle(Color.quiet)
+                }
             }
-        }
-        .frame(width: Self.side, height: Self.side)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityHidden(true)
-        .task(id: ride.id) {
-            image = await RouteThumbnails.image(for: ride, demo: demo, side: Self.side, scale: displayScale)
-        }
+            .frame(width: wide ? nil : Self.side, height: wide ? Self.wideSize.height : Self.side)
+            .clipShape(RoundedRectangle(cornerRadius: wide ? 0 : 12, style: .continuous))
+            .accessibilityHidden(true)
+            // Again after a route is deleted anywhere.
+            .task(id: "\(ride.id)\(RideAnalysisCache.generation)") {
+                let drawn = wide ? await RouteThumbnails.wideImage(for: ride, demo: demo, scale: displayScale)
+                    : await RouteThumbnails.image(for: ride, demo: demo, side: Self.side, scale: displayScale)
+                if !Task.isCancelled { image = drawn }
+            }
     }
 }
 
 @MainActor
 enum RouteThumbnails {
+    private static var latest: (key: String, image: UIImage)?
+
+    static func wideImage(for ride: Ride, demo: Bool, scale: CGFloat) async -> UIImage? {
+        let key = "\(ride.id)\(RideAnalysisCache.generation)"
+        if let latest, latest.key == key { return latest.image }
+        latest = nil
+        guard let image = await draw(ride, demo: demo, size: RouteThumbnail.wideSize, line: 4, scale: scale, store: .shared)
+        else { return nil }
+        // A delete during the drawing means this picture may show a removed route. Don't keep it.
+        if key == "\(ride.id)\(RideAnalysisCache.generation)" { latest = (key, image) }
+        return image
+    }
+
+    static func forgetLatest() { latest = nil }
+
     static func image(for ride: Ride, demo: Bool, side: CGFloat, scale: CGFloat,
                       store: RouteStore = .shared) async -> UIImage? {
         if !demo, let data = try? Data(contentsOf: store.thumbnailURL(for: ride.id)), let cached = UIImage(data: data) {
             return cached
         }
+        guard let image = await draw(ride, demo: demo, size: CGSize(width: side, height: side), line: 2.5, scale: scale, store: store)
+        else { return nil }
+        // The route may have been deleted while the snapshot rendered.
+        if !demo, store.exists(ride.id), let png = image.pngData() { try? store.saveThumbnail(png, for: ride.id) }
+        return image
+    }
+
+    private static func draw(_ ride: Ride, demo: Bool, size: CGSize, line: CGFloat, scale: CGFloat,
+                             store: RouteStore) async -> UIImage? {
         let id = ride.id
         let route: RideRoute?
         if demo { route = DemoRoute.make(for: ride) }
@@ -271,7 +324,7 @@ enum RouteThumbnails {
         let coordinates = RouteGeometry.decimate(route.points.map(\.coordinate), limit: 300)
         let options = MKMapSnapshotter.Options()
         options.region = RouteGeometry.region(coordinates)
-        options.size = CGSize(width: side, height: side)
+        options.size = size
         options.scale = scale
         options.traitCollection = UITraitCollection(userInterfaceStyle: .dark)
         options.pointOfInterestFilter = .excludingAll
@@ -279,22 +332,19 @@ enum RouteThumbnails {
         guard let snapshot = try? await MKMapSnapshotter(options: options).start() else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
-        let image = UIGraphicsImageRenderer(size: options.size, format: format).image { context in
+        return UIGraphicsImageRenderer(size: options.size, format: format).image { context in
             snapshot.image.draw(at: .zero)
             let path = UIBezierPath()
             for (index, coordinate) in coordinates.enumerated() {
                 let point = snapshot.point(for: coordinate)
                 if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
-            path.lineWidth = 2.5
+            path.lineWidth = line
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
             UIColor(Color.ember).setStroke()
             path.stroke()
         }
-        // The route may have been deleted while the snapshot rendered.
-        if !demo, store.exists(id), let png = image.pngData() { try? store.saveThumbnail(png, for: id) }
-        return image
     }
 }
 

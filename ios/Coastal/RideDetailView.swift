@@ -1,48 +1,45 @@
 import Accessibility
 import Charts
-import MapKit
 import SwiftUI
 
 struct RideDetail: View {
     let session: BoardSession
     let ride: Ride
-    @State private var loaded: Loaded?
-    @State private var metric = RouteMetric.energy
+    @State private var loaded: LoadedRide?
+    @State private var metric = RouteMetric.speed
     @State private var selection: Double?
     @State private var confirmDelete = false
     @State private var routeLeft = false
     @State private var showEvents = true
-    @State private var more = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var leadSize: CGFloat = 62
     private var p: Preferences { session.prefs }
     private var demo: Bool { session.demo && ride.source == "demo" }
-
-    private typealias Loaded = LoadedRide
+    private static let mapAnchor = "map"
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                if let loaded {
-                    mapCard(loaded)
-                    stats(loaded.analysis)
-                    if loaded.analysis.hasRoute { charts(loaded.analysis) }
-                    if let heart = loaded.analysis.heart { HeartRatePanel(heart: heart, prefs: p) }
-                    if let behavior = loaded.analysis.behavior {
-                        BehaviorPanel(behavior: behavior, prefs: p) { event in
-                            selection = loaded.analysis.miles(at: event.start).map { $0 * p.conversion }
+        ScrollViewReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    map
+                    VStack(alignment: .leading, spacing: 20) {
+                        header
+                        if let loaded {
+                            if let layer = layer(loaded.analysis) { along(loaded.analysis, layer: layer) }
+                            numbers(loaded.analysis) { event in
+                                selection = loaded.analysis.miles(at: event.start).map { $0 * p.conversion }
+                                withAnimation { page.scrollTo(Self.mapAnchor, anchor: .top) }
+                            }
                         }
                     }
-                    GPSCheckPanel(session: session, ride: ride, check: loaded.analysis.gpsCheck)
-                    actions(loaded)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 280)
+                    .padding(.horizontal, 20)
                 }
+                .padding(.bottom, 24)
             }
-            .padding(16)
         }
         .background(Color.road)
         .navigationTitle("Ride").navigationBarTitleDisplayMode(.inline)
+        .toolbar { if let loaded, exportable(loaded) != nil || deletable(loaded) { ToolbarItem(placement: .primaryAction) { options(loaded) } } }
         .task(id: "\(ride.id)\(p.metric)\(RideAnalysisCache.generation)\(ride.heartSummary?.count ?? 0)") { await load() }
         .confirmationDialog("Delete this route?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete route", role: .destructive) {
@@ -69,203 +66,184 @@ struct RideDetail: View {
 
     // MARK: Sections
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(ride.start, format: .dateTime.weekday(.wide).month().day().hour().minute()).eyebrow()
-            HStack(alignment: .firstTextBaseline) {
-                Text("\(p.number(ride.miles, digits: 2)) \(p.unit)")
-                    .font(.system(.largeTitle, design: .rounded).weight(.heavy)).monospacedDigit()
-                Spacer()
-                if ride.interrupted || loaded?.analysis.partialRoute == true {
-                    Label("Partial", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption.bold()).foregroundStyle(Color.ember)
-                }
-            }
-            Text(ride.setupTitle).font(.subheadline).foregroundStyle(Color.quiet)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder private func mapCard(_ loaded: Loaded) -> some View {
-        switch loaded.state {
-        case .saved where loaded.analysis.hasRoute:
-            VStack(alignment: .leading, spacing: 12) {
-                let metric = RouteMetric.available(loaded.analysis).contains(metric) ? metric : .energy
-                RouteMap(analysis: loaded.analysis, metric: metric, highlight: highlighted(loaded.analysis)?.coordinate,
-                         showEvents: showEvents, prefs: p)
-                    .frame(height: typeSize.isAccessibilitySize ? 240 : 300)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                Picker("Color route by", selection: $metric) {
-                    ForEach(RouteMetric.available(loaded.analysis)) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("routeMetric")
-                if loaded.analysis.behavior?.events.isEmpty == false {
-                    Toggle("Show events", isOn: $showEvents).font(.subheadline)
-                }
-                let hasElevation = loaded.analysis.elevationGain != nil
-                if metric == .elevation && !hasElevation {
-                    Text("No elevation data.").font(.caption).foregroundStyle(Color.quiet)
-                } else {
-                    RouteLegend(scale: RouteScale(metric, analysis: loaded.analysis), prefs: p)
-                }
-                if metric == .energy && loaded.analysis.hasBoardGap {
-                    Text("Gray: no board data").font(.caption2).foregroundStyle(Color.quiet)
-                }
-                if metric == .heartRate {
-                    Label("Peaks marked with their bpm", systemImage: "heart.fill")
-                        .font(.caption2).foregroundStyle(Color.quiet)
-                    if loaded.analysis.segments.contains(where: { $0.heartRate == nil }) {
-                        Text("Gray: no heart rate").font(.caption2).foregroundStyle(Color.quiet)
-                    }
-                }
-            }
-            .panel()
-        case .corrupt:
-            emptyRoute("Route couldn’t be read.", systemImage: "exclamationmark.triangle")
-        default:
-            emptyRoute("No route saved.", systemImage: "map")
-        }
-    }
-
-    private func emptyRoute(_ text: String, systemImage: String) -> some View {
-        Label(text, systemImage: systemImage)
-            .font(.subheadline).foregroundStyle(Color.quiet)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .panel()
-            .accessibilityIdentifier("noRoute")
-    }
-
-    /// Six readings by default. The rest sit under More so one ride doesn't read like a spreadsheet.
-    private func stats(_ a: RideAnalysis) -> some View {
-        let columns = typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 104), spacing: 10)]
-        return VStack(alignment: .leading, spacing: 10) {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                StatTile(title: "Distance", value: p.number(a.boardMiles, digits: 2), unit: p.unit)
-                StatTile(title: "Duration", value: clock(a.duration), unit: "")
-                StatTile(title: "Average", value: p.number(a.averageMPH), unit: p.speedUnit)
-                StatTile(title: "Top speed", value: p.number(a.maxMPH), unit: p.speedUnit)
-                StatTile(title: "Battery", value: a.batteryUsed.map(String.init) ?? "—", unit: "% used")
-                StatTile(title: "Efficiency", value: p.efficiency(a.whPerMile), unit: p.efficiencyUnit, estimate: true)
-                if let heart = a.heart {
-                    StatTile(title: "Avg heart rate", value: "\(heart.average)", unit: "bpm")
-                    StatTile(title: "Max heart rate", value: "\(heart.maximum)", unit: "bpm")
-                }
-            }
-            .accessibilityIdentifier("rideStats")
-            DisclosureGroup(isExpanded: $more) {
-                VStack(alignment: .leading, spacing: 14) {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                        if let gps = a.gpsMiles { StatTile(title: "GPS distance", value: p.number(gps, digits: 2), unit: p.unit) }
-                        if let moving = a.movingTime { StatTile(title: "GPS moving time", value: clock(moving), unit: "") }
-                        if let moving = a.movingMPH { StatTile(title: "GPS moving avg", value: p.number(moving), unit: p.speedUnit) }
-                        StatTile(title: "Energy", value: a.energyWh.map { $0.formatted(.number.precision(.fractionLength(0))) } ?? "—",
-                                 unit: "Wh", estimate: true)
-                        if let gain = a.elevationGain { StatTile(title: "Climb", value: p.elevation(gain), unit: "") }
-                        if let loss = a.elevationLoss { StatTile(title: "Descent", value: p.elevation(loss), unit: "") }
-                    }
-                    if a.gpsMiles != nil {
-                        Text("GPS is shown for comparison. The board measures the ride distance. The GPS moving average excludes stops.")
-                            .font(.footnote).foregroundStyle(Color.quiet)
-                    }
-                    EfficiencyPanel(analysis: a, prefs: p, typical: RideInsights.typicalWhPerMile(p.rides, like: ride))
-                }
-                .padding(.top, 10)
-            } label: {
-                Text("More").font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-            }
-            .tint(Color.ink)
-            .accessibilityIdentifier("moreStats")
+    /// The route, edge to edge.
+    @ViewBuilder private var map: some View {
+        if loaded == nil || loaded?.analysis.hasRoute == true {
             Group {
-                if let capacity = a.packWattHours {
-                    Text("\(ride.initial)% → \(ride.remaining)% of a \(Int(capacity)) Wh \(a.packReported ? "pack" : "pack (estimated)")")
+                if let analysis = loaded?.analysis {
+                    RouteMap(analysis: analysis, metric: layer(analysis), highlight: highlighted(analysis)?.coordinate,
+                             showEvents: showEvents, prefs: p)
                 } else {
-                    Text("\(ride.initial)% → \(ride.remaining)% · Pack size unknown")
+                    Color.surface.overlay { ProgressView() }
                 }
-            }.font(.caption).foregroundStyle(Color.quiet)
-            if let hardest = a.hardestSegment, metric == .energy, a.segments.count > 2 {
+            }
+            .containerRelativeFrame(.vertical) { height, _ in max(260, height * 0.5) }
+            .id(Self.mapAnchor)
+        } else {
+            Text(loaded?.corrupt == true ? "Route couldn’t be read." : "No route saved.")
+                .font(.subheadline).foregroundStyle(Color.quiet)
+                .padding(.horizontal, 20).padding(.top, 12)
+                .accessibilityIdentifier("noRoute")
+        }
+    }
+
+    /// Distance leads. Time and top speed sit beside it, or under it when they don't fit.
+    private var header: some View {
+        let time = figure("Time", Self.clock(ride.duration))
+        let top = (loaded?.analysis.maxMPH ?? (ride.peak > 0 ? ride.peak : nil)).map { figure("Top speed", "\(p.number($0)) \(p.speedUnit)") }
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(ride.startText()).font(.subheadline).foregroundStyle(Color.quiet)
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 12) { distance; time; top }
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .lastTextBaseline, spacing: 20) { distance; Spacer(minLength: 0); time; top }
+                    VStack(alignment: .leading, spacing: 8) { distance; HStack(spacing: 24) { time; top } }
+                }
+            }
+            if ride.interrupted || loaded?.analysis.partialRoute == true {
+                Text(ride.interrupted ? "Partial ride" : "Partial route").font(.subheadline).foregroundStyle(Color.caution)
+            }
+        }
+    }
+
+    private var distance: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(p.rideDistance(ride.miles)).font(.system(size: leadSize, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(p.unit).font(.title3.weight(.medium)).foregroundStyle(Color.quiet)
+        }
+        .lineLimit(1).minimumScaleFactor(0.5)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Distance").accessibilityValue("\(p.rideDistance(ride.miles)) \(p.unit)")
+    }
+
+    private func figure(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
+            Text(value).font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title).accessibilityValue(value)
+    }
+
+    /// The layer colors the map above and draws the one chart below.
+    @ViewBuilder private func along(_ a: RideAnalysis, layer: RouteMetric) -> some View {
+        let layers = RouteMetric.layers(a)
+        VStack(alignment: .leading, spacing: 12) {
+            if layers.count > 1 {
+                let picker = Picker("Along the route", selection: $metric) { ForEach(layers) { Text($0.rawValue).tag($0) } }
+                    .accessibilityIdentifier("routeMetric")
+                // Segments keep one text size, so the largest sizes get a menu.
+                if typeSize.isAccessibilitySize { picker.pickerStyle(.menu).tint(Color.ink) } else { picker.pickerStyle(.segmented) }
+            }
+            if layer == .heartRate {
+                if let heart = a.heart {
+                    HeartRateChart(heart: heart, prefs: p, scale: heart.mapped ? RouteScale(layer, analysis: a) : nil)
+                }
+            } else {
+                ChartHeader(title: layer == .energy ? "Battery, %" : nil, readout: highlighted(a).map(readout),
+                            scale: RouteScale(layer, analysis: a), prefs: p)
+                chart(a, layer: layer)
+            }
+            if layer == .energy && a.hasBoardGap {
+                Text("Gray: no board data").font(.footnote).foregroundStyle(Color.quiet)
+            }
+            if layer == .heartRate && a.hasRoute && a.segments.contains(where: { $0.heartRate == nil }) {
+                Text("Gray: no heart rate").font(.footnote).foregroundStyle(Color.quiet)
+            }
+            if layer == .energy, let hardest = a.hardestSegment, a.segments.count > 2 {
                 Button {
                     selection = (hardest.startMeters + hardest.meters / 2) / RideAnalysis.metersPerMile * p.conversion
                 } label: {
                     // No rate here: the map marks longer stretches, so its numbers differ.
                     let start = hardest.startMeters / RideAnalysis.metersPerMile
-                    Label(start < 0.05 ? "Most energy used at the start" : "Most energy used at \(p.number(start)) \(p.unit)",
-                          systemImage: "bolt.fill")
-                        .font(.caption.weight(.semibold))
-                        .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    Text(start < 0.05 ? "Most energy used at the start" : "Most energy used at \(p.number(start)) \(p.unit)")
+                        .font(.subheadline).underline().tapArea()
                 }
-                .buttonStyle(.borderless).foregroundStyle(Color.ember)
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows it on the map")
             }
         }
     }
 
-    @ViewBuilder private func charts(_ a: RideAnalysis) -> some View {
-        let point = highlighted(a)
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Along the route").eyebrow()
-                Spacer()
-                if let point { Text(readout(point)).font(.caption.monospacedDigit()).foregroundStyle(.primary) }
-            }
-            .accessibilityElement(children: .combine)
-            TraceChart(title: "Speed", unit: p.speedUnit, color: .ember, step: false, area: false,
-                       values: a.trace.compactMap { t in t.mph.map { (t.miles * p.conversion, $0 * p.conversion) } },
-                       xTitle: "Distance (\(p.unit))", selection: $selection)
-                .accessibilityIdentifier("speedChart")
+    @ViewBuilder private func chart(_ a: RideAnalysis, layer: RouteMetric) -> some View {
+        switch layer {
+        case .energy:
             TraceChart(title: "Battery", unit: "%", color: .charge, step: true, area: false,
                        values: a.trace.compactMap { t in t.battery.map { (t.miles * p.conversion, Double($0)) } },
-                       xTitle: "Distance (\(p.unit))", selection: $selection)
+                       distanceUnit: p.unit, selection: $selection)
                 .accessibilityIdentifier("batteryChart")
-            if a.elevationGain != nil {
-                TraceChart(title: "Elevation", unit: p.metric ? "m" : "ft", color: Color.elevation, step: false, area: true,
-                           values: a.trace.compactMap { t in t.altitude.map { (t.miles * p.conversion, p.metric ? $0 : $0 * 3.28084) } },
-                           xTitle: "Distance (\(p.unit))", selection: $selection)
-                    .accessibilityIdentifier("elevationChart")
-            }
-        }
-        .panel()
-    }
-
-    @ViewBuilder private func actions(_ loaded: Loaded) -> some View {
-        let route = loaded.analysis.hasRoute ? loaded.route : nil
-        let deletable = !demo && (loaded.route != nil || loaded.corrupt)
-        if route != nil || deletable {
-            VStack(spacing: 0) {
-                if let route {
-                    ShareLink(item: GPXFile(route: route, name: gpxName),
-                              preview: SharePreview(gpxName, image: Image(systemName: "map"))) {
-                        row("Export GPX", systemImage: "square.and.arrow.up")
-                    }
-                }
-                if route != nil && deletable { Divider() }
-                if deletable {
-                    Button(role: .destructive) { confirmDelete = true } label: {
-                        row("Delete route", systemImage: "trash").foregroundStyle(.red)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 16).padding(.vertical, 4)
-            .background(Color.surface, in: RoundedRectangle(cornerRadius: 22))
+        case .elevation:
+            TraceChart(title: "Elevation", unit: p.metric ? "m" : "ft", color: .elevation, step: false, area: true,
+                       values: a.trace.compactMap { t in t.altitude.map { (t.miles * p.conversion, p.metric ? $0 : $0 * 3.28084) } },
+                       distanceUnit: p.unit, selection: $selection)
+                .accessibilityIdentifier("elevationChart")
+        case .speed, .heartRate:
+            TraceChart(title: "Speed", unit: p.speedUnit, color: .ember, step: false, area: false,
+                       values: a.trace.compactMap { t in t.mph.map { (t.miles * p.conversion, $0 * p.conversion) } },
+                       distanceUnit: p.unit, selection: $selection)
+                .accessibilityIdentifier("speedChart")
         }
     }
 
-    private func row(_ title: String, systemImage: String) -> some View {
-        HStack {
-            Label(title, systemImage: systemImage)
-            Spacer()
-            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary).accessibilityHidden(true)
+    /// Only what this ride has, most useful first. The technical numbers wait under More.
+    private func numbers(_ a: RideAnalysis, select: @escaping (RideEvent) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if a.boardMiles >= RouteMetric.shortRide, let average = a.averageMPH {
+                RideRow(title: "Average speed", value: "\(p.number(average)) \(p.speedUnit)")
+            }
+            // The board counts in whole percents, so no change isn't the same as none used.
+            if let used = a.batteryUsed { RideRow(title: "Battery used", value: used == 0 ? "Under 1%" : "\(used)%") }
+            if let gain = a.elevationGain { RideRow(title: "Climb", value: p.elevation(gain)) }
+            if let heart = a.heart {
+                RideRow(title: "Average heart rate", value: "\(heart.average) bpm")
+                RideRow(title: "Highest heart rate", value: "\(heart.maximum) bpm")
+            }
+            RideRow(title: "Setup", value: ride.setupTitle)
+            if let behavior = a.behavior {
+                RideEvents(behavior: behavior, prefs: p, mapped: a.hasRoute, onMap: $showEvents, select: select)
+                SpeedBands(behavior: behavior, prefs: p)
+            }
+            RideDisclosure(title: "More", identifier: "moreStats") {
+                RideMoreRows(session: session, ride: ride, analysis: a)
+            }
         }
-        .frame(minHeight: 48).contentShape(Rectangle())
+    }
+
+    private func exportable(_ loaded: LoadedRide) -> RideRoute? { loaded.analysis.hasRoute ? loaded.route : nil }
+    private func deletable(_ loaded: LoadedRide) -> Bool { !demo && (loaded.route != nil || loaded.corrupt) }
+
+    private func options(_ loaded: LoadedRide) -> some View {
+        Menu {
+            if let route = exportable(loaded) {
+                ShareLink(item: GPXFile(route: route, name: gpxName),
+                          preview: SharePreview(gpxName, image: Image(systemName: "map"))) {
+                    Label("Export GPX", systemImage: "square.and.arrow.up")
+                }
+            }
+            if deletable(loaded) {
+                Button(role: .destructive) { confirmDelete = true } label: { Label("Delete route", systemImage: "trash") }
+            }
+        } label: {
+            Label("Route options", systemImage: "ellipsis")
+        }
+        .accessibilityIdentifier("routeOptions")
     }
 
     // MARK: Helpers
+
+    /// The chosen layer, or the first this ride has.
+    private func layer(_ a: RideAnalysis) -> RouteMetric? {
+        let layers = RouteMetric.layers(a)
+        return layers.contains(metric) ? metric : layers.first
+    }
 
     private var gpxName: String {
         "Coastal ride " + ride.start.localDay()
     }
 
-    private func clock(_ seconds: Double) -> String {
+    static func clock(_ seconds: Double) -> String {
         Duration.seconds(seconds).formatted(.time(pattern: seconds >= 3600 ? .hourMinuteSecond : .minuteSecond))
     }
 
@@ -284,34 +262,30 @@ struct RideDetail: View {
     }
 }
 
-struct StatTile: View {
-    let title: String
-    let value: String
-    let unit: String
-    var estimate = false
+/// What the chart's line and the map's colors mean. While the rider drags, the reading takes its place.
+struct ChartHeader: View {
+    let title: String?
+    let readout: String?
+    let scale: RouteScale?
+    let prefs: Preferences
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
-                Text(title)
-                if estimate {
-                    Text("Est.").font(.caption2.bold()).padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(Color.ink.opacity(0.1), in: Capsule())
-                }
+        if let readout {
+            Text(readout).font(.footnote.monospacedDigit()).foregroundStyle(Color.ink)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack { label; Spacer(minLength: 0); legend }
+                VStack(alignment: .leading, spacing: 4) { label; legend }
             }
-            .font(.caption.weight(.medium)).foregroundStyle(Color.quiet)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).font(.system(.title3, design: .rounded).weight(.bold)).monospacedDigit()
-                if !unit.isEmpty { Text(unit).font(.caption2.weight(.medium)).foregroundStyle(Color.quiet) }
-            }
-            .lineLimit(1).minimumScaleFactor(0.6)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(estimate ? "\(title), estimated" : title)
-        .accessibilityValue(value == "—" ? "Unavailable" : "\(value) \(unit)")
+    }
+
+    @ViewBuilder private var label: some View {
+        if let title { Text(title).font(.footnote).foregroundStyle(Color.quiet) }
+    }
+
+    @ViewBuilder private var legend: some View {
+        if let scale { RouteLegend(scale: scale, prefs: prefs) }
     }
 }
 
@@ -323,15 +297,15 @@ struct TraceChart: View {
     let step: Bool
     let area: Bool
     let values: [(Double, Double)]
-    let xTitle: String
+    let distanceUnit: String
     @Binding var selection: Double?
-    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 110
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 130
+    private var xTitle: String { "Distance (\(distanceUnit))" }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(title) · \(unit)").font(.caption.weight(.semibold)).foregroundStyle(Color.quiet)
+        Group {
             if values.count < 2 {
-                Text("No data").font(.caption).foregroundStyle(.secondary).frame(height: 40)
+                Text("No data").font(.subheadline).foregroundStyle(Color.quiet)
             } else {
                 Chart {
                     ForEach(Array(values.enumerated()), id: \.offset) { _, value in
@@ -350,9 +324,16 @@ struct TraceChart: View {
                             .lineStyle(StrokeStyle(lineWidth: 1))
                     }
                 }
+                .chartXScale(domain: 0...max(0.01, values.last?.0 ?? 1))
                 .chartYScale(domain: lowest...highest)
                 .chartXSelection(value: $selection)
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
+                .chartXAxis {
+                    AxisMarks(values: .automatic(desiredCount: 4)) { value in
+                        AxisValueLabel {
+                            if let distance = value.as(Double.self) { Text("\(distance.formatted()) \(distanceUnit)").fixedSize() }
+                        }
+                    }
+                }
                 .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
                 .frame(height: height)
                 .accessibilityChartDescriptor(TraceDescriptor(title: title, unit: unit, xTitle: xTitle, values: values))

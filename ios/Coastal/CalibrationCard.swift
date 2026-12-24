@@ -4,7 +4,7 @@ import SwiftUI
 struct CalibrationCard: View {
     @Bindable var session: BoardSession
     @State private var confirm = false
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var evidence = false
     private var p: Preferences { session.prefs }
 
     private var suggestion: CalibrationSuggestion? { session.calibrationSuggestion }
@@ -12,22 +12,30 @@ struct CalibrationCard: View {
 
     var body: some View {
         if let suggestion {
-            VStack(alignment: .leading, spacing: 10) {
-                Label(suggestion.headline, systemImage: "location.north.line.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(detail(suggestion)).font(.caption).foregroundStyle(Color.quiet)
-                if let cause = suggestion.cause { Text(cause).font(.caption.weight(.medium)).foregroundStyle(Color.ember) }
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
-                layout {
-                    if suggestion.applicable {
-                        Button { confirm = true } label: { Text("Correct distances").foregroundStyle(BoardAccent.foreground) }
-                            .buttonStyle(.borderedProminent).disabled(locked)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(suggestion.headline).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button { evidence = true } label: {
+                        Image(systemName: "info.circle").foregroundStyle(Color.quiet).tapArea()
                     }
-                    Button("Dismiss") { session.dismissCalibration() }.buttonStyle(.bordered)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("About this suggestion")
+                    .accessibilityIdentifier("calibrationEvidence")
+                }
+                if suggestion.applicable {
+                    Button { confirm = true } label: {
+                        Text("Correct distances").font(.headline).foregroundStyle(BoardAccent.foreground)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.borderedProminent).disabled(locked)
+                } else if let cause = suggestion.cause {
+                    // GPS points past what the adjustment can fix, so the parts are the thing to check.
+                    Text(cause).font(.subheadline).foregroundStyle(Color.quiet)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("calibrationSuggestion")
             .confirmationDialog("Correct distances for this setup?", isPresented: $confirm, titleVisibility: .visible) {
                 Button("Correct \(p.setupTitle)") {
@@ -37,10 +45,16 @@ struct CalibrationCard: View {
             } message: {
                 Text("Speed and distance change by \(percent(suggestion.change)). Saved rides stay unchanged.")
             }
+            .alert(suggestion.headline, isPresented: $evidence) {
+                Button("OK", role: .cancel) {}
+                Button("Hide suggestion") { session.dismissCalibration() }
+            } message: {
+                Text([detail(suggestion), suggestion.cause].compactMap { $0 }.joined(separator: "\n"))
+            }
         } else if let change = p.lastCalibrationChange {
             HStack {
                 Text("Distances corrected \(change.date.formatted(date: .abbreviated, time: .omitted)).")
-                    .font(.caption).foregroundStyle(Color.quiet)
+                    .font(.subheadline).foregroundStyle(Color.quiet)
                 Spacer()
                 Button { session.prefs.undoCalibration() } label: { Text("Undo").tapArea() }
                     .buttonStyle(.borderless).disabled(locked)
