@@ -22,9 +22,6 @@ struct PrivacyView: View {
     private var prefs: Preferences { state.session.riderPreferences }
     private var canDelete: Bool { state.canErase && shown.active == nil && !exporting }
 
-    private static let contact = (Bundle.main.object(forInfoDictionaryKey: "CoastalContact") as? String)
-        .flatMap { $0.contains("@") ? $0 : nil }
-
     var body: some View {
         List {
             exportSection
@@ -77,7 +74,7 @@ struct PrivacyView: View {
     }
 
     private var legalSection: some View {
-        Section("Legal") {
+        Section {
             DocumentLinks()
             if let decision = state.access.decision {
                 NavigationLink("Your decision") {
@@ -92,14 +89,17 @@ struct PrivacyView: View {
                               action: startNewRider)
                     .disabled(!canDelete || shown.demo)
             }
-            if let publisher = Bundle.main.object(forInfoDictionaryKey: "CoastalPublisher") as? String,
-               !publisher.isEmpty, !publisher.hasPrefix("$(") {
-                LabeledContent("Publisher", value: publisher)
-            }
-            if let address = Self.contact, let url = URL(string: "mailto:" + address) {
-                SwiftUI.Link("Contact", destination: url)
+            if let publisher = PublisherInfo.bundled.name { LabeledContent("Publisher", value: publisher) }
+            if let contact = PublisherInfo.bundled.contact {
+                SwiftUI.Link(destination: contact) {
+                    Label(PublisherInfo.messageLabel, systemImage: "bubble.left.and.bubble.right").tapArea()
+                }.accessibilityIdentifier("contactPublisher")
             } else {
-                Text("Contact address pending").foregroundStyle(Color.quiet)
+                Text("This build doesn’t name a contact.").foregroundStyle(Color.quiet)
+            }
+        } header: { Text("Legal") } footer: {
+            if PublisherInfo.bundled.contact != nil {
+                Text("Reddit receives what you send there. Leave out health data, locations and serial numbers.")
             }
         }
     }
@@ -123,7 +123,7 @@ struct PrivacyView: View {
         Section("What leaves this iPhone") {
             Text("Apple Maps receives map areas, place searches and directions requests, including route endpoints and transit time checks. Opening directions in Apple Maps or Google Maps shares the selected places and any waypoints with that app.")
             Text("For weather, Coastal sends a location rounded to two decimal places to the US National Weather Service.")
-            Text("Schedule updates request regional files from GitHub Pages. If a live service is configured, Coastal requests subway feeds, bus stop IDs and alerts from that relay. Internet services also see your IP address.")
+            Text("Schedule updates request regional files from GitHub Pages. For live times and alerts, Coastal asks our relay on Cloudflare about train lines and bus stops, never your location. Internet services also see your IP address.")
             Text("Your Watch receives board readings, ride status, settings and trip directions, including your position and the route ahead. It can send ride heart rate back. Widgets use a local copy of readings and board artwork.")
             Text("Your iPhone backup can include ride history, estimated trips and charges, board settings, the names of places you followed trips to, and the IDs your board, its motor and its battery report. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
         }

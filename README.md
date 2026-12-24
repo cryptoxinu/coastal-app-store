@@ -1,53 +1,55 @@
 # Coastal
 
-A companion app for Boosted skateboards, for riders who lost the original one. For iPhone, Apple Watch and Android.
+Coastal is a free app for people who still ride a Boosted skateboard. It connects to the board over Bluetooth, shows its charge and about how far it can take you, and keeps a record of your rides. There is a version for iPhone and Apple Watch, and one for Android.
 
-**In development.** There is no store release yet. The [roadmap](docs/ROADMAP.md) says what works and what is next.
+Boosted closed, and its boards are no longer supported. Coastal is an independent project. It isn't made or endorsed by Boosted or the owners of the Boosted marks.
 
-Coastal connects to the board over Bluetooth, recognizes the model, and shows charge, speed, distance and a range estimate. It records rides on your phone. The iPhone app also learns from how you ride and plans trips that mix skating, walking and transit. There is no account, no ads and no tracking. To plan a trip, the iPhone app sends your searches and trip points to Apple Maps and a rounded location to the National Weather Service. The Android app has no internet access.
+## Get it
 
-An earlier version was ridden on one Mini X. The current version hasn't been confirmed on a real board yet. The Dual, Dual+, Plus, Stealth and Mini S are set up from Boosted's published specs and still need riders to confirm them.
+There is no public release yet. You can [build it yourself](docs/BUILDING.md) and try the demo without a board. The [roadmap](docs/ROADMAP.md) lists what is done and what comes next.
 
-Coastal is an independent project. It isn't made or endorsed by Boosted.
+## What it does
 
-## Build it
+| | iPhone and Apple Watch | Android |
+| --- | --- | --- |
+| Charge, speed, ride mode, trip and odometer | Yes | Yes |
+| Estimated miles left | Yes | Yes |
+| Your own wheel and pulley setups | Yes | Yes |
+| Recorded rides | Yes | Yes |
+| Trips that mix skating, walking and transit | iPhone. Transit covers the New York City subway and local buses, and BART | No |
+| Ride readings and trip directions on your wrist | Yes | No |
+| Changing ride modes or lights | Turned off. Use your remote | No |
 
-**iPhone and Watch.** You need a Mac with Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+The iPhone app can also use heart rate from Apple Watch, if you turn that on.
 
-```bash
-cd ios
-xcodegen generate
-open Coastal.xcodeproj
-```
+## Which boards
 
-Run the **Coastal** scheme on a simulator and tap **Try the demo**. To put it on your own phone, replace `org.example.coastal` with an identifier you own and pick your team.
+Coastal recognizes the Boosted Dual, Dual+, Plus, Stealth, Mini S and Mini X. It doesn't connect to first-generation boards or the Rev scooter.
 
-## Android
+Very little of this has been confirmed on real boards.
 
-Coastal 0.1.0 runs on Android 8.0 and later. Download **coastal-debug** from a passing
-[Android workflow](https://github.com/cryptoxinu/coastal-app-store/actions/workflows/android.yml),
-unzip it and open the APK on your phone. These are temporary development builds. Each clean runner
-uses a new debug key, so installing another build may require uninstalling the old one and losing its local data.
+- An earlier version was ridden on one Mini X.
+- The current version hasn't been confirmed on any board.
+- The other models are set up from Boosted's published figures.
 
-Choose **Try the demo** to explore without Bluetooth. For a real board, choose **Connect a board**,
-review the agreement and follow the pairing steps. Android reads the board. It cannot change modes,
-lights or other settings. The first connection polls. Later connections can subscribe to charge
-and odometer readings after checking the saved controller identity.
-Real-board compatibility still needs rider testing.
+If you try one, a [board report](https://github.com/cryptoxinu/coastal-app-store/issues/new/choose) helps.
 
-Boards, wheel setups, photos and rides stay on your phone. Routes are off until you enable them in
-Garage. Share a GPX file from a ride to send its location history to an app you choose. Demo rides
-stop when you leave Coastal. Android has no trip planner or network permission.
+Coastal only reads from a real board. Changing a setting stays off until it has been tested on that exact model and firmware.
 
-To build from source with JDK 25 and Android SDK 37.1, run the following from the repository root.
+## Privacy
 
-```bash
-cd android
-./gradlew :core:test :board:testDebugUnitTest :app:testDebugUnitTest lintDebug assembleDebug assembleRelease
-```
+There is no account, no ads and no tracking, and your rides stay on your phone unless you share or export them. An iPhone backup can include ride history. Some iPhone features need other services. Planning a trip sends your searches and trip points to Apple Maps, and following one can send your exact location there. The National Weather Service gets a rounded location. Live transit times come through a small relay run for Coastal. The Android app has no internet access. The [Privacy Policy](shared/legal/privacy.md) has the full list.
 
-The APK is in `app/build/outputs/apk/debug/`. Roborazzi captures are in `app/build/outputs/roborazzi/`.
+## Before you ride
 
-## Terms
+Riding an electric skateboard can seriously injure or kill you, and Coastal's numbers can be wrong. Skating directions are for information only. They don't mean that riding there is legal or safe. In 2017 Boosted [recalled some second-generation Dual+ boards](https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards) because the battery can catch fire, so check yours. Read the [Risk Agreement](shared/legal/safety.md) and the [Terms of Use](shared/legal/terms.md).
 
-You can read, build and test the source for yourself. Sharing builds or using it commercially needs permission: see the [terms](TERMS.md). Riding an electric skateboard is risky, estimates can be wrong, and the terms say what that means.
+## Help and problems
+
+- **Something is broken:** [open an issue](https://github.com/cryptoxinu/coastal-app-store/issues/new/choose). Issues are public, so leave out serial numbers, addresses and maps of your rides.
+- **A private question:** use **Message us on Reddit** in the app. On iPhone it's in Garage, under **Legal & privacy**. On Android it's in Garage, under **Settings and privacy**. A copy you built yourself doesn't show it.
+- **A security problem:** follow [SECURITY.md](SECURITY.md).
+
+## The source
+
+[Building Coastal](docs/BUILDING.md) covers both apps, and [CONTRIBUTING.md](CONTRIBUTING.md) covers changes. The source is public, but it isn't under an open source license. You can read, build and change it for yourself. Sharing builds or using it commercially needs permission. The [source terms](TERMS.md) say exactly what is allowed.

@@ -6,7 +6,7 @@ The source is shared for learning, testing and personal use. The Coastal app has
 
 ## What you can do
 
-You may read, download, build and modify Coastal and Coastal Check to test them or use them yourself, on devices you own, for personal and noncommercial purposes. You may open issues and pull requests here, and fork the repository on GitHub to prepare them.
+You may read, download, build and modify Coastal and Coastal Check to test them or use them yourself, on devices you own, for personal and noncommercial purposes. You may open issues and pull requests here. You may fork the repository on GitHub, as GitHub's own terms allow.
 
 ## What needs written permission
 
@@ -23,6 +23,6 @@ These terms cover this repository. They don't change the terms of earlier projec
 
 ## Hardware and liability
 
-The software is provided as is, without warranties of any kind, including warranties of merchantability, fitness for a particular purpose and noninfringement. An earlier version was ridden on one Boosted model, the Mini X. Bluetooth compatibility, ride and range estimates, trip plans and the effects of settings changes in this version have not been confirmed on any board or real trip. Builds made by others are not Coastal and are not supported by this project. Do not remove or bypass the safety limits on board settings. Do not rely on the app to determine whether a board or battery is safe to ride or whether a trip is safe to take.
+The software is provided as is, without warranties of any kind, including warranties of merchantability, fitness for a particular purpose and noninfringement. An earlier version was ridden on one Boosted model, the Mini X. Bluetooth compatibility, ride and range estimates and trip plans in this version have not been confirmed on any board or real trip. Changing a setting on a real board is turned off, because no setting has been tested in this version. Builds made by others are not Coastal and are not supported by this project. Do not remove or bypass the safety limits on board settings. Do not rely on the app to determine whether a board or battery is safe to ride or whether a trip is safe to take.
 
 To the extent permitted by applicable law, the authors and copyright holders are not liable for claims, damages or losses arising from use, modification or distribution of the software. These terms do not exclude any liability that the law does not allow them to exclude.

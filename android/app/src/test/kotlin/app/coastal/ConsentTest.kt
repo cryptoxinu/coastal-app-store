@@ -21,11 +21,11 @@ class ConsentTest {
 
     @Test fun bundleIsPinnedAndEveryRouteChecksMaterialChanges() {
         val pinned = mapOf(
-            "terms" to ("draft-3" to "7293a2e7195eaa8b4c88aa625db76de13ef51057fa42f3ceac83338fa62f8b23"),
-            "safety" to ("draft-2" to "dc98753b9fbf53b4a539e522e659c74b757a3e4177aefcfc85a00b43a30ab093"),
-            "privacy" to ("draft-5" to "fba611f6f83918454b93e1638ff914db7e7eb0ded97bc1cd17dae7e9f911ed78"),
-            "health-data" to ("draft-4" to "c303f62d025034eec81c44edef984c940219609e2b40970abd678649cff304e2"),
-            "notices" to ("draft-4" to "89105ca282e0b94032e72c5a2d3356329b90017116647dd91bf0f18ecc66adf0")
+            "terms" to ("1.0" to "241434082c8b0db840fa0fe56cf30bf2014e7186f9294f965505503e592f0619"),
+            "safety" to ("1.0" to "0cc172ca830c97486595332c24e588ff01ad10c01f28b3ffad205c8d6ccf495a"),
+            "privacy" to ("1.0" to "1a81a3c2d66559835bc891756626669367b6cd8bd835e9559bc26cebe0ce96c4"),
+            "health-data" to ("1.0" to "0463a5532ba08a6331610fd75882beb463fc9435bec533627cb0369931ca747c"),
+            "notices" to ("1.0" to "f1cffa971ecce5f2e49b672eaaac4409decb670c2a7f6752d405df219b638b4d")
         )
         val agreement = policies.record(1, true, true)
         assertEquals(pinned, agreement.documents.associate { it.id to (it.version to it.sha256) })
@@ -51,6 +51,17 @@ class ConsentTest {
         })))
         assertTrue(policies.allowed(Entry.Connect, agreement.copy(documents =
             agreement.documents.filter { it.requiresAgreement })))
+    }
+
+    @Test fun onlyAnHttpsContactIsShownAndABuildFromSourceNamesNobody() {
+        val set = PublisherInfo(" u/example ", "https://www.reddit.com/user/example")
+        assertEquals("u/example", set.name)
+        assertEquals("https://www.reddit.com/user/example", set.contact)
+        for (contact in listOf("", "http://www.reddit.com/user/x", "mailto:someone@example.com", "https://"))
+            assertNull(PublisherInfo(" ", contact).contact)
+        assertNull(PublisherInfo(" ", "").name)
+        for (id in listOf("terms", "privacy", "health-data"))
+            assertTrue(policies.text.getValue(id).contains("open **Garage**, then **Settings and privacy**"))
     }
 
     @Test fun exportAndErasureIncludeRoutesAndProtectHardwareIdentifiers() = runBlocking {

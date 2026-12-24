@@ -10,7 +10,7 @@ Coastal is an independent app for select Boosted skateboards. It is not affiliat
 
 **California, including San Francisco.** California restricts electric skateboards. Boards that can go faster than 20 mph, or that average 1,000 watts or more, don't qualify for its street rules. Many Boosted boards may not qualify. We can't check your board or your route.
 
-**Everywhere else.** We can't confirm that riding, or bringing a board on transit, is allowed. Check state, local and transit rules before you go.
+**Everywhere else.** Skating directions are for information only. We can't confirm that riding, or bringing a board on transit, is allowed. Check state, local and transit rules before you go.
 
 ## Battery recall
 
@@ -19,7 +19,7 @@ In 2017, Boosted recalled some second-generation Dual+ boards because the batter
 ## Data in the iPhone app
 
 - **Maps, search and directions** come from Apple Maps.
-- **New York transit.** Schedule data obtained from the MTA and served by Coastal. Coastal isn't affiliated with or licensed by the MTA. Times may be wrong or out of date. If live times are shown, they may not be real time because of a lag between the MTA's data and Coastal's.
+- **New York transit.** Schedule data obtained from the MTA and served by Coastal. Coastal isn't affiliated with or licensed by the MTA. Times may be wrong or out of date. Live times, including buses, may not be real time because of a lag between the MTA's data and Coastal's.
 - **San Francisco Bay Area trains.** Schedules and live times come from the transit agency's public data, provided as is. Live times may be late or wrong. Coastal isn't affiliated with the agency.
 - **Weather.** Forecast data from the National Weather Service. Ride advice is Coastal's own, not an official forecast or warning.
 - **Streets.** Street data from NYC Open Data, including NYC DOT, changed by Coastal. Provided as is. Not endorsed by the City of New York.

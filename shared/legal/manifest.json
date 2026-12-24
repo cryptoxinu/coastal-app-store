@@ -3,47 +3,47 @@
     {
       "id": "terms",
       "title": "Terms of Use",
-      "version": "draft-3",
-      "effectiveDate": "2026-12-23",
-      "sha256": "7293a2e7195eaa8b4c88aa625db76de13ef51057fa42f3ceac83338fa62f8b23",
+      "version": "1.0",
+      "effectiveDate": "2026-12-24",
+      "sha256": "241434082c8b0db840fa0fe56cf30bf2014e7186f9294f965505503e592f0619",
       "requiresAgreement": true,
-      "changes": "Says which features are only in the iPhone app."
+      "changes": "Says where to find the publisher, that directions are for information only, and that changing board settings is turned off for now."
     },
     {
       "id": "safety",
       "title": "Risk Agreement",
-      "version": "draft-2",
-      "effectiveDate": "2026-12-22",
-      "sha256": "dc98753b9fbf53b4a539e522e659c74b757a3e4177aefcfc85a00b43a30ab093",
+      "version": "1.0",
+      "effectiveDate": "2026-12-24",
+      "sha256": "0cc172ca830c97486595332c24e588ff01ad10c01f28b3ffad205c8d6ccf495a",
       "requiresAgreement": true,
-      "changes": "First full version. Please read it."
+      "changes": "Says that directions are for information only, and where to find the publisher's name. Please read it again."
     },
     {
       "id": "privacy",
       "title": "Privacy Policy",
-      "version": "draft-5",
-      "effectiveDate": "2026-12-23",
-      "sha256": "fba611f6f83918454b93e1638ff914db7e7eb0ded97bc1cd17dae7e9f911ed78",
+      "version": "1.0",
+      "effectiveDate": "2026-12-24",
+      "sha256": "1a81a3c2d66559835bc891756626669367b6cd8bd835e9559bc26cebe0ce96c4",
       "requiresAgreement": false,
-      "changes": "Says that an iPhone backup also holds the IDs your board, motor and battery report."
+      "changes": "Covers live train and bus times, and messages you send us on Reddit."
     },
     {
       "id": "health-data",
       "title": "Consumer Health Data Privacy Policy",
-      "version": "draft-4",
-      "effectiveDate": "2026-12-23",
-      "sha256": "c303f62d025034eec81c44edef984c940219609e2b40970abd678649cff304e2",
+      "version": "1.0",
+      "effectiveDate": "2026-12-24",
+      "sha256": "0463a5532ba08a6331610fd75882beb463fc9435bec533627cb0369931ca747c",
       "requiresAgreement": false,
-      "changes": "Clearer about backups, when your Watch sends heart rate, and where to delete it."
+      "changes": "Says where to send questions and requests about health data."
     },
     {
       "id": "notices",
       "title": "Notices and Credits",
-      "version": "draft-4",
-      "effectiveDate": "2026-12-23",
-      "sha256": "89105ca282e0b94032e72c5a2d3356329b90017116647dd91bf0f18ecc66adf0",
+      "version": "1.0",
+      "effectiveDate": "2026-12-24",
+      "sha256": "f1cffa971ecce5f2e49b672eaaac4409decb670c2a7f6752d405df219b638b4d",
       "requiresAgreement": false,
-      "changes": "Says that skating directions in New York City are for information only."
+      "changes": "Says that skating directions everywhere are for information only, and that live bus times can lag."
     }
   ]
 }

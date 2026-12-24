@@ -1,0 +1,64 @@
+name: Board report
+description: Tell us how Coastal works with your board, good or bad
+title: 'Board report: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. **Leave out serial numbers, addresses, and maps or files of your rides.** Don't photograph a serial number label.
+
+        Check the app only when you're parked and off the board.
+  - type: dropdown
+    id: board
+    attributes:
+      label: Board
+      options: [Dual, Dual+, Plus, Stealth, Mini S, Mini X, Something else]
+    validations: { required: true }
+  - type: input
+    id: changes
+    attributes:
+      label: Changed parts
+      description: Wheels, pulleys, battery or controller that didn't come with the board. Write "none" if it's all original.
+      placeholder: 105 mm wheels, original battery
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: On iPhone, look in TestFlight. On Android, look in Settings, Apps, Coastal. If you built it yourself, give the commit.
+    validations: { required: true }
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and system version
+      placeholder: Pixel 9, Android 16
+    validations: { required: true }
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What worked?
+      options:
+        - label: Coastal found the board and connected
+        - label: It named the right model
+        - label: The charge matched the board or remote
+        - label: The ride mode matched the remote
+        - label: Speed looked right
+        - label: Distance looked right
+        - label: It connected again later
+  - type: textarea
+    id: notes
+    attributes:
+      label: What was wrong or missing?
+      description: For a wrong number, say what Coastal showed and what you compared it with.
+  - type: textarea
+    id: report
+    attributes:
+      label: Report from the iPhone app
+      description: Optional. While connected, open Garage, Readings, then Share report, and paste the text here. It lists the model, firmware, mileage and settings, not the serial number. Read it before you send it.
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: I left out serial numbers and locations.
+          required: true

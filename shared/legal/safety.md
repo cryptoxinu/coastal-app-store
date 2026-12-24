@@ -2,7 +2,7 @@
 
 **Please read this. It affects your legal rights.**
 
-This is a separate agreement between you and the publisher of Coastal, named under Contact in the Terms of Use. "We" and "us" mean the publisher.
+This is a separate agreement between you and the publisher of Coastal. The Contact section of the Terms of Use says where to find the publisher's name. "We" and "us" mean the publisher.
 
 ## The dangers of riding
 
@@ -16,11 +16,11 @@ Batteries can overheat, catch fire or explode.
 
 ## Coastal can be wrong
 
-Coastal is new. An earlier version was ridden on one Boosted model, the Mini X. We have not confirmed its readings, range, trip plans or setting changes on the other models, or this version on any board. Don't rely on it for your safety.
+Coastal is new. An earlier version was ridden on one Boosted model, the Mini X. We have not confirmed its readings, range or trip plans on the other models, or this version on any board. Don't rely on it for your safety.
 
 Battery level, speed, range, location, routes, street conditions, weather, transit times and board settings can be inaccurate, late or missing. The app can stop or lose its connection at any time.
 
-Coastal can't tell whether your board, its battery, its brakes or a route is safe. A new ride mode can change how your board accelerates and brakes.
+Coastal can't tell whether your board, its battery, its brakes or a route is safe. Directions, including skating directions, are for information only. A new ride mode can change how your board accelerates and brakes.
 
 ## Before and during every ride
 
@@ -30,7 +30,7 @@ Coastal can't tell whether your board, its battery, its brakes or a route is saf
 - **Don't ride down a hill with a full or nearly full battery.** Braking puts energy back into the battery. When the battery is full, braking can weaken or stop, or the board can shut off. A small drop in charge may not be enough, and Coastal can't tell you how much is. If you aren't sure, walk down the hill.
 - Leave more charge than Coastal says you need. A low battery can make the board slow, stop or brake differently.
 - Coastal can show information during a ride. On iPhone it can also speak directions. Looking at a screen while you move can cause a crash. Stop in a safe place before you look at or touch your phone or watch.
-- After a ride mode changes, check the mode on the remote. After a light setting changes, look at the lights themselves. Then try the board slowly, somewhere flat and clear of traffic and people.
+- After a ride mode changes, from the remote or the app, check the mode on the remote. After a light setting changes, look at the lights themselves. Then try the board slowly, somewhere flat and clear of traffic and people.
 - Stop using a battery that is swollen, hot, leaking, damaged or badly repaired. Move away from it and call 911 if it smokes or burns. Use only the right charger, and don't charge while you sleep.
 - Check whether you are allowed to ride there. Coastal can't tell you.
 

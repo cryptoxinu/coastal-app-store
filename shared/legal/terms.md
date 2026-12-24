@@ -1,20 +1,22 @@
 # Terms of Use
 
-Please read these terms before you use Coastal. They are an agreement between you and the publisher of Coastal, named under Contact. "We" and "us" mean the publisher.
+Please read these terms before you use Coastal. They are an agreement between you and the publisher of Coastal. The Contact section says where to find the publisher's name. "We" and "us" mean the publisher.
 
 The Risk Agreement is a separate document. It covers the dangers of riding, and it affects your legal rights. You accept both by tapping **I agree** in the app. If you don't agree, don't use Coastal.
 
 ## Who can use Coastal
 
-You must be 18 or older. Use Coastal only with a board you own or have permission to use. Don't let anyone use Coastal on your phone who hasn't agreed to these terms and the Risk Agreement.
+You must be 18 or older. Coastal is meant for use in the United States. Use it only with a board you own or have permission to use. Don't let anyone use Coastal on your phone who hasn't agreed to these terms and the Risk Agreement.
 
 ## What Coastal is
 
-Coastal is a free, independent companion app for some Boosted electric skateboards. It can show readings from a board and record rides. The iPhone app can also help plan trips and, on some boards, change a setting when you ask it to. The Android app only reads the board and has no trip planner.
+Coastal is a free, independent companion app for some Boosted electric skateboards. It can show readings from a board and record rides. The iPhone app can also help plan trips. The Android app has no trip planner.
+
+Both apps only read from a real board today. Changing a ride mode or a light setting is turned off in the iPhone app until that setting has been tested on that exact board model and firmware.
 
 Coastal is not made, sponsored or approved by Boosted or the owners of the Boosted marks.
 
-Coastal is new. An earlier version was ridden on one Boosted model, the Mini X. We have not confirmed its readings, range, trip plans or setting changes on the other models, or this version on any board. Don't rely on it for your safety.
+Coastal is new. An earlier version was ridden on one Boosted model, the Mini X. We have not confirmed its readings, range or trip plans on the other models, or this version on any board. Don't rely on it for your safety.
 
 ## Information, not advice
 
@@ -36,11 +38,11 @@ Many places restrict or ban electric skateboards on streets, bike lanes, paths, 
 
 **YOUR USE OF THIS REAL TIME ROUTE GUIDANCE APPLICATION IS AT YOUR SOLE RISK. LOCATION DATA MAY NOT BE ACCURATE.**
 
-Routes, street conditions, traffic, weather, schedules and arrival times can be wrong, late or missing.
+Directions, including skating directions, are for information only. They don't mean that you may ride there, or that it is safe. Routes, street conditions, traffic, weather, schedules and arrival times can be wrong, late or missing.
 
 ## Changing a board setting
 
-A ride mode changes how your board accelerates and brakes. Lights change how well others can see you. Make a change only when the board is parked and you are standing off it. After a ride mode changes, check the mode on the remote. After a light setting changes, look at the lights themselves. If Coastal says that a change wasn't confirmed, don't ride until you have checked the setting.
+This section applies if your version of Coastal lets you change a setting on your board. A ride mode changes how your board accelerates and brakes. Lights change how well others can see you. Make a change only when the board is parked and you are standing off it. After a ride mode changes, check the mode on the remote. After a light setting changes, look at the lights themselves. If Coastal says that a change wasn't confirmed, don't ride until you have checked the setting.
 
 ## Permission to use the app
 
@@ -66,7 +68,7 @@ Coastal is free. If we owe you money for a loss connected with the app, the most
 
 ## Services from others
 
-Some features use services run by others, such as Apple Maps, the National Weather Service and transit agencies. Their terms apply to your use of them, and so do the terms of your wireless plan. We don't control those services, and they can change or stop.
+Some features use services run by others, such as Apple Maps, the National Weather Service, transit agencies and Reddit. Their terms apply to your use of them, and so do the terms of your wireless plan. We don't control those services, and they can change or stop.
 
 ## Privacy
 
@@ -107,4 +109,8 @@ If a court finds that part of these terms can't be enforced, that part is remove
 
 ## Contact
 
-This is a test build. The publisher's name, address, phone and email will be here before Coastal is released to the public. Until then, contact the person who gave you the app.
+The publisher's name and a contact link are in the app. On iPhone, open **Garage**, then **Legal & privacy**. On Android, open **Garage**, then **Settings and privacy**.
+
+The way to reach us is a private message on Reddit, through that link. Reddit receives what you send there and has its own privacy policy.
+
+Don't post private details, health data or locations in public.

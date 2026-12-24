@@ -1,0 +1,48 @@
+name: Something is broken
+description: A crash, a wrong number or something that doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. **Leave out serial numbers, addresses, maps or files of your rides, and health data.** Check your pictures too.
+
+        If your battery is swollen, hot, leaking or smoking, stop using the board. If it smokes or burns, move away and call 911.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected instead.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen again?
+      placeholder: |
+        1. Open Garage
+        2. Tap …
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: On iPhone, look in TestFlight. On Android, look in Settings, Apps, Coastal. If you built it yourself, give the commit.
+    validations: { required: true }
+  - type: input
+    id: phone
+    attributes:
+      label: Phone and system version
+      placeholder: iPhone 15, iOS 26.2
+    validations: { required: true }
+  - type: dropdown
+    id: board
+    attributes:
+      label: Board
+      options: [Dual, Dual+, Plus, Stealth, Mini S, Mini X, The demo, No board connected, Not sure]
+    validations: { required: true }
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: I left out serial numbers, locations and health data.
+          required: true

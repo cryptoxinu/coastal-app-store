@@ -55,7 +55,7 @@ fun DocumentLinks(policies: Policies, ids: List<String>) {
             AlertDialog(onDismissRequest = { open = null }, title = { Text(doc.title) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Label("${doc.version} · ${doc.effectiveDate}")
+                        Label("Effective ${doc.effectiveDate} · ${doc.version}")
                         DocumentBody(policies.text.getValue(doc.id))
                     }
                 },
@@ -126,9 +126,38 @@ fun DeleteDialog(all: Boolean, close: () -> Unit, erase: (Boolean) -> Unit) {
         dismissButton = { TextButton(close) { Text("Cancel") } })
 }
 
+/// Who published this build and how to reach them. A build from source names neither. Only an https link is ever opened.
+class PublisherInfo(name: String, contact: String) {
+    val name = name.trim().ifEmpty { null }
+    val contact = contact.takeIf { it.startsWith("https://") && !Uri.parse(it).host.isNullOrEmpty() }
+
+    companion object { val bundled = PublisherInfo(BuildConfig.PUBLISHER, BuildConfig.CONTACT) }
+}
+
+@Composable
+private fun Contact(publisher: PublisherInfo) {
+    val context = LocalContext.current
+    var missing by remember { mutableStateOf(false) }
+    Text("Contact", style = heading)
+    publisher.name?.let { Text("Publisher"); Label(it) }
+    val link = publisher.contact
+    if (link == null) {
+        Label("This build doesn’t name a contact.")
+        return
+    }
+    TextButton({
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) }
+        catch (_: android.content.ActivityNotFoundException) { missing = true }
+    }, Modifier.heightIn(min = 48.dp), shape = RectangleShape, contentPadding = PaddingValues(0.dp)) {
+        Text("Message us on Reddit", color = ember, style = body, textDecoration = TextDecoration.Underline)
+    }
+    Label("Reddit receives what you send there. Leave out locations and serial numbers.")
+    if (missing) Label("No browser found. Visit $link")
+}
+
 @Composable
 fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review: () -> Unit,
-                  export: () -> Unit, erase: (Boolean) -> Unit) {
+                  export: () -> Unit, erase: (Boolean) -> Unit, publisher: PublisherInfo = PublisherInfo.bundled) {
     val context = LocalContext.current
     val permissions = buildList {
         if (Build.VERSION.SDK_INT >= 31) {
@@ -178,8 +207,7 @@ fun PrivacyScreen(policies: Policies, garage: Garage, recording: Boolean, review
             }
             if (!recording) Action("Review terms", click = review)
             DocumentLinks(policies, policies.documents.map { it.id })
-            Text("Contact", style = heading)
-            DocumentBody(policies.text.getValue("terms").substringAfter("## Contact").substringBefore("## ").trim())
+            Contact(publisher)
         }
         Panel {
             Text("Remove data", style = heading)
