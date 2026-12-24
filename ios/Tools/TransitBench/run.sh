@@ -1,13 +1,25 @@
 #!/bin/bash
-# The section 5.2 router budgets on the bundled timetable parts, in an already booted iPhone simulator.
-# Builds the timetable reader and router alone, optimized, so they can't depend on the rest of the app.
+# What the trip search shows for a fixed set of trips, and how fast, on the bundled timetables.
+# Builds the timetable reader, router, live matching and ranking alone, optimized. Shims.swift stands in for the rest of
+# the app. Runs on a Mac without a simulator, or on Linux with Swift and zlib, where Compression is stood in for too.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-device="${1:?Pass the UDID of a booted iPhone simulator}"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
-xcrun --sdk iphonesimulator swiftc -O -swift-version 6 -sdk "$sdk" -target "$(uname -m)-apple-ios17.0-simulator" \
-    -module-cache-path "$scratch/modules" -module-name CoastalBench -o "$scratch/bench" \
-    Coastal/{Timetable,TimetableAPI,TimetableStore,TransitRouter,PlanTransit,PlanStreets}.swift Tools/TransitBench/*.swift
-xcrun simctl spawn "$device" "$scratch/bench" "$PWD" "$scratch"
+mkdir "$scratch/src"
+cp Coastal/{Timetable,TimetableAPI,TransitRouter,PlanTransit,PlanStreets,PlanLive,PlanEngine,PlanWater}.swift Tools/TransitBench/*.swift "$scratch/src/"
+flags=(-O -swift-version 6 -module-name CoastalBench)
+if [ "$(uname)" = Linux ]; then
+    mkdir "$scratch/zlib"
+    printf '#include <zlib.h>\n' > "$scratch/zlib/shim.h"
+    printf 'module CZlib { header "shim.h" link "z" export * }\n' > "$scratch/zlib/module.modulemap"
+    # Networking is its own module off Apple platforms.
+    printf 'import FoundationNetworking\n' | cat - "$scratch/src/PlanLive.swift" > "$scratch/live" && mv "$scratch/live" "$scratch/src/PlanLive.swift"
+    swiftc -O -parse-as-library -emit-library -static -emit-module -module-name Compression -I "$scratch/zlib" \
+        -emit-module-path "$scratch/Compression.swiftmodule" -o "$scratch/libCompression.a" Tools/TransitBench/linux/Compression.swift
+    flags+=(-I "$scratch" -I "$scratch/zlib" -L "$scratch" -lCompression -lz)
+else
+    flags+=(-sdk "$(xcrun --sdk macosx --show-sdk-path)" -target "$(uname -m)-apple-macos15.0")
+fi
+swiftc "${flags[@]}" -module-cache-path "$scratch/modules" -o "$scratch/bench" "$scratch"/src/*.swift
+"$scratch/bench" "$PWD/.." "$scratch"
