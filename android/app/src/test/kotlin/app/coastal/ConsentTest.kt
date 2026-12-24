@@ -23,7 +23,7 @@ class ConsentTest {
         val pinned = mapOf(
             "terms" to ("1.0" to "241434082c8b0db840fa0fe56cf30bf2014e7186f9294f965505503e592f0619"),
             "safety" to ("1.0" to "0cc172ca830c97486595332c24e588ff01ad10c01f28b3ffad205c8d6ccf495a"),
-            "privacy" to ("1.0" to "1a81a3c2d66559835bc891756626669367b6cd8bd835e9559bc26cebe0ce96c4"),
+            "privacy" to ("1.0" to "6ac83fcd77113894845478f66274f69545f2e442bc347a6cacc7d9cb1c46fe34"),
             "health-data" to ("1.0" to "0463a5532ba08a6331610fd75882beb463fc9435bec533627cb0369931ca747c"),
             "notices" to ("1.0" to "f1cffa971ecce5f2e49b672eaaac4409decb670c2a7f6752d405df219b638b4d")
         )

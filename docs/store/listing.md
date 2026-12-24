@@ -108,6 +108,7 @@ Apple counts data as collected when it leaves the device and is kept longer than
 | Rides, routes, board details | Not collected | Kept on the iPhone. Leaves only by the rider's export or backup |
 | Heart rate, energy, workouts | Not collected | `RideWorkout.swift` on the Watch. Goes only to the rider's iPhone and Apple Health |
 | Crash reports, usage, ads | Not collected | No analytics or ad code, and no outside packages in `ios/project.yml` |
+| Crash reports and TestFlight feedback from Apple | Not declared | Apple collects them, and shares them with the publisher |
 
 Before release, check that the relay and its host keep no logs that would change these answers.
 
@@ -115,13 +116,15 @@ Before release, check that the relay and its host keep no logs that would change
 
 Voluntary for now. Declare one only when every main task can be finished with it.
 
-- [ ] VoiceOver: waiting for the accessibility pass
-- [ ] Voice Control: waiting
-- [ ] Larger Text: waiting
-- [ ] Dark Interface: waiting
-- [ ] Differentiate Without Color Alone: waiting
-- [ ] Sufficient Contrast: waiting
-- [ ] Reduced Motion: waiting
+Automated tests finish every main task by spoken name. A person still has to try each of these on a real phone.
+
+- [ ] VoiceOver
+- [ ] Voice Control
+- [ ] Larger Text
+- [ ] Dark Interface
+- [ ] Differentiate Without Color Alone
+- [ ] Sufficient Contrast
+- [ ] Reduced Motion
 
 Captions and Audio Descriptions don't apply. The app has no video.
 
@@ -140,7 +143,7 @@ A US store search in December 2026 found no app using these. It was not a tradem
 | Risk | Rule | What we do |
 | --- | --- | --- |
 | The Support URL is a Reddit profile. Apple asks for a page that leads to real contact information | 1.5 | **Open, and the likeliest problem.** A public page showing `<publisher>` and a working way to write is safer |
-| The privacy and health policies say the publisher's details come later | 5.1.1 | **Open.** Must be finished first |
+| The privacy and health policies point to the app for the publisher's name | 5.1.1 | **Open.** The web copies need the name too |
 | The reviewer has no board | 2.1 | Try the demo, the real-board video and `review-notes.md` |
 | No confirmation on a real board for the current version | 2.1 | **Open.** Don't submit before that. The listing names no model as confirmed |
 | Boosted's name or look | 4.1, 5.2.1 | The name appears only as a fact in the description, with the independence line. Never in the name, subtitle, keywords, icon or pictures |
@@ -149,6 +152,10 @@ A US store search in December 2026 found no app using these. It was not a tradem
 | Background location, audio and Bluetooth | 2.5.4 | Each supports a ride or trip the rider started, as `review-notes.md` explains |
 | Health data | 5.1.3 | Optional, never used for ads, never in iCloud. No invented workouts are saved |
 | Pictures that don't match the app | 2.3.3 | Taken from the app by `store-shots.yml`. Take them again after any visible change |
+
+## What a listing makes public
+
+An individual Apple account shows the account holder's legal name as the seller. Google Play shows developer details too. Check what each store will show before submitting anything, and don't submit until the publisher is comfortable with it.
 
 ## Pictures
 

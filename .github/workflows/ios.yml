@@ -101,14 +101,14 @@ jobs:
         run: *wait
       - name: Test
         id: test
-        env: { ONLY: '${{ inputs.only }}' }
+        env: { ONLY: '${{ inputs.only }}', PHONE: '${{ matrix.phone }}' }
         run: |
           set -o pipefail
           cd "$RUNNER_TEMP" && tar xzf products.tgz
           run=$(find Products -maxdepth 1 -name "*.xctestrun" -print -quit)
           runtime=$(xcrun simctl list runtimes -j | jq -er '.runtimes[] | select(.isAvailable and .platform == "iOS" and .version == "26.5") | .identifier')
-          if [ -n "${{ matrix.phone }}" ]; then
-            phone=$(xcrun simctl create "Smallest phone" "${{ matrix.phone }}" "$runtime")
+          if [ -n "$PHONE" ]; then
+            phone=$(xcrun simctl create "Smallest phone" "$PHONE" "$runtime")
           else
             phone=$(xcrun simctl list devices available -j | jq -er --arg runtime "$runtime" 'first(.devices[$runtime][] | select(.name == "iPhone 17")) | .udid')
           fi

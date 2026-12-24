@@ -1,5 +1,7 @@
 # Builds an APK that installs over the last one and keeps the rider's data. Started by hand, from main only.
-# The signing key lives in the `android-release` environment, which no other branch or pull request can use.
+# The signing key lives in the `android-release` environment and the publisher's name and contact in `android-build`.
+# No other branch or pull request can use either. Anyone signed in to GitHub can download an artifact from a public
+# repository, so both are encrypted.
 name: Android release
 on:
   workflow_dispatch:
@@ -21,6 +23,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: android-build
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -35,8 +38,15 @@ jobs:
           COASTAL_CONTACT: ${{ secrets.COASTAL_CONTACT }}
           COASTAL_PUBLIC: ${{ inputs.public && 'YES' || 'NO' }}
         run: ./gradlew --no-daemon :core:test :board:testDebugUnitTest :app:testDebugUnitTest assembleRelease -PversionCode=${{ github.run_number }}
+      - name: Encrypt
+        env:
+          PASSWORD: ${{ secrets.ANDROID_ARCHIVE_PASSWORD }}
+        run: |
+          [ "${#PASSWORD}" -ge 32 ] || { echo "::error::Set ANDROID_ARCHIVE_PASSWORD."; exit 1; }
+          mkdir "$RUNNER_TEMP/out"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:PASSWORD -in android/app/build/outputs/apk/release/app-release-unsigned.apk -out "$RUNNER_TEMP/out/unsigned.enc"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: unsigned, path: android/app/build/outputs/apk/release/app-release-unsigned.apk, retention-days: 1, if-no-files-found: error }
+        with: { name: unsigned, path: '${{ runner.temp }}/out', retention-days: 1, if-no-files-found: error }
   sign:
     name: Signed APK
     needs: build
@@ -47,6 +57,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: unsigned, path: unsigned }
+      - name: Decrypt
+        env:
+          PASSWORD: ${{ secrets.ANDROID_ARCHIVE_PASSWORD }}
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:PASSWORD -in unsigned/unsigned.enc -out "$RUNNER_TEMP/unsigned.apk"
       - name: Sign
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
@@ -56,7 +70,7 @@ jobs:
           (umask 077; base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/key.p12")
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
           mkdir out
-          "$tools/zipalign" -P 16 4 unsigned/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -P 16 4 "$RUNNER_TEMP/unsigned.apk" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" sign --ks "$RUNNER_TEMP/key.p12" --ks-type PKCS12 --ks-key-alias coastal \
             --ks-pass env:PASSWORD --out out/coastal.apk "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" verify --print-certs out/coastal.apk | tee certs.txt
@@ -69,6 +83,13 @@ jobs:
           "$tools/aapt" dump badging out/coastal.apk > badging.txt
           head -1 badging.txt | tee -a "$GITHUB_STEP_SUMMARY"
           (cd out && sha256sum coastal.apk > coastal.apk.sha256)
-      # Anyone signed in to GitHub can download this from a public repository. Fetch it, then delete it at once.
+      - name: Encrypt
+        env:
+          PASSWORD: ${{ secrets.ANDROID_ARCHIVE_PASSWORD }}
+        run: |
+          [ "${#PASSWORD}" -ge 32 ] || { echo "::error::Set ANDROID_ARCHIVE_PASSWORD."; exit 1; }
+          mkdir "$RUNNER_TEMP/out"
+          tar -C out -cf "$RUNNER_TEMP/coastal.tar" .
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:PASSWORD -in "$RUNNER_TEMP/coastal.tar" -out "$RUNNER_TEMP/out/coastal.enc"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: coastal-apk, path: out, retention-days: 1, if-no-files-found: error }
+        with: { name: coastal-apk, path: '${{ runner.temp }}/out', retention-days: 1, if-no-files-found: error }

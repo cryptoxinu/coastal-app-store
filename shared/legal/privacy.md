@@ -30,8 +30,9 @@ Copies of damaged files may be set aside so that rides can be recovered. They ar
 - **Apple Maps** receives your searches, the map area, and the start and end of trips you plan. While you follow a trip, it can also receive your exact current location for new directions and transit checks.
 - **The National Weather Service** receives a location rounded to about 1 km when you plan a trip or start a ride.
 - **GitHub** hosts our schedule files. It receives your IP address and which region's file was requested, not your location.
-- **Live transit times and service alerts** come through our relay, which runs on Cloudflare. It receives your IP address and the train lines or bus stops requested, not your location. It uses your IP address only to limit how many requests one address can make, and we keep no log of requests. It asks the transit agency for those lines and stops without your IP address.
+- **Live transit times and service alerts** come through our relay, which runs on Cloudflare. It receives your IP address and the train lines or bus stops requested. It never gets your exact location, but a bus stop can show the area you are in. It uses your IP address only to limit how many requests one address can make, and we keep no log of requests. It asks the transit agency for those lines and stops without your IP address.
 - **Apple Maps or Google Maps** receives your start, destination and points between when you choose to open directions there.
+- **Apple** can pass us crash reports and usage figures if you allow it in iPhone Settings. If you test Coastal through TestFlight, Apple sends us your crash reports, basic device details and any feedback you write.
 - **Reddit**, if you open the contact link, receives what you send there.
 - **Anyone you share a file with.** Shared rides can show exact routes and times. Exported data can include everything Coastal has saved.
 
@@ -64,7 +65,7 @@ An issue you open on GitHub is public. GitHub keeps it, and anyone can read it.
 
 ## Your requests
 
-You may ask us what we hold about you, get a copy, correct it, delete it, withdraw consent, or appeal our answer. We reply within 45 days. We hold only what you sent us, so we can't look up or delete what is on your phone. We don't treat anyone differently for asking.
+You may ask us what we hold about you, get a copy, correct it, delete it, withdraw consent, or appeal our answer. We reply within 45 days. We hold only what you sent us, and any crash reports or feedback Apple passes on, so we can't look up or delete what is on your phone. We don't treat anyone differently for asking.
 
 If we refuse an appeal, you can complain to your state's Attorney General.
 
@@ -72,7 +73,7 @@ These choices are for everyone, whichever state you live in.
 
 ## Adults only
 
-Coastal isn't for anyone under 18. Where the law requires it, Coastal asks the app store whether you are an adult, uses the answer once and doesn't keep your age or age range.
+Coastal isn't for anyone under 18. On iPhone, where the law requires it, Coastal asks the App Store whether you are an adult, uses the answer once and doesn't keep your age or age range.
 
 ## Tracking signals
 

@@ -123,7 +123,7 @@ struct PrivacyView: View {
         Section("What leaves this iPhone") {
             Text("Apple Maps receives map areas, place searches and directions requests, including route endpoints and transit time checks. Opening directions in Apple Maps or Google Maps shares the selected places and any waypoints with that app.")
             Text("For weather, Coastal sends a location rounded to two decimal places to the US National Weather Service.")
-            Text("Schedule updates request regional files from GitHub Pages. For live times and alerts, Coastal asks our relay on Cloudflare about train lines and bus stops, never your location. Internet services also see your IP address.")
+            Text("Schedule updates request regional files from GitHub Pages. For live times and alerts, Coastal asks our relay on Cloudflare about train lines and bus stops, never your exact location. A bus stop can show the area you’re in. Internet services also see your IP address.")
             Text("Your Watch receives board readings, ride status, settings and trip directions, including your position and the route ahead. It can send ride heart rate back. Widgets use a local copy of readings and board artwork.")
             Text("Your iPhone backup can include ride history, estimated trips and charges, board settings, the names of places you followed trips to, and the IDs your board, its motor and its battery report. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
         }

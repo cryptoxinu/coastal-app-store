@@ -13,7 +13,7 @@ Both apps have a demo, so you don't need a board to try them. The [source terms]
 
 ## iPhone and Apple Watch
 
-You need a Mac with Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Coastal runs on iOS 17 and watchOS 10 or later.
+You need a Mac with Xcode 26.4 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Coastal runs on iOS 17 and watchOS 10 or later.
 
 ```bash
 cd ios
@@ -30,7 +30,7 @@ git grep -lF org.example.coastal . | xargs sed -i '' 's/org\.example\.coastal/co
 xcodegen generate
 ```
 
-Then pick your team in Xcode for each target. Don't commit that change. Bluetooth needs a real phone. Live transit times are off unless you run your own relay. Coastal uses the schedules without one.
+Then pick your team in Xcode for each target. The app uses App Groups, HealthKit and Declared Age Range, and a free Apple account may not offer all three. Don't commit that change. Bluetooth needs a real phone. Live transit times are off unless you run your own relay. Coastal uses the schedules without one, and downloads them from this project's GitHub Pages.
 
 A release build for a phone stops unless it names a publisher and a contact link. [RELEASE.md](../ios/RELEASE.md) explains those settings.
 
@@ -45,7 +45,7 @@ cd android
 
 The app is in `app/build/outputs/apk/debug/`, and pictures of every tested screen are in `app/build/outputs/roborazzi/`. Install the app and choose **Try the demo**.
 
-Each passing [Android run](https://github.com/cryptoxinu/coastal-app-store/actions/workflows/android.yml) also keeps a `coastal-debug` file for seven days. You need to sign in to GitHub to download it. Every run signs with a new debug key, so you may have to uninstall one build before installing the next. That deletes its rides.
+Each passing [Android run](https://github.com/cryptoxinu/coastal-app-store/actions/workflows/android.yml?query=branch%3Amain) of the main branch also keeps a `coastal-debug` file for seven days. You need to sign in to GitHub to download it. Every run signs with a new debug key, so you may have to uninstall one build before installing the next. That deletes its rides.
 
 ## Web pages
 
