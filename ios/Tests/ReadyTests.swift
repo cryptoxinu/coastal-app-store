@@ -147,10 +147,15 @@ final class ReadyTests: XCTestCase {
         var packet = WatchPacket(sentAt: .now, connected: false, recording: false, dashboard: WatchDashboard(),
                                  setup: "", readings: [:])
         XCTAssertFalse(SetupGate.watch(packet).permits(.watch))
+        XCTAssertEqual(SetupGate.watchInstruction(packet), SetupGate.instruction)
+        XCTAssertEqual(SetupGate.watchInstruction(nil), SetupGate.instruction)
+        // Set up on iPhone, but only one of the two apps was updated.
         packet.setupRevision = "old"
         XCTAssertFalse(SetupGate.watch(packet).permits(.watch))
+        XCTAssertEqual(SetupGate.watchInstruction(packet), "Update Coastal on your iPhone and Apple Watch")
         packet.setupRevision = try XCTUnwrap(SetupGate.revision)
         XCTAssertTrue(SetupGate.watch(packet).permits(.watch))
+        XCTAssertEqual(SetupGate.watchInstruction(packet), SetupGate.instruction)
     }
 
     func testDelayedWatchDataCannotRestoreErasedHistory() throws {

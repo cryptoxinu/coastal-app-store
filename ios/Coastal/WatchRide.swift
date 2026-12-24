@@ -92,6 +92,47 @@ struct WatchCommandReply: Codable, Equatable, Sendable {
     }
 }
 
+/// What the Ride page says about the last request. The answer and the packet that settles it can arrive in either order.
+struct WatchRideStatus: Equatable, Sendable {
+    private(set) var reply: WatchCommandReply?
+    /// The ride iPhone said is over, in answer to an End. A packet from before that must not bring it back.
+    private(set) var endedRide: Date?
+    /// When the reply arrived.
+    private var at = Date.distantPast
+    private var command: WatchCommand?
+    private var after: Date?
+
+    /// When the page must be drawn again because the line goes.
+    var expires: Date? { nil }
+
+    func shown(at time: Date) -> WatchCommandReply? { reply }
+
+    mutating func clear() { reply = nil }
+
+    mutating func show(_ reply: WatchCommandReply, at now: Date) {
+        self.reply = reply
+        at = now
+    }
+
+    mutating func sent(_ command: WatchCommand, latest: WatchPacket?) {
+        self.command = command
+        after = command.issuedAt
+    }
+
+    mutating func answered(_ reply: WatchCommandReply, to command: WatchCommand, latest: WatchPacket?, at now: Date) {
+        show(reply, at: now)
+        if let latest { heard(latest, at: now) }
+    }
+
+    /// Returns true when the packet says the request failed.
+    @discardableResult
+    mutating func heard(_ packet: WatchPacket, at now: Date) -> Bool {
+        guard let failed = reply?.failure(in: packet, sent: after, answered: at) else { return false }
+        show(failed, at: now)
+        return true
+    }
+}
+
 /// What the phone knows when a watch request arrives.
 struct WatchRideContext: Equatable, Sendable {
     var demo = false
@@ -229,6 +270,29 @@ struct WatchRideLink: Equatable, Sendable {
     }
 }
 
+extension WatchPacket {
+    /// When the ride in this packet stops counting as recording, if nothing newer comes.
+    var rideStandsUntil: Date? { rideStart == nil ? nil : expiresAt }
+
+    /// The ride iPhone is still recording, as far as the Watch knows.
+    func standingRide(at time: Date, ended: Date?) -> Date? {
+        isRecent(at: time) ? rideStart : nil
+    }
+}
+
+/// Join was tapped on an old packet, whose ride may be over by now. iPhone is asked first.
+struct WatchJoinCheck: Equatable, Sendable {
+    enum Result: Equatable, Sendable { case wait, join, over }
+
+    let ride: Date
+    let asked: Date
+
+    var expires: Date { asked.addingTimeInterval(WatchCommand.maxAge) }
+
+    /// `answer`: iPhone sent this packet back for a refresh, so it's the iPhone's latest word however old it is.
+    func result(_ packet: WatchPacket, answer: Bool, at now: Date) -> Result { .join }
+}
+
 /// Decides when the phone should launch the watch workout for a ride started on iPhone.
 struct WatchAutoStart: Equatable, Sendable {
     private var lastRide: Date?
@@ -352,6 +416,9 @@ struct SetupGate {
               let data = try? Data(contentsOf: url) else { return nil }
         return Data(SHA256.hash(data: data)).base64EncodedString()
     }()
+
+    /// Why the Watch is blocked.
+    static func watchInstruction(_ packet: WatchPacket?) -> String { instruction }
 
     static func watch(_ packet: WatchPacket?) -> SetupGate {
         SetupGate(approved: revision != nil && packet?.setupRevision == revision)

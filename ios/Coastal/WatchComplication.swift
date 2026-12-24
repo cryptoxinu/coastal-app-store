@@ -60,6 +60,11 @@ struct WatchComplication: Codable, Equatable, Sendable {
         }
     }
 
+    /// The rectangular complication's line for old values.
+    func lastRead(at time: Date) -> String {
+        "As of " + asOf.formatted(date: .omitted, time: .shortened)
+    }
+
     /// Times after it goes stale when the short age changes. Entries cost no reloads.
     func ageSteps(after now: Date) -> [Date] {
         let stale = asOf.addingTimeInterval(Self.staleAfter)
