@@ -34,7 +34,7 @@ struct CoastalWatchApp: App {
                     Instruments(packet: bridge.packet ?? .placeholder, bridge: bridge, ride: ride)
                         .modifier(SampleDimming())
                 } else {
-                    ScrollView { Text(SetupGate.instruction).multilineTextAlignment(.center).padding() }
+                    ScrollView { Text(SetupGate.watchInstruction(bridge.packet)).multilineTextAlignment(.center).padding() }
                 }
             }
                 .onAppear {

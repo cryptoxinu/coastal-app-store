@@ -24,6 +24,8 @@ final class WatchRideController {
     /// The iPhone ride this workout joined, and when it stopped recording, so its heart rate goes to that ride only.
     @ObservationIgnored private var phoneRide: Date?
     @ObservationIgnored private var phoneRideEnd: Date?
+    /// Join was tapped on an old packet, and iPhone hasn't said yet whether that ride still records.
+    @ObservationIgnored private var joinCheck: WatchJoinCheck?
 
     init(receiver: WatchReceiver, workout: RideWorkout = .shared) {
         self.receiver = receiver
@@ -33,10 +35,12 @@ final class WatchRideController {
         savedOwner = saved
         savedNext = next
         receiver.onPacket = { [weak self] packet in self?.observe(packet) }
+        receiver.onAnswer = { [weak self] packet in self?.settleJoin(packet, answer: true) }
         receiver.onNavData = { [weak self] data in self?.receive(nav: data) }
         receiver.onErase = { [weak self] in
             guard let self else { return }
             self.link = WatchRideLink()
+            self.joinCheck = nil
             self.phoneRide = nil
             self.phoneRideEnd = nil
             self.desk = WatchTripDesk()
@@ -74,10 +78,9 @@ final class WatchRideController {
         arm()
     }
 
-    /// A phone ride the watch can join with one tap.
-    var phoneRideWaiting: Bool {
-        guard let packet = receiver.packet, packet.rideStart != nil, !workout.running else { return false }
-        return packet.isRecent(at: .now)
+    /// A phone ride the watch can join or end with one tap.
+    func phoneRideWaiting(at time: Date) -> Bool {
+        !workout.running && receiver.standingRide(at: time) != nil
     }
 
     private var phase: WatchWorkoutPhase {
@@ -93,11 +96,22 @@ final class WatchRideController {
 
     func startRide() {
         guard receiver.setupComplete else { return }
-        let phoneRecording = receiver.packet.map { $0.rideStart != nil && $0.isRecent(at: .now) } ?? false
-        guard phoneRecording || receiver.packet?.isCharging(at: .now) != true else { return }
-        if !phoneRecording { receiver.send(.startRide) } else { receiver.clearCommandStatus() }
+        dropJoin()
+        let standing = receiver.standingRide(at: .now)
+        guard standing != nil || receiver.packet?.isCharging(at: .now) != true else { return }
+        if standing == nil { receiver.send(.startRide) } else { receiver.clearCommandStatus() }
         guard receiver.healthAllowed else { return }
-        let joined = phoneRecording ? receiver.packet : nil
+        // The ride in an old packet may have ended since, and no workout may begin for it.
+        if let standing, receiver.packet?.isRecent(at: .now) != true {
+            joinCheck = WatchJoinCheck(ride: standing, asked: .now)
+            receiver.askAboutRide()
+            arm()
+            return
+        }
+        beginWorkout(joining: standing == nil ? nil : receiver.packet)
+    }
+
+    private func beginWorkout(joining joined: WatchPacket?) {
         phoneRide = joined?.rideStart
         phoneRideEnd = nil
         if let joined { link.join(joined) }
@@ -106,6 +120,20 @@ final class WatchRideController {
         save()
         arm()
         start(joining: joined)
+    }
+
+    /// Its "Waiting for iPhone…" goes with it.
+    private func dropJoin() {
+        guard joinCheck != nil else { return }
+        joinCheck = nil
+        receiver.clearCommandStatus()
+    }
+
+    private func settleJoin(_ packet: WatchPacket, answer: Bool) {
+        guard let result = joinCheck?.result(packet, answer: answer, at: .now), result != .wait else { return }
+        dropJoin()
+        guard result == .join, receiver.healthAllowed, phase == .idle else { return }
+        beginWorkout(joining: packet)
     }
 
     /// The phone ride may end while Health authorizes and collection begins. The workout then ends with it.
@@ -128,7 +156,8 @@ final class WatchRideController {
     }
 
     func endRide() {
-        let phoneRide = receiver.packet?.rideStart
+        dropJoin()
+        let phoneRide = receiver.phoneRide
         if let phoneRide {
             self.phoneRide = phoneRide
             phoneRideEnd = .now
@@ -143,6 +172,7 @@ final class WatchRideController {
     /// still ending is waited for.
     func startFromPhone(_ configuration: HKWorkoutConfiguration) {
         guard receiver.healthAllowed else { return }
+        dropJoin()
         receiver.clearCommandStatus()
         let command = desk.phoneStart(now: .now, phase: phase, activity: configuration.activityType.rawValue)
         if command == .start {
@@ -169,6 +199,7 @@ final class WatchRideController {
         workout.setHealthAllowed(receiver.healthAllowed)
         guard receiver.healthAllowed else {
             link = WatchRideLink()
+            dropJoin()
             phoneRide = nil
             phoneRideEnd = nil
             desk.stopWorkouts()
@@ -192,11 +223,13 @@ final class WatchRideController {
             guard receiver.healthAllowed else { return }
             // Joined on the Watch for the phone ride: the ride's link decides its end. Never over a trip's workout.
             guard desk.rideJoin(now: .now, phase: phase) else { break }
+            dropJoin()
             save()
             start(joining: packet)
         // A ride on the way ended: a trip still holding the workout keeps it.
         case .endWorkout: perform(desk.rideEnded())
         }
+        settleJoin(packet, answer: false)
         reconcile()
     }
 
@@ -223,6 +256,10 @@ final class WatchRideController {
 
     /// Ends a start nobody claimed, or a trip or ride workout the phone went quiet on.
     private func reconcile() {
+        if let joinCheck, joinCheck.expires <= .now {
+            self.joinCheck = nil
+            receiver.rideUnanswered()
+        }
         // A workout still starting has its own check once it runs.
         if phase != .starting, link.expire(at: .now), phase == .running { perform(desk.rideEnded()) }
         perform(desk.check(now: .now, phase: phase, rideLinked: rideLinked))
@@ -262,7 +299,7 @@ final class WatchRideController {
     }
 
     private func arm() {
-        guard let due = [desk.nextCheck, link.expires].compactMap({ $0 }).min() else {
+        guard let due = [desk.nextCheck, link.expires, joinCheck?.expires].compactMap({ $0 }).min() else {
             timer?.cancel()
             timer = nil
             armedFor = nil

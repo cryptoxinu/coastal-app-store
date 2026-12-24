@@ -86,6 +86,23 @@ struct WatchCommandReply: Codable, Equatable, Sendable {
         return .refused(notice)
     }
 
+    enum Settled: Equatable, Sendable { case saved, recording }
+
+    /// The counterpart of `failure`: a later packet shows that the request is done. `ride` is the ride an End was for.
+    func settled(in packet: WatchPacket, sent: Date?, ride: Date?) -> Settled? {
+        guard let sent, packet.sentAt > sent else { return nil }
+        switch outcome {
+        case .starting, .recording:
+            return packet.rideStart == nil ? nil : .recording
+        case .finishing:
+            guard let recording = packet.rideStart else { return packet.rideNotice == nil ? .saved : nil }
+            // Another ride is recording by now, so this one ended.
+            return ride == nil || recording == ride ? nil : .recording
+        case .saved, .idle, .refused, .waiting:
+            return nil
+        }
+    }
+
     static func decode(_ data: Data) -> WatchCommandReply? {
         guard data.count <= 1024 else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
@@ -94,18 +111,32 @@ struct WatchCommandReply: Codable, Equatable, Sendable {
 
 /// What the Ride page says about the last request. The answer and the packet that settles it can arrive in either order.
 struct WatchRideStatus: Equatable, Sendable {
+    /// "Ride saved" goes after this, so it doesn't sit beside Start Ride for the rest of the day.
+    static let savedShown: TimeInterval = 60
+
     private(set) var reply: WatchCommandReply?
     /// The ride iPhone said is over, in answer to an End. A packet from before that must not bring it back.
     private(set) var endedRide: Date?
     /// When the reply arrived.
     private var at = Date.distantPast
     private var command: WatchCommand?
+    /// Only a packet sent after this can settle the request.
     private var after: Date?
 
-    /// When the page must be drawn again because the line goes.
-    var expires: Date? { nil }
+    /// When the page must be drawn again because the line goes. What to do about a refusal stays until the next try.
+    var expires: Date? {
+        switch reply?.outcome {
+        case .starting: at.addingTimeInterval(WatchCommand.startWindow)
+        case .saved: at.addingTimeInterval(Self.savedShown)
+        case .recording, .finishing: at.addingTimeInterval(WatchRideLink.quiet)
+        case .idle, .refused, .waiting, nil: nil
+        }
+    }
 
-    func shown(at time: Date) -> WatchCommandReply? { reply }
+    func shown(at time: Date) -> WatchCommandReply? {
+        if let expires, time >= expires { return nil }
+        return reply
+    }
 
     mutating func clear() { reply = nil }
 
@@ -116,10 +147,16 @@ struct WatchRideStatus: Equatable, Sendable {
 
     mutating func sent(_ command: WatchCommand, latest: WatchPacket?) {
         self.command = command
-        after = command.issuedAt
+        // Every newer packet counts, even when this Watch's clock runs ahead of iPhone's.
+        after = min(command.issuedAt, latest?.sentAt ?? command.issuedAt)
     }
 
     mutating func answered(_ reply: WatchCommandReply, to command: WatchCommand, latest: WatchPacket?, at now: Date) {
+        if command.kind == .endRide, let ride = command.ride, reply.outcome == .saved || reply.outcome == .idle {
+            endedRide = ride
+        }
+        // A late answer to a request the rider has since replaced.
+        guard command == self.command else { return }
         show(reply, at: now)
         if let latest { heard(latest, at: now) }
     }
@@ -127,9 +164,17 @@ struct WatchRideStatus: Equatable, Sendable {
     /// Returns true when the packet says the request failed.
     @discardableResult
     mutating func heard(_ packet: WatchPacket, at now: Date) -> Bool {
-        guard let failed = reply?.failure(in: packet, sent: after, answered: at) else { return false }
-        show(failed, at: now)
-        return true
+        guard let reply else { return false }
+        if let failed = reply.failure(in: packet, sent: after, answered: at) {
+            show(failed, at: now)
+            return true
+        }
+        switch reply.settled(in: packet, sent: after, ride: command?.ride) {
+        case .saved: show(.saved, at: now)
+        case .recording: clear()
+        case nil: break
+        }
+        return false
     }
 }
 
@@ -272,11 +317,13 @@ struct WatchRideLink: Equatable, Sendable {
 
 extension WatchPacket {
     /// When the ride in this packet stops counting as recording, if nothing newer comes.
-    var rideStandsUntil: Date? { rideStart == nil ? nil : expiresAt }
+    var rideStandsUntil: Date? { rideStart == nil ? nil : sentAt.addingTimeInterval(WatchRideLink.quiet) }
 
-    /// The ride iPhone is still recording, as far as the Watch knows.
+    /// The ride iPhone is still recording, as far as the Watch knows. iPhone sends nothing while the board is off or
+    /// the Watch is out of reach, so silence isn't the end of it. `ended` is a ride iPhone has said is over.
     func standingRide(at time: Date, ended: Date?) -> Date? {
-        isRecent(at: time) ? rideStart : nil
+        guard let rideStart, rideStart != ended, let rideStandsUntil, time < rideStandsUntil else { return nil }
+        return rideStart
     }
 }
 
@@ -290,7 +337,10 @@ struct WatchJoinCheck: Equatable, Sendable {
     var expires: Date { asked.addingTimeInterval(WatchCommand.maxAge) }
 
     /// `answer`: iPhone sent this packet back for a refresh, so it's the iPhone's latest word however old it is.
-    func result(_ packet: WatchPacket, answer: Bool, at now: Date) -> Result { .join }
+    func result(_ packet: WatchPacket, answer: Bool, at now: Date) -> Result {
+        guard now < expires, answer || packet.isRecent(at: now) else { return .wait }
+        return packet.rideStart == ride ? .join : .over
+    }
 }
 
 /// Decides when the phone should launch the watch workout for a ride started on iPhone.
@@ -409,6 +459,7 @@ struct SetupGate {
     }
     let approved: Bool
     static let instruction = "Open Coastal on your iPhone to finish setup"
+    static let updateInstruction = "Update Coastal on your iPhone and Apple Watch"
 
     // Only a public bundle fingerprint crosses devices. The decision record stays on the phone.
     static let revision: String? = {
@@ -417,8 +468,12 @@ struct SetupGate {
         return Data(SHA256.hash(data: data)).base64EncodedString()
     }()
 
-    /// Why the Watch is blocked.
-    static func watchInstruction(_ packet: WatchPacket?) -> String { instruction }
+    /// Why the Watch is blocked. iPhone sends its revision only once setup is done there, so a different one means the
+    /// two apps are different versions.
+    static func watchInstruction(_ packet: WatchPacket?) -> String {
+        guard let sent = packet?.setupRevision, sent != revision else { return instruction }
+        return updateInstruction
+    }
 
     static func watch(_ packet: WatchPacket?) -> SetupGate {
         SetupGate(approved: revision != nil && packet?.setupRevision == revision)
