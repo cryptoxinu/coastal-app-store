@@ -5,9 +5,13 @@ import androidx.room.Room
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.coastal.core.*
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
@@ -258,6 +262,29 @@ class StorageTest {
         } finally { context.deleteDatabase(name) }
     }
 
+
+    @Test fun theRideListKeepsUpdatingAfterEverythingIsDeleted() = storageTest {
+        val storage = Storage(RuntimeEnvironment.getApplication())
+        val short = Ride(DEMO, Setup(BoardModel.Plus), 0, 0, 90, null, emptyList())
+        // Long rows keep a read running while the database closes.
+        val long = short.copy(setupName = "x".repeat(200000))
+        coroutineScope {
+            val shown = MutableStateFlow(emptyList<Ride>())
+            val list = launch { storage.rides.collect { shown.value = it } }
+            suspend fun shows(ride: Ride, round: Int) = assertNotNull("Round $round. ${storage.error.value}",
+                withTimeoutOrNull(4000) { shown.first { it == listOf(ride) } })
+            repeat(100) { round ->
+                val ride = short.copy(id = "before-$round")
+                storage.checkpoint(ride, false)
+                shows(ride, round)
+                if (round % 2 == 1) repeat(6) { storage.checkpoint(long.copy(id = "$round-$it"), false) }
+                storage.erase(true)
+            }
+            storage.checkpoint(short, false)
+            shows(short, 100)
+            list.cancel()
+        }
+    }
 
     @Test fun durationReadsAsTimeSpent() {
         assertEquals("13 min", elapsed(780.0))

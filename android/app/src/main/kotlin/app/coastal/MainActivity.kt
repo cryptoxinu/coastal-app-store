@@ -20,6 +20,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.ui.graphics.graphicsLayer
 import android.animation.ValueAnimator
@@ -39,7 +40,9 @@ class MainActivity : ComponentActivity() {
     private val coastal get() = application as Coastal
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Coastal is always dark, so its icons stay light even when the phone's own theme is light.
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         setContent { CoastalTheme { Home(coastal) } }
     }
     override fun onStart() {
@@ -60,6 +63,9 @@ internal fun Context.ridePermissions(routes: Boolean): List<String> = buildList 
         add(ACCESS_FINE_LOCATION)
     }
 }
+
+/// A known board only needs a connection. Without an address, Coastal has to search.
+private fun permissions(address: String?) = if (address == null) scanPermissions else connectPermissions
 
 enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail, Agreement, Privacy, Location }
 
@@ -133,8 +139,10 @@ private fun Home(app: Coastal) {
         if (uri != null) app.export(uri)
     }
     val bluetooth = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
-        if (scanPermissions.all(app::allowed)) reconnect?.let { app.connect(it) } ?: app.scan()
-        else app.problem("Bluetooth access is needed to find your board. You can still try the demo.")
+        val address = reconnect
+        if (permissions(address).all(app::allowed)) address?.let(app::connect) ?: app.scan()
+        else app.problem((if (Build.VERSION.SDK_INT < 31) "Location" else "Bluetooth") +
+            " access is needed to find your board. You can still try the demo.")
     }
     val location = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         if (app.permits(Entry.Connect) && app.allowed(ACCESS_FINE_LOCATION)) app.garage.value?.let { value -> app.save(value.copy(routes = true)) }
@@ -157,12 +165,12 @@ private fun Home(app: Coastal) {
     fun access(address: String?) {
         if (!app.permits(Entry.Connect, true)) return
         reconnect = address
-        if (scanPermissions.all(app::allowed)) address?.let(app::connect) ?: app.scan()
+        if (permissions(address).all(app::allowed)) address?.let(app::connect) ?: app.scan()
         else if (Build.VERSION.SDK_INT < 31) {
             scanReason = true
             returnTo = tab
             tab = Screen.Location
-        } else bluetooth.launch(scanPermissions)
+        } else bluetooth.launch(permissions(address))
     }
     fun back() {
         if (tab == Screen.Find) app.cancelSearch()

@@ -74,6 +74,8 @@ class Storage(private val context: Context) {
         .openHelperFactory(SafeDatabase { error.value = "The rides database was damaged. We kept a copy and started a new one." })
         .build()
     private val database = MutableStateFlow(open())
+    /// The database being closed for "Delete all Coastal data".
+    @Volatile private var closing: RideDatabase? = null
     val journal get() = database.value.journal()
     /// A damaged route leaves its ride, and every other route, readable.
     fun route(id: String) = journal.route(id).catch {
@@ -103,7 +105,10 @@ class Storage(private val context: Context) {
         }
     }
 
-    val rides = database.flatMapLatest { it.journal().history() }.map { rows ->
+    // Closing a database can break off a read of it. The list then waits for the new one instead of ending.
+    val rides = database.flatMapLatest { db ->
+        db.journal().history().catch { if (db !== closing && db === database.value) throw it }
+    }.map { rows ->
         val readable = readable(rows)
         val missing = rows.size - readable.size
         if (missing > 0) error.value = "Couldn’t read $missing saved " + if (missing == 1) "ride." else "rides."
@@ -186,6 +191,7 @@ class Storage(private val context: Context) {
             val old = database.value
             old.clearAllTables()
             if (everything) {
+                closing = old
                 old.close()
                 try {
                     val db = context.getDatabasePath("coastal.db")
