@@ -155,7 +155,9 @@ struct Review {
                 flags.append((.tight, "\(Self.lines(first)) \(ride.line)"))
             }
         }
-        if let reference {
+        // The reference only takes trains and buses. Where skating all the way is easier than its best, nothing is missing.
+        let skate = shown.ways.first { $0.kind == .skate }.map(RiderCost.of)
+        if let reference, skate.map({ $0 > reference.cost }) ?? true {
             let costs = ways.map(RiderCost.of)
             gap = max(0, costs[0] - reference.cost)
             bestGap = max(0, costs.min()! - reference.cost)

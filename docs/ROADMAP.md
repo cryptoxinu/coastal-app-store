@@ -58,6 +58,8 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | Location trouble never hides a good plan or hangs | Every request ends within 12 seconds |
 | ✅ | Regions as data | A rider in Denver or Berlin sees nothing about New York |
 | 🔨 | Plan as a list of ways | Several ways by train and bus show with their next departures, even when skating is quicker, and Start goes straight into directions. Checked by a rider on a phone |
+| 🔨 | Trip search judged on fixed trips | 46 real trips, checked against a plain search that knows no shortcuts: no street leg across a river, no going back past a stop, no way another beats, late trains counted in the search. Run Checks with `trips=linux` |
+| 🔨 | Leave at and Arrive by | The search and the plan do both. Far-off trips go by the timetable and say so. The controls come next |
 | ✅ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance. Trains, alerts and buses are live. Each address has its own limit for buses |
 | ⏳ | Bundle fresh New York schedules | Buses covered past January 2, 2027. The MTA hadn't published them on December 23; the daily refresh picks them up |
 | ✅ | San Francisco Bay Area train schedules | Added as data plus one region entry |
