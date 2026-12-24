@@ -312,10 +312,13 @@ struct OptionCard: View {
             (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))) {
                 HStack(spacing: 6) {
                     // Checked against the clock, so the badge goes when its reading is too old, refreshed or not.
-                    TimelineView(.periodic(from: .now, by: 15)) { _ in
-                        if let ride = option.rides.first, let label = ride.source.advisory, PlanStep.aged(ride, now: clock()) == nil {
-                            Text(label).font(.caption.weight(.semibold)).foregroundStyle(Color.ember)
-                        } else if let mark = Self.liveMark(option, at: clock()) { LiveMark(label: mark) }
+                    // Left out when there can't be one, as an empty badge still pushes the summary in.
+                    if option.isLive || option.rides.first?.source.advisory != nil {
+                        TimelineView(.periodic(from: .now, by: 15)) { _ in
+                            if let ride = option.rides.first, let label = ride.source.advisory, PlanStep.aged(ride, now: clock()) == nil {
+                                Text(label).font(.caption.weight(.semibold)).foregroundStyle(Color.ember)
+                            } else if let mark = Self.liveMark(option, at: clock()) { LiveMark(label: mark) }
+                        }
                     }
                     Text(summary).font(.subheadline).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
                 }

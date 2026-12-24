@@ -1157,6 +1157,7 @@ extension CoastalUITests {
         XCTAssertTrue(skate.label.lowercased().contains("below reserve"), skate.label)
         XCTAssertFalse(labelled(app, "Low battery").exists)
         XCTAssertFalse(labelled(app, "✕").exists)
+        XCTAssertTrue(labelled(app, "Take transit. Not enough battery to skate all the way.").exists, "What to do comes with why")
         attach(app, "Below reserve")
 
         app.terminate()

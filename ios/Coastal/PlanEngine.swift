@@ -612,7 +612,7 @@ enum TripScore {
         if isShortWalk(best, among: options) { return "Short walk · leave the board." }
         if let text = shortcut(best, among: options) { return text }
         switch skate?.battery?.oneWay.reach {
-        case .short: return "Not enough battery to skate the whole way."
+        case .short: return (best.kind == .walk ? "Walk." : "Take transit.") + " Not enough battery to skate all the way."
         case .tight: return "Battery is tight for the whole way."
         default: break
         }

@@ -395,11 +395,20 @@ struct TripGuideView: View {
         }
     }
 
+    static func arrivedSummary(minutes: Int, rides: Int) -> String {
+        let time = minutes < 1 ? "Trip time: under 1 min." : "Trip time: \(minutes) min."
+        return switch rides {
+        case 0: time
+        case 1: time + " See your ride in Rides."
+        default: time + " See your \(rides) rides in Rides."
+        }
+    }
+
     private func arrived(_ now: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label("You’ve arrived", systemImage: "checkmark.circle.fill").font(.title2.bold()).foregroundStyle(.mint)
             let minutes = Int(((guide.finishedAt ?? now).timeIntervalSince(guide.started) / 60).rounded())
-            Text("\(minutes) min door to door" + (guide.rides.isEmpty ? "." : ", \(guide.rides.count) skate leg\(guide.rides.count == 1 ? "" : "s") in Rides."))
+            Text(Self.arrivedSummary(minutes: minutes, rides: guide.rides.count))
                 .foregroundStyle(Color.quiet)
             endRideButton
             Button { trips.close(); close() } label: {

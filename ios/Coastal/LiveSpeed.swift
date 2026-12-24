@@ -34,7 +34,7 @@ struct LiveSpeed: View {
                                                  startPoint: .topLeading, endPoint: .bottomTrailing))
                     }
                     if session.demo {
-                        Label("Demo · GPS off", systemImage: "play.circle")
+                        Label("Demo · sample speed", systemImage: "play.circle")
                             .fixedSize(horizontal: false, vertical: true)
                             .font(.subheadline.bold())
                     }

@@ -225,12 +225,14 @@ struct RiderArchive: Encodable {
     private static let folder = FileManager.default.temporaryDirectory.appending(path: "CoastalExport")
 
     static func write(_ prefs: Preferences, decision: RiderAccess.Decision?) async throws -> (urls: [URL], leftOut: Int) {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = "Coastal-\(UUID())"
+        // Riders see the file's name, so it says what and when. Its own folder keeps two exports of one day apart.
+        let place = folder.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let name = "Coastal backup " + Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         var urls: [URL] = []
         let leftOut = try export(prefs, recent: RecentPlaces.local.read(), decision: decision) { data in
             try Task.checkCancellation()
-            let url = folder.appending(path: "\(name)-\(urls.count + 1).json")
+            let url = place.appending(path: urls.isEmpty ? "\(name).json" : "\(name) part \(urls.count + 1).json")
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             urls.append(url)
         }

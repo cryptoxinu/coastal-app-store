@@ -193,6 +193,12 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertTrue(allowed.options.contains { $0.kind == .skate })
         XCTAssertTrue(allowed.placeNotice == city.skating.notice)
         XCTAssertTrue(allowed.riskNotice == TripPlan.ridingRisk)
+        // The headline is about skating. Nothing here can be skated in the first plan, so there it says why.
+        let walk = try XCTUnwrap(result.options.first { $0.kind == .walk })
+        XCTAssertEqual(result.placeHeadline(for: walk), city.skating.headline)
+        let skate = try XCTUnwrap(allowed.options.first { $0.kind == .skate })
+        XCTAssertEqual(allowed.placeHeadline(for: skate), city.skating.headline)
+        XCTAssertNil(allowed.placeHeadline(for: TripOption(id: "walk", kind: .walk)), "A walk has nothing to warn a skater about")
         let away = try await plan(from: Spot(lat: 52.52, lon: 13.41), to: Spot(lat: 52.54, lon: 13.41), data: .outside)
         XCTAssertNil(away.placeNotice)
         XCTAssertEqual(away.riskNotice, TripPlan.ridingRisk)

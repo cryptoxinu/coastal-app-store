@@ -497,10 +497,10 @@ struct PlanView: View {
                 .accessibilityIdentifier("retryStreetRoutes")
         }
         // The whole notice would push Start off the panel, so its headline comes first and the rest follows the plan.
-        if let headline = plan.placeHeadline {
+        if let headline = plan.placeHeadline(for: option) {
             Label(headline, systemImage: "exclamationmark.triangle.fill")
                 .font(.headline).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
-        } else if !stacked { ridingNotice(plan) }
+        } else if !stacked, plan.placeHeadline == nil { ridingNotice(plan) }
         if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {
             TripBatteryNotice(title: title)
         }
@@ -812,7 +812,8 @@ struct PlanView: View {
             if let credit = plan.credit {
                 // The forecast gets the trip's start, rounded to about half a mile. Name who gets it.
                 SwiftUI.Link(destination: credit.page) {
-                    Text("Weather from the \(credit.name), using your approximate start.").underline().frame(minHeight: 44)
+                    Text("Weather from the \(credit.name), using your approximate start.").underline()
+                        .multilineTextAlignment(.leading).frame(minHeight: 44)
                 }.accessibilityHint("Opens \(credit.name) in Safari.")
             }
         }.font(.caption).foregroundStyle(Color.quiet)

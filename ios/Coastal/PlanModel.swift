@@ -408,6 +408,10 @@ struct TripPlan: Sendable {
         skating?.allowed == false || options.contains { $0.skateMiles > 0 } ? skating?.notice : nil
     }
     var placeHeadline: String? { placeNotice == nil ? nil : skating?.headline }
+    /// A walk with no skating in it doesn't need the headline while another option can be skated. The full notice stays.
+    func placeHeadline(for option: TripOption) -> String? {
+        option.skateMiles == 0 && options.contains { $0.skateMiles > 0 } ? nil : placeHeadline
+    }
     var riskNotice: String? { skating?.allowed != false && options.contains { $0.skateMiles > 0 } ? Self.ridingRisk : nil }
 
     var skateFailure: PlanFailure?
