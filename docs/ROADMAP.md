@@ -40,7 +40,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | Wheel and pulley setups that riders name, reuse, edit and delete | Rides keep the setup they were ridden on, even after it's deleted |
 | ✅ | Looks: stock, finishes such as Orange camo, or the rider's own photo | The preview shows the rider's wheels, color and pulley |
 | ✅ | Protect the garage at first unlock | An early launch waits for pairing, settings and history before saving or connecting |
-| ✅ | Import a portable iPhone backup | A rider reviews new boards, setups, rides and trips before anything is added. [Version 1 schema](../shared/vectors/backup.schema.json) and [example](../shared/vectors/backup.json) |
+| ✅ | Import a portable iPhone backup | A rider reviews new boards, setups, rides and trips before anything is added, one import at a time. [Version 1 schema](../shared/vectors/backup.schema.json) and [example](../shared/vectors/backup.json) |
 | 🔨 | Recognize a board on a new iPhone | Only rider confirmation moves a profile and its rides. New controls stay locked |
 | ✅ | Keep recovery copies for 30 days | The next garage opening after expiry removes only the set-aside copies. Ride history stays in the phone backup |
 | ✅ | Open older iPhone files | The version 1 fixtures open and a damaged board or setup leaves the others intact |
@@ -57,10 +57,10 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | From and To in either order, swap, and no location needed | A rider who refuses location can still plan |
 | ✅ | Location trouble never hides a good plan or hangs | Every request ends within 12 seconds |
 | ✅ | Regions as data | A rider in Denver or Berlin sees nothing about New York |
-| ⏳ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance |
+| 🔨 | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance. Trains and alerts are live. Each address has its own limit for buses, which start once the build with the late-bus fixes is out |
 | ⏳ | Bundle fresh New York schedules | Buses covered past January 2, 2027. The MTA hadn't published them on December 23; the daily refresh picks them up |
 | ✅ | San Francisco Bay Area train schedules | Added as data plus one region entry |
-| 🔨 | Live BART times | The relay is running and answers. Riders see them once a build has its address |
+| 🔨 | Live BART times | The relay answers and test builds use it. Checked on a real trip |
 | 🔒 | Muni | The agency's data license is reviewed and accepted first |
 | 🔨 | Spoken directions and Watch guidance | Turns scale with speed and expire on the phone and wrist when the rider passes the turn or loses position |
 
@@ -71,7 +71,7 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 | | Step | Done when |
 | --- | --- | --- |
 | ✅ | Board, setups, looks, rides and demo, reading only | Installs from an APK, and its numbers match the iPhone's |
-| 🔨 | Signed releases | A new APK installs over the old one and keeps rides |
+| 🔨 | Signed releases | A new APK installs over the old one and keeps rides. The signing key is never in a job that runs Gradle |
 | 🔒 | First connections to real boards | Tested on Android 8 to 11 and 12 or later, on phones from two makers |
 | 💤 | Plan, with open maps and no billing key | |
 | 💤 | Widget | |
