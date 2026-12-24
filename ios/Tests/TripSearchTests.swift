@@ -238,6 +238,26 @@ final class TripWhenTests: XCTestCase {
         XCTAssertEqual(plan.updated, plan.recommended?.start)
     }
 
+    /// To be there by a time, the list runs from the way that lets the rider leave last.
+    func testTheListForAnArrivalTimeRunsByWhenToLeave() async throws {
+        let plan = try await plan(.arrive(F.at(friday, "08:45")), now: F.at(friday, "07:00"))
+        let rest = PlanView.listed(plan).filter { $0.id != plan.best }
+        XCTAssertGreaterThan(rest.count, 1)
+        let starts = try rest.map { (try XCTUnwrap($0.start).timeIntervalSinceReferenceDate / 60).rounded() }
+        XCTAssertEqual(starts, starts.sorted(by: >))
+    }
+
+    func testTheTimeButtonSaysWhatWasChosen() {
+        let now = F.at(friday, "07:02"), zone = newYorkZone
+        func title(_ when: TripWhen) -> String { when.title(at: now, in: zone).replacingOccurrences(of: "\u{202F}", with: " ") }
+        XCTAssertEqual(title(.now), "Leave now")
+        XCTAssertEqual(title(.leave(now - 60)), "Leave now", "A time gone by means now")
+        XCTAssertEqual(title(.leave(F.at(friday, "08:30"))), "Leave 8:30 AM")
+        XCTAssertEqual(title(.arrive(F.at(friday, "17:00"))), "Arrive by 5:00 PM")
+        XCTAssertEqual(TripWhen.suggested(arriving: false, at: now), F.at(friday, "07:05"))
+        XCTAssertEqual(TripWhen.suggested(arriving: true, at: now), F.at(friday, "08:05"))
+    }
+
     func testWhenNothingMakesItTheSoonestWaysLeaveNow() async throws {
         let now = F.at(friday, "07:55"), plan = try await plan(.arrive(now + 300), now: now)
         XCTAssertTrue(plan.tooLate)

@@ -13,6 +13,7 @@ struct PlanView: View {
     @State private var toQuery = ""
     @State private var choosingPoint: Field?
     @State private var editingBattery = false
+    @State private var choosingTime = false
     @State private var showStreets = true
     @State private var showLegend = false
     @State private var searchProblem: String?
@@ -155,6 +156,9 @@ struct PlanView: View {
                 withAnimation(motion) { model.update(current) }
             }
             .sessionAlerts(session)
+        }
+        .sheet(isPresented: $choosingTime) {
+            TripTimePicker(model.when, now: model.clock(), zone: tripZone) { model.schedule($0) }.sessionAlerts(session)
         }
         .sheet(item: $choosingPoint) { field in
             PlanPointPicker(from: field == .from, region: model.search.region) { place in
@@ -509,8 +513,10 @@ struct PlanView: View {
                 Text(plan.reason).font(.headline).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
                     .accessibilityAddTraits(.isHeader)
             }
-            if let note = RegionClock.zoneNote(at: plan.updated, in: option.zone) {
-                Text(note).font(.footnote).foregroundStyle(Color.quiet).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            timeBar(plan, option)
+            if plan.tooLate {
+                Text("Nothing gets there in time. These leave now.").font(.subheadline.weight(.semibold)).foregroundStyle(Color.caution)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tooLate")
             }
         }
         if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {
@@ -528,13 +534,41 @@ struct PlanView: View {
         footnotes(plan)
     }
 
-    /// Coastal's own ways: the recommended one, then whichever arrives first. Ways with no train now come last.
+    /// When the trip is for, and the zone its times are in when the phone's clock reads differently.
+    private func timeBar(_ plan: TripPlan, _ option: TripOption) -> some View {
+        (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 12))) {
+            Button { choosingTime = true } label: {
+                HStack(spacing: 6) {
+                    Text(model.when.title(at: model.clock(), in: option.zone))
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold)).accessibilityHidden(true)
+                }.font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).tapArea()
+            }
+            .buttonStyle(.plain).accessibilityHint("Changes when to leave or arrive").accessibilityIdentifier("planWhen")
+            if !stacked { Spacer(minLength: 0) }
+            if let note = RegionClock.zoneNote(at: plan.updated, in: option.zone) {
+                Text(note).font(.footnote).foregroundStyle(Color.quiet)
+            }
+        }
+        // It stops growing before it would push the first way off the panel.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        // The tap area already leaves room above and below the words.
+        .padding(.vertical, -10)
+    }
+
+    private var tripZone: TimeZone { model.option?.zone ?? .current }
+
+    /// Coastal's own ways: the recommended one, then whichever arrives first, or to be there by a time, whichever leaves
+    /// last. Ways with no train now come last.
     static func listed(_ plan: TripPlan) -> [TripOption] {
         let ways = plan.options.filter { $0.kind != .apple }
         func group(_ way: TripOption) -> Int { way.id == plan.best ? 0 : way.running ? 1 : 2 }
+        func order(_ way: TripOption) -> Double {
+            guard plan.when.deadline != nil, !plan.tooLate, let start = way.start else { return way.minutes.rounded() }
+            return -(start.timeIntervalSinceReferenceDate / 60).rounded()
+        }
         // Equal minutes keep the plan's own order.
         return ways.enumerated().sorted { a, b in
-            (group(a.element), a.element.minutes.rounded(), a.offset) < (group(b.element), b.element.minutes.rounded(), b.offset)
+            (group(a.element), order(a.element), a.offset) < (group(b.element), order(b.element), b.offset)
         }.map(\.element)
     }
 
@@ -542,9 +576,10 @@ struct PlanView: View {
     private func route(_ way: TripOption, _ plan: TripPlan, chosen: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Button { withAnimation(motion) { model.selected = way.id } } label: {
-                RouteRow(option: way, live: plan.live, updated: plan.updated, distance: distance,
+                RouteRow(option: way, live: plan.live, updated: way.start ?? plan.updated, distance: distance,
                          tag: way.id == plan.best ? .recommended : way.id == plan.fastest ? .fastest : nil,
-                         skateName: plan.skateName(way), note: way.id == plan.best ? lead(plan, way) : nil, clock: model.clock)
+                         skateName: plan.skateName(way), note: way.id == plan.best ? lead(plan, way) : nil,
+                         showsStart: plan.when.deadline != nil && !plan.tooLate, clock: model.clock(for: way))
             }
             .buttonStyle(PressStyle()).accessibilityAddTraits(chosen ? .isSelected : [])
             .accessibilityIdentifier("option-" + way.id)
@@ -591,8 +626,8 @@ struct PlanView: View {
     }
 
     private func steps(_ way: TripOption, _ live: LiveTransit) -> some View {
-        RouteSteps(option: way, live: live, updated: model.plan?.updated ?? .now, distance: distance,
-                   destination: model.destination?.name ?? "your destination", clock: model.clock)
+        RouteSteps(option: way, live: live, updated: way.start ?? model.plan?.updated ?? .now, distance: distance,
+                   destination: model.destination?.name ?? "your destination", clock: model.clock(for: way))
     }
 
     /// Apple gives apps a time but no steps, so its transit is a link after Coastal's own ways.
@@ -887,7 +922,14 @@ struct PlanView: View {
                     .foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
                     .accessibilityElement(children: .ignore).accessibilityLabel(PlanMaps.failure).accessibilityIdentifier("mapsProblem")
             }
-            if access.permits(.guidance) {
+            if plan.isLater(at: model.clock()) {
+                // Directions start from where the rider is now, so a trip for later has none yet.
+                Button { model.schedule(.now) } label: {
+                    Text("Leave now instead").font(.headline).foregroundStyle(Color.ink)
+                        .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 56)
+                        .background(Color.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }.buttonStyle(PressStyle()).accessibilityIdentifier("leaveNow")
+            } else if access.permits(.guidance) {
                 HStack(spacing: 10) {
                     if !stacked { sideActions(option, blocked: blocked) }
                     mainAction(option, blocked: blocked)
