@@ -108,38 +108,56 @@ struct BoardComplicationView: View {
         }
     }
 
-    /// Three lines fit the 40 mm rectangle at the default size. At large text sizes the app's name gives way, never a
-    /// reading or its age.
+    /// The charge leads, large, with its bar under it. Everything else is one small size. Three lines fit the 40 mm
+    /// rectangle; at large text sizes the odometer gives way, never the charge or its age.
     private func rectangular(_ summary: WatchComplication?) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if summary == nil || textSize < .xxxLarge {
-                HStack(spacing: 4) {
-                    Image(systemName: "skateboard").imageScale(.small)
-                    Text(summary?.riding == true && !entry.stale ? "Coastal · Riding" : "Coastal")
-                }
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(tint)
-            }
+        VStack(alignment: .leading, spacing: 1) {
             if let summary {
-                Text(summary.mainText)
-                    .accessibilityLabel(summary.spokenText)
-                    .font(.body.bold()).monospacedDigit()
-                    .foregroundStyle(summary.isLow && !entry.stale ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-                Group {
-                    if entry.stale {
-                        Text(summary.lastRead(at: entry.date))
-                    } else {
-                        Text(summary.odometer.map { "Stock odometer \($0) \(summary.unit)" } ?? "Odometer not read yet")
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: "skateboard").font(.footnote.weight(.semibold)).foregroundStyle(tint).accessibilityHidden(true)
+                    Text(summary.battery.map { "\($0)%" } ?? WatchComplication.unknown)
+                        .font(.system(.title3, design: .rounded).weight(.bold)).monospacedDigit()
+                        .foregroundStyle(summary.isLow && !entry.stale ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+                        .layoutPriority(1)
+                    Spacer(minLength: 4)
+                    if let range = summary.range {
+                        Text("≈\(range) \(summary.unit)").font(.footnote.weight(.semibold)).monospacedDigit()
+                            .minimumScaleFactor(0.55)
                     }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(summary.spokenText)
+                // An old charge at large text sizes has room for its age or its bar, and the age matters more.
+                if let battery = summary.battery, !(entry.stale && textSize >= .xxxLarge) { ChargeBar(percent: battery, tint: tint) }
+                if entry.stale || textSize < .xxxLarge {
+                    Text(entry.stale ? summary.lastRead(at: entry.date) : summary.odometer.map { "Stock odometer \($0) \(summary.unit)" } ?? "Odometer not read yet")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
             } else {
-                Text("Open Coastal").font(.body)
+                Label("Open Coastal", systemImage: "skateboard").font(.body.weight(.semibold))
             }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A thin bar under the charge. The system's own is as thick as the number is tall.
+private struct ChargeBar: View {
+    let percent: Int
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(tint.opacity(0.3))
+                Capsule().fill(tint).frame(width: max(geometry.size.height, geometry.size.width * CGFloat(min(100, max(0, percent))) / 100))
+            }
+        }
+        .frame(height: 5)
+        .padding(.vertical, 2)
+        .accessibilityHidden(true)
     }
 }

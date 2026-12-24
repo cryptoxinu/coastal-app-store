@@ -26,6 +26,9 @@ final class WatchRideController {
     @ObservationIgnored private var phoneRideEnd: Date?
     /// Join was tapped on an old packet, and iPhone hasn't said yet whether that ride still records.
     @ObservationIgnored private var joinCheck: WatchJoinCheck?
+    @ObservationIgnored private var feels = WatchNavFeels()
+    /// Takes "Arrived" off the Watch again.
+    @ObservationIgnored private var farewell: Task<Void, Never>?
 
     init(receiver: WatchReceiver, workout: RideWorkout = .shared) {
         self.receiver = receiver
@@ -189,11 +192,22 @@ final class WatchRideController {
         guard receiver.setupComplete || receiver.nav != nil else { return }
         let (tap, command) = desk.receive(data, now: .now, phase: phase, rideLinked: rideLinked)
         showNav()
-        if let tap { receiver.play(tap) }
+        if let feel = feels.feel(desk.inbox.latest, tap: tap, now: .now) { receiver.play(feel) }
         perform(command)
     }
 
-    private func showNav() { receiver.show(desk.showing(at: .now)) }
+    private func showNav() {
+        let last = desk.inbox.farewell(at: .now)
+        receiver.show(desk.showing(at: .now) ?? last)
+        farewell?.cancel()
+        farewell = last.map { last in
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(max(1, last.sentAt.addingTimeInterval(WatchNav.farewellFor + 1).timeIntervalSinceNow)))
+                guard !Task.isCancelled else { return }
+                self?.showNav()
+            }
+        }
+    }
 
     private func observe(_ packet: WatchPacket) {
         workout.setHealthAllowed(receiver.healthAllowed)
