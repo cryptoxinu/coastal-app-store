@@ -1480,8 +1480,8 @@ final class TripGuide: Identifiable {
     /// the countdown, and back to an earlier run only once that is in reach by `catchSlack`, so an estimate wobbling at a
     /// light never flips it. A live aim gives way only when a current feed rules it out more than `leavesEarly` before it
     /// is due: one gone nearer its time may have left with the rider, which is `noteMissed`'s, and one running late is
-    /// `takeNotice`'s. Feeds change only on a refresh (`feeds`), so a fix checks timing alone. With no run, the leg ahead
-    /// names the stop to get off, not the old sign.
+    /// `takeNotice`'s, or when a refresh lists an earlier live bus. Feeds change only on a refresh (`feeds`), so a fix
+    /// checks timing alone. With no run, the leg ahead names the stop to get off, not the old sign.
     private func checkAim(now: Date, feeds: Bool) {
         guard state == .active, let aim, aim.leg > index, let run = aimedRun, let ride = legs[aim.leg].ride,
               let board = board(for: aim.leg, now: now) else { return }
@@ -1492,6 +1492,10 @@ final class TripGuide: Identifiable {
         var moved = false
         if run.source == .scheduled, !(next.map { same($0, as: aim, run: run) } ?? false) {
             moved = next.map { $0.departs > run.departs || $0.departs >= ready + Self.catchSlack } ?? true
+        }
+        // A bus that lost its tracking for a moment is back, and it leaves before the one the aim went to meanwhile.
+        if feeds, ride.bus, run.source != .scheduled, let next, next.source != .scheduled {
+            moved = next.departs < run.departs && next.departs >= ready + Self.catchSlack
         }
         guard excluded || moved else { return }
         let gone = run.source == .scheduled && run.departs < ready

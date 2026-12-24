@@ -466,6 +466,8 @@ final class BoardSession: NSObject {
     /// Each key used to hold just one identifier. Migrate even when that board isn't selected.
     private enum BoardFlag: String, CaseIterable {
         case autoConnectOff, pairingLost, pairingRemoved
+        /// The saved board answered with another motor's ID, and the rider hasn't settled it yet.
+        case motorSwapped
     }
 
     private func hasFlag(_ flag: BoardFlag, for id: UUID) -> Bool {
@@ -1092,6 +1094,7 @@ final class BoardSession: NSObject {
             mileageCursor = MileageCursor()
         }
         prefs.controllerRecords[key] = record
+        if let savedID { setFlag(.motorSwapped, for: savedID, false) }
         linkRecord = nil
         identityConfirmed = true
         hold = .none
@@ -1109,12 +1112,20 @@ final class BoardSession: NSObject {
 
     func removeBaseline() {
         guard let key = recordKey, active == nil, pending == nil else { return }
-        // Without the old record, the next link can't tell that the controller is another one.
-        let swapped = ControllerRecord(board).map { prefs.controllerRecords[key]?.differentMotor(from: $0) == true } == true
+        // Without the old record, the next link can't tell that the controller is another one. The board may be off by now.
+        let swapped = savedID.map { hasFlag(.motorSwapped, for: $0) } == true
         if !demo { disconnect() }
         forgetLightConfirmation(key)
         prefs.controllerRecords[key] = nil
-        if swapped { prefs.mileage?[key] = nil }
+        guard swapped, let savedID else { return }
+        prefs.mileage?[key] = nil
+        setFlag(.motorSwapped, for: savedID, false)
+    }
+
+    /// Kept on disk, so removing the board's details later still ends the old motor's distance.
+    private func noteMotor(swapped: Bool) {
+        guard !demo, let id = linkBoard, id == savedID, hasFlag(.motorSwapped, for: id) != swapped else { return }
+        setFlag(.motorSwapped, for: id, swapped)
     }
 
     private func forgetLightConfirmation(_ key: String) {
@@ -1788,6 +1799,8 @@ final class BoardSession: NSObject {
         guard state == .live else { return }
         if let baseline, baseline.conflicts(with: board) {
             hold = .changed
+            // Early in a link the motor ID may not be in yet, so only a full match takes this back.
+            if let record = ControllerRecord(board), baseline.differentMotor(from: record) { noteMotor(swapped: true) }
             identityConfirmed = false
             unlocking = false
             if command != nil { stopCommand() }
@@ -1798,6 +1811,7 @@ final class BoardSession: NSObject {
         } else if identityReady, let baseline, baseline == ControllerRecord(board) {
             // A single corrupted reading can look like another board. A full match clears it.
             if hold == .changed { hold = .none }
+            noteMotor(swapped: false)
             identityConfirmed = true
         } else if canSaveBaseline, (board.byte(.modeCount) ?? 0) >= 3 {
             saveBaseline()
