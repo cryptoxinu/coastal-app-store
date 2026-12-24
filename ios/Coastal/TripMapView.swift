@@ -51,7 +51,7 @@ struct FollowPanel<Notes: View, Tools: View, Bar: View>: View {
     @State private var camera = MapCameraPosition.automatic
     /// Where the arrow is drawn. It moves with the camera, so the two glide together between fixes.
     @State private var rider: Spot?
-    @State private var compass = MapCompass()
+    @State private var compass = MapHeading()
     @State private var height: CGFloat = 0
     @State private var top: CGFloat = 0
     @State private var bottom: CGFloat = 0
@@ -215,12 +215,12 @@ struct MapButtonLabel: View {
 
 /// Which way up the map is. Its own object, so a moving map redraws the arrow and not every line.
 @MainActor @Observable
-final class MapCompass { var heading = 0.0 }
+final class MapHeading { var heading = 0.0 }
 
 /// The rider: an arrow the way they are going, or a plain dot while no direction is known.
 struct RiderArrow: View {
     let direction: Double?
-    let compass: MapCompass
+    let compass: MapHeading
 
     var body: some View {
         ZStack {
