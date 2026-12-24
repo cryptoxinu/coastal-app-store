@@ -24,9 +24,10 @@ final class CoastalUITests: XCTestCase {
         XCTAssertFalse(card.waitForExistence(timeout: 1))
         app.tabBars.buttons["Rides"].tap()
         XCTAssertTrue(app.staticTexts["Ride history"].firstMatch.waitForExistence(timeout: 20))
-        app.swipeUp()
         // One Export menu with both formats. Nothing is prepared before the rider picks one.
         let export = app.buttons["exportRides"]
+        // On a slow machine one swipe can move the list only a little.
+        for _ in 0..<6 where !export.exists || !export.isHittable { app.swipeUp() }
         XCTAssertTrue(export.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Prepare JSON export"].exists)
         export.tap()
@@ -35,7 +36,7 @@ final class CoastalUITests: XCTestCase {
         app.buttons["JSON"].tap()
         // The share sheet opens; close it without sharing.
         let close = app.navigationBars.buttons["Close"].firstMatch
-        if close.waitForExistence(timeout: 20) { close.tap() } else { app.swipeDown(velocity: .fast) }
+        if close.waitForExistence(timeout: 60) { close.tap() } else { app.swipeDown(velocity: .fast) }
         app.tabBars.buttons["Garage"].tap()
         app.buttons["Leave demo"].tap()
         XCTAssertTrue(app.navigationBars["Garage"].exists)
@@ -1440,11 +1441,13 @@ extension CoastalUITests {
         title.tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 20))
         let adjustment = app.staticTexts["Distance adjustment"].firstMatch
-        for _ in 0..<10 where !adjustment.exists || !adjustment.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(adjustment.isHittable)
+        // The row answers for its text, so the text never counts as hittable. Its place on screen decides, and the tap goes there.
+        let bar = app.tabBars.firstMatch.frame.minY
+        for _ in 0..<10 where !adjustment.exists || adjustment.frame.maxY > bar - 60 { app.swipeUp(velocity: .slow) }
+        XCTAssertLessThan(adjustment.frame.maxY, bar)
         let reset = app.buttons["Reset distance adjustment"]
         XCTAssertTrue(reset.exists)
-        adjustment.tap()
+        adjustment.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         // The row also holds a link to a measured course.
         let measured = app.navigationBars["Calibrate distance"]
         if measured.waitForExistence(timeout: 3) { measured.buttons.firstMatch.tap() }
