@@ -23,6 +23,27 @@ struct RerouteRanking {
         return leg(route, start: start).total * (streets(route.path)?.factor ?? 1)
     }
 
+    /// Seconds a route that starts by turning the rider around is held back when ranked: slowing, turning and riding
+    /// back past what they just rode. Doubled for each one in a row they rode away from.
+    static let turnBack = 30.0
+    static let longestTurnBack = 240.0
+
+    /// `route` starts against `course`, degrees from north, over its first 30 m.
+    static func turnsBack(_ route: FrozenRoute, course: Double) -> Bool {
+        let line = RouteIndex(route.path)
+        guard let start = route.path.first, line.length > 0 else { return false }
+        let change = abs((start.bearing(to: line.spot(at: min(30, line.length))) - course + 540).truncatingRemainder(dividingBy: 360) - 180)
+        return change > 120
+    }
+
+    /// The least time, with a way that turns the rider around chosen only when it is clearly quicker. Nil for none.
+    func best(_ routes: [FrozenRoute], start: Date, course: Double?, ignored: Int = 0) -> FrozenRoute? {
+        let penalty = min(Self.longestTurnBack, Self.turnBack * pow(2, Double(ignored)))
+        return routes.map { route in
+            (route, seconds(route, start: start) + (course.map { Self.turnsBack(route, course: $0) } == true ? penalty : 0))
+        }.min { $0.1 < $1.1 }?.0
+    }
+
     /// Skating `route` leaving at `start` on Plan's clock, unweighted: what `TripOption.timed` gives a skate leg.
     func leg(_ route: FrozenRoute, start: Date, mode: Int? = nil) -> LegSeconds {
         let found = streets(route.path)
