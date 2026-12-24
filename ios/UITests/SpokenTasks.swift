@@ -29,8 +29,10 @@ final class SpokenTasks: XCTestCase {
     }
 
     @MainActor private func tap(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        // A title bar's own button never scrolls.
-        if !element.waitForExistence(timeout: 5) || !app.navigationBars.buttons[element.label].exists { app.bringIntoView(element) }
+        // A title bar's own button never scrolls. Looked up by a predicate, as a subscript refuses names over 128 characters.
+        let inTitleBar = element.waitForExistence(timeout: 5)
+            && app.navigationBars.buttons.matching(NSPredicate(format: "label == %@", element.label)).firstMatch.exists
+        if !inTitleBar { app.bringIntoView(element) }
         XCTAssertTrue(element.exists && element.isHittable, "Not reachable: \(element)", file: file, line: line)
         element.tap()
     }
