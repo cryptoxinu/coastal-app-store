@@ -238,7 +238,7 @@ struct RerouteGate: Codable, Equatable, Sendable {
     static let rejoinSlack = 30.0
     static let spacing = 20.0
     static let cap = 12
-    /// After this many new routes in a row the rider never joined, each next one waits twice as long, up to
+    /// After this many new routes in a row the rider never took up, each next one waits twice as long, up to
     /// `longestBackoff`, so a rider with their own way in mind doesn't use up the trip's twelve in four minutes.
     static let patience = 2
     /// Offline or timed out: 20 s, doubling, up to this.
@@ -248,7 +248,7 @@ struct RerouteGate: Codable, Equatable, Sendable {
     private var last: Date?
     private var failures = 0
     private var retryAt: Date?
-    /// New routes landed since the rider last joined one. Nil in older files.
+    /// New routes landed since the rider last took one up. Nil in older files.
     private var unjoined: Int?
 
     var capped: Bool { asked >= Self.cap }
@@ -272,8 +272,8 @@ struct RerouteGate: Codable, Equatable, Sendable {
         unjoined = (unjoined ?? 0) + 1
     }
 
-    /// The rider is on a route.
-    mutating func joined() { unjoined = nil }
+    /// The rider is riding a route, not just sharing its first block on their own way.
+    mutating func takenUp() { unjoined = nil }
 
     /// A throttled request starts or extends `maps`, and the trip waits as long as it says, saved with the trip.
     mutating func failed(_ failure: PlanFailure, at now: Date, maps: MapsPause) {

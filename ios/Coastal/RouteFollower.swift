@@ -67,10 +67,19 @@ struct RouteIndex: Sendable {
             let t = min(1, max(0, ((p - a) * d).sum() / (span * span)))
             let along = min(high, max(low, cumulative[i] + t * span))
             let q = a + d * ((along - cumulative[i]) / span)
-            found.append(Match(along: along, offset: hypot(p.x - q.x, p.y - q.y),
-                               heading: (atan2(d.x, d.y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)))
+            found.append(Match(along: along, offset: hypot(p.x - q.x, p.y - q.y), heading: Self.heading(d)))
         }
         return found.sorted { $0.offset < $1.offset }
+    }
+
+    private static func heading(_ d: SIMD2<Double>) -> Double {
+        (atan2(d.x, d.y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+    }
+
+    /// The way the line runs at `along`, in degrees from north.
+    func heading(at along: Double) -> Double {
+        guard let i = cumulative.indices.dropLast().last(where: { cumulative[$0] <= max(0, along) }) else { return 0 }
+        return Self.heading(points[i + 1] - points[i])
     }
 
     func spot(_ point: SIMD2<Double>) -> Spot {
@@ -120,8 +129,15 @@ struct RouteFollower: Sendable {
     static let strayAfterGap = 8.0
     /// And how far the rider must have gone meanwhile.
     static let strayTravel = 15.0
-    /// A cue counts as passed this far beyond its maneuver.
-    static let passMeters = 5.0
+    /// A position may slip back this far without meaning anything.
+    static let wobble = 5.0
+    /// A prompt with fewer seconds than this to the turn would end after it. The arrow alone shows it.
+    static let leastLead = 1.8
+    /// The arrow holds this long after a fix even when the corner is closer: fixes come a second apart, and without
+    /// this turns would pause for a moment at every corner.
+    static let beat = 1.5
+    /// This far along a route, or one turn made on it, and the rider has taken it up.
+    static let takenUpAfter = 100.0
 
     let index: RouteIndex
     let cues: [RouteCue]
@@ -144,7 +160,8 @@ struct RouteFollower: Sendable {
     /// How unsure `along` is, in square meters.
     private var doubt = 0.0
     private var confident = false
-    private var lastTime: Date?
+    /// The last fix delivered, however rough.
+    private(set) var lastTime: Date?
     private(set) var lastGood: Date?
     /// The last fix whose own position fitted the route.
     private var lastSolid: Date?
@@ -159,6 +176,16 @@ struct RouteFollower: Sendable {
     private var nearest: (time: Date, offset: Double)?
     private var arriving = 0
     private var said: Set<String> = []
+    /// The last turn the rider went by, until a fix of its own shows they took it. Riding straight on looks the same
+    /// for a few seconds, so nothing is said about the turn after it meanwhile.
+    private var untaken: RouteCue?
+    /// Where the rider last joined, and whether they made a turn since.
+    private var joinedAt = 0.0
+    private var tookTurn = false
+    /// The second turn said with the last prompt, when it follows closely and wasn't said before.
+    private(set) var also: RouteCue?
+    /// Turns announced with the one before them.
+    private(set) var paired: Set<Int> = []
 
     init(route: FrozenRoute, rerouted: Bool = false) {
         index = RouteIndex(route.path)
@@ -169,10 +196,12 @@ struct RouteFollower: Sendable {
 
     var remaining: Double { max(0, index.length - along) }
     var progress: Double { index.length > 0 ? min(1, along / index.length) : 0 }
-    var next: RouteCue? { phase == .arrived ? nil : cues.first { $0.along > along + Self.passMeters } }
+    var next: RouteCue? { phase == .arrived ? nil : cues.first { $0.along > along } }
     var toNext: Double? { next.map { $0.along - along } }
     /// Turn prompts and haptics are given only while matched.
     var guiding: Bool { phase == .following && confident && strays.isEmpty }
+    /// The rider is riding this route, not just crossing it or sharing its first block.
+    var takenUp: Bool { phase == .following && (tookTurn || along - joinedAt >= Self.takenUpAfter) }
 
     /// Meters to the next turn at `now`, carried on at the last speed since the fix.
     func toNext(at now: Date) -> Double? {
@@ -180,10 +209,10 @@ struct RouteFollower: Sendable {
         return max(0, toNext - speed * max(0, now.timeIntervalSince(fix.time)))
     }
 
-    /// Count from the fix, never delivery. A lost connection can't keep an arrow past the corner.
+    /// Count from the fix, never delivery. A lost connection can't keep an arrow past the corner by more than a beat.
     var cueExpiry: Date? {
         guard guiding, let fix, let toNext else { return nil }
-        return fix.time + (speed > 0 ? min(Self.silence, toNext / speed) : Self.silence)
+        return fix.time + (speed > 0 ? min(Self.silence, max(Self.beat, toNext / speed)) : Self.silence)
     }
 
     func currentCue(at now: Date) -> RouteCue? {
@@ -249,7 +278,7 @@ struct RouteFollower: Sendable {
         let local = phase == .uncertain, point = index.local(fix.spot)
         let window = local ? (along - 50, along + reach(elapsed, fix)) : (0, index.length)
         let best = pick(index.matches(point, from: window.0, to: window.1), fix, near: local ? along : nil, spread: 60)
-        guard let best, best.offset <= max(Self.joinMeters, fix.accuracy), sameWay(fix, best) else {
+        guard let best, best.offset <= max(Self.joinMeters, fix.accuracy), !veers(fix, best, by: 60) else {
             joining = nil
             // After a gap the rider may be on a different street. Check against the whole line
             // before declaring a detour, without moving the last matched search window.
@@ -266,7 +295,7 @@ struct RouteFollower: Sendable {
         // across it.
         let ahead = joining.map { first in
             let gone = (point - first.point).length, forward = best.along - first.match.along
-            return forward >= -Self.passMeters && forward <= reach(elapsed, fix) &&
+            return forward >= -Self.wobble && forward <= reach(elapsed, fix) &&
                 (gone <= 8 || forward >= 0.3 * gone || (fix.course >= 0 && fix.speed > moving))
         } ?? false
         guard ahead else {
@@ -284,9 +313,12 @@ struct RouteFollower: Sendable {
         doubt = fix.accuracy * fix.accuracy
         steadySince = fix.time
         settle(best, fix)
+        joinedAt = along
+        tookTurn = false
+        untaken = nil
         reckoning.anchor(point, offset: best.offset, fix: fix, joining: true)
         // Turns behind the rider are passed, never spoken late.
-        for cue in cues where cue.along <= along + Self.passMeters { pass(cue) }
+        for cue in cues where cue.along <= along { pass(cue) }
         return (was == .offRoute ? [.backOnRoute] : []) + cueEvents(at: now) + arrival(fix)
     }
 
@@ -300,7 +332,7 @@ struct RouteFollower: Sendable {
         }
         guard phase == .acquiring else { return [] }
         guard let nearest, offset >= nearest.offset else {
-            nearest = (fix.time, offset)
+            self.nearest = (fix.time, offset)
             return []
         }
         guard offset - nearest.offset >= (rerouted ? 25 : 60), offset > Self.strayMeters,
@@ -315,7 +347,7 @@ struct RouteFollower: Sendable {
         guard let offset = found.first?.offset,
               let best = pick(found, fix, near: along + speed * since, spread: 15 + 5 * since) else { return [] }
         let limit = max(Self.joinMeters, 2 * fix.accuracy + 5), near = max(12, fix.accuracy)
-        var left = offset > limit, agreed = false
+        var left = offset > limit, agreed = false, crossed = false
         if reckoning.holds(at: fix.time), let place = reckoning.place, let own = index.matches(place, from: low, to: high).first?.offset {
             // The position jumped, but the rider's own movement never left the line: tall buildings, not a turn.
             if (left && own < max(10, 0.4 * offset)) || ((place - point).length > limit && own <= near) {
@@ -326,16 +358,20 @@ struct RouteFollower: Sendable {
                 return []
             }
             agreed = true
-            let turned = fix.course >= 0 && fix.speed > moving && Self.angle(fix.course, best.heading) > 45
-            left = left || (offset > near && own > near && (turned || !strays.isEmpty))
+            let turned = veers(fix, best, by: 45)
+            if turned, elapsed <= RouteReckoning.longestStep { reckoning.cross(fix.speed * elapsed) }
+            // Once across to the next street, the course runs along the line again. How they got there still counts.
+            crossed = reckoning.across >= Self.strayTravel
+            left = left || (offset > near && own > near && (turned || crossed || !strays.isEmpty))
         }
         if left {
             unsettle(at: fix.time)
             lastGood = fix.time
-            return stray(fix, point, offset: offset, lasting: agreed ? Self.strayAgreed : Self.strayAlone, growing: offset > limit ? -Self.passMeters : 8)
+            return stray(fix, point, offset: offset, lasting: agreed ? Self.strayAgreed : Self.strayAlone,
+                         growing: offset > limit || crossed ? -Self.wobble : 8)
         }
         strays = []
-        let reversed = fix.course >= 0 && fix.speed > moving && Self.angle(fix.course, best.heading) > 120
+        let reversed = veers(fix, best, by: 120)
         if reversed || best.along < along - 12 {
             lastGood = fix.time
             if best.along < along - Self.strayMeters { return leave() }
@@ -345,7 +381,8 @@ struct RouteFollower: Sendable {
         }
         turnedBack = []
         settle(best, fix)
-        reckoning.anchor(point, offset: offset, fix: fix)
+        // Riding across the line, a fix that lands near it is no new start.
+        if !veers(fix, best, by: 45) { reckoning.anchor(point, offset: offset, fix: fix) }
         return cueEvents(at: now) + arrival(fix)
     }
 
@@ -360,10 +397,10 @@ struct RouteFollower: Sendable {
     /// Require displacement as well as speed. Jitter at a light can look fast between individual fixes. `growing` is
     /// how much farther from the line the last must be than the first: one still close to the line has to be leaving it.
     private mutating func stray(_ fix: TripFix, _ point: SIMD2<Double>, offset: Double, lasting: Double,
-                                growing: Double = -Self.passMeters) -> [FollowEvent] {
+                                growing: Double = -Self.wobble) -> [FollowEvent] {
         speedSamples = []
         arriving = 0
-        if let previous = strays.last, offset < previous.offset - Self.passMeters ||
+        if let previous = strays.last, offset < previous.offset - Self.wobble ||
             fix.time.timeIntervalSince(previous.time) > Self.silence { strays = [] }
         strays.append((fix.time, offset, point))
         while strays.count > 1, fix.time.timeIntervalSince(strays[1].time) >= (walking ? 25 : 12) { strays.removeFirst() }
@@ -396,9 +433,18 @@ struct RouteFollower: Sendable {
         abs((a - b + 540).truncatingRemainder(dividingBy: 360) - 180)
     }
 
-    /// Riding about the way the line runs. A fix without a course can't say otherwise.
-    private func sameWay(_ fix: TripFix, _ match: RouteIndex.Match) -> Bool {
-        fix.course < 0 || fix.speed <= moving || Self.angle(fix.course, match.heading) <= 60
+    /// Riding more than `degrees` off the way the line runs. A fix without a course can't say so.
+    private func veers(_ fix: TripFix, _ match: RouteIndex.Match, by degrees: Double) -> Bool {
+        fix.course >= 0 && fix.speed > moving && Self.angle(fix.course, match.heading) > degrees
+    }
+
+    /// `match` shows the rider past `cue` on the stretch after it. The course has to be nearer the new way than the old
+    /// one, unless they are well along it. Without a course, only distance along it can tell.
+    private func took(_ cue: RouteCue, _ match: RouteIndex.Match, _ fix: TripFix) -> Bool {
+        let past = match.along - cue.along
+        guard fix.course >= 0, fix.speed > moving else { return past >= max(10, fix.accuracy) }
+        let bend = Self.angle(index.heading(at: cue.along - 10), match.heading)
+        return (past >= 1 && !veers(fix, match, by: max(10, min(45, bend / 2)))) || (past >= 30 && match.offset <= 12)
     }
 
     /// The likeliest place on the line: near the fix, running the way the rider goes, and about as far along as their
@@ -463,6 +509,7 @@ struct RouteFollower: Sendable {
             speed = max(0, match.along - anchor.along) / fix.time.timeIntervalSince(anchor.time)
         }
         speedSamples.append((fix.time, match.along))
+        let before = along
         if let last = self.fix {
             let step = fix.time.timeIntervalSince(last.time), ahead = along + speed * step
             doubt += speed > 0 ? pow(1 + 1.5 * step, 2) : 0.01
@@ -475,9 +522,14 @@ struct RouteFollower: Sendable {
         } else {
             along = match.along
         }
+        if let passed = cues.last(where: { $0.turn != .arrive && $0.along > before && $0.along <= along }) { untaken = passed }
         if solid {
             confident = true
             lastSolid = fix.time
+            if let cue = untaken, took(cue, match, fix) {
+                untaken = nil
+                tookTurn = true
+            }
         }
         reckoned = !solid
         self.fix = fix
@@ -493,10 +545,11 @@ struct RouteFollower: Sendable {
     /// Slower than this the rider is standing or creeping. A prompt waits until they move.
     private var slowestPrompt: Double { walking ? 0.4 : 0.8 }
 
-    /// The turn that comes so soon after `cue` that both are said together: "then turn right".
+    /// The turn that comes so soon after `cue` that both are said together: "then turn right". Once said, it stays, even
+    /// when the rider slows.
     func close(after cue: RouteCue) -> RouteCue? {
         guard let i = cues.firstIndex(of: cue), i + 1 < cues.count,
-              cues[i + 1].along - cue.along <= max(walking ? 12 : 20, speed * 6) else { return nil }
+              paired.contains(cues[i + 1].ordinal) || cues[i + 1].along - cue.along <= max(walking ? 12 : 20, speed * 6) else { return nil }
         return cues[i + 1]
     }
 
@@ -522,20 +575,26 @@ struct RouteFollower: Sendable {
 
     private mutating func cueEvents(at now: Date) -> [FollowEvent] {
         guard guiding else { return [] }
-        for cue in cues where cue.along <= along + Self.passMeters { pass(cue) }
-        guard speed >= slowestPrompt, let cue = next, let distance = toNext(at: now), distance > 0,
-              let due = prompt(for: cue, at: distance), distance <= due.meters else { return [] }
+        for cue in cues where cue.along <= along { pass(cue) }
+        guard untaken == nil, speed >= slowestPrompt, let cue = next, let distance = toNext(at: now),
+              distance >= Self.leastLead * max(speed, fix?.speed ?? 0), let due = prompt(for: cue, at: distance),
+              distance <= due.meters else { return [] }
         said.insert("\(cue.ordinal)e")
         if due.stage != .early { said.insert("\(cue.ordinal)a") }
         if due.stage == .now { said.insert("\(cue.ordinal)n") }
-        if due.stage == .approach, let second = close(after: cue) { said.formUnion(["\(second.ordinal)e", "\(second.ordinal)a"]) }
+        also = nil
+        if due.stage != .early, let second = close(after: cue), !said.contains("\(second.ordinal)a") {
+            said.formUnion(["\(second.ordinal)e", "\(second.ordinal)a"])
+            paired.insert(second.ordinal)
+            also = second
+        }
         return [.cue(cue, due.stage)]
     }
 
     /// When the next prompt falls due at this speed if no fix comes first. Nil when the rider stands or nothing is left
     /// to say.
     var promptDue: Date? {
-        guard guiding, speed >= slowestPrompt, let fix, let cue = next, let toNext, let due = prompt(for: cue, at: toNext),
+        guard guiding, untaken == nil, speed >= slowestPrompt, let fix, let cue = next, let toNext, let due = prompt(for: cue, at: toNext),
               toNext > due.meters else { return nil }
         // A hair late, so rounding can't leave it a hair short.
         return fix.time + (toNext - due.meters) / speed + 0.01

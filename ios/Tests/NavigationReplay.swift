@@ -262,7 +262,8 @@ extension ReplayRide {
                     result.late += given.filter { $0.time > at }.count
                     result.leads[stage, default: []] += given.map { at - $0.time }
                 }
-                if !any { result.silent += 1 }
+                // A turn said together with the one before it was said.
+                if !any, !follower.paired.contains(cue.ordinal) { result.silent += 1 }
             }
         }
         return result

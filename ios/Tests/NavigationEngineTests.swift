@@ -12,6 +12,7 @@ final class NavigationEngineTests: XCTestCase {
     private var location: FakeLocation!
     private var speech: FakeSpeech!
     private var watch: FakeWatch!
+    private var host: FakeTripHost!
     private var reroutes: FakeReroutes!
     private var trips: TripSession!
 
@@ -23,10 +24,11 @@ final class NavigationEngineTests: XCTestCase {
         location = FakeLocation()
         speech = FakeSpeech()
         watch = FakeWatch()
+        host = FakeTripHost()
         reroutes = FakeReroutes()
         let clock = clock
         trips = TripSession(location: location, voice: TurnVoice(output: speech, defaults: defaults),
-                            activity: TripActivity(host: FakeTripHost(), ride: nil), watch: watch, store: TripStore(url: nil), routes: reroutes,
+                            activity: TripActivity(host: host, ride: nil), watch: watch, store: TripStore(url: nil), routes: reroutes,
                             defaults: defaults, alerts: FakeAlerts(), clock: { clock.now })
         trips.maps = MapsPause()
     }
@@ -55,16 +57,27 @@ final class NavigationEngineTests: XCTestCase {
                          source: NoLiveTimes(), clock: { clock.now })
     }
 
-    /// A walk to a station, a train or bus, and a skate from it.
-    private func stationTrip(bus: Bool) -> (option: TripOption, walk: FrozenRoute) {
+    /// A walk or a skate to a station, a train or bus, and a skate from it.
+    private func stationTrip(bus: Bool, skating: Bool = false) -> (option: TripOption, walk: FrozenRoute) {
         let from = TransitStop(index: 0, id: "A", name: "First Av", spot: Grid.spot(200, 0), accessible: true, bus: bus)
         let to = TransitStop(index: 1, id: "B", name: "Last Av", spot: Grid.spot(3000, 0), accessible: true, bus: bus)
         let ride = TransitRide(route: bus ? "B62" : "L", toward: "Last Av", from: from, to: to, path: [from.spot, to.spot],
                                scheduledWait: 3, scheduled: 6, wait: 3, minutes: 6)
-        let walk = TransitMove(from: Grid.spot(0, 0), to: from.spot, toward: "First Av", miles: 200 / 1609.344, minutes: 3, walking: true)
+        let walk = TransitMove(from: Grid.spot(0, 0), to: from.spot, toward: "First Av", miles: 200 / 1609.344, minutes: 3, walking: !skating)
         let skate = TransitMove(from: to.spot, to: Grid.spot(3500, 0), toward: "", miles: 500 / 1609.344, minutes: 2)
         return (TripOption(id: "mixed", kind: .transit, draft: Itinerary(steps: [.move(walk), .ride(ride), .move(skate)], extraFares: 0)),
-                route([(0, 0), (200, 0)], walking: true))
+                route([(0, 0), (200, 0)], walking: !skating))
+    }
+
+    /// The prompts these fixes bring, as "1 approach".
+    private func prompts(_ follower: inout RouteFollower, _ fixes: [TripFix]) -> [String] {
+        var said: [String] = []
+        for fix in fixes {
+            for event in follower.ingest(fix, now: fix.time) {
+                if case .cue(let cue, let stage) = event { said.append("\(cue.ordinal) \(stage.rawValue)") }
+            }
+        }
+        return said
     }
 
     private func at(_ x: Double, _ y: Double, _ t: Double, speed: Double = -1, course: Double = -1) -> TripFix {
@@ -109,6 +122,68 @@ final class NavigationEngineTests: XCTestCase {
         feed([at(300, 5, 51, speed: 5, course: 0), at(300, 10, 52, speed: 5, course: 0), at(300, 15, 53, speed: 5, course: 0)])
         XCTAssertEqual(speech.said.last, "Turn onto Street 2", "Then the second at its own corner")
         XCTAssertEqual(speech.said.filter { $0.contains("turn onto Street 2") }.count, 1, "Not announced again on its own")
+    }
+
+    /// A left, then a right 40 m on, at 24 mph. The right was said 4 m before the left's corner. It waits until the rider
+    /// is around that corner.
+    func testTheSecondOfTwoTurnsWaitsForTheFirst() {
+        var follower = RouteFollower(route: route([(0, 0), (400, 0), (400, 40), (900, 40)]))
+        XCTAssertEqual(prompts(&follower, ride(from: (0, 0), course: 90, speed: 10.7, t: 0, seconds: 37)), ["1 early", "1 approach", "1 now"])
+        XCTAssertEqual(follower.next?.ordinal, 1, "4 m short of the corner, the left is still next")
+        XCTAssertEqual(prompts(&follower, ride(from: (400, 6), course: 0, speed: 10.7, t: 38, seconds: 1)), ["2 now"])
+    }
+
+    /// Straight on where the route turns: the turn after it is never said as if the first was made, not at a corner nor
+    /// at a fork.
+    func testMissingATurnNeverSaysTheNextOne() {
+        let corner: [(Double, Double)] = [(0, 0), (400, 0), (400, 40), (900, 40)]
+        let fork: [(Double, Double)] = [(0, 0), (400, 0), (470, 35), (470, 400)]
+        for points in [corner, fork] {
+            var follower = RouteFollower(route: route(points))
+            let given = prompts(&follower, ride(from: (0, 0), course: 90, speed: 10.7, t: 0, seconds: 50))
+            XCTAssertEqual(given, ["1 early", "1 approach", "1 now"])
+            XCTAssertEqual(follower.phase, .offRoute)
+        }
+    }
+
+    /// Joining 8 m before a corner at 8 m/s: words would end after it. The arrow shows, and nothing is said or tapped.
+    func testNothingIsSaidTooLateToTurn() {
+        start(route([(0, 0), (100, 0), (100, 300), (400, 300)]))
+        let spoken = speech.said.count
+        feed([at(84, 0, 0, speed: 8, course: 90), at(92, 0, 1, speed: 8, course: 90)])
+        XCTAssertEqual(trips.state.phase, .turn)
+        XCTAssertEqual(trips.state.symbol, "arrow.turn.up.left")
+        XCTAssertEqual(speech.said.count, spoken)
+        XCTAssertEqual(watch.taps.count, 0)
+    }
+
+    /// With the voice off, the wrist and the Lock Screen tell of the second of two close turns too.
+    func testTheWatchAndLockScreenShowTheSecondOfTwoCloseTurns() {
+        start(route([(0, 0), (300, 0), (300, 25), (700, 25)]))
+        trips.voice.set(on: false)
+        feed(ride(from: (0, 0), course: 90, speed: 6, t: 0, seconds: 45))
+        XCTAssertEqual(watch.sent.last?.symbol, "arrow.turn.up.left")
+        XCTAssertEqual(watch.sent.last?.thenSymbol, "arrow.turn.up.right")
+        XCTAssertEqual(host.alertBodies.last, "Turn onto Street 1, then turn onto Street 2")
+        // Waiting at a light doesn't take it away again.
+        feed((46...52).map { at(270, 0, Double($0), speed: 0) })
+        XCTAssertEqual(watch.sent.last?.thenSymbol, "arrow.turn.up.right")
+        feed([at(300, 5, 58, speed: 5, course: 0), at(300, 10, 59, speed: 5, course: 0)])
+        XCTAssertEqual(watch.sent.last?.symbol, "arrow.turn.up.right")
+        XCTAssertNil(watch.sent.last?.thenSymbol, "The end is far")
+    }
+
+    /// One rough fix while the turn is being said doesn't cut it off. Going by the corner does.
+    func testARoughFixDoesntCutOffATurnBeingSaid() {
+        start(route([(0, 0), (600, 0), (600, 400)]))
+        feed(ride(from: (0, 0), course: 90, speed: 6, t: 0, seconds: 96))
+        XCTAssertEqual(speech.said.last, "Turn onto Street 1")
+        let stops = speech.stops
+        feed([TripFix(spot: Grid.spot(582, 10), accuracy: 60, time: Grid.start + 97, speed: 6, course: 90)])
+        XCTAssertFalse(trips.follower?.guiding ?? true)
+        XCTAssertEqual(speech.stops, stops)
+        feed([at(588, 0, 98, speed: 6, course: 90), at(594, 0, 99, speed: 6, course: 90), at(600, 5, 100, speed: 6, course: 0)])
+        XCTAssertGreaterThan(speech.stops, stops)
     }
 
     /// Stopped at a light just inside the distance of a prompt: it waits until the rider moves off.
@@ -223,8 +298,8 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertEqual(RerouteRanking().best([on, back], start: Grid.start, course: nil), back)
     }
 
-    /// A rider who keeps their own way gets new routes less and less often, until they join one.
-    func testNewRoutesNobodyJoinsComeLessOften() throws {
+    /// A rider who keeps their own way gets new routes less and less often, until they take one up.
+    func testNewRoutesNobodyTakesComeLessOften() throws {
         var gate = RerouteGate()
         for i in 0..<4 {
             gate.request(at: Grid.start + Double(i) * 500)
@@ -233,10 +308,41 @@ final class NavigationEngineTests: XCTestCase {
         let last = Grid.start + 1500
         XCTAssertEqual(gate.decide(now: last + 79), .pointer)
         XCTAssertEqual(gate.decide(now: last + 80), .reroute)
-        gate.joined()
+        gate.takenUp()
         XCTAssertEqual(gate.decide(now: last + 20), .reroute)
         let old = try JSONDecoder().decode(RerouteGate.self, from: Data(#"{"asked":3,"failures":0}"#.utf8))
         XCTAssertEqual(old.asked, 3, "A trip saved before this still resumes")
+    }
+
+    /// Every new route shares the rider's street for a block, so each is joined in two fixes and left again. That doesn't
+    /// count as taking it up: at one request every 20 s, the trip's twelve would be gone in four minutes.
+    func testSharingABlockWithNewRoutesDoesntUseUpTheRequests() async {
+        reroutes.answers = { here, end in
+            let east = (here.lon - Grid.origin.lon) * 111_320 * cos(Grid.origin.lat * .pi / 180)
+            return [[here, Grid.spot(east + 60, 0), Grid.spot(east + 60, 1500), end]]
+        }
+        start(route([(0, 0), (300, 0), (300, 1500)]))
+        for fix in ride(from: (0, 0), course: 90, speed: 8, t: 0, seconds: 200) {
+            feed([fix])
+            await settle()
+        }
+        XCTAssertGreaterThanOrEqual(reroutes.requests.count, 3)
+        XCTAssertLessThanOrEqual(reroutes.requests.count, 5)
+    }
+
+    /// 100 m along a new route, or a turn made on it, is taking it up.
+    func testARouteIsTakenUpAfterABlockOrATurn() {
+        var follower = RouteFollower(route: route([(0, 0), (500, 0), (500, 300)]), rerouted: true)
+        _ = prompts(&follower, ride(from: (0, 0), course: 90, speed: 6, t: 0, seconds: 10))
+        XCTAssertEqual(follower.phase, .following)
+        XCTAssertFalse(follower.takenUp)
+        _ = prompts(&follower, ride(from: (66, 0), course: 90, speed: 6, t: 11, seconds: 10))
+        XCTAssertTrue(follower.takenUp)
+        follower = RouteFollower(route: route([(0, 0), (40, 0), (40, 300)]), rerouted: true)
+        _ = prompts(&follower, ride(from: (0, 0), course: 90, speed: 6, t: 0, seconds: 6))
+        XCTAssertFalse(follower.takenUp)
+        _ = prompts(&follower, ride(from: (40, 4), course: 0, speed: 6, t: 7, seconds: 2))
+        XCTAssertTrue(follower.takenUp)
     }
 
     /// Setting off away from the route's start asks for a way from here instead of "Head to the route" for good.
@@ -249,19 +355,41 @@ final class NavigationEngineTests: XCTestCase {
 
     // MARK: Stations
 
-    /// The signal goes at a subway entrance and stays gone: the trip moves on to the train. A recording isn't touched.
+    /// The signal goes at a subway entrance and stays gone: the trip moves on to the train. The ride recording since the
+    /// start isn't finished by a guess.
     func testLosingTheSignalAtASubwayEntranceMovesOnToTheTrain() {
-        let (option, walk) = stationTrip(bus: false)
-        trips.start(guide(option), routes: [0: walk], navigator: .coast)
-        feed(ride(from: (0, 0), course: 90, speed: 1.4, t: 0, seconds: 125))
+        let (option, skate) = stationTrip(bus: false, skating: true)
+        trips.start(guide(option), routes: [0: skate], navigator: .coast)
+        XCTAssertEqual(rides.boundaries, [.start], "Recording")
+        feed(ride(from: (0, 0), course: 90, speed: 5, t: 0, seconds: 34))
         XCTAssertEqual(trips.guide?.index, 0)
-        for _ in 0..<6 where trips.guide?.index == 0 {
-            clock.now = trips.wakeAt ?? clock.now
+        wakeUntilTheTrain()
+        XCTAssertEqual(trips.guide?.index, 1)
+        XCTAssertEqual(clock.now.timeIntervalSince(Grid.start), 54, accuracy: 1)
+        XCTAssertEqual(rides.boundaries, [.start], "Left for the rider to finish")
+        XCTAssertNotNil(rides.recording)
+    }
+
+    /// Under elevated tracks fixes stay rough but keep coming. That isn't a lost signal, so the trip waits.
+    func testRoughFixesAtAStationAreNotALostSignal() {
+        let (option, skate) = stationTrip(bus: false, skating: true)
+        trips.start(guide(option), routes: [0: skate], navigator: .coast)
+        feed(ride(from: (0, 0), course: 90, speed: 5, t: 0, seconds: 34))
+        for second in 35...80 {
+            feed([TripFix(spot: Grid.spot(172, 8), accuracy: 70, time: Grid.start + Double(second), speed: 0)])
             trips.wakeUp()
         }
-        XCTAssertEqual(trips.guide?.index, 1)
-        XCTAssertEqual(clock.now.timeIntervalSince(Grid.start), 145, accuracy: 1)
-        XCTAssertEqual(rides.boundaries, [])
+        XCTAssertEqual(trips.guide?.index, 0)
+        wakeUntilTheTrain()
+        XCTAssertEqual(trips.guide?.index, 1, "Then it goes")
+        XCTAssertEqual(clock.now.timeIntervalSince(Grid.start), 100, accuracy: 1)
+    }
+
+    private func wakeUntilTheTrain() {
+        for _ in 0..<12 where trips.guide?.index == 0 {
+            clock.now = max(clock.now, trips.wakeAt ?? clock.now)
+            trips.wakeUp()
+        }
     }
 
     func testLosingTheSignalAtABusStopOrFarFromTheStationSaysNothing() {
