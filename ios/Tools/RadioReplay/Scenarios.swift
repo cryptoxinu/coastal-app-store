@@ -715,6 +715,21 @@ extension BoardSession {
             r.open()
             precondition(r.s.state != .offline)
         }
+        run("a service change while finishing in the background leaves the next open free to connect") { r in
+            r.riding()
+            r.s.requestBoundary(.finish)
+            r.leave()
+            precondition(r.s.active != nil && r.peer.state == .connected)
+            let old = r.peer.services!
+            r.peer.replaceServices()
+            r.s.peripheral(r.peer, didModifyServices: old)
+            precondition(r.s.active == nil && r.s.prefs.rides.count == 1 && r.peer.state == .disconnecting)
+            precondition(r.s.state == .offline && !r.s.refreshingServices)
+            r.closed()
+            let attempts = r.connects
+            r.open()
+            precondition(r.connects == attempts + 1)
+        }
         run("repeated service changes reconnect instead of looping") { r in
             r.verified()
             for _ in 0..<2 {
