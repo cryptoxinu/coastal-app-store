@@ -128,8 +128,8 @@ def deck_paint(spec):
         base = paint.bamboo(*size, '#DBA764', '#87552A')
     elif kind == 'maple':
         base = paint.veneer(*size, '#E0CBA6', '#A78557')
-    elif kind == 'pine':
-        base = paint.veneer(*size, '#456353', '#20342C')
+    elif kind == 'graphite':
+        base = paint.veneer(*size, '#5A5C60', '#323336')
     elif kind == 'slate':
         base = paint.veneer(*size, '#647888', '#3B4A58')
     else:
