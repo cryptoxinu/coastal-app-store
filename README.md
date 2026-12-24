@@ -18,13 +18,13 @@ There is no public release yet. You can [build it yourself](docs/BUILDING.md) an
 | Recorded rides | Yes | Yes |
 | Trips that mix skating, walking and transit | iPhone. Transit covers the New York City subway and local buses, and BART | No |
 | Ride readings and trip directions on your wrist | Yes | No |
-| Changing ride modes or lights | Turned off. Use your remote | No |
+| Changing ride modes or lights | Turned off for now. Change modes with your remote | No |
 
 The iPhone app can also use heart rate from Apple Watch, if you turn that on.
 
 ## Which boards
 
-Coastal recognizes the Boosted Dual, Dual+, Plus, Stealth, Mini S and Mini X. It doesn't connect to first-generation boards or the Rev scooter.
+Coastal recognizes the second-generation Boosted Dual and Dual+, and the Plus, Stealth, Mini S and Mini X. It doesn't connect to the original Boosted board, which came before the second-generation Dual, or to the Rev scooter.
 
 Very little of this has been confirmed on real boards.
 
@@ -47,8 +47,8 @@ Riding an electric skateboard can seriously injure or kill you, and Coastal's nu
 ## Help and problems
 
 - **Something is broken:** [open an issue](https://github.com/cryptoxinu/coastal-app-store/issues/new/choose). Issues are public, so leave out serial numbers, addresses and maps of your rides.
-- **A private question:** use **Message us on Reddit** in the app. On iPhone it's in Garage, under **Legal & privacy**. On Android it's in Garage, under **Settings and privacy**. A copy you built yourself doesn't show it.
-- **A security problem:** follow [SECURITY.md](SECURITY.md).
+- **A security problem:** follow [SECURITY.md](SECURITY.md). That report is private.
+- **Anything else private:** test builds have a **Message us on Reddit** link in Garage. There is no other private contact until the first public release.
 
 ## The source
 

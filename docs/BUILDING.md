@@ -2,6 +2,13 @@
 
 Both apps have a demo, so you don't need a board to try them. The [source terms](../TERMS.md) let you build Coastal for yourself.
 
+```bash
+git clone https://github.com/cryptoxinu/coastal-app-store.git
+cd coastal-app-store
+```
+
+Every command below starts from that folder.
+
 | Path | What |
 | --- | --- |
 | `ios/` | iPhone, Apple Watch and widgets, in Swift |
@@ -13,9 +20,10 @@ Both apps have a demo, so you don't need a board to try them. The [source terms]
 
 ## iPhone and Apple Watch
 
-You need a Mac with Xcode 26.4 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Coastal runs on iOS 17 and watchOS 10 or later.
+You need a Mac with Xcode 26.4 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Coastal runs on iOS 17 and watchOS 10 or later. The iPhone app carries the Watch app inside it, so install both the iOS and watchOS platforms in Xcode, under **Settings > Components**.
 
 ```bash
+brew install xcodegen
 cd ios
 xcodegen generate
 open Coastal.xcodeproj
@@ -36,14 +44,21 @@ A release build for a phone stops unless it names a publisher and a contact link
 
 ## Android
 
-You need JDK 25 and Android SDK 37.1. Coastal runs on Android 8.0 or later.
+You need JDK 25 and Android SDK 37.1. Coastal runs on Android 8.0 or later. Android Studio finds the SDK by itself. For the command line, set `ANDROID_HOME` to the SDK's folder. On a Mac that is usually `~/Library/Android/sdk`.
 
 ```bash
 cd android
-./gradlew :core:test :board:testDebugUnitTest :app:testDebugUnitTest lintDebug assembleDebug assembleRelease
+./gradlew assembleDebug
+adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The app is in `app/build/outputs/apk/debug/`, and pictures of every tested screen are in `app/build/outputs/roborazzi/`. Install the app and choose **Try the demo**.
+Open the app and choose **Try the demo**.
+
+These are the checks that run on GitHub. Pictures of every tested screen land in `app/build/outputs/roborazzi/`.
+
+```bash
+./gradlew :core:test :board:testDebugUnitTest :app:testDebugUnitTest lintDebug assembleDebug assembleRelease
+```
 
 Each passing [Android run](https://github.com/cryptoxinu/coastal-app-store/actions/workflows/android.yml?query=branch%3Amain) of the main branch also keeps a `coastal-debug` file for seven days. You need to sign in to GitHub to download it. Every run signs with a new debug key, so you may have to uninstall one build before installing the next. That deletes its rides.
 

@@ -4,7 +4,7 @@
 
 Please don't open a public issue for a security problem. Use GitHub's [private report form](https://github.com/cryptoxinu/coastal-app-store/security/advisories/new). Only you and the maintainers can read it.
 
-If you can't use the form, use **Message us on Reddit** in the app. On iPhone it's in Garage, under **Legal & privacy**. On Android it's in Garage, under **Settings and privacy**. Reddit receives what you send there, so ask for a way to send the details and leave them out of the first message.
+If you have a test build and can't use the form, use **Message us on Reddit** in the app. On iPhone it's in Garage, under **Legal & privacy**. On Android it's in Garage, under **Settings and privacy**. Reddit receives what you send there, so ask for a way to send the details and leave them out of the first message. A copy you built yourself doesn't show that link.
 
 Tell us:
 
