@@ -521,7 +521,7 @@ class RecordingTest {
         shadowOf(app.contentResolver).registerOutputStream(uri, file)
         app.export(uri)
         settle("exported") { !app.busy.value }
-        assertEquals("Export saved. 1 ride file couldn’t be read, so your export doesn’t include it.", app.storage.error.value)
+        assertEquals("Export saved without 1 ride that couldn’t be read.", app.storage.error.value)
         assertTrue(file.size() > 0)
     }
 

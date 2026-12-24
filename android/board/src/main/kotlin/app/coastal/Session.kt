@@ -9,6 +9,10 @@ data class Operation(val field: Field, val notify: Boolean = false)
 
 enum class Power { On, Off, Denied }
 
+/// What a rider reads in these two states. The connect screen draws them, so it has to know them.
+const val BLUETOOTH_OFF = "Turn on Bluetooth"
+const val LOOKING = "Waiting for your board"
+
 /// How long a finished ride or a new trip waits for its own odometer reading, as on iPhone.
 const val DISTANCE_WAIT = 6000L
 
@@ -154,8 +158,8 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
         if (target != null && pauseForPower()) return
         if (target?.saved == true && (foreground || recording)) {
             link = Link(Phase.Waiting, now + retry.next())
-            show("Waiting for your board")
-        } else show("No reply. Wake the board and try again.")
+            show(LOOKING)
+        } else show("Couldn’t connect. Turn it on and move closer.")
     }
 
     fun connected(now: Long) {
@@ -239,7 +243,7 @@ class Session(private val radio: Radio, private val publish: (BoardState) -> Uni
             close()
             blocked = state
             link = Link(Phase.Waiting)
-            show(if (state == Power.Off) "Turn on Bluetooth" else "Allow Bluetooth access to reconnect.")
+            show(if (state == Power.Off) BLUETOOTH_OFF else "Allow Bluetooth access to reconnect.")
         }
         return true
     }

@@ -67,11 +67,11 @@ class Storage(private val context: Context) {
     private val settings = context.preferencesDataStoreFile("coastal")
     internal val preferences = PreferenceDataStoreFactory.create(corruptionHandler = ReplaceFileCorruptionHandler {
         settings.copyTo(damagedCopy(settings))
-        error.value = "Your settings were damaged. We kept a copy and opened an empty garage. Your rides are still here."
+        error.value = "Settings were damaged, so Garage is empty. Your rides and a copy were kept."
         emptyPreferences()
     }) { settings }
     private fun open() = Room.databaseBuilder(context, RideDatabase::class.java, "coastal.db")
-        .openHelperFactory(SafeDatabase { error.value = "The rides database was damaged. We kept a copy and started a new one." })
+        .openHelperFactory(SafeDatabase { error.value = "Saved rides were damaged. A copy was kept and a new list started." })
         .build()
     private val database = MutableStateFlow(open())
     /// The database being closed for "Delete all Coastal data".
@@ -93,7 +93,7 @@ class Storage(private val context: Context) {
                     it.remove(key)
                 }
             }
-            report("Couldn’t read your garage. We kept a copy and opened an empty garage.", e)
+            report("Settings couldn’t be read, so Garage is empty. A copy was kept.", e)
             Garage()
         }
     }.catch { report("Couldn’t open your garage.", it) }

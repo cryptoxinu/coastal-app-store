@@ -6,7 +6,6 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.*
@@ -16,157 +15,49 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import app.coastal.board.*
 import app.coastal.core.*
-import androidx.compose.ui.graphics.graphicsLayer
 import android.content.Intent
-import android.provider.Settings
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
-@Composable
-fun Welcome(demo: () -> Unit, find: () -> Unit, declined: Boolean = false,
-            settings: () -> Unit = {}) {
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Image(painterResource(R.drawable.mark), null, Modifier.size(36.dp).graphicsLayer { scaleX = 1.55f; scaleY = 1.55f })
-                Heading("Coastal", title)
-            }
-            BoardArt(demoBoard, when { largeText -> 168; windowHeight < 700.dp -> if (declined) 124 else 172; else -> 280 },
-                Modifier.clearAndSetSemantics {})
-            Heading("Your board at a glance", title)
-            Text("Check your Boosted board’s charge, speed and range. Save rides on this phone.", color = quiet)
-        }
-        Footer {
-            if (declined) Label("Review terms to connect a board and record rides.")
-            Action("Connect a board", primary = true, click = find)
-            Action("Try the demo", click = demo)
-            Action("Settings and privacy", click = settings)
-        }
-    }
-}
-
-@Composable
-private fun SettingsButton(location: Boolean) {
-    val context = LocalContext.current
-    Action(if (location) "Location settings" else "Bluetooth settings") {
-        val intent = Intent(if (location) Settings.ACTION_LOCATION_SOURCE_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS)
-        if (intent.resolveActivity(context.packageManager) != null) context.startActivity(intent)
-        else context.startActivity(Intent(Settings.ACTION_SETTINGS))
-    }
-}
-
-@Composable
-private fun Pairing(state: BoardState, pair: () -> Unit) {
-    if (state.forgetPairing) SettingsButton(false) else Action("Pair in Android", click = pair)
-}
-
-val pairingSteps = listOf(
-    "Turn on your board. Leave the remote off.",
-    "Press the board's power button 5 times quickly. The light flashes blue."
-)
-
-@Composable
-fun Finder(search: Search, state: BoardState, scan: () -> Unit, connect: (String) -> Unit, pair: () -> Unit,
-           saved: List<Profile> = emptyList()) {
-    val busy = state.phase in setOf(Phase.Connecting, Phase.Services, Phase.Fields)
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            Page {
-                Panel {
-                    (pairingSteps + "Tap Search, then pick your board.").forEachIndexed { i, step ->
-                        Row(Modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text((i + 1).toString(), style = heading, color = quiet)
-                            Text(step, style = if (i == 0) heading else body)
-                        }
-                    }
-                }
-                Text(if (android.os.Build.VERSION.SDK_INT < 31)
-                    "Android needs precise location access to scan for nearby boards. Searching doesn’t record a route."
-                    else "Allow Nearby devices so Coastal can find and read your board.", color = quiet)
-                search.note?.let { Text(it, live) }
-                if (search.locationOff) SettingsButton(true)
-                state.message?.let { Text(it, live, color = caution) }
-                if (state.phase == Phase.Pairing) {
-                    Pairing(state, pair)
-                    state.address?.let { Action("Reconnect") { connect(it) } }
-                }
-                if (search.results.isNotEmpty()) Label("Not sure? Move away from other boards and scan again.")
-                search.results.forEachIndexed { index, result ->
-                    val known = saved.find { it.id == result.address }
-                    val twins = search.results.count { it.hint.name == result.hint.name } > 1
-                    val title = result.hint.name + if (twins) " · ${index + 1}" else ""
-                    Panel {
-                        Text(title, style = heading)
-                        if (known != null) Label("Saved · ${known.name}", charge)
-                        if (result.hint.pairing == true) Label("Pairing signal", charge)
-                        if (result.unsupported != null) Label(requireNotNull(result.unsupported), caution)
-                        else Action("Connect", enabled = !busy, spoken = "Connect to $title") { connect(result.address) }
-                    }
-                }
-            }
-        }
-        Footer {
-            Action(if (search.scanning) "Searching…" else if (busy) "Connecting…" else if (search.results.isNotEmpty()) "Scan again" else "Search",
-                primary = true, enabled = !search.scanning && !busy, click = scan)
-        }
-    }
-}
-
 /// TalkBack says this text again whenever it changes.
-private val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+internal val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
 private val together = Modifier.semantics(mergeDescendants = true) {}
 
 @Composable
-private fun ChargeCard(battery: Int, reserve: Int, charging: Boolean, estimate: Estimate?, metric: Boolean?, riding: Boolean, last: LastReading?) {
-    Panel {
-        val percent = "$battery%"
-        val distance = estimate?.let { formatDistance(it.miles, metric) } ?: "Waiting for mode"
-        val chargeLabel = if (last != null) "Last charge" else if (charging) "Charging" else "Charge"
-        val rangeLabel = if (last != null) "Last range" else "Estimated range"
+private fun Charge(battery: Int, reserve: Int, charging: Boolean, estimate: Estimate?, metric: Boolean?, last: LastReading?, welcome: Boolean) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val valueColor = if (last != null) quiet else ink
-        if (last != null) Label("Last seen " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(last.at)))
+        val shown = counting(battery, welcome && motion)
+        val big = !largeText && windowWidth >= 370.dp && LocalDensity.current.fontScale <= 1.05f
+        val percent = @Composable {
+            Label(if (last != null) "Last charge" else if (charging) "Charging" else "Charge")
+            // It counts up on screen. TalkBack only ever hears the reading.
+            Text("$shown%", Modifier.clearAndSetSemantics { text = AnnotatedString("$battery%") }, color = valueColor,
+                style = if (big) lead else title)
+        }
+        val range = @Composable {
+            Label(if (last != null) "Last range" else "Estimated range")
+            Text(estimate?.let { formatDistance(it.miles, metric) } ?: "Waiting for mode", color = valueColor,
+                style = if (estimate == null) heading else title)
+        }
         if (largeText) {
-            Column(together, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Label(chargeLabel)
-                Text(percent, color = valueColor, style = title)
-            }
-            Column(together, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Label(rangeLabel)
-                Text(distance, color = valueColor, style = if (estimate == null) heading else title)
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(together.weight(1f)) {
-                    Label(chargeLabel)
-                    Text(percent, color = valueColor, style = if (!riding && windowWidth >= 370.dp && LocalDensity.current.fontScale <= 1.05f) lead else title)
-                }
-                Column(together.weight(1f)) {
-                    Label(rangeLabel)
-                    Text(distance, color = valueColor, style = if (estimate == null) heading else title)
-                }
-            }
+            Column(together) { percent() }
+            Column(together) { range() }
+        } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+            Column(together.weight(1f)) { percent() }
+            Column(together.weight(1f).padding(bottom = if (big) 12.dp else 0.dp)) { range() }
         }
-        val fill by animateFloatAsState(battery / 100f, tween(300), label = "Charge")
-        Canvas(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(raised)) {
-            drawRect(if (last != null) quiet else charge, size = size.copy(width = size.width * fill))
-            val x = size.width * reserve / 100f
-            drawLine(ink, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
-        }
+        ChargeBar(shown, reserve, if (last != null) quiet else charge)
+        if (last != null) Label("Last seen " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(last.at)))
         if (charging) Label("Charge the remote too.")
-        val margin = if (reserve == 0) "No reserve." else "Keeps $reserve% in reserve."
-        Label(when {
-            estimate == null || last != null -> margin
-            estimate.rides > 0 -> "$margin Based on recorded rides."
-            else -> "$margin The estimate improves as you ride."
-        })
     }
 }
 
@@ -176,7 +67,7 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
     val mileage = board.ticks?.let { profile.mileage?.advance(it) ?: Mileage(setup.controller, it) }
     val trip = mileage?.trip(setup)?.let { formatDistance(it, metric) }
     val total = mileage?.let { formatDistance(it.total, metric) } ?: "—"
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         if (largeText) Column(Modifier.weight(1f)) {
             if (trip != null) Detail("Trip", trip)
             Detail("Odometer", total)
@@ -185,9 +76,7 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
             Column(together.weight(1f)) { Label("Odometer"); Figure(total) }
         }
         Box {
-            IconButton(onClick = { menu = true }, enabled = mileage != null && !locked) {
-                Icon(painterResource(R.drawable.more), "Trip options")
-            }
+            MoreButton("Trip options", mileage != null && !locked) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(text = { Text("Restart trip") }, onClick = { menu = false; restart() })
             }
@@ -197,18 +86,18 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
 
 data class Notice(val id: String, val title: String, val detail: String)
 val fullBatteryNotice = Notice("full-battery", "Battery nearly full",
-    "Don't ride down a hill yet. If you aren't sure, walk down. Your brakes may weaken or stop, or the board may shut off. " +
-        "Braking puts energy back into a battery that has no room for it.")
+    "Don’t ride down a hill yet. If you aren’t sure, walk down. A full battery has no room for braking energy, " +
+        "so your brakes may weaken or stop, or the board may shut off.")
 
 @Composable
 private fun RecallLink(label: String) {
     val context = LocalContext.current
     var missing by remember { mutableStateOf(false) }
     val url = "https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards"
-    TextButton(shape = RectangleShape, contentPadding = PaddingValues(0.dp), onClick = {
+    TextButton(modifier = Modifier.heightIn(min = 48.dp), shape = RectangleShape, contentPadding = PaddingValues(0.dp), onClick = {
         try { context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         catch (_: android.content.ActivityNotFoundException) { missing = true }
-    }) { Text(label, style = body, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
+    }) { Text(label, style = body, color = ink, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline) }
     if (missing) Label("No browser found. Visit $url")
 }
 
@@ -216,8 +105,8 @@ private fun RecallLink(label: String) {
 private fun BatteryRecall(acknowledge: () -> Unit) {
     Panel {
         Heading("Battery recall", color = caution)
-        Text("Some of these batteries were recalled in 2017 because they can catch fire. Check yours before you ride or charge it.")
-        RecallLink("Open CPSC recall")
+        Text("Some of these batteries were recalled in 2017. They can catch fire. Check yours before you ride or charge it.")
+        RecallLink("Check the 2017 recall")
         Action("I checked my battery", click = acknowledge)
     }
 }
@@ -227,7 +116,7 @@ fun RiskNotice(notice: Notice, dismiss: () -> Unit) {
     Panel {
         Heading(notice.title, color = caution)
         Text(notice.detail)
-        Action("Dismiss", click = dismiss)
+        Action("Got it", click = dismiss)
     }
 }
 
@@ -252,7 +141,8 @@ fun Dashboard(
     edit: () -> Unit, find: () -> Unit, reconnect: () -> Unit, pair: () -> Unit,
     ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {},
     dismissBattery: () -> Unit = {}, deferChange: () -> Unit = {}, acknowledgeRecall: (Profile) -> Unit = {},
-    step: RideStep? = null, keepCheckpoint: () -> Unit = {}
+    step: RideStep? = null, keepCheckpoint: () -> Unit = {},
+    asked: Boolean = false, arriving: Boolean = false, arrived: () -> Unit = {}
 ) {
     val profile = garage.board ?: return
     val connected = state.phase in setOf(Phase.Live, Phase.Demo) && state.address == profile.id
@@ -275,14 +165,16 @@ fun Dashboard(
     val estimate = if (mode != null && battery != null) range?.estimate(mode, battery, profile.reserve) else null
     val speed = setup?.let { board.speedFor(it.model)?.times(it.factor)?.let(::abs) }
     val waiting = steady(paused, paused)
+    val link = connectStep(true, Search(), state, asked)
     val status = when {
         state.phase == Phase.Changed -> "Connection paused"
         waiting -> "Ride paused · " + (state.message ?: "Waiting for readings")
         state.phase == Phase.Demo -> "Demo · Simulated readings"
         state.phase == Phase.Live && state.ready -> "Connected"
         state.phase == Phase.Live -> "Connected · Limited readings"
-        state.phase in setOf(Phase.Connecting, Phase.Fields, Phase.Services) -> "Connecting…"
-        else -> state.message ?: "Disconnected"
+        active != null -> state.message ?: "Disconnected"
+        state.phase == Phase.Idle && state.message == null -> "Disconnected"
+        else -> link.title
     }
     // The button's own words change too, but TalkBack doesn't repeat them.
     val view = LocalView.current
@@ -291,16 +183,41 @@ fun Dashboard(
         rideChange(riding, active != null)?.let { @Suppress("DEPRECATION") view.announceForAccessibility(it) }
         riding = active != null
     }
+    // Settled when the link opens, so nothing cuts the short welcome off or plays it again.
+    val welcome = remember(state.generation, connected) { arriving }
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(welcome) {
+        if (welcome) {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            arrived()
+        }
+    }
     var confirm by remember { mutableStateOf(false) }
     val recall = (profile.model == BoardModel.DualPlus || profile.shownModel == BoardModel.DualPlus) &&
         !(if (connected) board.identifiedXR else state.phase != Phase.Changed && profile.last?.xr == true)
     val warn = connected && board.fullBatteryRisk && fullBatteryNotice.id !in profile.seenNotices && active == null
-    Column(Modifier.fillMaxSize()) {
+    val actions: @Composable ColumnScope.() -> Unit = {
+        val enabled = state.canRecord
+        if (step == RideStep.Unsaved) Label("Ride not saved. Free up space, then try again.", caution)
+        else if (active == null && step == null && !enabled) Label(if (board.charging == true) "Unplug to start a ride" else "Waiting for board readings")
+        Action(when (step) {
+            RideStep.Starting -> "Starting…"
+            RideStep.Finishing -> "Finishing…"
+            RideStep.Unsaved -> "Save ride"
+            null -> if (active != null) "Finish ride" else "Start ride"
+        }, primary = true, enabled = step == RideStep.Unsaved || step == null && (active != null || enabled), click = ride)
+        if (step == RideStep.Unsaved) Quiet("Keep only what’s saved", click = keepCheckpoint)
+        if (profile.id == DEMO && active == null && step == null) Quiet("Connect your board", click = find)
+    }
+    val statusColor = if (connected && !waiting) charge else caution
+    if (active != null && state.phase != Phase.Changed) RideView(profile.name, status, statusColor, speed, active, metric,
+        steady(mode, mode == null), board.lights, battery, profile.reserve, estimate, { if (recall) RecallLink("Battery recall") }, actions)
+    else Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             Page {
                 Column {
                     Heading(profile.name, title)
-                    Text(status, live, style = label, color = if (connected && !waiting) charge else caution)
+                    Text(status, live, style = label, color = statusColor)
                 }
                 if (warn) RiskNotice(fullBatteryNotice, dismissBattery)
                 if (recall && !profile.recallAcknowledged) BatteryRecall { acknowledgeRecall(profile) }
@@ -315,17 +232,21 @@ fun Dashboard(
                         if (active != null) Text("${formatDistance(active.miles, metric)}  ·  ${elapsed(active.seconds)}", style = heading)
                     }
                 }
-                if (active != null) Detail("Ride mode", steady(mode, mode == null)?.let { modes[it] } ?: "—", live = true)
                 if (active == null && setup == null) {
                     BoardArt(profile, 108)
-                    Action("Choose your model", click = edit)
-                } else if (active == null && setup != null && state.phase != Phase.Changed) Column(
+                    Action("Choose model", click = edit)
+                } else if (setup != null && state.phase != Phase.Changed) Column(
                     Modifier.fillMaxWidth().clickable(role = Role.Button,
-                    onClickLabel = "Customize board", onClick = edit), horizontalAlignment = Alignment.CenterHorizontally) {
-                    BoardArt(profile, when {
+                    onClickLabel = "Customize board", onClick = edit), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val height by animateIntAsState(when {
                         largeText || windowHeight <= 680.dp -> 140
+                        // With no readings under it, the board has the screen to itself.
+                        battery == null && !connected -> 288
                         else -> 208
-                    }, kit = garage.kit)
+                    }, tween(350), label = "Board height")
+                    BoardStage(profile, height, kit = garage.kit, light = if (connected) 1f else link.light,
+                        rings = if (connected) Rings.None else link.rings)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         garage.kit?.let { Box(Modifier.size(12.dp).background(it.wheel.paint, CircleShape)) }
                         Text("${garage.kit?.name ?: "Stock"} · ${setup.fitted.detail}",
@@ -333,72 +254,64 @@ fun Dashboard(
                         Icon(painterResource(R.drawable.edit), null, Modifier.size(16.dp), tint = quiet)
                     }
                 }
-                if (state.phase == Phase.Changed) {
-                    Panel {
-                        val replacement = state.snapshot.identity()
-                        val saved = profile.identity
-                        Heading("This board looks different")
-                        if (replacement != null && saved != null) {
-                            val motorChanged = replacement.motorId != saved.motorId
-                            val softwareChanged = replacement.firmware != saved.firmware || replacement.motor != saved.motor ||
-                                replacement.count != saved.count
-                            val part = when {
-                                motorChanged && softwareChanged -> "motor or software"
-                                motorChanged -> "motor"
-                                softwareChanged -> "software"
-                                else -> "model"
-                            }
-                            Text("Its $part has changed since last time. Did you repair or update it?")
-                            if (replacement.model != saved.model) Detail("Model", "${saved.model.label} → ${replacement.model.label}")
-                            if (replacement.count != saved.count) Detail("Modes", "${saved.count} → ${replacement.count}")
-                        } else Text("Reconnect to check what changed.")
-                        if (active == null) {
-                            if (replacement != null && state.snapshot.battery != null)
-                                Action("Yes, keep using it", true, click = useDetails)
-                            else Action("Reconnect", click = reconnect)
-                            Action("Not now", click = deferChange)
-                            TextButton({ confirm = true }, shape = RectangleShape, contentPadding = PaddingValues(0.dp)) {
-                                Text("Forget board", style = body, color = quiet)
-                            }
-                        }
-                    }
-                } else {
-                    if (battery != null) ChargeCard(battery, profile.reserve, board.charging == true, estimate, metric, active != null, last)
-                    else if (active == null) Panel { Text(if (connected) "Waiting for charge" else "Connect to see charge and range") }
-                    if (recall && profile.recallAcknowledged) RecallLink("Battery recall")
-                    if (!connected && active == null) {
-                        if (state.phase == Phase.Pairing) Pairing(state, pair)
-                        Action("Reconnect", primary = true, click = reconnect)
-                        Action(if (profile.id == DEMO) "Connect a board" else "Connect a different board", click = find)
-                    }
-                    if (connected) Panel {
-                        if (active == null) Detail("Ride mode", mode?.let { modes[it] } ?: "—")
+                if (state.phase == Phase.Changed) Changed(profile, state.snapshot.identity())
+                else {
+                    if (battery != null) Charge(battery, profile.reserve, board.charging == true, estimate, metric, last, welcome)
+                    else if (connected) Label("Waiting for charge")
+                    if (connected) Column {
+                        Detail("Ride mode", mode?.let { modes[it] } ?: "—")
                         Detail("Beams", board.lights ?: "—")
-                        Label("Change modes on the remote")
                         if (setup != null) {
                             HorizontalDivider(color = line)
-                            MileageRow(profile, board, setup, metric, active != null || step != null, restart)
+                            MileageRow(profile, board, setup, metric, step != null, restart)
                         }
                     }
-                    if (profile.id == DEMO && connected && active == null) Action("Connect a board", click = find)
+                    if (recall && profile.recallAcknowledged) RecallLink("Battery recall")
                 }
             }
         }
-        if (connected || active != null) Footer {
-            val enabled = state.canRecord
-            if (step == RideStep.Unsaved) Label("Ride not saved. Free up space on this phone, then try again.", caution)
-            else if (active == null && step == null && !enabled) Label(if (board.charging == true) "Unplug to start a ride" else "Waiting for complete board readings.")
-            Action(when (step) {
-                RideStep.Starting -> "Starting…"
-                RideStep.Finishing -> "Finishing…"
-                RideStep.Unsaved -> "Save ride"
-                null -> if (active != null) "Finish ride" else "Start ride"
-            }, primary = true, enabled = step == RideStep.Unsaved || step == null && (active != null || enabled), click = ride)
-            if (step == RideStep.Unsaved) Action("Keep only what’s saved", click = keepCheckpoint)
+        if (connected || active != null) Footer(content = actions)
+        else if (state.phase == Phase.Changed) Footer {
+            if (state.snapshot.identity() != null && state.snapshot.battery != null) Action("Keep using it", true, click = useDetails)
+            else Action("Reconnect", true, click = reconnect)
+            Quiet("Not now", click = deferChange)
+            Quiet("Forget board", danger = true) { confirm = true }
+        } else Footer {
+            if (!garage.declined) link.line?.takeIf { status == link.title }?.let {
+                Text(it, Modifier.fillMaxWidth(), color = quiet, textAlign = TextAlign.Center)
+            }
+            if (!garage.declined && (state.phase == Phase.Pairing || link.action == Next.Bluetooth))
+                ConnectActions(link) { if (it == Next.Pair) pair() else reconnect() }
+            else Action(if (garage.declined) "Review terms" else "Reconnect", primary = true, click = reconnect)
         }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Forget this board?") },
-        text = { Text("Remove the saved board and its settings. Your rides and wheel setups will stay.") },
-        confirmButton = { TextButton(onClick = { confirm = false; forget() }) { Text("Forget board", color = stopText) } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep board") } })
+    if (confirm) ForgetBoard("this board", { confirm = false }, forget)
 }
+
+@Composable
+private fun Changed(profile: Profile, replacement: Identity?) {
+    val saved = profile.identity
+    Heading("This board looks different")
+    if (replacement == null || saved == null) {
+        Text("Reconnect to check what changed.")
+        return
+    }
+    val motorChanged = replacement.motorId != saved.motorId
+    val softwareChanged = replacement.firmware != saved.firmware || replacement.motor != saved.motor ||
+        replacement.count != saved.count
+    val part = when {
+        motorChanged && softwareChanged -> "motor or software"
+        motorChanged -> "motor"
+        softwareChanged -> "software"
+        else -> "model"
+    }
+    Text("Its $part changed. Did you repair or update it?")
+    Column {
+        if (replacement.model != saved.model) Detail("Model", "${saved.model.label} → ${replacement.model.label}")
+        if (replacement.count != saved.count) Detail("Modes", "${saved.count} → ${replacement.count}")
+    }
+}
+
+@Composable
+fun ForgetBoard(name: String, close: () -> Unit, forget: () -> Unit) = Confirm("Forget $name?",
+    "Removes the board and its settings. Your rides and wheel setups stay.", "Forget board", "Keep board", close, forget)
