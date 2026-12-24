@@ -49,7 +49,7 @@ final class CoastalUITests: XCTestCase {
         app.buttons["Leave demo"].tap()
         XCTAssertTrue(app.navigationBars["Garage"].exists)
         app.tabBars.buttons["Board"].tap()
-        XCTAssertTrue(demo.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["Connect your board"].waitForExistence(timeout: 20))
     }
 
     @MainActor
