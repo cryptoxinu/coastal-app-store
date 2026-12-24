@@ -34,13 +34,17 @@ final class CoastalUITests: XCTestCase {
         XCTAssertTrue(app.buttons["CSV"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["JSON"].exists)
         app.buttons["JSON"].tap()
-        // The share sheet opens; close it without sharing.
-        let close = app.navigationBars.buttons["Close"].firstMatch
+        // The share sheet opens over the tab bar. This half-height one has no Close button, so it is dragged away.
+        XCTAssertTrue(app.buttons["CSV"].waitForNonExistence(timeout: 20), "The menu closes first")
         let garage = app.tabBars.buttons["Garage"]
-        if close.waitForExistence(timeout: 60) { close.tap() } else { app.swipeDown(velocity: .fast) }
-        // On a slow machine the sheet can still cover the tab bar, and a tap there does nothing.
-        let uncovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: garage)
-        XCTAssertEqual(XCTWaiter.wait(for: [uncovered], timeout: 30), .completed, "The share sheet closes")
+        let covered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == false"), object: garage)
+        XCTAssertEqual(XCTWaiter.wait(for: [covered], timeout: 60), .completed, "The share sheet opens")
+        for _ in 0..<5 where !garage.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+            let clear = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: garage)
+            _ = XCTWaiter.wait(for: [clear], timeout: 8)
+        }
         garage.tap()
         XCTAssertTrue(app.buttons["Leave demo"].waitForExistence(timeout: 20))
         app.buttons["Leave demo"].tap()
