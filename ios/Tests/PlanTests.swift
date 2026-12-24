@@ -1222,6 +1222,15 @@ final class PlanExposureTests: XCTestCase {
         XCTAssertFalse(shown.contains("walk/Z/A"), "Far slower than the rest")
     }
 
+    /// The strip asks for 183 points for these three, then adds them up as 183.00000000000003. "Skate" dropped onto
+    /// a second line and covered the distance.
+    func testAWrappingRowFitsTheWidthItAskedFor() {
+        let sizes = [46, 230.0 / 3, 151.0 / 3].map { CGSize(width: $0, height: 20) }
+        let asked = sizes.reduce(0) { $0 + $1.width } + 5 * 2
+        XCTAssertEqual(WrappingRow.rows(sizes, width: asked, spacing: 5), [[0, 1, 2]])
+        XCTAssertEqual(WrappingRow.rows(sizes, width: asked - 10, spacing: 5), [[0, 1], [2]])
+    }
+
     /// Coastal ranks a quick way with a change under a slower one without. On screen, the times still run in order.
     func testTheListRunsInOrderOfArrivalAfterTheRecommendedWay() throws {
         let now = hour("2026-12-20T17:00:00Z")

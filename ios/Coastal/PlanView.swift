@@ -384,15 +384,19 @@ struct PlanView: View {
                 .contentMargins(.bottom, 16, for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .onChange(of: expanded) { _, open in if !open { withAnimation(motion) { scroll.scrollTo("top", anchor: .top) } } }
-            }
-            // Start stays on screen while the routes scroll.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let plan = model.plan, let option = model.option, !followingRide { startBar(plan, option) }
+                // A way chosen low in the list, or on the map, comes into view with what it opened. At the largest
+                // sizes one way fills the panel, so the list stays where the rider left it.
+                .onChange(of: model.selected) { _, id in
+                    guard let id, !stacked else { return }
+                    withAnimation(motion) { scroll.scrollTo(id) }
+                }
             }
             // Scroll content otherwise extends through the safe area behind the floating tabs.
             .clipped()
-            .padding(.bottom, max(0, 96 - inset))
+            // Start stays on screen under the routes. Nothing scrolls behind it.
+            if let plan = model.plan, let option = model.option, !followingRide { startBar(plan, option) }
         }
+        .padding(.bottom, max(0, 96 - inset))
         .frame(height: model.plan == nil ? base : min(high, max(low * 0.8, base - drag)))
         .background {
             UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28, style: .continuous).fill(Color.road)

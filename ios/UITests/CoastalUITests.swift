@@ -858,7 +858,7 @@ extension CoastalUITests {
     @MainActor
     func testPlanCardShowsRoadQualityBarAndScore() {
         let app = XCUIApplication()
-        app.launchArguments = ["-plan", "-plan-sample", "-plan-battery", "80"]
+        app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let notice = app.buttons["planRidingNotice"]
@@ -1004,7 +1004,7 @@ extension CoastalUITests {
         details.tap()
     }
 
-    /// A row behind the Start bar still counts as hittable, and a tap there lands on the bar.
+    /// On screen and above the Start bar, so a tap can't land on the bar.
     private func reachable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         let start = app.buttons.matching(NSPredicate(format: "identifier IN {'startTrip', 'openMaps'}")).firstMatch
         return element.exists && element.isHittable && (!start.exists || element.frame.midY < start.frame.minY)

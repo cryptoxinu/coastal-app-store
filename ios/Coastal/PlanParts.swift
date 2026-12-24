@@ -437,10 +437,12 @@ struct PlanSkeleton: View {
 struct WrappingRow: Layout {
     var spacing: CGFloat
 
-    private func rows(_ sizes: [CGSize], width: CGFloat) -> [[Int]] {
+    /// Half a point of slack: the row is laid out in the exact width it asked for, and adding the same numbers in
+    /// another order can come out a hair wider, which used to drop the last word onto a line nobody left room for.
+    static func rows(_ sizes: [CGSize], width: CGFloat, spacing: CGFloat) -> [[Int]] {
         var rows: [[Int]] = [[]], used: CGFloat = 0
         for (index, size) in sizes.enumerated() {
-            if !rows[rows.count - 1].isEmpty, used + spacing + size.width > width {
+            if !rows[rows.count - 1].isEmpty, used + spacing + size.width > width + 0.5 {
                 rows.append([])
                 used = 0
             }
@@ -457,7 +459,7 @@ struct WrappingRow: Layout {
             guard let width, ideal.width > width else { return ideal }
             return item.sizeThatFits(ProposedViewSize(width: width, height: nil))
         }
-        return (sizes, rows(sizes, width: width ?? .infinity))
+        return (sizes, Self.rows(sizes, width: width ?? .infinity, spacing: spacing))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
