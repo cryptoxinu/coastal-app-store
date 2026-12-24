@@ -60,6 +60,8 @@ struct PlanView: View {
         GeometryReader { space in
             ZStack(alignment: .bottom) {
                 PlanMap(region: model.search.region, streets: model.data?.streets, showStreets: showStreets, option: model.option,
+                        others: model.option?.kind == .skate ? (model.plan?.options ?? []).filter { $0.kind == .skate && $0.id != model.option?.id } : [],
+                        choose: { id in withAnimation(motion) { model.selected = id } },
                         origin: model.origin, destination: model.destination,
                         top: headerHeight, bottom: restingHeight(space.size.height),
                         recenter: recenter)
@@ -300,7 +302,7 @@ struct PlanView: View {
         HStack {
             Spacer()
             VStack(spacing: 10) {
-                if model.data?.streets != nil { mapButton("bicycle", "Street colors") { showLegend = true } }
+                if model.data?.streets != nil, model.plan == nil { mapButton("bicycle", "Street colors") { showLegend = true } }
                 if model.plan != nil { mapButton("scope", "Show whole route") { recenter += 1 } }
             }
         }.padding(.horizontal, 16)
@@ -351,7 +353,7 @@ struct PlanView: View {
     private func restingHeight(_ height: CGFloat) -> CGFloat {
         // Leave room for both map controls when the two place rows grow with Dynamic Type.
         let available = max(0, height - headerHeight - 108)
-        return min(available, model.plan == nil ? 190 : min(height * 0.68, 560))
+        return min(available, model.plan == nil ? 190 : min(height * 0.6, 500))
     }
 
     private func panel(_ height: CGFloat, inset: CGFloat) -> some View {
