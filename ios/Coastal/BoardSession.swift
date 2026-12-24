@@ -1113,7 +1113,7 @@ final class BoardSession: NSObject {
     func removeBaseline() {
         guard let key = recordKey, active == nil, pending == nil else { return }
         // Without the old record, the next link can't tell that the controller is another one. The board may be off by now.
-        let swapped = savedID.map { hasFlag(.motorSwapped, for: $0) } == true
+        let swapped = !demo && savedID.map { hasFlag(.motorSwapped, for: $0) } == true
         if !demo { disconnect() }
         forgetLightConfirmation(key)
         prefs.controllerRecords[key] = nil
@@ -1797,10 +1797,12 @@ final class BoardSession: NSObject {
         guard recovery == nil else { return }
         if case .fields = phase, board.canShowDashboard(at: now) { goLive(at: now) }
         guard state == .live else { return }
+        // The ID alone settles this, whatever else has arrived.
+        if let baseline, baseline.motorID != "—", board.values[.motorID] != nil {
+            noteMotor(swapped: board.display(.motorID) != baseline.motorID)
+        }
         if let baseline, baseline.conflicts(with: board) {
             hold = .changed
-            // Early in a link the motor ID may not be in yet, so only a full match takes this back.
-            if let record = ControllerRecord(board), baseline.differentMotor(from: record) { noteMotor(swapped: true) }
             identityConfirmed = false
             unlocking = false
             if command != nil { stopCommand() }
@@ -1811,7 +1813,6 @@ final class BoardSession: NSObject {
         } else if identityReady, let baseline, baseline == ControllerRecord(board) {
             // A single corrupted reading can look like another board. A full match clears it.
             if hold == .changed { hold = .none }
-            noteMotor(swapped: false)
             identityConfirmed = true
         } else if canSaveBaseline, (board.byte(.modeCount) ?? 0) >= 3 {
             saveBaseline()

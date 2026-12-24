@@ -2028,6 +2028,16 @@ final class TripGuideTests: XCTestCase {
             XCTAssertEqual(found.aim?.departs, aimed)
             XCTAssertEqual(found.board(for: 1, now: time)?.departures.first?.departs, aimed)
         }
+
+        // An earlier bus the guide never left for this reason stays the rider's to choose.
+        time = start
+        let early = TripGuide(option: option, alternatives: [], destination: "Kings Plaza", live: list([("KP-0826", next)], fetched: start),
+                              control: FakeRides(), source: SteppedLive(feeds: [feeds[1]]), clock: { time })
+        early.begin()
+        XCTAssertEqual(early.aim?.departs, next)
+        time = start + 90
+        await early.refresh()
+        XCTAssertEqual(early.aim?.departs, next)
     }
 
     /// A scheduled L from Bedford Av to Union Sq at `minutes` past `now`, calling at `via` on the way.

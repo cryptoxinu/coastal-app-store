@@ -156,6 +156,29 @@ extension ReleaseSafetyTests {
             XCTAssertEqual(session.lastMileage == nil, swapped, "swapped \(swapped), offline \(offline)")
         }
     }
+
+    /// One bad reading of the motor ID is taken back by the next good one, even while something else still differs.
+    @MainActor
+    func testAMotorThatAnswersAsItselfAgainKeepsItsMileage() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: defaults)
+        let id = UUID()
+        var board = Snapshot.demo
+        board.ingest(.motorID, [1, 2, 3, 4])
+        session.simulateConnection(board: board, id: id)
+        session.disconnect()
+        board.ingest(.motorID, [5, 6, 7, 8])
+        session.simulateConnection(board: board, id: id)
+        session.disconnect()
+        board.ingest(.motorID, [1, 2, 3, 4])
+        board.ingest(.motorFirmware, [2, 7, 1, 9])
+        session.simulateConnection(board: board, id: id)
+        XCTAssertTrue(session.boardChanged)
+        session.removeBaseline()
+        XCTAssertNotNil(session.lastMileage)
+    }
 }
 #endif
 

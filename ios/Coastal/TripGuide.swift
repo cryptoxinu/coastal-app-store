@@ -469,6 +469,8 @@ final class TripGuide: Identifiable {
     private(set) var aim: Aim?
     /// The whole run behind `aim`: its arrival, calls and run key.
     @ObservationIgnored private(set) var aimedRun: RideDeparture?
+    /// A bus still in reach that the aim left only because it lost its live times. Tracked again, it is aimed at again.
+    @ObservationIgnored private var untracked: (aim: Aim, run: RideDeparture)?
     /// The run aimed for when the rider reached its station, and its last known arrival at the stop to get off. The
     /// live arrival is kept when the feed goes stale underground, so a delay seen once still extends the trip (S22).
     @ObservationIgnored private var boarded: Aim?
@@ -728,6 +730,7 @@ final class TripGuide: Identifiable {
         reachedPlatform = nil
         aim = nil
         aimedRun = nil
+        untracked = nil
         missedRun = nil
         nextRun = nil
         heard = [:]
@@ -1241,6 +1244,7 @@ final class TripGuide: Identifiable {
     func noteMissed(now: Date) -> LiveNotice? {
         guard let aim, missed(now: now) != nil, let ride = legs[aim.leg].ride else { return nil }
         missedRun = aim
+        untracked = nil
         let next = live.runs(for: ride, after: reaching(aim.leg, now: now), now: now, limit: 1).first
             .flatMap { $0.departs.timeIntervalSince(now) <= Self.nextRunWithin ? $0 : nil }
         nextRun = next
@@ -1480,7 +1484,7 @@ final class TripGuide: Identifiable {
     /// the countdown, and back to an earlier run only once that is in reach by `catchSlack`, so an estimate wobbling at a
     /// light never flips it. A live aim gives way only when a current feed rules it out more than `leavesEarly` before it
     /// is due: one gone nearer its time may have left with the rider, which is `noteMissed`'s, and one running late is
-    /// `takeNotice`'s, or when a refresh lists an earlier live bus. Feeds change only on a refresh (`feeds`), so a fix
+    /// `takeNotice`'s, or when the bus it was left for is tracked again. Feeds change only on a refresh (`feeds`), so a fix
     /// checks timing alone. With no run, the leg ahead names the stop to get off, not the old sign.
     private func checkAim(now: Date, feeds: Bool) {
         guard state == .active, let aim, aim.leg > index, let run = aimedRun, let ride = legs[aim.leg].ride,
@@ -1493,11 +1497,11 @@ final class TripGuide: Identifiable {
         if run.source == .scheduled, !(next.map { same($0, as: aim, run: run) } ?? false) {
             moved = next.map { $0.departs > run.departs || $0.departs >= ready + Self.catchSlack } ?? true
         }
-        // A bus that lost its tracking for a moment is back, and it leaves before the one the aim went to meanwhile.
-        if feeds, ride.bus, run.source != .scheduled, let next, next.source != .scheduled {
-            moved = next.departs < run.departs && next.departs >= ready + Self.catchSlack
+        if feeds, run.source != .scheduled, let untracked, untracked.aim.leg == aim.leg, let next, next.source != .scheduled {
+            moved = next.departs < run.departs && next.departs >= ready + Self.catchSlack && same(next, as: untracked.aim, run: untracked.run)
         }
         guard excluded || moved else { return }
+        untracked = moved && ride.bus && run.source == .scheduled && run.departs >= ready ? (aim, run) : nil
         let gone = run.source == .scheduled && run.departs < ready
         let told = heard[aim.leg]?.catchable == true
         setAim(next, leg: aim.leg, now: now)
