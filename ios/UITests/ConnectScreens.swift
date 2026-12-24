@@ -8,6 +8,12 @@ extension XCUIApplication {
         XCTAssertTrue(demo.waitForExistence(timeout: 20))
         demo.tap()
     }
+
+    /// Scrolls the page under the pinned buttons. A swipe that starts on one of them moves nothing.
+    @MainActor func scrollPage() {
+        coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+            .press(forDuration: 0.05, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.14)))
+    }
 }
 
 /// Every state of the connection, held still for its picture.
@@ -44,8 +50,11 @@ extension ReviewScreens {
             XCTAssertTrue(title.waitForExistence(timeout: 60), state.sample)
             XCTAssertEqual(title.label, state.title)
             // The board and the words stay in one place from state to state.
-            XCTAssertEqual(title.frame.minY, top ?? title.frame.minY, accuracy: 1, state.sample)
-            top = title.frame.minY
+            // Only the list of boards at the largest text gives up the picture, for the names.
+            if !(large && state.sample == "found") {
+                XCTAssertEqual(title.frame.minY, top ?? title.frame.minY, accuracy: 1, state.sample)
+                top = title.frame.minY
+            }
             for button in state.buttons { XCTAssertTrue(app.buttons[button].isHittable, "\(state.sample): \(button) shows without scrolling") }
             capture(app, "Connect-" + state.sample + size)
             if state.sample == "found" {
@@ -69,8 +78,10 @@ extension ReviewScreens {
         XCTAssertTrue(app.buttons["guideConnect"].waitForExistence(timeout: 20))
         capture(app, "Connect-guide-again" + size)
         let settings = app.buttons["Open Settings"]
-        for _ in 0..<8 where !settings.exists || !settings.isHittable { app.swipeUp(velocity: .slow) }
+        let connect = app.buttons["guideConnect"].frame.minY
+        for _ in 0..<16 where !settings.exists || !settings.isHittable || settings.frame.maxY > connect { app.scrollPage() }
         XCTAssertTrue(settings.isHittable)
+        XCTAssertLessThanOrEqual(settings.frame.maxY, connect, "Connect covers no step")
         capture(app, "Connect-guide-forget" + size)
 
         launch(["-uitest"])
@@ -83,8 +94,11 @@ extension ReviewScreens {
         launch(["-board-findings"])
         let model = app.buttons["reportedModel"]
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
-        for _ in 0..<8 where !model.exists || !model.isHittable { app.swipeUp(velocity: .slow) }
+        // The row counts as hittable under the pinned buttons too, so its place is checked.
+        let page = app.scrollViews.firstMatch.frame
+        for _ in 0..<16 where !model.exists || model.frame.midY > page.maxY { app.scrollPage() }
         XCTAssertTrue(model.isHittable)
+        XCTAssertTrue(page.contains(CGPoint(x: model.frame.midX, y: model.frame.midY)), "The reported model shows")
         capture(app, "Connect-connected" + size)
         app.terminate()
     }

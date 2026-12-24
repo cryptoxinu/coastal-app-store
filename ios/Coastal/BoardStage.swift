@@ -24,7 +24,9 @@ struct BoardStage: View {
                 .opacity(signal == .closed ? 1 : 0)
             BoardArtwork(setup: setup, underside: underside, look: look, color: color)
                 .scaleEffect(0.86)
-                .saturation(light).opacity(0.3 + 0.7 * light)
+                .saturation(light)
+                // Darkened, not see-through: the rings stay behind the board.
+                .colorMultiply(Color(white: 0.3 + 0.7 * light))
         }
         .animation(.easeInOut(duration: 0.35), value: signal)
         .animation(.easeInOut(duration: 0.35), value: light)
@@ -79,7 +81,7 @@ struct BoardArrival: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .saturation(lit ? 1 : 0.5).opacity(lit ? 1 : 0.55)
+            .saturation(lit ? 1 : 0.5).colorMultiply(Color(white: lit ? 1 : 0.55))
             .background {
                 Ellipse().stroke(Color.ink.opacity(0.8), lineWidth: 2)
                     .scaleEffect(lit && !reduceMotion ? 1.12 : 1).opacity(lit ? 0 : 1)
@@ -121,11 +123,13 @@ struct ChargeCount: View {
 /// The model a board reported on its first connection. A swapped controller can report another board's.
 struct ReportedModel: View {
     let session: BoardSession
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
         if session.firstConnection, session.discoveryComplete, !session.boardChanged, let model = session.prefs.shownModel {
             NavigationLink { WheelSettings(session: session) } label: {
-                HStack(spacing: 12) {
+                layout {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(model.name).font(.headline).foregroundStyle(Color.ink)
                         Text("Reported by the board").font(.subheadline).foregroundStyle(Color.quiet)
