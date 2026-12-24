@@ -216,6 +216,8 @@ final class BoardSession: NSObject {
     /// Called with a board's record key when the rider forgets it, for what Plan learned about the board
     /// (`forgetsPlanLearning(in:)`). It lives in Plan's files, which RadioReplay doesn't build.
     @ObservationIgnored var onForget: ((String) -> Void)?
+    /// Called with the old and new record keys when a board moves to a new controller, for the same learning.
+    @ObservationIgnored var onTransfer: ((String, String) -> Void)?
     /// Looks up the weather when a ride starts and when a passive trip is saved. Nil looks up nothing.
     @ObservationIgnored var weather: (any RideWeatherSource)?
     /// The start check's note for the recording ride, for Board.
@@ -531,6 +533,8 @@ final class BoardSession: NSObject {
     private var wantsLink: Bool {
         guard garageOpened, !demo, mayHoldLink else { return false }
         if chosen != nil { return true }
+        // A list on screen is the rider's to answer. Only a ride goes ahead of it.
+        if !nearby.isEmpty, !rideNeedsLink { return false }
         return savedID != nil && hold == .none && (boardSeen && (autoConnect || asked) || rideNeedsLink)
     }
 
@@ -610,6 +614,8 @@ final class BoardSession: NSObject {
             unsupportedBoards = [excluded.message].compactMap { $0 }
             return
         }
+        // A ride can go ahead of a list the rider was still looking at.
+        if !nearby.isEmpty { endDiscovery() }
         recoveryLink = recovery != nil
         linkRecord = recoveryLink ? nil : prefs.controllerRecords[device.identifier.uuidString]
         linkBoard = device.identifier
@@ -655,6 +661,8 @@ final class BoardSession: NSObject {
             boardCheckLater = false
             return
         }
+        // Connect means the saved board, so a list left from an earlier search goes.
+        if phase == .idle, !nearby.isEmpty { endDiscovery() }
         hold = .none
         asked = true
         failure = nil
@@ -918,6 +926,8 @@ final class BoardSession: NSObject {
             publishReadings()
             // Start the background read chain now, in case no read is in flight.
             if active != nil { pollInBackground(at: now) }
+            // The app clock stops soon, so a retry it was waiting for needs time of its own.
+            if case .waiting(let retry?) = phase { retryInBackground(after: max(0, retry.timeIntervalSince(now))) }
             return
         }
         asked = false
@@ -1068,6 +1078,11 @@ final class BoardSession: NSObject {
     func useNewDetails(on link: UUID) {
         guard link == linkID, canUseNewDetails, let key = recordKey, let record = ControllerRecord(board) else { return }
         forgetLightConfirmation(key)
+        if let old = prefs.controllerRecords[key], old.differentMotor(from: record) {
+            // Another controller has its own odometer. The trip can't carry on from the old one's.
+            prefs.mileage?[key] = nil
+            mileageCursor = MileageCursor()
+        }
         prefs.controllerRecords[key] = record
         linkRecord = nil
         identityConfirmed = true
@@ -1457,7 +1472,8 @@ final class BoardSession: NSObject {
         if !demo { keepFinished(ride) }
         finished = FinishedRide(id: ride.id, note: ride.interrupted && !interrupted ? "Incomplete final readings." : nil)
         if gps.tracking {
-            ride.gpsMiles = gps.hasFix ? gps.miles : nil
+            // A distance that misses the ride's start would read as a wrong one.
+            ride.gpsMiles = gps.hasFix && !gps.partial ? gps.miles : nil
             ride.gpsReliable = gps.coversRide(ending: now)
             gps.stop()
         }
@@ -1748,7 +1764,7 @@ final class BoardSession: NSObject {
         evaluateLink(at: now)
         saveMileage(force: true)
         checkpoint()
-        if prefs.useGPS { gps.start(at: ride.start, foreground: !background) }
+        if prefs.useGPS { gps.start(at: ride.start, foreground: !background, partial: true) }
         publishReadings()
         if background { pollInBackground(at: now) }
         endBackgroundTask()
@@ -1983,6 +1999,7 @@ final class BoardSession: NSObject {
         forgetLightConfirmation(previous.historyKey)
         forgetLightConfirmation(address.uuidString)
         TripCheckStore.move(from: previous.historyKey, to: address.uuidString, in: defaults)
+        onTransfer?(previous.historyKey, address.uuidString)
         updateSubscriptions()
         publishReadings()
         return true
@@ -3161,6 +3178,8 @@ extension BoardSession: @preconcurrency CBPeripheralDelegate {
         if boundary?.purpose == .finish {
             endRide(interrupted: true)
             finished?.note = "No final mileage reading."
+            // In the background, that was the last reason to hold the link.
+            guard peripheral != nil else { return }
         }
         guard services.refreshes < 1 else { linkEnded(detail: "Services changed again"); return }
         rememberReading()

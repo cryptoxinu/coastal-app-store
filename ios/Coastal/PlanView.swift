@@ -150,13 +150,15 @@ struct PlanView: View {
                 model.save(ChargeReading(percent: percent, date: .now, manual: true), board: boardKey ?? "none")
                 withAnimation(motion) { model.update(current) }
             }
+            .sessionAlerts(session)
         }
         .sheet(item: $choosingPoint) { field in
             PlanPointPicker(from: field == .from, region: model.search.region) { place in
                 model.pick(place, asStart: field == .from)
             }
+            .sessionAlerts(session)
         }
-        .sheet(isPresented: $showLegend) { legend }
+        .sheet(isPresented: $showLegend) { legend.sessionAlerts(session) }
         .tripChooser($starting)
     }
 
@@ -765,7 +767,11 @@ struct PlanView: View {
         }
         if let celsius = weather?.celsius, celsius <= 0, option.skateMinutes > 0.5 { parts.append("Freezing") }
         if let wind = weather?.windMPH, wind >= 15 { parts.append("Wind \(prefs.number(wind, digits: 0)) \(prefs.speedUnit)") }
-        if context.dark { parts.append("Dark, use Beams") }
+        if context.dark {
+            // Beams only matter on the board, and a connected board says when it has none.
+            let beams = !session.connected || session.discovered.contains(.lights)
+            parts.append(option.skateMinutes > 0.5 && beams ? "Dark, use Beams" : "Dark")
+        }
         return parts.isEmpty ? nil : (parts.joined(separator: " · "), icon)
     }
 

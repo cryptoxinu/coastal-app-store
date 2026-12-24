@@ -111,12 +111,30 @@ struct BackupImport: Sendable {
         return Preview(boards: boards, setups: setups, rides: rides, trips: trips, skipped: total - boards - setups - rides - trips)
     }
 
+    /// Photos, routes and board logs can take many seconds to write, so they go to disk away from the screen. The rides
+    /// that need them join the garage last, and only if nothing changed meanwhile.
     @MainActor
-    func apply(to session: BoardSession, preview expected: Preview, store: RouteStore) throws {
+    func apply(to session: BoardSession, preview expected: Preview, store: RouteStore) async throws {
+        guard !expected.empty else { return }
+        let plan = try additions(to: session, preview: expected)
+        let created = try await Task.detached(priority: .userInitiated) {
+            try write(photos: plan.photos, rides: plan.rides, store: store)
+        }.value
+        do {
+            try session.installGarage(try additions(to: session, preview: expected).prefs)
+        } catch {
+            for url in created { RouteStore.remove(url) }
+            throw error
+        }
+    }
+
+    /// The rider's garage with this backup's new items in it, and the files those items need.
+    @MainActor
+    private func additions(to session: BoardSession, preview expected: Preview) throws
+        -> (prefs: Preferences, photos: [UUID], rides: Set<UUID>) {
         var prefs = session.prefs
         guard session.canSwitchBoard, !session.demo, !session.historyUnavailable,
               expected == preview(in: prefs) else { throw Problem.changed }
-        guard !expected.empty else { return }
         let profiles = additions(imported.profiles, to: prefs.profiles)
         prefs.profiles += profiles
         prefs.setups += additions(imported.setups, to: prefs.setups)
@@ -136,7 +154,11 @@ struct BackupImport: Sendable {
             }
         }
         guard prefs.valid else { throw Problem.invalid }
+        return (prefs, profiles.compactMap { $0.look.photoID }, ids)
+    }
 
+    /// Gives back the files it made. A failure leaves none of them behind.
+    private func write(photos needed: [UUID], rides ids: Set<UUID>, store: RouteStore) throws -> [URL] {
         // A file already here stays as it is. It can outlive its ride when the ride list was damaged or an import was cut
         // short, and it mustn't stop the ride from coming back.
         var created: [URL] = []
@@ -146,7 +168,7 @@ struct BackupImport: Sendable {
             try write()
         }
         do {
-            for photo in profiles.compactMap({ $0.look.photoID }) {
+            for photo in needed {
                 guard let data = photos[photo] else { throw Problem.invalid }
                 var url = BoardPhoto.file(photo)
                 try save(url) {
@@ -162,7 +184,7 @@ struct BackupImport: Sendable {
             for log in logs where ids.contains(log.rideID) {
                 try save(store.logURL(for: log.rideID)) { try store.save(log) }
             }
-            try session.installGarage(prefs)
+            return created
         } catch {
             for url in created { RouteStore.remove(url) }
             throw error
@@ -171,7 +193,7 @@ struct BackupImport: Sendable {
 }
 
 extension BoardSession {
-    func restore(_ backup: BackupImport, preview: BackupImport.Preview, store: RouteStore = .shared) throws {
-        try backup.apply(to: self, preview: preview, store: store)
+    func restore(_ backup: BackupImport, preview: BackupImport.Preview, store: RouteStore = .shared) async throws {
+        try await backup.apply(to: self, preview: preview, store: store)
     }
 }

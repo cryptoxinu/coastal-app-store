@@ -96,15 +96,7 @@ final class CoastalState {
             session?.receiveHeartRate(payload)
         }
         health.onDisable = { [weak session] in session?.forgetHeartRate() ?? false }
-        if health.deletionDue {
-            session.forgetHeartRate()
-        } else if health.enabled {
-            session.migrateHeartRate()
-        } else {
-            // A rider may still be reviewing a new policy. Expire old transfers without attaching any.
-            var inbox = HeartRateInbox()
-            inbox.expire(at: .now)
-        }
+        session.settleHeartRate(enabled: health.enabled, deletionDue: health.deletionDue)
         if !access.permits(.background) {
             watch.publish(WatchPacket(sentAt: .now, connected: false, recording: false, dashboard: WatchDashboard(),
                                       setup: "", readings: [:], noBoard: true))
@@ -183,6 +175,8 @@ private struct CoastalRoot: View {
 
     /// Either demo gets its own places, layout and trips, and the rider's come back when it ends.
     private func demoChanged(_ on: Bool) {
+        // At launch too, for a demo that ended with Coastal closed.
+        if !on { BoardPhoto.removeTemporary() }
         let storage = on ? DemoSpace.storage() : nil
         let space = storage.map {
             DemoSpace(session: trial ?? session, trips: trips, dashboard: dashboardData, defaults: $0)
@@ -231,6 +225,10 @@ private struct CoastalRoot: View {
             }
             .onOpenURL(perform: open)
             .sessionAlerts(session)
+            // Notices appear inline, so VoiceOver hears them through an announcement.
+            .onChange(of: session.notice) { _, notice in
+                if let notice { AccessibilityNotification.Announcement(notice).post() }
+            }
             .modifier(BoardMatchPrompt(session: session))
     }
 
@@ -281,6 +279,7 @@ private struct CoastalRoot: View {
         .fullScreenCover(isPresented: tripCover) {
             if let guide = trips.guide {
                 TripGuideView(guide: guide, session: session) { trips.close() }.environment(trips)
+                    .sessionAlerts(session)
             }
         }
         .alert(trips.resumable.map { "Resume your trip to \($0.destination)?" } ?? "",
@@ -439,21 +438,6 @@ private struct CoastalRoot: View {
 }
 
 extension View {
-    /// Alerts are kept for lost data and unconfirmed board changes. Notices appear inline, so
-    /// VoiceOver hears them through an announcement.
-    func sessionAlerts(_ session: BoardSession) -> some View {
-        alert(session.message?.title ?? "", isPresented: Binding(get: { session.message != nil }, set: {
-            if !$0 { session.message = nil }
-        }), presenting: session.message) { _ in
-            Button("OK") { session.message = nil }
-        } message: { alert in
-            if let text = alert.text { Text(text) }
-        }
-        .onChange(of: session.notice) { _, notice in
-            if let notice { AccessibilityNotification.Announcement(notice).post() }
-        }
-    }
-
     /// For screens without a navigation bar: scrolled text stops below the clock instead of running through it.
     func coversStatusBar() -> some View {
         overlay(alignment: .top) { Color.road.ignoresSafeArea(edges: .top).frame(height: 0) }

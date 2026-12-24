@@ -22,6 +22,16 @@ extension BoardSession {
         if changed, !demo { prefs.rides = rides }
     }
 
+    /// Runs once at launch, whether or not heart rate is on: readings kept inside rides would go into iPhone backups.
+    func settleHeartRate(enabled: Bool, deletionDue: Bool, store: RouteStore = .shared, defaults: UserDefaults = .standard) {
+        guard !deletionDue else { forgetHeartRate(store: store); return }
+        migrateHeartRate(store: store, defaults: defaults)
+        guard !enabled else { return }
+        // A rider may still be reviewing a new policy. Expire old transfers without attaching any.
+        var inbox = HeartRateInbox(store: store)
+        inbox.expire(at: .now)
+    }
+
     /// Moves heart rate that early lane builds kept in defaults into files: readings saved inside
     /// rides, and payloads still waiting for their ride. Runs at launch; does nothing once done.
     func migrateHeartRate(store: RouteStore = .shared, defaults: UserDefaults = .standard) {

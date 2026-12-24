@@ -44,7 +44,8 @@ struct RideSummary: View {
         }
         .background(Color.road)
         .navigationTitle("All rides").navigationBarTitleDisplayMode(.inline)
-        .task { await loadRoutes() }
+        // Again after a route or ride is deleted anywhere.
+        .task(id: RideAnalysisCache.generation) { await loadRoutes() }
     }
 
     @ViewBuilder private var overview: some View {
@@ -88,7 +89,6 @@ struct RideSummary: View {
     }
 
     private func loadRoutes() async {
-        guard routes == nil else { return }
         let rides = Array(p.rides.prefix(Self.recentRoutes))
         let demo = session.demo
         routes = await Task.detached(priority: .utility) {

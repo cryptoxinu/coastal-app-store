@@ -290,6 +290,11 @@ struct ControllerRecord: Codable, Equatable {
         }
     }
 
+    /// Both controllers gave an ID, and they aren't the same one. A missing ID proves nothing.
+    func differentMotor(from other: Self) -> Bool {
+        motorID != "—" && other.motorID != "—" && motorID != other.motorID
+    }
+
     func differences(from other: Self) -> [String] {
         var changes: [String] = []
         if model != other.model { changes.append("controller model") }

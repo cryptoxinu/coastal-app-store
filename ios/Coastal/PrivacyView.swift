@@ -50,8 +50,7 @@ struct PrivacyView: View {
 
     private var exportSection: some View {
         Section {
-            Text("\(prefs.profiles.count) boards · \(prefs.setups.count) setups")
-            Text("\(prefs.rides.count) rides · \(state.plan.recent.count) recent places")
+            ForEach(SavedCounts.lines(prefs, places: state.plan.recent.count), id: \.self) { Text($0) }
             if shown.demo { Text("These are your saved items. Demo changes are temporary.") }
             Button { export() } label: {
                 Label(exporting ? "Preparing file…" : "Export my data", systemImage: "square.and.arrow.up")
@@ -150,6 +149,8 @@ struct PrivacyView: View {
                 sharing = ExportFiles(urls: file.urls)
             } catch {
                 RiderArchive.cleanUp()
+                // Leaving the screen stops the export. That isn't a failure.
+                guard !Task.isCancelled else { return }
                 Logger(subsystem: "Coastal", category: "Privacy").error("Export failed, code \((error as NSError).code)")
                 problem = "Couldn’t export all saved data. Unlock your phone and check available storage."
             }
@@ -198,6 +199,18 @@ private enum Deletion: String, CaseIterable {
         case .everything: "Boards, photos, settings, trips, rides, backups, places and your agreement go. Health workouts and copies you shared stay."
         }
     }
+}
+
+/// "1 board · 2 setups", for what an export holds.
+enum SavedCounts {
+    static func lines(_ prefs: Preferences, places: Int) -> [String] {
+        // A draft is the empty profile a new rider starts with, not a saved board.
+        let boards = prefs.profiles.filter { !$0.isDraft }.count
+        return [count(boards, "board") + " · " + count(prefs.setups.count, "setup"),
+                count(prefs.rides.count, "ride") + " · " + count(places, "recent place")]
+    }
+
+    private static func count(_ number: Int, _ name: String) -> String { "\(number) \(name)" + (number == 1 ? "" : "s") }
 }
 
 private struct ExportFiles: Identifiable {

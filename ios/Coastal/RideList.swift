@@ -181,7 +181,8 @@ struct RideCalibration: View {
     @State private var confirm = false
     private var p: Preferences { session.prefs }
     private var tuned: Setup? {
-        guard let n = Double(reference.replacingOccurrences(of: ",", with: ".")) else { return nil }
+        guard let n = Double(reference.replacingOccurrences(of: ",", with: ".")) ?? (try? Double(reference, format: .number))
+        else { return nil }
         return ride.setup.calibrated(referenceMiles: n / p.conversion, measuredMiles: ride.miles)
     }
 
@@ -213,10 +214,13 @@ struct RideCalibration: View {
                 Section {
                     TextField("Measured route in \(p.unit)", text: $reference).keyboardType(.decimalPad)
                     if let gps = ride.gpsMiles, ride.gpsReliable, gps >= 1 {
-                        Button("Use GPS distance") { reference = String(gps * p.conversion) }
+                        Button("Use GPS distance") {
+                            reference = (gps * p.conversion).formatted(.number.precision(.fractionLength(0...2)).grouping(.never))
+                        }
                     }
                     if let tuned {
-                        LabeledContent("Distance adjustment", value: String(format: "%+.1f%%", (tuned.calibration - 1) * 100))
+                        LabeledContent("Distance adjustment", value: (tuned.calibration - 1)
+                            .formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always())))
                     }
                     Button("Apply") { confirm = true }.disabled(tuned == nil)
                 } header: { Text("Measured distance") } footer: {

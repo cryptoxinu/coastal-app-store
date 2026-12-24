@@ -51,6 +51,7 @@ struct BoardCheck: View {
                 guide = false
                 connect(pairing: true)
             }
+            .sessionAlerts(session)
         }
     }
 

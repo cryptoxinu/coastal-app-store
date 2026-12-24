@@ -54,10 +54,10 @@ struct DashboardSettings: View {
     private func use(_ item: PhotosPickerItem, board: UUID) async {
         defer { loading = false; pick = nil }
         let id = UUID()
-        let generation = BoardPhoto.generation
+        let generation = BoardPhoto.generation, demo = session.demo
         guard let data = try? await item.loadTransferable(type: Data.self),
-              generation == BoardPhoto.generation, await BoardPhoto.set(data, id: id) else { photoFailed = true; return }
-        guard board == p.selected else { BoardPhoto.remove(id); return }
+              generation == BoardPhoto.generation, await BoardPhoto.set(data, id: id, temporary: demo) else { photoFailed = true; return }
+        guard board == p.selected, demo == session.demo else { BoardPhoto.remove(id); return }
         photoFailed = false
         choose(.photo(id))
     }

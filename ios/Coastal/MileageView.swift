@@ -35,6 +35,7 @@ struct MileageView: View {
                     }
                     Button(reading.trip == nil ? "Start trip" : "Reset trip") { starting = reading.trip == nil; confirm = true }
                         .disabled(live == nil || session.awaitingMileage || session.active != nil || session.pending != nil)
+                    if let notice = session.notice { Text(notice).foregroundStyle(Color.caution) }
                 }
                 Section {
                     LabeledContent("Rides in Coastal", value: "\(p.number(session.recordedMiles, digits: 2)) \(p.unit)")
@@ -46,7 +47,10 @@ struct MileageView: View {
         }
         .navigationTitle("Odometer & trip").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(starting ? "Start trip?" : "Start the trip from zero?", isPresented: $confirm, titleVisibility: .visible) {
-            Button(starting ? "Start" : "Reset") { session.requestBoundary(.restartTrip) }
+            Button(starting ? "Start" : "Reset") {
+                session.notice = nil
+                session.requestBoundary(.restartTrip)
+            }
         }
         .onChange(of: session.linkID) { _, _ in confirm = false }
     }

@@ -23,10 +23,27 @@ enum BoardPhoto {
     private(set) static var generation = 0
     static func cancelImports() { generation += 1 }
 
-    static func set(_ data: Data, id: UUID) async -> Bool {
+    /// Photos picked in a demo. The list outlives the app, so a demo that ends with Coastal closed leaves none behind.
+    private static let temporaryKey = "temporaryBoardPhotos"
+
+    static func removeTemporary(in defaults: UserDefaults = .standard) {
+        guard let ids = defaults.stringArray(forKey: temporaryKey) else { return }
+        let left = ids.filter { text in
+            guard let id = UUID(uuidString: text) else { return false }
+            remove(id)
+            return FileManager.default.fileExists(atPath: file(id).path(percentEncoded: false))
+        }
+        if left.isEmpty { defaults.removeObject(forKey: temporaryKey) } else { defaults.set(left, forKey: temporaryKey) }
+    }
+
+    /// `temporary` is for the demo's photos, which go when it ends.
+    static func set(_ data: Data, id: UUID, temporary: Bool = false, defaults: UserDefaults = .standard) async -> Bool {
         let started = generation
         guard let png = await Task.detached(priority: .userInitiated, operation: { Self.prepare(data) }).value,
               generation == started, UIImage(data: png) != nil else { return false }
+        if temporary {
+            defaults.set((defaults.stringArray(forKey: temporaryKey) ?? []) + [id.uuidString], forKey: temporaryKey)
+        }
         do {
             try FileManager.default.createDirectory(at: .applicationSupportDirectory, withIntermediateDirectories: true)
             try png.write(to: file(id), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])

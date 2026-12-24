@@ -517,6 +517,23 @@ final class GarageRecoveryTests: XCTestCase {
         return id
     }
 
+    /// A demo can end with Coastal closed. The next launch clears its photos and never the rider's own.
+    func testDemoPhotosGoWhenTheDemoEnds() async throws {
+        let (defaults, _) = try storage()
+        let own = try await photo(), demo = UUID()
+        addTeardownBlock { @MainActor in BoardPhoto.remove(demo) }
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        let saved = await BoardPhoto.set(picture, id: demo, temporary: true, defaults: defaults)
+        XCTAssertTrue(saved)
+        XCTAssertNotNil(BoardPhoto.image(demo))
+        BoardPhoto.removeTemporary(in: defaults)
+        XCTAssertNil(BoardPhoto.image(demo))
+        XCTAssertNotNil(BoardPhoto.image(own))
+        XCTAssertTrue(defaults.dictionaryRepresentation().keys.allSatisfy { $0 != "temporaryBoardPhotos" })
+    }
+
     func testForgetDeletesOnlyThisBoardsPhotoAndDraftCannotReappear() async throws {
         let (defaults, url) = try storage()
         let session = BoardSession(defaults: defaults, ridesURL: url)

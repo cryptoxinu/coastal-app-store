@@ -41,7 +41,7 @@ struct CalibrationCard: View {
                     .font(.caption).foregroundStyle(Color.quiet)
                 Spacer()
                 Button { session.prefs.undoCalibration() } label: { Text("Undo").tapArea() }
-                    .disabled(locked)
+                    .buttonStyle(.borderless).disabled(locked)
             }
         }
     }

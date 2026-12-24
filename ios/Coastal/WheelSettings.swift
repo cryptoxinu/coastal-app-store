@@ -46,6 +46,7 @@ struct WheelSettings: View {
         .toolbar(.visible, for: .navigationBar)
         .sheet(item: $editor) { item in
             SetupEditor(session: session, item: item, editing: p.setups.contains { $0.id == item.id })
+                .sessionAlerts(session)
         }
         .confirmationDialog("Delete this setup?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }),
                             titleVisibility: .visible, presenting: remove) { item in
@@ -118,9 +119,11 @@ struct WheelSettings: View {
 
     private var calibration: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LabeledContent("Distance adjustment", value: String(format: "%+.2f%%", (current.calibration - 1) * 100))
+            LabeledContent("Distance adjustment", value: (current.calibration - 1).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always())))
             if current.calibration != 1 {
-                Button("Reset") { session.prefs.setup.calibration = 1 }.accessibilityLabel("Reset distance adjustment")
+                // Its own style, or a tap anywhere in this row would press it.
+                Button("Reset") { session.prefs.setup.calibration = 1 }.buttonStyle(.borderless)
+                    .accessibilityLabel("Reset distance adjustment")
             }
             CalibrationCard(session: session)
             // The manual form for a measured course. GPS suggestions above are the everyday path.

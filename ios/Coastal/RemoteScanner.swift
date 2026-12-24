@@ -58,8 +58,6 @@ extension RemoteScanner: @preconcurrency CBCentralManagerDelegate {
               let data = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data,
               Self.pairingSignal(services: BoardAdvertisement.advertisedServices(advertisementData),
                                  manufacturer: Array(data)) else { return }
-        manager.stopScan()
-        central = nil
-        state = .pairing
+        stop(.pairing)
     }
 }

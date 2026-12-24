@@ -18,7 +18,7 @@ final class BackupTests: XCTestCase {
         try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "backup", withExtension: "json")))
     }
 
-    func testPreviewAndMergeAreIdempotentAndCannotGrantTrust() throws {
+    func testPreviewAndMergeAreIdempotentAndCannotGrantTrust() async throws {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let root = FileManager.default.temporaryDirectory.appending(path: suite)
@@ -41,7 +41,7 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(preview.rides, 1)
         XCTAssertTrue(session.prefs.profiles.isEmpty)
         let routes = RouteStore(directory: root.appending(path: "Routes"), thumbnails: root.appending(path: "Thumbs"))
-        try session.restore(backup, preview: preview, store: routes)
+        try await session.restore(backup, preview: preview, store: routes)
         XCTAssertNil(session.savedID)
         XCTAssertTrue(session.prefs.controllerRecords.isEmpty)
         XCTAssertTrue(session.writable.isEmpty)
@@ -53,7 +53,7 @@ final class BackupTests: XCTestCase {
         let second = backup.preview(in: session.prefs)
         XCTAssertEqual(second.skipped, 3)
         XCTAssertEqual(second.rides, 0)
-        try session.restore(backup, preview: second, store: routes)
+        try await session.restore(backup, preview: second, store: routes)
         let reopened = BoardSession(defaults: defaults, ridesURL: url)
         XCTAssertEqual(reopened.prefs.profiles.count, 1)
         XCTAssertEqual(reopened.prefs.setups.map(\.name), ["Local"])
@@ -65,7 +65,7 @@ final class BackupTests: XCTestCase {
         XCTAssertTrue(reopened.writable.isEmpty)
     }
 
-    func testExportRoundTripKeepsAnExistingRouteAndStillAddsTheRide() throws {
+    func testExportRoundTripKeepsAnExistingRouteAndStillAddsTheRide() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -96,7 +96,7 @@ final class BackupTests: XCTestCase {
         let existing = RideRoute(rideID: ride.id, start: start)
         try destination.save(existing)
         // The ride list was damaged but this file survived. The ride must still come back.
-        try session.restore(backup, preview: preview, store: destination)
+        try await session.restore(backup, preview: preview, store: destination)
         XCTAssertEqual(try destination.load(ride.id), existing)
         XCTAssertEqual(try destination.loadLog(ride.id), log)
         XCTAssertEqual(session.prefs.rides.first?.id, ride.id)
@@ -146,7 +146,7 @@ final class BackupTests: XCTestCase {
         return BoardSession(defaults: defaults, ridesURL: root.appending(path: name + "/Rides.json"), protectedDataAvailable: { true })
     }
 
-    func testALargeExportComesInPartsThatEachImportAlone() throws {
+    func testALargeExportComesInPartsThatEachImportAlone() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         var photos = [UUID()]
@@ -180,7 +180,7 @@ final class BackupTests: XCTestCase {
         for (index, part) in parts.enumerated() {
             let alone = try session("Alone\(index)", in: root)
             let backup = try BackupImport(data: part), preview = backup.preview(in: alone.prefs)
-            try alone.restore(backup, preview: preview, store: RouteStore(directory: root.appending(path: "Routes\(index)"), thumbnails: root.appending(path: "Thumbs\(index)")))
+            try await alone.restore(backup, preview: preview, store: RouteStore(directory: root.appending(path: "Routes\(index)"), thumbnails: root.appending(path: "Thumbs\(index)")))
             photos += alone.prefs.profiles.compactMap(\.look.photoID)
             XCTAssertEqual(alone.prefs.rides.count, preview.rides)
             XCTAssertGreaterThan(preview.rides + preview.boards, 0)
@@ -193,7 +193,7 @@ final class BackupTests: XCTestCase {
         let together = try session("Together", in: root)
         for part in parts.reversed() {
             let backup = try BackupImport(data: part)
-            try together.restore(backup, preview: backup.preview(in: together.prefs), store: target)
+            try await together.restore(backup, preview: backup.preview(in: together.prefs), store: target)
         }
         photos += together.prefs.profiles.compactMap(\.look.photoID)
         XCTAssertEqual(together.prefs.rides.map(\.id), prefs.rides.map(\.id))
@@ -237,7 +237,7 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(try BackupImport(data: JSONSerialization.data(withJSONObject: json)).preview(in: Preferences()).boards, 8)
     }
 
-    func testAnEstimatedPackComesBackAsAnEstimate() throws {
+    func testAnEstimatedPackComesBackAsAnEstimate() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let routes = RouteStore(directory: root.appending(path: "Routes"), thumbnails: root.appending(path: "Thumbs"))
@@ -250,7 +250,7 @@ final class BackupTests: XCTestCase {
         let exported = try RiderArchive.data(prefs: prefs, recent: [], routes: routes).data
         let restoredTo = try session("Restored", in: root)
         let backup = try BackupImport(data: exported)
-        try restoredTo.restore(backup, preview: backup.preview(in: restoredTo.prefs), store: routes)
+        try await restoredTo.restore(backup, preview: backup.preview(in: restoredTo.prefs), store: routes)
         let restored = try XCTUnwrap(restoredTo.prefs.rides.first)
         XCTAssertNil(restored.pack, "Never a reported pack")
         XCTAssertEqual(restored.inferredPack, 1)

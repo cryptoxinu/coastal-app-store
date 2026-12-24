@@ -1708,13 +1708,30 @@ final class PlanModel {
 }
 
 extension BoardSession {
-    /// Forget board also removes what Plan learned about the board. CoastalApp wires it to the plan it shows.
+    /// Forget board also removes what Plan learned about the board, and a board that moves to a new controller takes it
+    /// along. CoastalApp wires both to the plan it shows.
     func forgetsPlanLearning(in plan: PlanModel) {
         onForget = { [weak plan] board in plan?.forget(board: board) }
+        onTransfer = { [weak plan] old, new in plan?.moveLearning(from: old, to: new) }
     }
 }
 
 extension PlanModel {
+    /// The same board under another address: its pace, checks and open promise follow, and nothing stays under the old
+    /// one. `TripCheckStore` has moved the checks already. The charge goes, as the new controller reports its own.
+    func moveLearning(from old: String, to new: String) {
+        guard old != new else { return }
+        checks = TripCheckStore.all(in: defaults)
+        let legs = timing(for: old) + timing(for: new)
+        if !legs.isEmpty { write(Array(legs.suffix(Self.keptTiming)), Self.timingKey(new)) }
+        defaults.removeObject(forKey: Self.timingKey(old))
+        defaults.removeObject(forKey: "plan.charge." + old)
+        if var promise, promise.board == old {
+            promise.board = new
+            keep(promise)
+        }
+    }
+
     /// Forget board in Garage: everything Plan learned about the board goes, from memory and storage. Its trip checks (the range band), its timed skate legs (the pace) and its saved charge. A planned trip
     /// still open for it can no longer teach it. Other boards keep theirs.
     func forget(board: String) {

@@ -101,10 +101,14 @@ final class RideGPS: NSObject, @preconcurrency CLLocationManagerDelegate {
 
     private var track: GPSRideTrack?
     private(set) var status = "Off"
+    /// GPS that begins this long after the ride has missed too much of it.
+    private static let lateStart = 60.0
     static let openPhone = "Open Coastal on iPhone for GPS"
     /// Apple: "Attempts to start location updates while your app runs in the background will fail."
     /// True while a ride waits for Coastal to come to the foreground before updates can start.
     private(set) var waitingForForeground = false
+    /// Updates began after the ride did, so the distance covers only part of it.
+    private(set) var partial = false
     var tracking: Bool { track != nil }
     /// Updates run with background delivery and never pause, so iOS keeps Coastal running.
     var keepsAppRunning: Bool { manager?.allowsBackgroundLocationUpdates == true }
@@ -127,9 +131,11 @@ final class RideGPS: NSObject, @preconcurrency CLLocationManagerDelegate {
     }
 
     /// `foreground` false defers the start: no manager, no prompt, until `resume` from the foreground.
-    func start(at time: Date, foreground: Bool = true) {
+    /// `partial` is for a ride that was already going, as after iOS brings Coastal back.
+    func start(at time: Date, foreground: Bool = true, partial: Bool = false) {
         guard !tracking else { return }
         track = GPSRideTrack(start: time)
+        self.partial = partial
         guard foreground else {
             waitingForForeground = true
             status = Self.openPhone
@@ -142,8 +148,13 @@ final class RideGPS: NSObject, @preconcurrency CLLocationManagerDelegate {
     /// Called from the foreground during a ride. Starts a deferred manager, or restarts updates
     /// that stopped in the background after an authorization or accuracy change.
     func resume(rideStart: Date) {
-        if !tracking { track = GPSRideTrack(start: rideStart) }
+        if !tracking {
+            track = GPSRideTrack(start: rideStart)
+            partial = true
+        }
         if manager == nil {
+            // Started from the Watch and opened much later. A followed trip may have lent fixes meanwhile.
+            if !hasFix, Date.now.timeIntervalSince(rideStart) > Self.lateStart { partial = true }
             begin()
         } else if let manager, !manager.allowsBackgroundLocationUpdates {
             waitingForForeground = false
@@ -175,6 +186,7 @@ final class RideGPS: NSObject, @preconcurrency CLLocationManagerDelegate {
         track = nil
         fixes = []
         waitingForForeground = false
+        partial = false
         status = "Off"
     }
 

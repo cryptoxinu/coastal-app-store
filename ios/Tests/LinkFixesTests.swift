@@ -338,6 +338,19 @@ extension LinkFixesTests {
         XCTAssertFalse(gps.waitingForForeground)
     }
 
+    /// GPS that joins a ride late measures only the rest of it, so its distance isn't the ride's.
+    @MainActor
+    func testGPSThatJoinsARideLateIsPartial() {
+        for (age, late) in [(5.0, false), (600, true)] {
+            let gps = RideGPS { GPSProbe() }
+            gps.start(at: .now - age, foreground: false)
+            gps.resume(rideStart: .now - age)
+            XCTAssertEqual(gps.partial, late)
+            gps.stop()
+            XCTAssertFalse(gps.partial, "The next ride starts afresh")
+        }
+    }
+
     @MainActor
     func testRideStartedInTheBackgroundTellsTheWatchToOpenThePhone() throws {
         let suite = "link-gps-" + UUID().uuidString

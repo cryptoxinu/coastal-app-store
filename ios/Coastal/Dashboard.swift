@@ -20,7 +20,7 @@ struct Dashboard: View {
     @State private var noteRide: UUID?
     /// The day the schedule warning was last tapped away. It comes back the next day.
     @AppStorage("scheduleWarningHidden") private var scheduleWarningHidden = ""
-    private static var today: String { Date.now.formatted(.iso8601.year().month().day()) }
+    private static var today: String { Date.now.localDay() }
     @State private var weatherGate = StartWeatherGate()
     /// Counts touch-and-holds on the Beams tile, for its haptic.
     @State private var beamsHolds = 0
@@ -103,18 +103,7 @@ struct Dashboard: View {
         .buttonStyle(.plain)
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: $review) { BoardReview(session: session) }
-        .sheet(item: $sheet) { item in
-            switch item {
-            case .edit: DashboardEditor(session: session, data: $layoutData)
-            case .speed: LiveSpeed(session: session)
-            case .guide: PairingGuide(guide: session.pairingSteps) {
-                sheet = nil
-                session.scan()
-            }
-            case .beams: ControlSheet { BeamsView(session: session) }
-            case .modes: ControlSheet { RideModes(session: session) }
-            }
-        }
+        .sheet(item: $sheet) { content(of: $0).sessionAlerts(session) }
         .confirmsLights($lightChange, session: session)
         .confirmsUnlock($unlock, session: session)
         .sensoryFeedback(.success, trigger: session.confirmations)
@@ -143,6 +132,19 @@ struct Dashboard: View {
             guard session.notice != nil, !sheetShowsNotice else { return }
             do { try await Task.sleep(for: .seconds(6)) } catch { return }
             session.notice = nil
+        }
+    }
+
+    @ViewBuilder private func content(of sheet: DashboardSheet) -> some View {
+        switch sheet {
+        case .edit: DashboardEditor(session: session, data: $layoutData)
+        case .speed: LiveSpeed(session: session)
+        case .guide: PairingGuide(guide: session.pairingSteps) {
+            self.sheet = nil
+            session.scan()
+        }
+        case .beams: ControlSheet { BeamsView(session: session) }
+        case .modes: ControlSheet { RideModes(session: session) }
         }
     }
 

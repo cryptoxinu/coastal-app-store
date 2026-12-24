@@ -7,6 +7,7 @@ struct BackupImportButton: View {
     let session: BoardSession
     @State private var picking = false
     @State private var reading: Task<Void, Never>?
+    @State private var importing = false
     @State private var selection: Selection?
     @State private var result: String?
 
@@ -18,10 +19,10 @@ struct BackupImportButton: View {
 
     var body: some View {
         Button { picking = true } label: {
-            Label(reading == nil ? "Import a backup" : "Reading backup…", systemImage: "square.and.arrow.down")
+            Label(importing ? "Importing…" : reading == nil ? "Import a backup" : "Reading backup…", systemImage: "square.and.arrow.down")
         }
         .accessibilityIdentifier("importBackup")
-        .disabled(reading != nil || session.riderDataUnavailable || !session.canSwitchBoard || session.demo)
+        .disabled(reading != nil || importing || session.riderDataUnavailable || !session.canSwitchBoard || session.demo)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { choice in
             reading = Task {
                 defer { reading = nil }
@@ -53,7 +54,10 @@ struct BackupImportButton: View {
                         Text("Pairing, permissions, agreements, heart rate, recent places and phone settings stay on the original phone.")
                     }
                     if !item.preview.empty {
-                        Button("Import new items") { restore(item) }
+                        Button("Import new items") {
+                            selection = nil
+                            Task { await restore(item) }
+                        }
                             .accessibilityIdentifier("confirmBackupImport")
                     }
                 }
@@ -69,10 +73,13 @@ struct BackupImportButton: View {
         if let result { Text(result).foregroundStyle(Color.quiet).accessibilityIdentifier("backupResult") }
     }
 
-    private func restore(_ item: Selection) {
-        selection = nil
+    private func restore(_ item: Selection) async {
+        guard !importing else { return }
+        importing = true
+        result = nil
+        defer { importing = false }
         do {
-            try session.restore(item.backup, preview: item.preview)
+            try await session.restore(item.backup, preview: item.preview)
             result = "New items added. Open Garage to see your boards."
         } catch {
             Logger(subsystem: "Coastal", category: "Import").error("Backup not saved, code \((error as NSError).code)")

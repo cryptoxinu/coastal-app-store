@@ -261,7 +261,7 @@ struct RideDetail: View {
     // MARK: Helpers
 
     private var gpxName: String {
-        "Coastal ride " + ride.start.formatted(.iso8601.year().month().day())
+        "Coastal ride " + ride.start.localDay()
     }
 
     private func clock(_ seconds: Double) -> String {

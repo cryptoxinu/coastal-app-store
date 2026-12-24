@@ -503,6 +503,24 @@ final class HeartRateTests: XCTestCase {
         XCTAssertTrue(files(in: store).isEmpty)
     }
 
+    /// Rides go into iPhone backups. Heart rate must not, even when the rider never turned it on in this version.
+    @MainActor
+    func testLaunchTakesReadingsOutOfRidesWhetherOrNotHeartRateIsOn() throws {
+        for enabled in [true, false] {
+            let (defaults, suite) = try defaults()
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = temporaryStore()
+            let session = BoardSession(defaults: defaults)
+            session.prefs.rides = [try legacyRide(F.ride(start: start, seconds: 900), trace: trace(from: start, seconds: 900))]
+            session.settleHeartRate(enabled: enabled, deletionDue: false, store: store, defaults: defaults)
+            XCTAssertNil(session.prefs.rides[0].heartRate)
+            XCTAssertNotNil(session.prefs.rides[0].heartSummary)
+            XCTAssertNotNil(try store.loadHeartRate(session.prefs.rides[0].id), "Moved, not lost")
+            session.settleHeartRate(enabled: enabled, deletionDue: true, store: store, defaults: defaults)
+            XCTAssertNil(session.prefs.rides[0].heartSummary)
+        }
+    }
+
     // MARK: Alignment and insight
 
     func testReadingsAlignToTheNearestGPSFixAndPeaksCarryTheSpeedBeforeThem() throws {

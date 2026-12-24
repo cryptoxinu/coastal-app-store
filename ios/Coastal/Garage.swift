@@ -59,6 +59,7 @@ struct Garage: View {
                 openBoard()
                 session.scan()
             }
+            .sessionAlerts(session)
         }
         .alert(Self.notDeleted, isPresented: $deleteFailed) { Button("OK", role: .cancel) {} }
         .toolbar {
