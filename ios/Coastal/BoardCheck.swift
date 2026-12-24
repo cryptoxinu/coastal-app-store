@@ -62,9 +62,9 @@ struct BoardCheck: View {
                     ForEach(others) { other in
                         Button(other.title) { if let id = other.peripheral { session.selectBoard(id) } }
                     }
-                } label: { Text("Use another board").tapArea() }
+                } label: { Text("Use another board").multilineTextAlignment(.leading).tapArea() }
             }
-        }.font(.headline).foregroundStyle(Color.ember).multilineTextAlignment(.leading)
+        }.font(.headline).foregroundStyle(Color.ember)
     }
 
     private var buttons: some View {
