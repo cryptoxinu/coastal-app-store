@@ -801,6 +801,50 @@ final class LiveMatchTests: XCTestCase {
         XCTAssertNil(OptionCard.liveMark(option(loopVisit("08:17")), at: now), "No vouched-for exit, no badge")
     }
 
+    /// Only a later trip is tracked. Plan takes that live bus, so the guide's list starts there too, not with the
+    /// untracked 08:06.
+    func testTheGuidesFirstBusIsTheOnePlanTakes() throws {
+        let map = try F.map([F.b46()], at: F.at(20261218, "07:55")), ride = try busRide(map)
+        let now = F.at(20261218, "07:55")
+        let later = LiveBus(line: "B46", to: "KINGS PLAZA", at: F.at(20261218, "08:28").timeIntervalSince1970, trip: "KP-0826")
+        let live = buses(map, [later], now: now)
+        guard case .at(let run) = live.departure(for: ride, after: now, now: now) else { return XCTFail("No run") }
+        XCTAssertEqual(run.departs, F.at(20261218, "08:28"))
+        XCTAssertEqual(live.runs(for: ride, after: now, now: now).first, run)
+    }
+
+    /// The 08:06 runs early: due 08:03, then off the stop's list. Listed past 08:03 without it, it has left, even when a
+    /// fetch failed in between, so its timetable run isn't offered. Gone two minutes before, it may only have lost its tracking.
+    func testABusThatLeftEarlyIsNotOfferedBackAsScheduled() async throws {
+        let map = try F.map([F.b46()], at: F.at(20261218, "07:55")), ride = try busRide(map)
+        let start = F.at(20261218, "08:00"), due = F.at(20261218, "08:03")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TimetableRelayStub.self]
+        defer { TimetableRelayStub.reset() }
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let source = RelayTransit(base: URL(string: "https://relay.example")!, session: session)
+        let path = "/v1/bus/307026"
+        TimetableRelayStub.set(path, .init(body: Data(#"[{"line":"B46","to":"KINGS PLAZA","at":\#(Int(due.timeIntervalSince1970)),"trip":"KP-0806"}]"#.utf8)))
+        let first = await source.update(LiveTransit(schedule: map), for: [ride], at: start)
+        XCTAssertEqual(first.runs(for: ride, after: start, now: start).first?.departs, due)
+
+        TimetableRelayStub.set(path, .init(status: 503))
+        let failed = await source.update(first, for: [ride], at: due - 30)
+        TimetableRelayStub.set(path, .init(body: Data("[]".utf8)))
+        for before in [first, failed] {
+            let gone = await source.update(before, for: [ride], at: due + 30)
+            guard case .at(let run) = gone.departure(for: ride, after: due + 30, now: due + 30) else { return XCTFail("No run") }
+            XCTAssertEqual(run.departs, F.at(20261218, "08:26"), "The next bus")
+            XCTAssertEqual(gone.runs(for: ride, after: due + 30, now: due + 30).first?.departs, F.at(20261218, "08:26"))
+        }
+
+        let dropped = await source.update(first, for: [ride], at: due - 120)
+        let kept = dropped.runs(for: ride, after: due - 120, now: due - 120).first
+        XCTAssertEqual(kept?.departs, F.at(20261218, "08:06"))
+        XCTAssertEqual(kept?.source, .scheduled)
+    }
+
     func testBusWithoutVisitsUsesTheTimetable() throws {
         let map = try F.map([F.b46()], at: F.at(20261218, "07:55")), ride = try busRide(map)
         let now = F.at(20261218, "07:55")

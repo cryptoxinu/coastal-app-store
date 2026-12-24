@@ -24,7 +24,7 @@ struct TripMonitor: Codable, Equatable, Sendable {
     /// What the guide knows now, passed with every question, so live delays and transit legs move the deadlines.
     struct Moment: Equatable, Sendable {
         var time: Date
-        /// Seconds of delay live data has shown. Extends every deadline.
+        /// Seconds of delay live data has shown, or the last train or bus left the rider with. Extends every deadline.
         var delay: TimeInterval = 0
         /// On a train or bus: its live or scheduled arrival at the stop to get off.
         var rideArrival: Date?
@@ -77,6 +77,8 @@ struct TripMonitor: Codable, Equatable, Sendable {
     let planned: TimeInterval
     /// Straight-line meters from the start to the destination.
     let straight: Double
+    /// When the plan has the rider at the door.
+    var due: Date { started + planned }
 
     private struct Sample: Codable, Equatable, Sendable {
         let time: Date
@@ -152,9 +154,10 @@ struct TripMonitor: Codable, Equatable, Sendable {
         return nil
     }
 
-    /// The earliest time `check` could end the trip if no fix comes before it.
+    /// The earliest time `check` could end the trip if no fix comes before it. Past the limit, a rider still making
+    /// progress is looked at again when that lapses, never at a time already gone.
     func deadline(_ moment: Moment) -> Date {
-        let due = overdueAt(moment)
+        let due = max(overdueAt(moment), moment.time)
         // Progress only lapses when a sample slides out of the 5 min window.
         let overdue = ([due] + samples.map { $0.time + Self.progressWindow }.filter { $0 > due }).sorted()
             .first { !progressing(at: $0) }

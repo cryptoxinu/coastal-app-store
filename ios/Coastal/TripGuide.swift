@@ -473,6 +473,11 @@ final class TripGuide: Identifiable {
     /// live arrival is kept when the feed goes stale underground, so a delay seen once still extends the trip (S22).
     @ObservationIgnored private var boarded: Aim?
     @ObservationIgnored private var liveArrival: Date?
+    /// When the plan has the rider at the door: counted from Start, another way taken or a Resume.
+    @ObservationIgnored private var due: Date
+    /// Seconds behind the plan when the rider got off their last train or bus, so a long wait or a missed run counts
+    /// too. The steps after it get that much longer.
+    @ObservationIgnored private(set) var late: TimeInterval = 0
     /// The run the rider is on or waiting for at the platform, with its latest times (S23).
     private(set) var boardedRun: RideDeparture?
     /// A live train or bus the rider was heading for left before they reached it. The guide aims at the next run of
@@ -529,7 +534,9 @@ final class TripGuide: Identifiable {
         let now = clock()
         started = now
         legStarted = now
+        due = now
         legs = TripLeg.build(option, destination: destination)
+        due += planned()
     }
 
     var leg: TripLeg { legs[index] }
@@ -590,12 +597,16 @@ final class TripGuide: Identifiable {
     /// Picks the trip up at the leg it was on when Coastal was closed. Call before `begin()`. `legStarted` is when that leg
     /// began, so a ride's times stay where they were; older files have none and the leg starts now. `platform` is when
     /// the rider was counted on that ride's platform, so runs that left before it stay out.
-    /// `exclusions` are the runs a feed had ruled out, so the timetable never offers them back.
-    func resume(at index: Int, started: Date, legStarted: Date? = nil, platform: Date? = nil, exclusions: [LiveTransit.Exclusion] = []) {
+    /// `exclusions` are the runs a feed had ruled out, so the timetable never offers them back. `due` is the plan's time
+    /// at the door and `late` what the last train or bus added.
+    func resume(at index: Int, started: Date, legStarted: Date? = nil, platform: Date? = nil, exclusions: [LiveTransit.Exclusion] = [],
+                due: Date? = nil, late: TimeInterval = 0) {
         guard legs.indices.contains(index) else { return }
         resetRouteTiming()
         self.index = index
         self.started = started
+        self.due = due ?? started + planned()
+        self.late = late
         live.held = exclusions
         if let legStarted { self.legStarted = legStarted }
         reachedPlatform = leg.kind == .ride ? platform : nil
@@ -652,6 +663,8 @@ final class TripGuide: Identifiable {
         finishedAt = nil
         resuming = true
         legStarted = clock()
+        due = legStarted + planned(from: index)
+        late = 0
         reachedPlatform = nil
         dropped = nil
         boarded = nil
@@ -681,15 +694,15 @@ final class TripGuide: Identifiable {
     /// Planned seconds from leg `from` to the door.
     func planned(from first: Int = 0) -> TimeInterval { legs[first...].reduce(0) { $0 + $1.planned } * 60 }
 
-    /// What the trip monitor needs to know now: the ride's live or scheduled arrival, any delay live data has shown,
-    /// and whether the rider is on or waiting for a train or bus.
+    /// What the trip monitor needs to know now: the ride's live or scheduled arrival, any delay live data has shown or
+    /// an earlier ride left, and whether the rider is on or waiting for a train or bus.
     func moment(at now: Date) -> TripMonitor.Moment {
-        var moment = TripMonitor.Moment(time: now)
+        var moment = TripMonitor.Moment(time: now, delay: late)
         if leg.ride != nil {
             let scheduled = scheduledArrival
             trackArrival(now: now)
             moment.rideArrival = liveArrival ?? scheduled
-            moment.delay = liveArrival.map { max(0, $0.timeIntervalSince(scheduled)) } ?? 0
+            moment.delay = max(late, liveArrival?.timeIntervalSince(scheduled) ?? 0)
             moment.transit = true
         } else if let next = nextRide, next == index + 1, let station = legs[next].ride?.from.spot, let fix,
                   fix.spot.meters(to: station) <= TripProgress.exitMeters {
@@ -711,6 +724,7 @@ final class TripGuide: Identifiable {
         resetRouteTiming()
         index = 0
         legStarted = clock()
+        due = legStarted + planned()
         reachedPlatform = nil
         aim = nil
         aimedRun = nil
@@ -798,6 +812,8 @@ final class TripGuide: Identifiable {
         // When the rider is on the next ride's platform, as its countdown counted it: the stairs still ahead and any
         // change inside the station. Off a train, from now.
         let platform = leaving.kind == .ride ? now.addingTimeInterval(legs[index + 1].transfer * 60) : reaching(index + 1, now: now)
+        // The next deadline counts from when the rider really got off, not from the plan.
+        if leaving.kind == .ride { late = max(0, now.timeIntervalSince(due - planned(from: index + 1))) }
         resetRouteTiming()
         index += 1
         legStarted = now
@@ -1063,11 +1079,12 @@ final class TripGuide: Identifiable {
             guard let updated = next.feeds[name]?.updated else { return false }
             return live.feeds[name].map { updated > $0.updated } ?? true
         }
-        let held = live.held
+        let old = live, held = live.held
         live = next
         // What the feeds rule out holds past them going stale, until a newer feed replaces it. The
         // guide's, whatever the source hands back.
         live.held = held
+        live.noteDepartures(since: old, for: watched, now: now)
         live.held = exclusions(at: now)
         failures = fresh ? 0 : failures + 1
         retime(now: now)
@@ -1083,13 +1100,11 @@ final class TripGuide: Identifiable {
     /// feed, and the ride on board takes its latest arrival.
     func retime(now: Date) {
         if let aim, let ride = legs[aim.leg].ride {
-            let runs = live.runs(for: ride, after: now.addingTimeInterval(-LiveTransit.margin), now: now, limit: 8)
-            if let run = runs.first(where: { same($0, as: aim, run: aimedRun) }) { setAim(run, leg: aim.leg, now: now) }
+            if let run = latest(aim, run: aimedRun, ride: ride, now: now) { setAim(run, leg: aim.leg, now: now) }
         }
         if let ride = leg.ride {
             // Still on the platform: the run boarded follows its train, or the first one due is taken when none was aimed.
-            let runs = live.runs(for: ride, after: now.addingTimeInterval(-LiveTransit.margin), now: now, limit: 8)
-            if let boarded, let run = runs.first(where: { same($0, as: boarded, run: boardedRun) }) {
+            if let boarded, let run = latest(boarded, run: boardedRun, ride: ride, now: now) {
                 self.boarded = Aim(leg: index, departs: run.departs, trip: trip(of: run, leg: index, now: now) ?? boarded.trip, source: run.source)
                 if run.source != .scheduled || boardedRun?.source != .live { boardedRun = run }
             } else if let waiting = boardedRun, let boarded,
@@ -1107,6 +1122,17 @@ final class TripGuide: Identifiable {
         trackArrival(now: now)
         aimForNextRide()
         checkAim(now: now, feeds: true)
+    }
+
+    /// The run `aim` stands for as service lists it now. A bus that lost its tracking goes by the timetable again, though
+    /// `runs` leaves it out while a later bus is live.
+    private func latest(_ aim: Aim, run mine: RideDeparture?, ride: TransitRide, now: Date) -> RideDeparture? {
+        let runs = live.runs(for: ride, after: now.addingTimeInterval(-LiveTransit.margin), now: now, limit: 8)
+        if let run = runs.first(where: { same($0, as: aim, run: mine) }) { return run }
+        guard ride.bus, let mine, let run = timetableRun(of: mine, ride: ride), run.departs >= now else { return nil }
+        var own = ride
+        own.run = run.run
+        return live.excludes(own, now: now) ? nil : run
     }
 
     /// Whether `run` is the train or bus `aim` stands for: the same timetable run, the same live trip, or failing both,
@@ -1192,8 +1218,10 @@ final class TripGuide: Identifiable {
               let ride = legs[aim.leg].ride else { return nil }
         if ride.bus {
             guard let listed = live.listed(ride.from.id, at: now) else { return nil }
-            // Still listed, on a report too old to say where it is: that is no evidence it left.
-            if let trip = aim.trip, listed.contains(where: { $0.trip == trip }), live.visits(ride.from.id, at: now)?.contains(where: { $0.trip == trip }) == false { return nil }
+            // Still listed, on a report too old to say where it is: that is no evidence it left. Nor has one still to come,
+            // which `runs` leaves out when it is close behind another.
+            if let trip = aim.trip, listed.contains(where: { $0.trip == trip }),
+               live.visits(ride.from.id, at: now)?.contains(where: { $0.trip == trip && $0.departs < now }) != true { return nil }
         } else {
             guard let feed = LiveTransit.feed(ride.route), live.isCurrent(feed, at: now) else { return nil }
         }

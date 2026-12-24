@@ -411,7 +411,7 @@ final class TripSession {
         let guide = TripGuide(option: restored, alternatives: [], destination: snapshot.destination, live: LiveTransit(),
                               control: control, source: source, clock: clock, id: snapshot.id)
         guide.resume(at: snapshot.leg, started: snapshot.started, legStarted: snapshot.legStarted, platform: snapshot.platform,
-                     exclusions: snapshot.exclusions ?? [])
+                     exclusions: snapshot.exclusions ?? [], due: snapshot.monitor?.due, late: snapshot.late ?? 0)
         if let tracks = snapshot.tracks { consent = (snapshot.id, tracks) }
         // Ended on its own, then Coastal was killed: the rider's Resume is the one Resume would have given on screen.
         if let ended = snapshot.ended {

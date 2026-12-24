@@ -328,6 +328,9 @@ struct LiveTransit: Equatable, Sendable {
     /// Bus visits by boarding stop, and when each stop's list was fetched.
     private(set) var buses: [String: [LiveBus]] = [:]
     private var busesFetched: [String: Date] = [:]
+    /// Each stop's last bus list, kept when a fetch fails, so a bus gone from the next one is still noticed.
+    private struct BusList: Equatable, Sendable { let buses: [LiveBus]; let fetched: Date }
+    private var lastBuses: [String: BusList] = [:]
     var alerts: [ServiceAlert] = []
     /// When the alerts last arrived. After a failed fetch they last only `alertsLast` past this.
     private(set) var alertsFetched: Date?
@@ -337,7 +340,8 @@ struct LiveTransit: Equatable, Sendable {
     /// get off, or until a newer feed or bus list for its line replaces the one that ruled it out.
     struct Exclusion: Codable, Equatable, Sendable {
         let key: RunKey
-        /// The feed, or `bus/<stop>` for a stop's bus list, that ruled it out, and when that was fetched.
+        /// The feed, or `bus/<stop>` for a stop's bus list, that ruled it out, and when that was fetched. `left/<stop>` for
+        /// a bus that ran early and has left that stop: newer lists don't have it either, so they never replace it.
         let line: String
         let seen: Date
         let until: Date
@@ -407,7 +411,37 @@ struct LiveTransit: Equatable, Sendable {
     mutating func set(_ visits: [LiveBus], stop: String, fetched: Date) {
         buses[stop] = visits
         busesFetched[stop] = fetched
+        lastBuses[stop] = BusList(buses: visits, fetched: fetched)
     }
+
+    private static let left = "left/"
+
+    /// Holds the timetable runs, still to come, of buses gone from a stop's list since `old` at or after their predicted
+    /// time there: they left early, so they aren't offered back as scheduled. A bus gone sooner, or on an old
+    /// report, may only have lost its tracking, so its run stays.
+    mutating func noteDepartures(since old: LiveTransit, for rides: [TransitRide], now: Date) {
+        held = held.filter { !$0.line.hasPrefix(Self.left) || holds($0, now: now) }
+        guard let schedule else { return }
+        for ride in rides where ride.bus {
+            let stop = ride.from.id, line = Self.left + stop
+            guard let last = old.lastBuses[stop], let listed = buses[stop], let fetched = busesFetched[stop],
+                  (0..<Self.staleAfter).contains(fetched.timeIntervalSince(last.fetched)) else { continue }
+            let gone = last.buses.filter { bus in
+                bus.departs <= fetched && !listed.contains { $0.trip == bus.trip }
+                    && bus.seen.map { last.fetched.timeIntervalSince1970 - $0 < Self.staleAfter } ?? true
+            }
+            guard !gone.isEmpty else { continue }
+            for run in schedule.runs(for: ride, after: now, limit: 12) {
+                // The same trip runs every day: only the one this bus was early for.
+                guard let key = run.run, !held.contains(where: { $0.key == key && $0.line == line }),
+                      gone.contains(where: { Self.runs($0, key) && run.departs.timeIntervalSince($0.departs) <= Self.early }) else { continue }
+                held.append(Exclusion(key: key, line: line, seen: fetched, until: run.departs))
+            }
+        }
+    }
+
+    /// Bus Time's trip is the GTFS trip itself, so it names the timetable run by its key.
+    private static func runs(_ bus: LiveBus, _ key: RunKey) -> Bool { bus.trip.map { Timetable.fnv1a($0) == key.match } ?? false }
 
     /// When Bus Time's list for `stop` was fetched. Nil before one.
     func busesFetched(at stop: String) -> Date? { busesFetched[stop] }
@@ -484,14 +518,16 @@ struct LiveTransit: Equatable, Sendable {
     }
 
     /// The next few runs of the ride's own line the rider can catch within `horizon`, live first where a live run
-    /// replaces its scheduled one. Runs within a minute of each other count once.
+    /// replaces its scheduled one. Runs within a minute of each other count once. For a bus, none from the timetable
+    /// comes before the first live one, as in `departure`, so Plan and the guide name the same bus.
     func runs(for ride: TransitRide, after arrival: Date, now: Date, limit: Int = 3) -> [RideDeparture] {
         let ready = arrival + Self.margin
         let live = liveRuns(for: ride, now: now, ownRoute: true)
         var all = live.filter { $0.departs >= ready }
         if let schedule {
             let skipped = superseded(ride, now: now)
-            all += schedule.runs(for: ride, after: ready, limit: limit + 4).filter { run in
+            let first = ride.bus ? all.map(\.departs).min() ?? ready : ready
+            all += schedule.runs(for: ride, after: first, limit: limit + 4).filter { run in
                 run.departs.timeIntervalSince(ready) <= Self.horizon && run.run.map { !skipped.contains(Self.mark($0.day, $0.match)) } ?? true
             }
         }
@@ -671,8 +707,12 @@ struct LiveTransit: Equatable, Sendable {
     }
 
     /// A held exclusion is in force until its run is done or a newer feed or bus list for its line, current or not,
-    /// replaces the one that ruled it out.
+    /// replaces the one that ruled it out. A bus that left holds until its scheduled time, unless its stop lists it again.
     private func holds(_ kept: Exclusion, now: Date) -> Bool {
+        if kept.line.hasPrefix(Self.left) {
+            let listed = buses[String(kept.line.dropFirst(Self.left.count))] ?? []
+            return kept.until > now && !listed.contains { Self.runs($0, kept.key) }
+        }
         let fetched = kept.line.hasPrefix("bus/") ? busesFetched[String(kept.line.dropFirst(4))] : feeds[kept.line]?.updated
         return kept.until > now && fetched.map { $0 <= kept.seen } ?? true
     }
@@ -705,11 +745,12 @@ struct LiveTransit: Equatable, Sendable {
     /// A current feed rules this timetable run out for the ride: it cancels the run, or lists its train or bus without
     /// the ride's stops in order, so it skips the stop or has passed it. Missing or stale data never does.
     /// The train or bus is found by its own trip key, so one the timetable can't resolve to a single run still counts as
-    /// serving the stop.
+    /// serving the stop. A bus that left early did run, perhaps with the rider aboard, so it isn't ruled out.
     func rulesOut(_ key: RunKey, for ride: TransitRide, now: Date) -> Bool {
-        guard superseded(ride, now: now).contains(Self.mark(key.day, key.match)) else { return false }
+        guard superseded(ride, now: now).contains(Self.mark(key.day, key.match)),
+              !held.contains(where: { $0.key == key && $0.line.hasPrefix(Self.left) && holds($0, now: now) }) else { return false }
         // Bus Time's trip is the GTFS trip itself; a subway feed's is keyed as the timetable keys it (`superseded`).
-        if ride.bus { return !(visits(ride.from.id, at: now) ?? []).contains { $0.trip.map { Timetable.fnv1a($0) == key.match } ?? false } }
+        if ride.bus { return !(visits(ride.from.id, at: now) ?? []).contains { Self.runs($0, key) } }
         func ours(_ train: LiveTrain) -> Bool { train.matchKey.map { Timetable.fnv1a($0) == key.match } ?? false }
         let serves = (calls[ride.from.id] ?? []).contains { place in
             guard isCurrent(place.feed, at: now), let train = feeds[place.feed]?.trains[place.train], ours(train) else { return false }
@@ -938,6 +979,7 @@ struct RelayTransit: LiveSource {
             }
         }
         result.expireAlerts(at: now)
+        result.noteDepartures(since: live, for: rides, now: now)
         return result
     }
 }

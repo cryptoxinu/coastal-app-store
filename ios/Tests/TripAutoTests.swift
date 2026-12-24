@@ -734,6 +734,62 @@ final class TripAutoTests: XCTestCase {
         wake(until: Grid.start + 50 * 60)
         XCTAssertEqual(trips.ending?.reason, .overdue)
         XCTAssertEqual(trips.ending?.at, Grid.start + (1 + 9 + 15) * 60, "Reached the platform at 1 min, scheduled 9 min more, + 15")
+
+        // Off the late train at 29 min, 19 min behind the plan: the skate to the door keeps those 19 min.
+        trips.close()
+        clock.now = Grid.start
+        trips.start(trainTrip(live: live), routes: [:], navigator: .coast)
+        clock.now = Grid.start + 60
+        trips.next()
+        clock.now = Grid.start + 29 * 60
+        trips.next()
+        trips.wakeUp()
+        XCTAssertNil(trips.ending, "Getting off a late train doesn't end the trip")
+        XCTAssertEqual(trips.guide?.leg.kind, .skate)
+        wake(until: Grid.start + 3600)
+        XCTAssertEqual(trips.ending?.reason, .overdue, "Still ends once the rider really is overdue")
+        XCTAssertEqual(trips.ending?.at.timeIntervalSince(Grid.start) ?? 0, 1.75 * (11 + 19) * 60, accuracy: 1)
+    }
+
+    /// Coastal is killed after the rider gets off a late train. The relaunch checks the deadline first, so the train's
+    /// lateness has to come back with the trip. A file saved before it was kept still opens.
+    func testALateTrainStillCountsAfterAResume() throws {
+        trips.start(trainTrip(), routes: [:], navigator: .coast)
+        clock.now = Grid.start + 60
+        trips.next()
+        clock.now = Grid.start + 29 * 60
+        trips.next()
+        rides.recording = nil
+        let url = folder.appending(path: "trip.json")
+        TripStore(url: url).flush()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        json["late"] = nil
+        XCTAssertNoThrow(try JSONDecoder().decode(TripSnapshot.self, from: JSONSerialization.data(withJSONObject: json)))
+
+        clock.now += 60
+        let reopened = makeSession()
+        reopened.loadResumable()
+        reopened.resume(control: rides, source: NoLiveTimes())
+        XCTAssertNil(reopened.ending)
+        XCTAssertEqual(reopened.guide?.state, .active)
+        XCTAssertEqual(reopened.deadline?.timeIntervalSince(Grid.start) ?? 0, 1.75 * (11 + 19) * 60, accuracy: 1)
+        reopened.close()
+    }
+
+    /// No fixes from 10 min until 16, past the 15 min limit, then one much closer to the door. The rider is getting
+    /// there, so the trip runs on, and the next look is when that progress lapses, never a moment already gone.
+    func testProgressPastTheLimitWakesLaterNotAtOnce() throws {
+        trips.start(guide(skate(to: (2400, 0), meters: 2400, minutes: 8)), routes: [:], navigator: .coast)
+        feed(line(from: (0, 0), to: (500, 0), t: 0, every: 10, steps: 60))
+        feed([at(2000, 0, 16 * 60)])
+        XCTAssertNil(trips.ending)
+        let next = try XCTUnwrap(trips.wakeAt)
+        XCTAssertGreaterThan(next, clock.now)
+        XCTAssertEqual(next, Grid.start + 16 * 60 + TripMonitor.progressWindow)
+        XCTAssertEqual(host.staleDates.last ?? nil, next, "The Lock Screen is good until then too")
+        wake(until: Grid.start + 3600)
+        XCTAssertEqual(trips.ending?.reason, .overdue)
+        XCTAssertEqual(trips.ending?.at, next, "No more progress")
     }
 
     /// 10. Waiting 18 min at the station for a late-night train is not idle. Standing still that long on the street is.
