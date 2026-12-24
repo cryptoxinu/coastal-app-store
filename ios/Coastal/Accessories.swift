@@ -107,6 +107,7 @@ struct BeamsView: View {
             else if let lock, lock != .unlock { Text(lock.text) }
             else { Text("Check your lights before riding.") }
         }
+        .listRowBackground(Color.surface)
         .disabled((lock != nil && lock != .untested(.lights)) || session.pending != nil)
     }
 

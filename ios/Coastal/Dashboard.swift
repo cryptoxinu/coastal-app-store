@@ -441,13 +441,19 @@ struct ChargePanel: View {
         let inReserve = percent.map { p.reserve > 0 && $0 <= p.reserve } ?? false
         VStack(alignment: .leading, spacing: 8) {
             layout {
-                Text(percent.map { "\($0)%" } ?? "—")
-                    .font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                if let percent {
+                    Text("\(percent)%")
+                        .font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                } else {
+                    Text("No reading").font(.system(.title2, design: .rounded, weight: .bold)).foregroundStyle(Color.quiet)
+                }
                 Spacer(minLength: 0)
                 VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
                     HStack(spacing: 8) {
-                        Text(estimate).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit()
+                        if percent != nil {
+                            Text(estimate).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit()
+                        }
                         Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.quiet)
                     }
                     if charging {

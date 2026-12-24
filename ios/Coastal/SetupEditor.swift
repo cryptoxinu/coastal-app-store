@@ -116,7 +116,7 @@ struct SetupEditor: View {
             TextField(title, text: text)
                 .keyboardType(.numberPad).monospacedDigit().multilineTextAlignment(.center)
                 .onChange(of: text.wrappedValue) { _, input in text.wrappedValue = String(input.filter(\.isNumber).prefix(3)) }
-                .frame(minWidth: 56, minHeight: 44).background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
+                .frame(minWidth: 56, maxWidth: typeSize.isAccessibilitySize ? .infinity : 88, minHeight: 44).background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityLabel(title + " in " + unit)
             Stepper(title, value: Binding(get: { value }, set: { text.wrappedValue = String($0) }), in: bounds)
                 .labelsHidden().accessibilityValue("\(value) \(unit)")

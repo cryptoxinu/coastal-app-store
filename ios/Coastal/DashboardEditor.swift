@@ -19,6 +19,7 @@ struct DashboardEditor: View {
                         change { $0.move(offsets, to: destination) }
                     }
                 } header: { Text("Cards") }
+                    .listRowBackground(Color.surface)
                 Section("Accent color") {
                     ForEach(BoardAccent.allCases, id: \.self) { accent in
                         Button { change { $0.accent = accent } } label: {
@@ -31,8 +32,8 @@ struct DashboardEditor: View {
                         }
                         .accessibilityAddTraits(layout.accent == accent ? .isSelected : [])
                     }
-                }
-                Section { Button("Reset") { change { $0.reset() } } }
+                }.listRowBackground(Color.surface)
+                Section { Button("Reset") { change { $0.reset() } } }.listRowBackground(Color.surface)
             }
             .scrollContentBackground(.hidden)
             .background(Color.road)

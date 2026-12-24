@@ -26,6 +26,7 @@ struct WheelSettings: View {
                     TextField("Name", text: Binding(get: { p.profile.name }, set: {
                         session.prefs.profile.name = String($0.prefix(32))
                     }), prompt: Text(session.boardName)).autocorrectionDisabled().submitLabel(.done).frame(minHeight: 44)
+                        .accessibilityLabel("Name").accessibilityIdentifier("Name")
                 }
                 Section {
                     BoardModelPicker(prefs: $session.prefs).disabled(!session.canSwitchBoard)
