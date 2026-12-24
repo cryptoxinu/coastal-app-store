@@ -90,6 +90,24 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 
 **Garage.** Boards first, then riding, devices, units and alerts, and help last.
 
+## Apple Watch
+
+A rider sees it for half a second on a shaking wrist. White on black, one thing leads each page, and nothing needs a tap to be seen.
+
+Sizes follow the display: 162 points wide on 40 mm. The number that leads is 46 bold rounded with its unit at 22. A street or stop is `title3` semibold, a label is `footnote` medium in `quiet`. Words are in normal case. The rider's accent is on one thing at a time.
+
+- **Next turn.** An arrow as large as the page allows, the distance, a bar that fills over the last stretch, the street. For the turn itself the page fills with the accent. A small "Then" arrow shows when another turn follows closely. Every arrow comes from `TurnArrow`, never from SF Symbols.
+- **Map.** One turn of the crown below, heading up, with the turn beside the clock. The other pages keep the next turn there too.
+- **Train or bus.** Waiting: minutes to departure lead, with Live or Scheduled in words. Aboard: the stop to get off at leads, with the stops left. "Get off next stop" fills the page with the accent.
+- **Anything else on a trip** is one symbol and a few words: arrived, off route, turns paused.
+- **Speed.** The dial, the number, and the charge with one more reading under it.
+- **Dashboard.** Three readings the rider picks. The first leads, and all the numbers line up on the right. Symbols are quiet. A low battery is red and nearly empty. On a charger the charge leads and range takes the place of speed. The phone's preview draws the same view, `WatchReadout`.
+- **Old readings** are grey, never a speed, with their age beside the clock. The age is the Refresh button.
+- **Always On** keeps the layout and drops color to grey. No page fills with color there, and the map gives way to the turn.
+- **Taps** differ for get ready, turn now, get off next stop and arrived. Each comes once. They can come late or not at all, so the page never depends on one.
+
+Look at every page on 40 mm, on 40 mm with large text, and on 49 mm. The Store pictures workflow with `what=watch` takes them all.
+
 ## Before a screen is done
 
 Look at real screenshots of: smallest phone, largest text, a 32-character board name, no data yet, disconnected, and mid-ride.
