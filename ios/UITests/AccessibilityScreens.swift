@@ -76,6 +76,74 @@ final class AccessibilityScreens: XCTestCase {
         try audit(app, "Plan")
         app.terminate()
 
+        report()
+    }
+
+    /// The other screens a main task passes through.
+    @MainActor
+    func testTaskScreensHaveNamesForEveryControl() throws {
+        var app = XCUIApplication()
+        app.launchArguments = ["-first-run"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60))
+        try audit(app, "Welcome")
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.buttons["Read agreements"].waitForExistence(timeout: 15))
+        try audit(app, "Before you ride")
+        app.buttons["Read agreements"].tap()
+        XCTAssertTrue(app.buttons["I agree"].waitForExistence(timeout: 15))
+        try audit(app, "Terms & safety")
+        app.terminate()
+
+        app = open(["-expired-board"])
+        XCTAssertTrue(app.buttons["Connect to Demo board"].waitForExistence(timeout: 60))
+        try audit(app, "Choose your board")
+        app.terminate()
+
+        app = open(["-demo"])
+        XCTAssertTrue(app.buttons["Battery and Range"].waitForExistence(timeout: 60))
+        app.buttons["Battery and Range"].tap()
+        XCTAssertTrue(app.navigationBars["Battery & range"].waitForExistence(timeout: 15))
+        try audit(app, "Battery & range")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["rideMode"].tap()
+        XCTAssertTrue(app.navigationBars["Ride mode"].waitForExistence(timeout: 15))
+        try audit(app, "Ride mode")
+        app.buttons["Done"].tap()
+        app.buttons["beamsSettings"].tap()
+        XCTAssertTrue(app.navigationBars["Beams"].waitForExistence(timeout: 15))
+        try audit(app, "Beams")
+        app.buttons["Done"].tap()
+        app.buttons["boardTitle"].tap()
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 15))
+        try audit(app, "Your board")
+        let new = app.buttons["New setup"]
+        for _ in 0..<10 where !new.exists || !new.isHittable { app.swipeUp(velocity: .slow) }
+        new.tap()
+        XCTAssertTrue(app.textFields["Setup name"].waitForExistence(timeout: 15))
+        try audit(app, "New setup")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 15))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
+        app.buttons["Start ride"].tap()
+        XCTAssertTrue(app.buttons["Finish ride"].waitForExistence(timeout: 15))
+        try audit(app, "Riding")
+        app.terminate()
+
+        app = open(["-plan", "-plan-sample", "-plan-offline", "-plan-clock", "13:00", "-trip-no-location"])
+        XCTAssertTrue(app.buttons["Start trip"].waitForExistence(timeout: 60))
+        app.buttons["Start trip"].tap()
+        XCTAssertTrue(app.buttons["followInCoastal"].waitForExistence(timeout: 20))
+        try audit(app, "Navigate with")
+        app.buttons["followInCoastal"].tap()
+        XCTAssertTrue(app.buttons["tripNext"].waitForExistence(timeout: 20))
+        try audit(app, "Trip")
+        app.terminate()
+        report()
+    }
+
+    @MainActor private func report() {
         let report = XCTAttachment(string: (["Must fix"] + blocking + ["", "For review"] + notes).joined(separator: "\n"))
         report.name = "Accessibility"
         report.lifetime = .keepAlways
