@@ -230,12 +230,23 @@ final class ReviewScreens: XCTestCase {
         remote.tap()
         XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 20))
         capture(app, "Remote-" + size)
+        let mode = app.buttons["changeRideMode"]
+        // Clear of the tab bar, which takes the tap from a row half under it.
+        let floor = app.tabBars.firstMatch.frame.minY
+        for _ in 0..<10 where !mode.isHittable || mode.frame.maxY > floor { app.swipeUp(velocity: .slow) }
+        mode.tap()
+        XCTAssertTrue(app.navigationBars["Ride mode"].waitForExistence(timeout: 15))
+        capture(app, "Remote-mode-" + size)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 15))
         let orange = app.buttons["remoteLight-amber"]
-        for _ in 0..<10 where !orange.isHittable { app.swipeUp() }
+        for _ in 0..<10 where !orange.isHittable || orange.frame.maxY > floor { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(orange.isHittable)
+        orange.tap()
+        XCTAssertTrue(orange.isSelected, "The light the rider saw is saved")
         capture(app, "Remote-light-" + size)
         let charge = app.buttons["I charged the remote"]
-        for _ in 0..<10 where !charge.isHittable { app.swipeUp(velocity: .slow) }
+        for _ in 0..<10 where !charge.isHittable || charge.frame.maxY > floor { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(charge.isHittable)
         charge.tap()
         // The new lines push the button down, so the picture waits until it is clear of them.

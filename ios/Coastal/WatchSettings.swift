@@ -156,6 +156,7 @@ struct WatchSettings: View {
     let preferences: Preferences
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     /// What a trip's Watch workout can do on this iPhone, for the Trips footer. Read again on the setting, on coming
     /// back from Settings or the Watch app, and when the paired Watch or Coastal on it changes.
     @State private var tripWatch = TripWorkoutWatch.ready
@@ -199,6 +200,11 @@ struct WatchSettings: View {
                 if health.enabled {
                     Toggle("Track trips as Watch workouts", isOn: $dashboard.tracksTrips)
                         .accessibilityIdentifier("watchTripWorkouts")
+                    if dashboard.tracksTrips, tripWatch == .denied {
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }.accessibilityIdentifier("watchTripSettings")
+                    }
                 }
                 NavigationLink("Trips on your Watch") {
                     FactsPage(title: "Trips on your Watch", facts: WatchDashboard.tripFacts(savesToHealth: dashboard.savesToHealth))
@@ -375,13 +381,13 @@ enum TripWorkoutWatch: Equatable, Sendable {
 }
 
 extension WatchDashboard {
-    /// One line, true to what happens now: when no Watch can run a workout, how to allow one, and that a tap at a turn
+    /// One line, true to what happens now: when no Watch can run a workout, when Health blocks it, and that a tap at a turn
     /// can't be relied on. `tripFacts` has the rest.
     static func tripWorkoutsFooter(tracks: Bool, watch: TripWorkoutWatch) -> String {
         switch watch {
         case .none: "No Apple Watch is paired with this iPhone."
         case .notInstalled: "Install Coastal on your Apple Watch first."
-        case .denied where tracks: "Trips can’t run as workouts. Allow Coastal in Settings › Privacy & Security › Health."
+        case .denied where tracks: "Apple Health isn’t letting Coastal save workouts."
         case .ready, .denied:
             tracks ? "Taps at turns can come late or not at all." : "When off, turns show only while Coastal is open on your Watch."
         }
@@ -395,6 +401,8 @@ extension WatchDashboard {
             Fact(title: "Not tracked", text: "No workout is saved, and turns arrive only while Coastal is open on your Watch."),
             Fact(title: "Taps", text: "One can come late or not at all."),
             Fact(title: "Apple Health", text: savesToHealth ? "Each tracked trip is saved as a workout." : "Trips aren’t saved, because “Save to Apple Health” is off."),
+            // iOS has no link straight to this page, so the way there is written out.
+            Fact(title: "If Health blocks workouts", text: "Allow Coastal in Settings › Privacy & Security › Health."),
             Fact(title: "Changes", text: "They apply from your next trip."),
         ]
     }

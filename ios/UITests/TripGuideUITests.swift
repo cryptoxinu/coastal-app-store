@@ -109,7 +109,7 @@ final class TripGuideUITests: XCTestCase {
     @MainActor
     func testTripWorkoutSettingReadsWholeAtLargestText() {
         let onFooter = "Taps at turns can come late or not at all."
-        let deniedFooter = "Trips can’t run as workouts. Allow Coastal in Settings › Privacy & Security › Health."
+        let deniedFooter = "Apple Health isn’t letting Coastal save workouts."
         for (large, state) in [(false, "ready"), (true, "ready"), (true, "denied")] {
             let app = XCUIApplication()
             // A paired Watch with Coastal and Health allowed, or saving workouts denied, whatever the simulator has.
@@ -157,6 +157,7 @@ final class TripGuideUITests: XCTestCase {
             drag(footer, edge: \.maxY, to: bottom - 20, in: app)
             XCTAssertLessThan(footer.frame.maxY, bottom, "The footer's last line shows")
             if large { shot(app, name + "-end") }
+            XCTAssertEqual(app.buttons["watchTripSettings"].exists, state == "denied")
             if state == "denied" { app.terminate(); continue }
             // The rest is one tap away, and true to whether workouts are saved.
             let facts = app.buttons["watchTripFacts"].firstMatch

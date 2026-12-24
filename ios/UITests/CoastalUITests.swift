@@ -336,7 +336,7 @@ extension CoastalUITests {
         let remote = app.buttons["Remote"]
         reveal(remote, in: app)
         remote.tap()
-        XCTAssertTrue(text(app, "Coastal can’t check it.").waitForExistence(timeout: 20))
+        XCTAssertTrue(text(app, "The remote turns solid blue").waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["No remote signal seen"].firstMatch.exists)
         attach(app, "Remote")
     }

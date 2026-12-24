@@ -28,6 +28,7 @@ final class BoardGuideReviewTests: XCTestCase {
                 BoardFindingsCard(board: dual, discovered: Set(dual.values.keys))
             }.padding(20), "Findings-" + size, width, type)
             try capture(ControllerView(session: session).guideContent, "Remote-" + size, width, type)
+            try capture(RideModeGuide(prefs: session.prefs).content, "Ride-mode-" + size, width, type)
             try capture(VStack(spacing: 16) {
                 ChargePanel(session: session)
                 LiveMode(name: board.modeName)

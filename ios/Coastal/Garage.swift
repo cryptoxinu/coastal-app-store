@@ -25,7 +25,6 @@ struct Garage: View {
     let openBoard: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var guide = false
-    @State private var widgets = false
 
     private var p: Preferences { session.prefs }
 
@@ -122,9 +121,7 @@ struct Garage: View {
             NavigationLink("Apple Watch") {
                 WatchSettings(dashboard: $session.prefs.watchLayout, setup: p.activeSetup?.name ?? p.setup.watchLabel, preferences: p)
             }.disabled(session.demo)
-            DisclosureGroup("Home Screen widgets", isExpanded: $widgets) {
-                Text("Touch and hold the Home Screen, tap Edit, then Add Widget. Search for Coastal.")
-            }
+            NavigationLink("Home Screen widgets") { FactsPage(title: "Home Screen widgets", facts: Facts.widgets) }
         }
         Section("Units & alerts") {
             Picker("Units", selection: $session.prefs.metric) {

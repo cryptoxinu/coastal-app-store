@@ -326,6 +326,10 @@ enum Facts {
         Fact(title: "Apple Watch", text: "A Watch out of reach clears its copies when it next connects."),
         Fact(title: "Your copies", text: "Files you shared and older backups stay."),
     ]
+    static let widgets = [
+        Fact(title: "Add one", text: "Touch and hold the Home Screen, tap Edit, then Add Widget."),
+        Fact(title: "Find Coastal", text: "Search for Coastal and pick a size."),
+    ]
     static let backup = [
         Fact(title: "Photos and routes", text: "They come with new boards and rides."),
         Fact(title: "Your board", text: "Pair it, then choose “Same board, new controller” in Garage."),

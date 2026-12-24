@@ -907,7 +907,7 @@ final class WatchTripDeskTests: XCTestCase {
         XCTAssertEqual(footer(false, .ready), off)
         XCTAssertEqual(footer(true, .none), "No Apple Watch is paired with this iPhone.")
         XCTAssertEqual(footer(true, .notInstalled), "Install Coastal on your Apple Watch first.")
-        XCTAssertEqual(footer(true, .denied), "Trips can’t run as workouts. Allow Coastal in Settings › Privacy & Security › Health.")
+        XCTAssertEqual(footer(true, .denied), "Apple Health isn’t letting Coastal save workouts.")
         XCTAssertEqual(footer(false, .denied), off, "Off: nothing was asked of Health")
     }
 
@@ -918,7 +918,7 @@ final class WatchTripDeskTests: XCTestCase {
         }
         for saves in [true, false] {
             for fact in ["even with your wrist down", "No workout is saved, and turns arrive only while Coastal is open on your Watch.",
-                         "One can come late or not at all.", "They apply from your next trip."] {
+                         "One can come late or not at all.", "Settings › Privacy & Security › Health", "They apply from your next trip."] {
                 XCTAssertTrue(facts(saves).contains(fact), fact)
             }
         }
