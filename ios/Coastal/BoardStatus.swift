@@ -17,7 +17,7 @@ enum BoardStatus: Equatable {
             case .findBoard: "Connect"
             case .cancel: "Cancel"
             case .connect: "Connect"
-            case .pairAgain: "Pair Again"
+            case .pairAgain: "Pair again"
             case .review: "Review"
             case .refresh: "Refresh"
             }
@@ -39,7 +39,7 @@ enum BoardStatus: Equatable {
         case .notFound: "Board not found"
         case .noReply: "Couldn’t connect"
         case .unsupported: "Board not supported"
-        case .pairAgain: "Pair again"
+        case .pairAgain: "Pairing lost"
         case .pairingHelp: "Pair your board"
         case .changed: "Board changed"
         case .missing: "Some readings are missing"
@@ -54,9 +54,9 @@ enum BoardStatus: Equatable {
         case .noBluetooth: "This device can’t connect to a board."
         case .searching: "Press its power button 5 times."
         case .pairingPrompt: "Tap Pair when iOS asks."
-        case .looking: "Turn it on and keep it nearby."
+        case .looking: "Turn it on and keep it close."
         case .notFound, .noReply: "Turn it on and move closer."
-        case .unsupported: "Coastal doesn’t recognize it."
+        case .unsupported: "Try another board."
         case .pairAgain: "The board forgot this iPhone."
         case .pairingHelp: "Couldn’t confirm the pairing."
         case .changed: "Controls are locked."
@@ -82,7 +82,7 @@ enum BoardStatus: Equatable {
 
     var actionTitle: String? {
         switch self {
-        case .notFound, .noReply, .unsupported: "Try Again"
+        case .notFound, .noReply, .unsupported: "Try again"
         case .pairingHelp: "How to pair"
         default: action?.title
         }
@@ -161,7 +161,7 @@ enum ControlLock: Equatable {
     }
 }
 
-/// What the pairing guide shows. Pair Again opens it for the board the status is about.
+/// What the pairing guide shows. Pair again opens it for the board the status is about.
 struct PairingSteps: Equatable {
     struct Step: Equatable {
         let title: String
@@ -187,7 +187,7 @@ struct PairingSteps: Equatable {
 }
 
 extension BoardSession {
-    /// The pairing guide's steps. Pair Again always opens the recovery steps, for a saved board or one that never
+    /// The pairing guide's steps. Pair again always opens the recovery steps, for a saved board or one that never
     /// finished its first pairing, and a saved board that lost its pairing keeps them while Coastal scans for it.
     var pairingSteps: PairingSteps {
         let again = status == .pairAgain || (hold == .pairing && pairingRemoved && status != .unsupported)

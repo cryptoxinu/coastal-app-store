@@ -560,7 +560,7 @@ extension CoastalUITests {
         XCTAssertEqual(connect.label, "Connect to Demo board")
         XCTAssertTrue(app.staticTexts["Choose your board"].exists)
         connect.tap()
-        XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Board not found"].exists)
         XCTAssertTrue(app.staticTexts["Turn it on and move closer."].exists)
         XCTAssertFalse(app.staticTexts["Connect your board"].exists)
@@ -706,11 +706,11 @@ extension CoastalUITests {
         // The name follows the model an earlier run detected, if any.
         let looking = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Looking for Boosted ", "…"))
         XCTAssertTrue(looking.firstMatch.waitForExistence(timeout: 60))
-        XCTAssertTrue(app.staticTexts["Turn it on and keep it nearby."].exists)
+        XCTAssertTrue(app.staticTexts["Turn it on and keep it close."].exists)
         XCTAssertTrue(app.buttons["Scan"].exists)
         XCTAssertTrue(app.buttons["How to pair"].exists)
         XCTAssertFalse(app.buttons["Connect"].exists)
-        XCTAssertFalse(app.buttons["Pair Again"].exists)
+        XCTAssertFalse(app.buttons["Pair again"].exists)
         app.tabBars.buttons["Garage"].tap()
         let auto = app.switches["Connect automatically"].firstMatch
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 20))
@@ -820,7 +820,7 @@ extension CoastalUITests {
         app.launchArguments = ["-lost-pairing"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
-        let pair = app.buttons["Pair Again"]
+        let pair = app.buttons["Pair again"]
         XCTAssertTrue(pair.waitForExistence(timeout: 60))
         XCTAssertTrue(app.staticTexts["The board forgot this iPhone."].exists)
         XCTAssertFalse(app.buttons["Connect"].exists)

@@ -39,19 +39,24 @@ final class SpokenTasks: XCTestCase {
 
     @MainActor func testAgreeAndStart() {
         let app = open(["-first-run"])
-        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60))
-        tap(app.buttons["Continue"], in: app)
-        tap(app.buttons["Read agreements"], in: app)
-        for words in ["I am 18 or older", "I have read the Risk Agreement"] {
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
+        tap(app.buttons["Get started"], in: app)
+        for document in ["Terms of Use", "Risk Agreement"] {
+            tap(app.buttons[document], in: app)
+            XCTAssertTrue(app.scrollViews["legalDocument"].waitForExistence(timeout: 20), "\(document) opens from its sentence")
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.buttons[document].waitForExistence(timeout: 20))
+        }
+        for words in ["I’m 18 or older", "I accept the risks"] {
             let box = button(words, in: app)
             XCTAssertTrue(box.waitForExistence(timeout: 20))
             XCTAssertEqual(box.value as? String, "Unchecked")
-            XCTAssertFalse(app.buttons["I agree"].isEnabled)
+            XCTAssertFalse(app.buttons["Agree and continue"].isEnabled)
             tap(box, in: app)
             XCTAssertEqual(box.value as? String, "Checked")
         }
         shot(app, "agree")
-        tap(app.buttons["I agree"], in: app)
+        tap(app.buttons["Agree and continue"], in: app)
         XCTAssertTrue(app.tabBars.buttons["Board"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Connect your board"].waitForExistence(timeout: 20)
                       || app.staticTexts["Bluetooth unavailable"].exists)
@@ -68,7 +73,7 @@ final class SpokenTasks: XCTestCase {
         tap(app.buttons["How to pair"], in: app)
         XCTAssertTrue(named("Turn on the board", in: app).waitForExistence(timeout: 20))
         tap(app.buttons["Close"], in: app)
-        XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 20))
     }
 
     @MainActor func testReadChargeAndRange() {
@@ -177,6 +182,6 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(app.alerts["Delete everything?"].waitForExistence(timeout: 20))
         shot(app, "delete")
         app.alerts.buttons["Delete"].tap()
-        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60) || app.tabBars.buttons["Garage"].exists)
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60) || app.tabBars.buttons["Garage"].exists)
     }
 }

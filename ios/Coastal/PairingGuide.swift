@@ -11,9 +11,8 @@ struct PairingGuide: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     ForEach(Array(guide.steps.enumerated()), id: \.offset) { index, step in
-                        HStack(alignment: .top, spacing: 14) {
-                            Text(String(index + 1)).font(.headline).foregroundStyle(Color.ember)
-                                .frame(width: 34, height: 34).background(Color.ember.opacity(0.15), in: Circle())
+                        HStack(alignment: .firstTextBaseline, spacing: 16) {
+                            Text(String(index + 1)).font(.system(.title3, design: .rounded, weight: .bold)).foregroundStyle(Color.quiet)
                                 .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(step.title).font(.title3.bold())
@@ -27,14 +26,14 @@ struct PairingGuide: View {
             .safeAreaInset(edge: .bottom) {
                 if canConnect {
                     Button(action: start) { Text("Connect").primaryAction() }
-                    .buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 10).background(.ultraThinMaterial)
+                    .buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 8).background(Color.road)
                     .accessibilityIdentifier("guideConnect")
                 }
             }
             .navigationTitle(guide.title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                    Button { dismiss() } label: { Image(systemName: "xmark") }.tint(Color.ink).accessibilityLabel("Close")
                 }
             }
         }.preferredColorScheme(.dark)

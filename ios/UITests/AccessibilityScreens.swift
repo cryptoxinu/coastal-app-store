@@ -97,14 +97,11 @@ final class AccessibilityScreens: XCTestCase {
         var app = XCUIApplication()
         app.launchArguments = ["-first-run"]
         app.launch()
-        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
         try audit(app, "Welcome")
-        app.buttons["Continue"].tap()
-        XCTAssertTrue(app.buttons["Read agreements"].waitForExistence(timeout: 15))
+        app.buttons["Get started"].tap()
+        XCTAssertTrue(app.buttons["Agree and continue"].waitForExistence(timeout: 15))
         try audit(app, "Before you ride")
-        app.buttons["Read agreements"].tap()
-        XCTAssertTrue(app.buttons["I agree"].waitForExistence(timeout: 15))
-        try audit(app, "Terms & safety")
         app.terminate()
 
         app = open(["-expired-board"])
