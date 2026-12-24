@@ -1,67 +1,56 @@
-import MapKit
 import SwiftUI
 
-/// The step list for a trip that mixes skating and transit, in the spirit of Maps: the current step on
-/// top, the whole trip below. Steps move on from location, with a button for each step as the fallback.
+/// The trip after Start, read in one glance: what to do now, very large, the map while there are streets to follow,
+/// one line for what comes after with the arrival, and the one button for this step. Everything else is behind All steps.
 struct TripGuideView: View {
     let guide: TripGuide
     let session: BoardSession
     let close: () -> Void
     @State private var confirmEnd = false
+    @State private var showsSteps = false
+    /// The ride leg the rider said they boarded, before its train or bus was due to leave.
+    @State private var boardedLeg: Int?
+    @State private var notesHeight: CGFloat = 0
+    @ScaledMetric(relativeTo: .largeTitle) private var scaledNumber: CGFloat = 62
+    @ScaledMetric(relativeTo: .largeTitle) private var scaledStop: CGFloat = 44
     @Environment(TripSession.self) private var trips
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var prefs: Preferences { session.prefs }
+    private var large: Bool { typeSize.isAccessibilitySize }
     /// The map and turn banner, while a street leg has its accepted route.
     private var follows: Bool { guide.state == .active && guide.leg.kind != .ride && trips.followed != nil }
-
-    #if DEBUG
-    static let noLocation = ProcessInfo.processInfo.arguments.contains("-trip-no-location")
-    #else
-    static let noLocation = false
-    #endif
 
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
-            VStack(spacing: 0) {
-                if follows {
-                    FollowPanel(trips: trips, session: session, metric: prefs.metric).frame(maxHeight: .infinity)
-                }
-                TimelineView(.periodic(from: .now, by: 10)) { _ in
-                    let now = guide.now
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 22) {
-                            switch guide.state {
-                            case .arrived: arrived(now)
-                            case .ended: ended(now)
-                            case .active: current(now)
-                            }
-                            steps(now)
-                            if guide.canSwitch { alternatives(now) }
-                            footer
+                VStack(spacing: 0) {
+                    if follows { FollowPanel(trips: trips, metric: prefs.metric).frame(maxHeight: .infinity) }
+                    TimelineView(.periodic(from: .now, by: 10)) { _ in
+                        switch guide.state {
+                        case .active: step(guide.now, height: proxy.size.height)
+                        case .arrived: arrived(guide.now)
+                        case .ended: ended
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                     }
                 }
-                // The map never takes the current step and its buttons (Release20-Screens C1).
-                .frame(height: follows ? Self.stepsHeight(proxy.size.height, large: typeSize.isAccessibilitySize) : nil)
-            }
             }
             .background(Color.road.ignoresSafeArea())
-            .navigationTitle("To \(guide.destination)").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(guide.state == .active ? "To \(guide.destination)" : "").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    // Wait for a ride start in flight, so it can't record after the trip view is gone.
-                    if guide.state == .active { Button("End") { confirmEnd = true }.disabled(guide.starting).accessibilityIdentifier("endTrip") }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    if guide.state == .active { navigatorButton }
+                if guide.state == .active {
+                    ToolbarItem(placement: .cancellationAction) {
+                        // Wait for a ride start in flight, so it can't record after the trip view is gone.
+                        Button("End") { confirmEnd = true }.tint(Color.ink).disabled(guide.starting).accessibilityIdentifier("endTrip")
+                    }
+                    ToolbarItem(placement: .principal) { heading }
+                    ToolbarItem(placement: .primaryAction) { navigatorButton.tint(Color.ink) }
                 }
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showsSteps) { TripStepsView(guide: guide, trips: trips, session: session).sessionAlerts(session) }
         // Live times refresh in the trip session, on screen or not, until the rider gets off (S23).
         // Not while Maps has the rest of the trip: its way may not be Coastal's legs.
         .sensoryFeedback(.selection, trigger: guide.index) { _, _ in !trips.restInMaps }
@@ -69,12 +58,13 @@ struct TripGuideView: View {
         .onChange(of: guide.index) {
             if guide.state == .active, !trips.restInMaps { AccessibilityNotification.Announcement(Self.stepAnnouncement(guide)).post() }
         }
-        // A failed handoff to Maps is heard wherever it shows: banner, step card or missed-connection card.
+        // A failed handoff to Maps is heard wherever it shows: banner, step or missed connection.
         .onChange(of: trips.problem) { _, problem in if let problem { AccessibilityNotification.Announcement(problem).post() } }
         // The trip session gives the arrival and Trip ended haptics, on screen or not (S22).
-        // The Watch couldn't start its workout after Start: said once, as the line appears.
+        // The Watch couldn't start its workout after Start: said once. It stays under All steps.
         .onChange(of: trips.watchNote) { _, note in if let note { AccessibilityNotification.Announcement(note).post() } }
         .onChange(of: guide.state) { _, state in
+            showsSteps = false
             // Coastal's turn voice says it itself, unless it's muted or Maps has the trip.
             if state == .arrived, !trips.voice.on || trips.external { AccessibilityNotification.Announcement("You’ve arrived.").post() }
         }
@@ -84,14 +74,36 @@ struct TripGuideView: View {
         .confirmationDialog("End this trip?", isPresented: $confirmEnd, titleVisibility: .visible) {
             Button("End trip", role: .destructive) { trips.close(); close() }
         } message: {
-            Text(guide.recording ? "Your ride keeps recording. Stop it on the Board tab." : "Guidance stops. Nothing else changes.")
+            if guide.recording { Text("Your ride keeps recording. Stop it on the Board tab.") }
         }
     }
+
+    // MARK: Top bar
+
+    /// Where the trip goes, and whether this skate is being recorded.
+    private var heading: some View {
+        VStack(spacing: 1) {
+            Text("To \(guide.destination)").font(.headline)
+            if guide.recording {
+                HStack(spacing: 5) {
+                    Circle().fill(Color.stop).frame(width: 7, height: 7).accessibilityHidden(true)
+                    Text("Recording").foregroundStyle(Color.quiet)
+                }.accessibilityElement(children: .combine)
+            } else if session.awaitingMileage {
+                Text("Starting ride…").foregroundStyle(Color.quiet)
+            } else if notRecording {
+                Text(TripGuide.notConnected).foregroundStyle(Color.caution).accessibilityIdentifier("tripNotice")
+            }
+        }
+        .font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.75)
+    }
+
+    private var notRecording: Bool { guide.notice == TripGuide.notConnected && guide.leg.skates }
 
     /// One tap either way, mid-leg. Neither touches the recording or the accepted route.
     @ViewBuilder private var navigatorButton: some View {
         if trips.external {
-            Button("Follow in Coastal") { trips.followInCoastal() }.accessibilityIdentifier("followInCoastal")
+            Button("Use Coastal") { trips.followInCoastal() }.accessibilityIdentifier("followInCoastal")
         } else {
             Button {
                 let opener = SystemMapsOpener()
@@ -105,87 +117,238 @@ struct TripGuideView: View {
 
     // MARK: Current step
 
-    private func current(_ now: Date) -> some View {
-        let leg = guide.leg
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 14) {
-                LegIcon(leg: leg, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Step \(guide.index + 1) of \(guide.legs.count)").font(.caption.weight(.semibold)).foregroundStyle(Color.quiet)
-                    Text(leg.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                    if let exit = leg.exit { Text(exit).font(.subheadline).foregroundStyle(Color.quiet) }
+    /// What to do now fills the screen, or the map does. The button stays pinned under both. At accessibility sizes only
+    /// the button is pinned and the rest scrolls.
+    private func step(_ now: Date, height: CGFloat) -> some View {
+        let waiting = boardedLeg != guide.index && Self.waiting(guide, passed: trips.stopsPassed, now: now)
+        return VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !follows { lead(now, waiting: waiting).padding(.top, 20) }
+                    if large { coming(now, waiting: waiting).padding(.top, 20) }
+                    notes(now)
+                    if large { stepsButton.padding(.top, 12) }
                 }
-            }.accessibilityElement(children: .combine)
-            if let firstSkate = guide.legs.firstIndex(where: { $0.kind == .skate }), guide.index <= firstSkate,
-               let notice = guide.option.fullBatteryNotice(at: guide.started) {
-                TripBatteryNotice(title: notice)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { notesHeight = $0 }
             }
-            if trips.restInMaps {
-                // Coastal's own train times stopped with the handoff: none shown as if current.
-                Text(trips.state.text).font(.headline).foregroundStyle(Color.quiet)
-            } else if let ride = leg.ride {
-                onBoard(leg, ride, now)
-            } else {
-                Text(remaining(leg, now)).font(.headline).monospacedDigit().foregroundStyle(Color.quiet)
+            .scrollBounceBehavior(.basedOnSize)
+            // Under the map, only as tall as its lines, so the map never gives way to empty space.
+            .frame(height: follows ? min(notesHeight, height * 0.32) : nil)
+            VStack(spacing: 12) {
+                if !large { coming(now, waiting: waiting) }
+                buttons(waiting: waiting)
+                if !large { stepsButton }
             }
-            let stopped = trips.restInMaps ? nil : guide.stopped(now: now)
-            if !trips.restInMaps, let next = guide.nextRide, let board = guide.board(for: next, now: now), let ride = guide.legs[next].ride {
-                countdown(ride, board, stopped: stopped?.leg == next, reaching: guide.reaching(next, now: now), now: now)
-            }
-            let missed = guide.missedRun.flatMap { guide.legs[$0.leg].ride }
-            let idle = stopped.flatMap { guide.legs[$0.leg].ride }
-            if let ride = missed ?? idle {
-                missedConnection(ride, connectionText(missed: missed, idle: idle, starts: stopped?.next, now: now))
-            }
-            if let saves = trips.appleFaster { appleFaster(saves) }
-            rideStatus
-            if let problem = Self.stepProblem(trips, follows: follows, missed: missed != nil || idle != nil) {
-                Label(problem, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.yellow)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tripProblem")
-            }
-            buttons(leg)
+            .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, large ? 12 : 0)
         }
-        .padding(18)
-        .background(Color(white: 0.145), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.ember.opacity(0.9), lineWidth: 1.5))
     }
 
-    private func remaining(_ leg: TripLeg, _ now: Date) -> String {
-        let minutes = guide.minutesLeft(at: now)
-        // Stairs come last, so the street part is what's left before them.
-        let miles = leg.minutes > 0 ? leg.miles * min(3, max(0, minutes - leg.stairs) / leg.minutes) : leg.miles
-        let meters = guide.routedMeters(at: now) ?? miles * 1609.344
-        return "\(TurnWords.distance(meters, metric: prefs.metric)) left, about \(max(1, Int(minutes.rounded()))) min"
+    /// Before the run leaves, the ride leg is about boarding. After it, or once a stop has passed, about getting off.
+    static func waiting(_ guide: TripGuide, passed: Int, now: Date) -> Bool {
+        guard guide.leg.kind == .ride, passed == 0 else { return false }
+        return guide.shownArrival(now: now).map { now < $0.departs } ?? true
     }
 
-    /// The train or bus the rider is on or waiting for: where to get off, and when it leaves or arrives, with the
-    /// source of that time in words.
-    private func onBoard(_ leg: TripLeg, _ ride: TransitRide, _ now: Date) -> some View {
+    @ViewBuilder private func lead(_ now: Date, waiting: Bool) -> some View {
+        if trips.restInMaps {
+            // Coastal's own train times stopped with the handoff: none shown as if current.
+            Text(trips.state.text).font(.system(.largeTitle, design: .rounded).bold())
+        } else if let ride = guide.leg.ride {
+            if waiting { boarding(ride, now) } else { onBoard(ride, now) }
+        } else {
+            street(now)
+        }
+    }
+
+    private func number(_ text: String) -> some View {
+        Text(text).font(.system(size: min(scaledNumber, 92), weight: .bold, design: .rounded)).monospacedDigit()
+            .lineLimit(large ? nil : 1).minimumScaleFactor(0.5)
+    }
+
+    /// A street leg with no route to draw: how far, and where to.
+    private func street(_ now: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let getOff = leg.getOff { Text(getOff).font(.headline).fixedSize(horizontal: false, vertical: true) }
-            // Never a guess: only with the timetable's stop count and stops actually passed.
-            if let stops = ride.stops, trips.stopsPassed > 0, case let left = max(0, stops - trips.stopsPassed) {
-                Text("\(left) stop\(left == 1 ? "" : "s") left").foregroundStyle(Color.quiet)
+            number(remaining(now).distance)
+            Text(guide.leg.title).font(.title2.bold())
+            if let exit = guide.leg.exit { Text(exit).font(.headline).foregroundStyle(Color.quiet).padding(.top, 4) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func line(_ ride: TransitRide) -> some View {
+        (large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 10))) {
+            LineBadge(ride: ride, size: 30)
+            Text(ride.way.capitalizedFirst).font(.headline)
+        }
+    }
+
+    /// At the stop: where to board, which line, when it leaves with the source of that time in words, and the runs after it.
+    private func boarding(_ ride: TransitRide, _ now: Date) -> some View {
+        let run = guide.shownArrival(now: now)
+        let shown = run.map { Self.split(TripTiming.line($0, now: now, in: ride.zone)) }
+        let stopped = guide.stopped(now: now)?.leg == guide.index
+        let later = run.map { run in
+            TripTiming.board(for: ride, live: guide.live, reaching: now, now: now).departures.filter { $0.departs > run.departs + 30 }.prefix(2)
+        }.map(Array.init) ?? []
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                // Nothing to board: only where the rider is.
+                Text((ride.unserved ? "At " : "Board at ") + ride.from.name).font(.title2.bold())
+                line(ride)
             }
-            if let run = guide.shownArrival(now: now) {
-                let times = Self.rideTimes(run, now: now, in: ride.zone)
-                Text(times.text).font(.subheadline).monospacedDigit().foregroundStyle(Color.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(times.spoken)
-            } else {
-                // The run it had was ruled out and none can be caught after it: no time to board by.
-                Text(guide.stopped(now: now)?.leg == guide.index ? Self.notRunning : "No times known").font(.subheadline).foregroundStyle(Color.quiet)
+            VStack(alignment: .leading, spacing: 2) {
+                number(shown?.time ?? (stopped ? Self.notRunning : "No times known"))
+                if let source = shown?.source { Text(source).font(.title3.weight(.semibold)) }
+                if !later.isEmpty {
+                    Text("Then " + later.map { TripTiming.laterTime($0, now: now, in: ride.zone) }.formatted(.list(type: .and)))
+                        .font(.headline).monospacedDigit().foregroundStyle(Color.quiet).padding(.top, 6)
+                }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         // One element for VoiceOver, so the identifier sits on it: a child's is not exposed.
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.spokenBoarding(guide.leg, run: run, later: later, stopped: stopped, now: now))
+        .accessibilityIdentifier("tripBoarding")
+    }
+
+    /// Aboard: the stop to get off at, then the stops or minutes left, then the arrival with its source in words.
+    private func onBoard(_ ride: TransitRide, _ now: Date) -> some View {
+        let run = guide.shownArrival(now: now)
+        let left = Self.left(ride, passed: trips.stopsPassed, run: run, now: now)
+        let times = run.map { Self.rideTimes($0, now: now, in: ride.zone, aboard: true) }
+        return VStack(alignment: .leading, spacing: 16) {
+            line(ride).foregroundStyle(Color.quiet)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Get off at").font(.title3.weight(.semibold)).foregroundStyle(Color.quiet)
+                Text(ride.to.name).font(.system(size: min(scaledStop, 72), weight: .bold, design: .rounded)).minimumScaleFactor(0.7)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                if let left { Text(left).font(.title2.bold()).monospacedDigit() }
+                Text(times?.text ?? "No times known").font(.headline).monospacedDigit().foregroundStyle(Color.quiet)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(["\(ride.line) \(ride.way)", "Get off at \(ride.to.name)", left, times?.spoken ?? "No times known"]
+            .compactMap { $0 }.joined(separator: ". "))
         .accessibilityIdentifier("tripOnBoard")
     }
 
+    /// "3 stops left" from the timetable's stop count and stops actually passed, never a guess. Without them, the
+    /// minutes to the arrival, "About" unless it's live. Nil once that time has passed: the train may just be late.
+    static func left(_ ride: TransitRide, passed: Int, run: RideDeparture?, now: Date) -> String? {
+        if let stops = ride.stops, passed > 0 {
+            let left = max(0, stops - passed)
+            return "\(left) stop\(left == 1 ? "" : "s") left"
+        }
+        guard let run, case let minutes = Int((run.arrives.timeIntervalSince(now) / 60).rounded(.up)), minutes > 0 else { return nil }
+        return (TripTiming.shownSource(run, now: now) == .live ? "" : "About ") + "\(minutes) min left"
+    }
+
+    // MARK: What comes after
+
+    /// One row: the next thing on the left, the arrival at the door on the right.
+    @ViewBuilder private func coming(_ now: Date, waiting: Bool) -> some View {
+        if !trips.restInMaps {
+            (large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))) {
+                after(now, waiting: waiting)
+                if !large { Spacer(minLength: 0) }
+                if let door = Self.door(guide, now: now) {
+                    let time = RegionClock.time(door, in: zone, now: now)
+                    pair(time, "Arrive about", trailing: !large)
+                        .accessibilityElement(children: .ignore).accessibilityLabel("Arrive about \(time)")
+                        .fixedSize(horizontal: !large, vertical: true)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func after(_ now: Date, waiting: Bool) -> some View {
+        if let ride = guide.leg.ride {
+            if waiting {
+                pair("Get off at \(ride.to.name)", ride.stopCount).accessibilityElement(children: .combine)
+            } else if guide.legs.indices.contains(guide.index + 1) {
+                let next = guide.legs[guide.index + 1]
+                if next.ride != nil {
+                    departure(guide.index + 1, now, title: "Change at \(next.change ?? ride.to.name)")
+                } else {
+                    HStack(alignment: .top, spacing: 10) {
+                        LegIcon(leg: next, size: 30).accessibilityHidden(true)
+                        pair(next.title, next.exit ?? Self.length(next, metric: prefs.metric))
+                    }.accessibilityElement(children: .combine)
+                }
+            }
+        } else if let next = guide.nextRide {
+            departure(next, now)
+        } else {
+            let left = remaining(now)
+            pair("\(left.minutes) min", follows ? "\(left.distance) left" : "left").accessibilityElement(children: .combine)
+        }
+    }
+
+    /// The next train or bus and when it leaves, with the source of that time in words.
+    @ViewBuilder private func departure(_ index: Int, _ now: Date, title: String? = nil) -> some View {
+        if let ride = guide.legs[index].ride, let board = guide.board(for: index, now: now) {
+            let stopped = guide.stopped(now: now)?.leg == index
+            let shown = Self.departures(board, ride: ride, now: now).map(Self.split)
+            let time = shown?.time ?? (stopped ? Self.notRunning : "No times known")
+            HStack(alignment: .top, spacing: 10) {
+                LineBadge(ride: ride, size: 30)
+                if let title { pair(title, [time, shown?.source].compactMap { $0 }.joined(separator: " · ")) } else { pair(time, shown?.source) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([title, stopped ? "\(ride.line), \(Self.notRunning.lowercased())" : Self.spokenDepartures(board, ride: ride, now: now)]
+                .compactMap { $0 }.joined(separator: ". "))
+            .accessibilityIdentifier("tripCountdown")
+        }
+    }
+
+    private func pair(_ title: String, _ detail: String?, trailing: Bool = false) -> some View {
+        VStack(alignment: trailing ? .trailing : .leading, spacing: 1) {
+            Text(title).font(.headline)
+            if let detail { Text(detail).font(.subheadline).foregroundStyle(Color.quiet) }
+        }
+        .monospacedDigit().fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The clocks at the end of the trip.
+    private var zone: TimeZone { guide.legs.compactMap(\.ride).last?.zone ?? .current }
+
+    /// When the rider should be at the door. Nil when the next train or bus has no time to count from: no arrival is made up.
+    static func door(_ guide: TripGuide, now: Date) -> Date? {
+        if guide.leg.kind == .ride, guide.shownArrival(now: now) == nil { return nil }
+        if let next = guide.nextRide, guide.board(for: next, now: now)?.departures.isEmpty != false,
+           guide.stopped(now: now)?.next == nil { return nil }
+        return guide.doorArrival(now: now)
+    }
+
+    private func remaining(_ now: Date) -> (distance: String, minutes: Int) {
+        let leg = guide.leg, minutes = guide.minutesLeft(at: now)
+        // Stairs come last, so the street part is what's left before them.
+        let miles = leg.minutes > 0 ? leg.miles * min(3, max(0, minutes - leg.stairs) / leg.minutes) : leg.miles
+        let meters = guide.routedMeters(at: now) ?? miles * 1609.344
+        return (TurnWords.distance(meters, metric: prefs.metric), max(1, Int(minutes.rounded())))
+    }
+
+    /// "550 ft, 3 min", for a street leg.
+    static func length(_ leg: TripLeg, metric: Bool) -> String {
+        "\(TurnWords.distance(leg.miles * 1609.344, metric: metric)), \(max(1, Int((leg.minutes + leg.stairs).rounded()))) min"
+    }
+
+    /// "1:45 AM · live, in 6 min" as the time and its source: "1:45 AM", "Live, in 6 min".
+    static func split(_ line: String) -> (time: String, source: String?) {
+        let parts = line.components(separatedBy: " · ")
+        let source = parts.dropFirst().joined(separator: " · ")
+        return (parts[0].capitalizedFirst, source.isEmpty ? nil : source.capitalizedFirst)
+    }
+
     /// "Leaves 1:45 AM · scheduled" before the doors close, then "Arrive 2:15 AM · live, 2 min ago", or "Arrive about
-    /// 2:15 AM · last seen 6 min ago" once the live time is too old to call live.
-    static func rideTimes(_ run: RideDeparture, now: Date, in zone: TimeZone) -> (text: String, spoken: String) {
-        if now < run.departs {
+    /// 2:15 AM · last seen 6 min ago" once the live time is too old to call live. `aboard` before it leaves: the arrival.
+    static func rideTimes(_ run: RideDeparture, now: Date, in zone: TimeZone, aboard: Bool = false) -> (text: String, spoken: String) {
+        if now < run.departs, !aboard {
             let prefix = run.source.advisory == nil ? "Leaves " : ""
             return (prefix + TripTiming.line(run, now: now, in: zone), TripTiming.spoken(run, now: now, in: zone))
         }
@@ -207,31 +370,60 @@ struct TripGuideView: View {
         }
     }
 
-    private func countdown(_ ride: TransitRide, _ board: TripTiming.Board, stopped: Bool, reaching: Date, now: Date) -> some View {
-        // At accessibility sizes the Live or Scheduled mark goes on its own line instead of splitting words.
-        let large = typeSize.isAccessibilitySize
-        let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
-        return VStack(alignment: .leading, spacing: 6) {
-            row {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    LineBadge(ride: ride, size: 24)
-                    Text(Self.departures(board, ride: ride, now: now) ?? (stopped ? Self.notRunning : "No times known")).font(.headline).monospacedDigit()
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !large { Spacer(minLength: 0) }
-                if board.mark(now: now) != .scheduled { SourceMark(source: board.mark(now: now)) }
+    // MARK: Notes
+
+    /// Only what needs the rider now. Each line brings its own space, so with none there is none.
+    @ViewBuilder private func notes(_ now: Date) -> some View {
+        let stopped = trips.restInMaps ? nil : guide.stopped(now: now)
+        let missed = guide.missedRun.flatMap { guide.legs[$0.leg].ride }
+        let idle = stopped.flatMap { guide.legs[$0.leg].ride }
+        Group {
+            if let firstSkate = guide.legs.firstIndex(where: { $0.kind == .skate }), guide.index <= firstSkate,
+               let notice = guide.option.fullBatteryNotice(at: guide.started) {
+                TripBatteryNotice(title: notice)
             }
-            if board.departures.count > 1 {
-                Text("Then " + board.departures.dropFirst().map { TripTiming.laterTime($0, now: now, in: ride.zone) }.formatted(.list(type: .and)))
-                    .font(.footnote).monospacedDigit().foregroundStyle(Color.quiet)
+            if let ride = missed ?? idle {
+                missedConnection(ride, connectionText(missed: missed, idle: idle, starts: stopped?.next, now: now))
             }
-            Text("You’ll reach the \(ride.bus ? "stop" : "platform") about \(RegionClock.time(reaching, in: ride.zone)).")
-                .font(.footnote).foregroundStyle(Color.quiet)
+            if let problem = Self.stepProblem(trips, follows: follows, missed: missed != nil || idle != nil) {
+                warning(problem).accessibilityIdentifier("tripProblem")
+            }
+            if let notice = guide.notice, notice != TripGuide.notConnected {
+                warning(notice).accessibilityIdentifier("tripNotice")
+            } else if large, notRecording {
+                // The bar's own line doesn't grow with the text size.
+                warning(TripGuide.notConnected)
+            }
+            // Only when it matters: under All steps otherwise.
+            if let arrival = trips.arrival(riding: session.active), guide.recording, arrival.reach != .ok {
+                Text(arrival.onArrival).font(.headline).monospacedDigit().foregroundStyle(arrival.reach.color)
+                    .accessibilityIdentifier("tripArrival")
+            }
+            if let saves = trips.appleFaster { appleFaster(saves) }
+            // The turn banner says it while the map shows.
+            if !follows, let status = trips.status, status != trips.problem {
+                Text(status).font(.headline).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("followStatus")
+            }
+            if let fix = locationFix {
+                Button(fix) { URL(string: UIApplication.openSettingsURLString).map { openURL($0) } }
+                    .font(.headline).tint(Color.ink).frame(minHeight: 44).accessibilityIdentifier("tripLocation")
+            }
         }
-        .padding(12).background(Color.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Self.spokenCountdown(board, ride: ride, stopped: stopped, reaching: reaching, now: now))
-        .accessibilityIdentifier("tripCountdown")
+        .padding(.top, 16)
+    }
+
+    private var locationFix: String? {
+        switch trips.location.state {
+        case .denied: "Turn on location"
+        case .approximate: "Turn on Precise Location"
+        case .off, .finding, .on: nil
+        }
+    }
+
+    private func warning(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill").font(.headline).foregroundStyle(Color.caution)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// What was missed, that the line has stopped, or both.
@@ -242,23 +434,18 @@ struct TripGuideView: View {
         return parts.joined(separator: " ")
     }
 
-    /// One tap to Apple Maps for the rest of the trip, the same handoff as any leg's. Guidance stays here, "Follow in
-    /// Coastal" brings the turns back, and a recording ride keeps going. `text` says what was missed, or that the line has stopped.
+    /// One tap to Apple Maps for the rest of the trip, the same handoff as any leg's. Guidance stays here, "Use Coastal"
+    /// brings the turns back, and a recording ride keeps going. `text` says what was missed, or that the line has stopped.
     private func missedConnection(_ ride: TransitRide, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(text, systemImage: "exclamationmark.triangle.fill")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.yellow).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 12) {
+            warning(text)
             Button {
                 Task { await trips.recoverMissed(opener: SystemMapsOpener()) }
-            } label: {
-                Label("Rest of trip in Apple Maps", systemImage: "map.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 48)
-                    .background(Color.white.opacity(0.12), in: Capsule())
-            }
+            } label: { TripButtonLabel(title: "Rest of trip in Apple Maps", main: false) }
             .buttonStyle(PressStyle()).accessibilityIdentifier("tripRecover")
             .accessibilityHint("Shows routes from \(ride.from.name) to \(guide.destination) in Apple Maps")
-            if let problem = trips.problem { Text(problem).font(.footnote).foregroundStyle(Color.quiet) }
+            if let problem = trips.problem { Text(problem).font(.subheadline).foregroundStyle(Color.quiet) }
         }
-        .accessibilityIdentifier("tripMissed")
         // It appears mid-trip, so VoiceOver hears it without having to find it.
         .onAppear { AccessibilityNotification.Announcement(text).post() }
     }
@@ -282,10 +469,12 @@ struct TripGuideView: View {
         Button {
             Task { await trips.openAppleTransit(opener: SystemMapsOpener()) }
         } label: {
-            Label(Self.appleText(minutes), systemImage: "map.fill").font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).padding(.horizontal, 12)
-                .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text(Self.appleText(minutes)).font(.headline).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Image(systemName: "arrow.up.right").font(.headline).accessibilityHidden(true)
+            }
+            .foregroundStyle(Color.ink).frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle()).accessibilityIdentifier("tripAppleFaster")
         .accessibilityHint("Opens Apple Maps with transit directions from here. Coastal keeps the trip.")
@@ -300,16 +489,11 @@ struct TripGuideView: View {
         return [way, times, "\(Int(option.minutes.rounded())) minutes"].compactMap { $0 }.joined(separator: ". ")
     }
 
-    static func appleText(_ minutes: Int) -> String { "Apple Maps now \(minutes) min faster · Open in Maps" }
+    static func appleText(_ minutes: Int) -> String { "Apple Maps is \(minutes) min faster" }
 
-    /// A failed handoff to Maps, in the step card when neither the turn banner nor the missed-connection card says it.
+    /// A failed handoff to Maps, when neither the turn banner nor the missed connection says it.
     static func stepProblem(_ trips: TripSession, follows: Bool, missed: Bool) -> String? {
         follows || missed ? nil : trips.problem
-    }
-
-    /// The step list's share of the screen while the map shows: 42%, at least 260 pt; 55% at accessibility sizes.
-    static func stepsHeight(_ height: CGFloat, large: Bool) -> CGFloat {
-        large ? height * 0.55 : max(260, height * 0.42)
     }
 
     /// On a ride, the stop to get off at is said too: with the phone in a pocket, the title alone leaves it out.
@@ -330,60 +514,72 @@ struct TripGuideView: View {
         return "\(ride.line). " + TripTiming.spoken(first, now: now, in: ride.zone)
     }
 
-    /// Everything the countdown card shows, for VoiceOver: the first time, the later runs and the platform time.
-    static func spokenCountdown(_ board: TripTiming.Board, ride: TransitRide, stopped: Bool = false, reaching: Date, now: Date) -> String {
-        let later = board.departures.dropFirst().map { TripTiming.laterTime($0, now: now, in: ride.zone) }
-        return [stopped ? "\(ride.line), \(notRunning.lowercased())" : spokenDepartures(board, ride: ride, now: now),
-                later.isEmpty ? nil : "Then " + later.formatted(.list(type: .and)),
-                "You’ll reach the \(ride.bus ? "stop" : "platform") about \(RegionClock.time(reaching, in: ride.zone))."]
-            .compactMap { $0 }.joined(separator: ". ")
+    /// The boarding step for VoiceOver: "Take the L toward 8 Av from Bedford Av. Leaves 1:45 AM, scheduled time. Then 1:52 AM."
+    static func spokenBoarding(_ leg: TripLeg, run: RideDeparture?, later: [RideDeparture], stopped: Bool = false, now: Date) -> String {
+        guard let ride = leg.ride else { return leg.title }
+        let times = later.map { TripTiming.laterTime($0, now: now, in: ride.zone) }
+        return [leg.title, run.map { TripTiming.spoken($0, now: now, in: ride.zone) } ?? (stopped ? notRunning : "No times known"),
+                times.isEmpty ? nil : "Then " + times.formatted(.list(type: .and))]
+            .compactMap { $0 }.joined(separator: ". ") + "."
     }
 
-    @ViewBuilder private var rideStatus: some View {
-        if guide.recording {
-            Label("Recording this leg", systemImage: "record.circle").font(.subheadline.weight(.semibold)).foregroundStyle(.red)
-            // The Plan's own riding figure, so Skate's guided Start shows the arrival too (Release20-Plan M5).
-            if let arrival = trips.arrival(riding: session.active) {
-                Label("\(arrival.middle)% on arrival, ±\(arrival.margin)", systemImage: "battery.75percent")
-                    .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(arrival.reach.color)
-                    .accessibilityIdentifier("tripArrival")
-            }
-        } else if session.awaitingMileage {
-            Label("Starting ride…", systemImage: "hourglass").font(.subheadline.weight(.semibold)).foregroundStyle(Color.quiet)
-        }
-        if let notice = guide.notice, notice != TripGuide.notConnected || guide.leg.skates {
-            Label(notice, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.yellow)
-                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tripNotice")
-        }
-    }
+    // MARK: Buttons
 
-    private func buttons(_ leg: TripLeg) -> some View {
+    /// The one button for this step. Starting or ending the ride comes first when the board needs it, and the step's
+    /// own button steps back.
+    private func buttons(waiting: Bool) -> some View {
         VStack(spacing: 10) {
             endRideButton
+            // Side by side where both fit on one line, so the map keeps its room.
             if guide.offersSkate {
-                Button { trips.startSkating() } label: {
-                    Label(guide.skateButton, systemImage: "skateboard.fill").font(.headline).foregroundStyle(.black)
-                        .frame(maxWidth: .infinity, minHeight: 50).background(Color.ember, in: Capsule())
-                }.buttonStyle(PressStyle()).accessibilityHint("Starts recording a ride on the board")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { skateButton.lineLimit(1); nextButton(waiting: waiting).lineLimit(1) }
+                    VStack(spacing: 10) { skateButton; nextButton(waiting: waiting) }
+                }
+            } else {
+                nextButton(waiting: waiting)
             }
-            Button { trips.next() } label: {
-                Text(nextLabel(leg)).font(.headline).frame(maxWidth: .infinity, minHeight: 50)
-                    .background(guide.offersSkate ? Color.surface : Color.white.opacity(0.12), in: Capsule())
-            }.buttonStyle(PressStyle()).accessibilityIdentifier("tripNext")
         }
+    }
+
+    private var skateButton: some View {
+        Button { trips.startSkating() } label: { TripButtonLabel(title: guide.skateButton) }
+            .buttonStyle(PressStyle()).accessibilityHint("Starts recording a ride on the board")
+    }
+
+    private func nextButton(waiting: Bool) -> some View {
+        Button {
+            if waiting { boardedLeg = guide.index } else { trips.next() }
+        } label: { TripButtonLabel(title: waiting ? Self.boardLabel(guide) : Self.nextLabel(guide), main: !guide.offersSkate && !guide.offersFinish) }
+            .buttonStyle(PressStyle()).accessibilityIdentifier("tripNext")
     }
 
     /// A station radius moved on with the phone locked and left the ride recording.
     @ViewBuilder private var endRideButton: some View {
         if guide.offersFinish {
-            Button { trips.endRide() } label: {
-                Label("End ride", systemImage: "stop.circle.fill").font(.headline).foregroundStyle(.black)
-                    .frame(maxWidth: .infinity, minHeight: 50).background(Color.ember, in: Capsule())
-            }.buttonStyle(PressStyle()).accessibilityIdentifier("tripEndRide").accessibilityHint("Finishes the ride on the board")
+            Button { trips.endRide() } label: { TripButtonLabel(title: "End ride") }
+                .buttonStyle(PressStyle()).accessibilityIdentifier("tripEndRide").accessibilityHint("Finishes the ride on the board")
         }
     }
 
-    private func nextLabel(_ leg: TripLeg) -> String { Self.nextLabel(guide) }
+    private var stepsButton: some View {
+        Button { showsSteps = true } label: {
+            HStack(spacing: 8) {
+                Text("All steps")
+                Spacer(minLength: 8)
+                if guide.legs.count > 1 { Text("\(guide.index + 1) of \(guide.legs.count)").monospacedDigit() }
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+            }
+            .font(.subheadline.weight(.semibold)).foregroundStyle(Color.quiet)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel("All steps").accessibilityValue("Step \(guide.index + 1) of \(guide.legs.count)")
+        .accessibilityIdentifier("tripSteps")
+    }
+
+    /// Said before the train or bus is due to leave. It only turns the screen to the stop to get off at.
+    static func boardLabel(_ guide: TripGuide) -> String { guide.leg.ride?.bus == true ? "I’m on the bus" : "I’m on the train" }
 
     static func nextLabel(_ guide: TripGuide) -> String {
         if guide.isLast { return "I’ve arrived" }
@@ -395,161 +591,64 @@ struct TripGuideView: View {
         }
     }
 
+    // MARK: The end
+
+    /// "21 min · 2 rides"
     static func arrivedSummary(minutes: Int, rides: Int) -> String {
-        let time = minutes < 1 ? "Trip time: under 1 min." : "Trip time: \(minutes) min."
-        return switch rides {
-        case 0: time
-        case 1: time + " See your ride in Rides."
-        default: time + " See your \(rides) rides in Rides."
-        }
+        let time = minutes < 1 ? "Under 1 min" : "\(minutes) min"
+        return rides == 0 ? time : time + " · \(rides) ride\(rides == 1 ? "" : "s")"
     }
 
     private func arrived(_ now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("You’ve arrived", systemImage: "checkmark.circle.fill").font(.title2.bold()).foregroundStyle(.mint)
-            let minutes = Int(((guide.finishedAt ?? now).timeIntervalSince(guide.started) / 60).rounded())
-            Text(Self.arrivedSummary(minutes: minutes, rides: guide.rides.count))
-                .foregroundStyle(Color.quiet)
+        let minutes = Int(((guide.finishedAt ?? now).timeIntervalSince(guide.started) / 60).rounded())
+        return outcome("You’ve arrived") {
+            Text(guide.destination).font(.title3.weight(.semibold))
+            Text(Self.arrivedSummary(minutes: minutes, rides: guide.rides.count)).font(.title3).monospacedDigit().foregroundStyle(Color.quiet)
+        } actions: {
             endRideButton
-            Button { trips.close(); close() } label: {
-                Text(guide.starting ? "Starting ride…" : "Done").font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 50).background(Color.ember, in: Capsule())
-            }.buttonStyle(PressStyle()).disabled(guide.starting)
+            doneButton(main: !guide.offersFinish)
         }
-        .padding(18).background(Color(white: 0.145), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     /// Ended on its own (S22): why, Resume for 10 min, and End ride if a ride still records.
-    private func ended(_ now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Trip ended", systemImage: "flag.slash.fill").font(.title2.bold())
+    private var ended: some View {
+        outcome("Trip ended") {
             if let ending = trips.ending {
-                let explanation = ending.reason == .tooLong || ending.reason == .overdue
-                    ? "Coastal stopped this trip because it ran far past its planned time." : ending.reason.text + "."
-                Text(explanation).foregroundStyle(Color.quiet).accessibilityIdentifier("tripEndReason")
+                Text(Self.endReason(ending.reason)).font(.title3).foregroundStyle(Color.quiet).accessibilityIdentifier("tripEndReason")
             }
+        } actions: {
             endRideButton
             if trips.canResume, let ending = trips.ending {
-                Button { trips.resumeEnded() } label: {
-                    Text("Resume").font(.headline).foregroundStyle(.black).frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Color.ember, in: Capsule())
-                }
-                .buttonStyle(PressStyle()).accessibilityIdentifier("tripResume")
-                .accessibilityHint("Follows the trip again from here, until \(ending.until.formatted(date: .omitted, time: .shortened))")
+                Button { trips.resumeEnded() } label: { TripButtonLabel(title: "Resume", main: !guide.offersFinish) }
+                    .buttonStyle(PressStyle()).accessibilityIdentifier("tripResume")
+                    .accessibilityHint("Follows the trip again from here, until \(ending.until.formatted(date: .omitted, time: .shortened))")
             }
-            Button { trips.close(); close() } label: {
-                Text("Done").font(.headline).frame(maxWidth: .infinity, minHeight: 50).background(Color.white.opacity(0.12), in: Capsule())
-            }.buttonStyle(PressStyle()).disabled(guide.starting)
-        }
-        .padding(18).background(Color(white: 0.145), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .accessibilityIdentifier("tripEnded")
-    }
-
-    // MARK: Step list
-
-    private func steps(_ now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(guide.legs) { leg in
-                let done = leg.id < guide.index || guide.state == .arrived
-                let isCurrent = leg.id == guide.index && guide.state == .active
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(spacing: 0) {
-                        if done { Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(Color.quiet).frame(width: 28, height: 28) }
-                        else { LegIcon(leg: leg, size: 28) }
-                        if leg.id < guide.legs.count - 1 {
-                            Capsule().fill(.white.opacity(0.15)).frame(width: 3).frame(minHeight: 14, maxHeight: .infinity).padding(.vertical, 3)
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        if let change = leg.change {
-                            Text("Change at \(change)" + (leg.transfer >= 0.5 ? ", \(Int(leg.transfer.rounded())) min" : ""))
-                                .font(.caption).foregroundStyle(Color.quiet)
-                        }
-                        Text(leg.title).font(.subheadline.weight(isCurrent ? .bold : .semibold))
-                        if let exit = leg.exit { Text(exit).font(.footnote).foregroundStyle(Color.quiet) }
-                        Text(detail(leg, now)).font(.footnote).foregroundStyle(Color.quiet).monospacedDigit()
-                    }
-                    .padding(.top, 4).padding(.bottom, 14).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .opacity(done ? 0.55 : 1)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(isCurrent ? .isSelected : [])
-                .accessibilityValue(done ? "Done" : isCurrent ? "Current step" : "")
-            }
+            doneButton(main: !guide.offersFinish && !trips.canResume)
         }
     }
 
-    private func detail(_ leg: TripLeg, _ now: Date) -> String {
-        switch leg.kind {
-        case .ride:
-            guard let ride = leg.ride else { return "" }
-            var text = "Off at \(ride.to.name)" + (ride.stopCount.map { ", " + $0 } ?? "")
-            if let board = guide.board(for: leg.id, now: now), let times = Self.departures(board, ride: ride, now: now) {
-                text += ". " + times
+    static func endReason(_ reason: TripMonitor.Reason) -> String {
+        reason == .tooLong || reason == .overdue ? "It ran far past its planned time." : reason.text + "."
+    }
+
+    private func outcome(_ title: String, @ViewBuilder detail: () -> some View, @ViewBuilder actions: () -> some View) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(title).font(.system(size: min(scaledStop, 72), weight: .bold, design: .rounded)).accessibilityAddTraits(.isHeader)
+                    detail()
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(20)
             }
-            return text
-        case .skate, .walk:
-            return "\(TurnWords.distance(leg.miles * 1609.344, metric: prefs.metric)), \(max(1, Int((leg.minutes + leg.stairs).rounded()))) min"
+            .scrollBounceBehavior(.basedOnSize)
+            VStack(spacing: 10) { actions() }.padding(.horizontal, 20).padding(.vertical, 16)
         }
     }
 
-    // MARK: Alternatives
-
-    private func alternatives(_ now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Other ways").font(.headline).accessibilityAddTraits(.isHeader)
-            ForEach(guide.alternatives) { other in
-                let first = TripTiming.plan(other, live: guide.live, now: now)
-                // At accessibility sizes the lines, the first time with its source and the minutes stack, so none is cut
-                // off.
-                let large = typeSize.isAccessibilitySize
-                let row = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 8))
-                Button { trips.choose(other, routes: other.followRoutes) } label: {
-                    row {
-                        WrappingRow(spacing: 8) {
-                            // Two ways can share lines and differ only in skating or walking to them.
-                            Image(systemName: other.skateMiles > 0 ? "skateboard.fill" : "figure.walk").font(.footnote.weight(.bold))
-                                .foregroundStyle(other.skateMiles > 0 ? Color.ember : .white)
-                            ForEach(Array(other.rides.enumerated()), id: \.offset) { _, ride in LineBadge(ride: ride, size: 22) }
-                        }
-                        .fixedSize(horizontal: !large, vertical: true)
-                        if let first, let times = Self.departures(first.board, ride: first.ride, now: now) {
-                            Text(times).font(.footnote).foregroundStyle(Color.quiet).monospacedDigit()
-                                .lineLimit(large ? nil : 1).fixedSize(horizontal: false, vertical: large)
-                        }
-                        if !large { Spacer(minLength: 4) }
-                        Text("\(Int(other.minutes.rounded())) min").font(.subheadline.weight(.semibold)).monospacedDigit()
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12).frame(minHeight: 48)
-                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressStyle())
-                // One element: the way, its lines, the first time with its source and the minutes.
-                .accessibilityLabel(Self.otherWayLabel(other, first: first, now: now))
-                .accessibilityHint("Switches the trip to this way")
-                .accessibilityIdentifier("tripOtherWay")
-            }
-        }
-    }
-
-    // MARK: Footer
-
-    @ViewBuilder private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if guide.state == .active, let note = trips.watchNote {
-                Label(note, systemImage: "applewatch").accessibilityIdentifier("tripWatchNote")
-            }
-            if guide.state == .active, let text = locationText {
-                Text(text)
-                if trips.location.state == .denied || trips.location.state == .approximate {
-                    Button { URL(string: UIApplication.openSettingsURLString).map { openURL($0) } } label: { Text("Open Settings").tapArea() }
-                }
-            }
-            if let footer = Self.timesFooter(guide.legs.compactMap(\.ride), live: guide.hasCurrentPredictions(at: guide.now)) { Text(footer) }
-        }
-        .font(.footnote).foregroundStyle(Color.quiet)
+    private func doneButton(main: Bool) -> some View {
+        Button { trips.close(); close() } label: { TripButtonLabel(title: guide.starting ? "Starting ride…" : "Done", main: main) }
+            .buttonStyle(PressStyle()).disabled(guide.starting)
     }
 
     /// Credit the timetable's agency and flag the delay when times come through a server.
@@ -558,20 +657,22 @@ struct TripGuideView: View {
         let noun = rides.allSatisfy(\.bus) ? "Bus times" : rides.contains(where: \.bus) ? "Times" : "Train times"
         return live ? "\(noun) are \(agency) data passed on by Coastal’s server and can lag behind." : "Times are from the \(agency) timetable, not live."
     }
+}
 
-    private var locationText: String? {
-        if Self.noLocation { return "Tap the button at each step." }
-        switch trips.location.state {
-        case .denied: return "Location is off for Coastal. Tap the button at each step."
-        case .approximate: return follows ? "Precise Location is off. Turns need it." : "Precise Location is off. Tap the button at each step."
-        case .finding: return "Finding your location…"
-        case .on: return "Steps move on as you go. Underground, tap the button."
-        case .off: return nil
-        }
+/// A trip button: ember for the one to press now, raised for the other.
+struct TripButtonLabel: View {
+    let title: String
+    var main = true
+
+    var body: some View {
+        Text(title).font(.headline).multilineTextAlignment(.center).foregroundStyle(main ? Color.onEmber : Color.ink)
+            .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56)
+            .background(main ? Color.ember : Color.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
     }
 }
 
-private struct LegIcon: View {
+struct LegIcon: View {
     let leg: TripLeg
     let size: CGFloat
 
@@ -580,13 +681,20 @@ private struct LegIcon: View {
             LineBadge(ride: ride, size: size)
         } else {
             Image(systemName: leg.skates ? "skateboard.fill" : "figure.walk")
-                .font(.system(size: size * 0.5, weight: .bold))
-                .foregroundStyle(leg.skates ? Color.ember : .white)
+                .font(.system(size: size * 0.6, weight: .bold)).foregroundStyle(Color.ink)
                 .frame(width: size, height: size)
-                .background(Color.surface, in: Circle())
                 .accessibilityLabel(leg.skates ? "Skate" : "Walk")
         }
     }
+}
+
+extension Arrival {
+    /// "46% on arrival, ±5"
+    var onArrival: String { "\(middle)% on arrival, ±\(margin)" }
+}
+
+extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 struct ScheduledMark: View {
