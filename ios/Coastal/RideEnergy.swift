@@ -85,6 +85,8 @@ struct RideAnalysis: Sendable {
     /// Equivalent flat meters per meter climbed: 1 / effective rolling-and-air resistance (≈0.02).
     static let climbWeight = 50.0
     static let maximumIntervalSeconds = 30.0
+    /// Farther apart than this across a break, the rider moved unseen. Closer is a stop, with GPS drift.
+    static let stopMeters = 50.0
     static let movingMetersPerSecond = 0.8
 
     let boardMiles: Double
@@ -187,9 +189,10 @@ struct RideAnalysis: Sendable {
         }
         let routeMiles = along[n - 1] / Self.metersPerMile
         // GPS that joined late missed part of the ride. Rides saved before 0.7.0 (24) kept that short distance.
-        // A route with a gap is short too, so its length isn't the ride's distance.
+        // A route that moved during a gap is short too, so its length isn't the ride's distance.
         let late = points[0].time.timeIntervalSince(ride.start) > GPSRideTrack.lateStart
-        let gps = late ? nil : ride.gpsMiles ?? (breaks.isEmpty ? routeMiles : nil)
+        let missed = breaks.contains { points[$0].meters(to: points[$0 - 1]) > Self.stopMeters }
+        let gps = late ? nil : ride.gpsMiles ?? (missed ? nil : routeMiles)
         gpsMiles = gps
         movingTime = moving
         movingMPH = moving > 0 ? movingMeters / moving * Self.mphPerMetersPerSecond : nil

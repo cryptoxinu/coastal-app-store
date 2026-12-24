@@ -125,7 +125,7 @@ final class BoardTransferTests: XCTestCase {
         defaults.set(try JSONEncoder().encode([check(700), check(710)]), forKey: "plan.timing." + old.uuidString)
         defaults.set(try JSONEncoder().encode([check(720)]), forKey: "plan.timing." + new.uuidString)
         defaults.set(try JSONEncoder().encode(ChargeReading(percent: 80, date: .now)), forKey: "plan.charge." + old.uuidString)
-        _ = TripCheckStore.add(TripCheck(expected: 10, used: 12), board: old.uuidString, in: defaults)
+        _ = TripCheckStore.add(TripCheck(expected: 10, used: 12, board: old.uuidString), board: old.uuidString, in: defaults)
         let plan = PlanModel(planner: .forArguments(["-plan-sample"]), defaults: defaults)
         session.forgetsPlanLearning(in: plan)
         XCTAssertTrue(session.transferBoard(profile, on: session.linkID))
