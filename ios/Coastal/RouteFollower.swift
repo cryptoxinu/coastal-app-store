@@ -517,7 +517,7 @@ struct RouteFollower: Sendable {
             }
             return (.approach, approachMeters + half)
         }
-        return turn ? (.now, nowMeters + half) : nil
+        return turn ? (stage: .now, meters: nowMeters + half) : nil
     }
 
     private mutating func cueEvents(at now: Date) -> [FollowEvent] {
