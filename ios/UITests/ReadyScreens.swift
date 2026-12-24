@@ -25,9 +25,10 @@ extension ReviewScreens {
         XCTAssertTrue(model.label.hasPrefix("Boosted Stealth"))
         model.tap()
         let mini = app.buttons["Boosted Mini X"]
-        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Boosted Dual"].waitForExistence(timeout: 15))
         capture(app, "Check-models" + size)
-        for _ in 0..<6 where !mini.isHittable { app.swipeUp(velocity: .slow) }
+        // With the largest text the last models don't exist until the menu scrolls.
+        for _ in 0..<6 where !mini.exists || !mini.isHittable { app.swipeUp(velocity: .slow) }
         mini.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Boosted Mini X. Your pick")).firstMatch.waitForExistence(timeout: 15))
         capture(app, "Check-picked" + size)
@@ -39,7 +40,8 @@ extension ReviewScreens {
         app.buttons["Close"].tap()
         XCTAssertTrue(connect.waitForExistence(timeout: 15))
         let later = app.buttons["Not now"]
-        for _ in 0..<6 where !later.isHittable || later.frame.maxY > connect.frame.minY { app.swipeUp(velocity: .slow) }
+        if !large { XCTAssertTrue(later.isHittable, "The way out shows without scrolling") }
+        for _ in 0..<6 where !later.isHittable { app.swipeUp(velocity: .slow) }
         later.tap()
         XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 20))
         XCTAssertFalse(connect.exists)
@@ -48,6 +50,7 @@ extension ReviewScreens {
         for _ in 0..<6 where !again.exists || !again.isHittable { app.swipeUp(velocity: .slow) }
         again.tap()
         XCTAssertTrue(connect.waitForExistence(timeout: 15), "Connect shows the check first")
+        for _ in 0..<8 where !connect.isHittable { app.swipeUp(velocity: .slow) }
         connect.tap()
         XCTAssertTrue(app.buttons["boardTitle"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.buttons["boardTitle"].label, "Boosted Mini X")
