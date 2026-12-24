@@ -157,8 +157,9 @@ fun Item(name: String, value: String? = null, enabled: Boolean = true, danger: B
         Text(name, color = color)
         if (value != null) Text(value, color = quiet)
     } else Row(row, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(name, if (value == null) Modifier.weight(1f) else Modifier, color = color)
-        if (value != null) Text(value, Modifier.weight(1f), color = quiet, textAlign = TextAlign.End)
+        // The name wraps before the value does, so a short value never breaks mid-word.
+        Text(name, Modifier.weight(1f), color = color)
+        if (value != null) Text(value, Modifier.widthIn(max = 160.dp), color = quiet, textAlign = TextAlign.End)
     }
 }
 
