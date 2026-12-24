@@ -1,6 +1,6 @@
 # Consumer Health Data Privacy Policy
 
-Updated December 2026.
+Updated December 24, 2026.
 
 This policy covers consumer health data, including under the laws of Washington, Nevada and Connecticut. It applies to everyone who uses Coastal. The Privacy Policy covers other information.
 
@@ -35,7 +35,7 @@ Two things are in your control. Workouts are saved in Apple Health, where your o
 ## How to see, change or delete it
 
 - See heart rate in the ride's details, and use **Export my data** for a copy.
-- Turn heart rate off in Coastal's Watch settings. Your iPhone stops accepting it and deletes heart rate saved with rides. If your Watch is out of reach, it stops reading when it next connects to your iPhone.
+- Turn heart rate off in Coastal's Apple Watch settings. Your iPhone stops accepting it and deletes heart rate saved with rides. If your Watch is out of reach, it stops reading when it next connects to your iPhone.
 - Delete a ride to delete its heart rate, or choose **Delete all Coastal data** in **Legal & privacy**.
 - Change Coastal's access, and delete workouts, in Apple's Health app. Workouts stay there when you delete Coastal.
 
@@ -51,4 +51,8 @@ We won't collect, use or share new kinds of health data, or use it for a new pur
 
 ## Contact
 
-This is a test build. The publisher's name, address and privacy email will be here before Coastal is released to the public. Until then, contact the person who gave you the app.
+The publisher's name and a contact link are in the app. On iPhone, open **Garage**, then **Legal & privacy**. On Android, open **Garage**, then **Settings and privacy**.
+
+The way to reach us is a private message on Reddit, through that link. Reddit receives what you send there and has its own privacy policy.
+
+Use the link for questions and requests about health data too, but leave the health data itself out. Don't post private details, health data or locations in public.

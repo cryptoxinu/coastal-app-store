@@ -1,12 +1,12 @@
 # Privacy Policy
 
-Updated December 2026.
+Updated December 24, 2026.
 
 ## The short version
 
 Coastal has no account, no ads and no tracking. We don't run a server that stores your rides, routes, places or heart rate, and we can't see them. Some features send information to the services listed below. Planning or following a trip can send your exact location to Apple Maps.
 
-"We" means the publisher of Coastal, named under Contact.
+"We" means the publisher of Coastal. The Contact section says where to find the publisher's name.
 
 ## What stays on your devices
 
@@ -30,13 +30,14 @@ Copies of damaged files may be set aside so that rides can be recovered. They ar
 - **Apple Maps** receives your searches, the map area, and the start and end of trips you plan. While you follow a trip, it can also receive your exact current location for new directions and transit checks.
 - **The National Weather Service** receives a location rounded to about 1 km when you plan a trip or start a ride.
 - **GitHub** hosts our schedule files. It receives your IP address and which region's file was requested, not your location.
-- **Live transit times**, if your version has them, come through our relay on Cloudflare. It receives your IP address and the train lines or bus stops requested, not your location. It passes the lines and stops to the transit agency without your IP address.
+- **Live transit times and service alerts** come through our relay, which runs on Cloudflare. It receives your IP address and the train lines or bus stops requested, not your location. It uses your IP address only to limit how many requests one address can make, and we keep no log of requests. It asks the transit agency for those lines and stops without your IP address.
 - **Apple Maps or Google Maps** receives your start, destination and points between when you choose to open directions there.
+- **Reddit**, if you open the contact link, receives what you send there.
 - **Anyone you share a file with.** Shared rides can show exact routes and times. Exported data can include everything Coastal has saved.
 
 These services see your IP address, and their own privacy policies apply. We don't control how long they keep information.
 
-**On Android,** Coastal has no internet access. Information leaves the phone only when you share a file.
+**On Android,** Coastal has no internet access. Information leaves the phone only when you share a file, or when you open a link and send something there yourself.
 
 ## Backups
 
@@ -48,7 +49,9 @@ We don't sell personal data, share it for advertising, build profiles from it, o
 
 ## Messages you send us
 
-If you contact us, we receive what you send and your contact details, and we use them to answer. We delete messages within 12 months, unless we need them for a legal or safety matter.
+If you message us on Reddit, we receive what you send and your Reddit username, and we use them to answer. We delete messages and any copies we keep within 12 months where Reddit lets us, unless we need them for a legal or safety matter. We can't delete what Reddit keeps. Its privacy policy covers that.
+
+An issue you open on GitHub is public. GitHub keeps it, and anyone can read it.
 
 ## Your choices
 
@@ -85,4 +88,8 @@ The date at the top shows the last update. We will tell you in the app before a 
 
 ## Contact
 
-This is a test build. The publisher's name, address and privacy email will be here before Coastal is released to the public. Until then, contact the person who gave you the app. Please don't post private details in public.
+The publisher's name and a contact link are in the app. On iPhone, open **Garage**, then **Legal & privacy**. On Android, open **Garage**, then **Settings and privacy**.
+
+The way to reach us is a private message on Reddit, through that link. Reddit receives what you send there and has its own privacy policy.
+
+Use the link for privacy questions and requests too. Don't post private details, health data or locations in public.
