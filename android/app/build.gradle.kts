@@ -34,7 +34,7 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
         buildConfigField("String", "PUBLISHER", literal(publisher))
         buildConfigField("String", "CONTACT", literal(contact))
     }

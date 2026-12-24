@@ -9,9 +9,6 @@ on:
         type: choice
         options: [all, phone, watch]
         default: all
-  push: # Temporary, while this is built.
-    branches: [lane/public-store]
-    paths: ['ios/Watch/**', 'ios/WatchComplications/**', 'ios/Tools/WatchShots/**', 'ios/UITests/StoreShots.swift', 'tools/store/**', '.github/workflows/store-shots.yml']
 permissions: { contents: read }
 concurrency:
   group: store-shots-${{ github.ref }}

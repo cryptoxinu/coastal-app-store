@@ -80,12 +80,17 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 
 | | Step | Done when |
 | --- | --- | --- |
-| 🔨 | First run: what Coastal does, age check, riding risks, terms | Agreement is recorded by document version; declining still leaves privacy, export and help |
+| ✅ | First run: what Coastal does, age check, riding risks, terms | Agreement is recorded by document version; declining still leaves privacy, export and help |
+| 🔒 | A lawyer reads the terms, Risk Agreement and privacy documents | They are version 1.0, but no lawyer has reviewed them |
+| ✅ | A way to reach the publisher that shows no email address | Both apps link to a profile given at build time. A release build without one fails |
 | ✅ | Privacy screen: permissions, export, delete rides and places | Matches what the app really does |
 | 🔨 | Our own transit marks | No route bullets that need permission |
-| 🔒 | Board art with settled rights | The source of every picture is known, or original art replaces it |
-| ⏳ | Accessibility pass on both apps | VoiceOver and TalkBack can finish every main task |
-| 🔒 | TestFlight, then the App Store and Play | The release checklist below |
+| ✅ | Board art with settled rights | Every board picture is our own render, made by the scripts in [tools/art](../tools/art/README.md) |
+| 🔨 | Accessibility pass on both apps | Automated tests finish every main task by spoken name. A person still has to try VoiceOver and TalkBack on real phones |
+| ✅ | Every Watch screen looked at | Smallest and largest Watch, largest text, dimmed, disconnected |
+| ✅ | Web pages for help and the legal documents | Built from the same files as the apps, and off until the first public release |
+| ✅ | Store listing, review notes and pictures | Drafts in [store](store/listing.md), pictures from a workflow |
+| 🔒 | App Store and Play | The release checklist below. Test builds go only to the maintainer for now |
 
 ## Phase 5: Controls
 

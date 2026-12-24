@@ -55,7 +55,7 @@ fun DocumentLinks(policies: Policies, ids: List<String>) {
             AlertDialog(onDismissRequest = { open = null }, title = { Text(doc.title) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Label("Effective ${doc.effectiveDate} · ${doc.version}")
+                        Label("Version ${doc.version} · Effective ${doc.effectiveDate}")
                         DocumentBody(policies.text.getValue(doc.id))
                     }
                 },
