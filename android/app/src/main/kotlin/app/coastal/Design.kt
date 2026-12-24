@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -75,7 +76,8 @@ fun elapsed(seconds: Double): String {
 
 internal val palette = darkColorScheme(primary = ember, onPrimary = onEmber, surface = surface,
     background = road, onBackground = ink, onSurface = ink, surfaceVariant = raised,
-    onSurfaceVariant = quiet, outline = quiet, error = stop)
+    onSurfaceVariant = quiet, outline = quiet, error = stop, surfaceContainerLow = surface,
+    surfaceContainer = raised, surfaceContainerHigh = raised, surfaceContainerHighest = raised)
 
 @Composable
 fun CoastalTheme(content: @Composable () -> Unit) {
@@ -109,8 +111,9 @@ fun Heading(text: String, style: TextStyle = heading, color: Color = Color.Unspe
 fun spokenFigure(text: String) = if (text == "—") "Unavailable" else text.replace(" → ", " to ")
 
 @Composable
-fun Figure(text: String) = Text(text,
-    if (spokenFigure(text) == text) Modifier else Modifier.semantics { contentDescription = spokenFigure(text) }, style = heading)
+fun Figure(text: String, modifier: Modifier = Modifier, align: TextAlign = TextAlign.Start) = Text(text,
+    if (spokenFigure(text) == text) modifier else modifier.semantics { contentDescription = spokenFigure(text) },
+    style = heading, textAlign = align)
 
 /// `spoken` names the button when its words alone don't say which thing it acts on.
 @Composable
@@ -126,15 +129,56 @@ fun Action(text: String, primary: Boolean = false, enabled: Boolean = true, dang
     }
 }
 
+/// The way out beside a main action. Words only, so it never competes with one.
+@Composable
+fun Quiet(text: String, danger: Boolean = false, click: () -> Unit) {
+    TextButton(click, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(18.dp)) {
+        Text(text, style = heading, color = if (danger) stopText else ink)
+    }
+}
+
+/// Rows that belong together, under a small name.
+@Composable
+fun Section(name: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Heading(name, label, quiet)
+        content()
+    }
+}
+
+/// A row to tap. Its value sits at the end, or under its name when text is large.
+@Composable
+fun Item(name: String, value: String? = null, enabled: Boolean = true, danger: Boolean = false, click: () -> Unit) {
+    val color = when { !enabled -> quiet; danger -> stopText; else -> ink }
+    val row = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        .clickable(enabled = enabled, role = Role.Button, onClick = click).padding(vertical = 8.dp)
+    if (largeText) Column(row, verticalArrangement = Arrangement.Center) {
+        Text(name, color = color)
+        if (value != null) Text(value, color = quiet)
+    } else Row(row, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(name, if (value == null) Modifier.weight(1f) else Modifier, color = color)
+        if (value != null) Text(value, Modifier.weight(1f), color = quiet, textAlign = TextAlign.End)
+    }
+}
+
+/// Asks before something is removed.
+@Composable
+fun Confirm(question: String, detail: String, yes: String, no: String, close: () -> Unit, act: () -> Unit) {
+    AlertDialog(onDismissRequest = close, title = { Text(question, style = heading) },
+        text = { Text(detail, Modifier.verticalScroll(rememberScrollState()), style = body) },
+        confirmButton = { TextButton({ close(); act() }) { Text(yes, style = heading, color = stopText) } },
+        dismissButton = { TextButton(close) { Text(no, style = heading, color = ink) } })
+}
+
 /// `live` has TalkBack say the value again whenever it changes.
 @Composable
 fun Detail(name: String, value: String, live: Boolean = false) {
     val spoken = Modifier.semantics(mergeDescendants = true) { if (live) liveRegion = LiveRegionMode.Polite }
-    if (largeText) Column(spoken) { Label(name); Figure(value) }
-    else Row(spoken.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    if (largeText) Column(spoken.padding(vertical = 8.dp)) { Label(name); Figure(value) }
+    else Row(spoken.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Label(name)
-        Spacer(Modifier.weight(1f))
-        Figure(value)
+        Figure(value, Modifier.weight(1f), TextAlign.End)
     }
 }
 

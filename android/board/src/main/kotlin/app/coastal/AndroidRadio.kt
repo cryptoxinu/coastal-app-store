@@ -37,7 +37,7 @@ fun ScanRecord.nearby(address: String, connectable: Boolean): Nearby? {
     val why = when (Advertisement.kind(name, services)) {
         "board" -> null
         "v1" -> "First-generation boards aren’t supported."
-        "rev" -> "Coastal doesn’t support the Rev scooter."
+        "rev" -> "Rev scooters aren’t supported."
         else -> return null
     }
     if (why != null) return Nearby(address, Advertisement(name.take(48), null, null), why)

@@ -75,7 +75,7 @@ class Coastal : Application(), RideHost {
             for (write in writes) {
                 try { write() }
                 catch (e: CancellationException) { throw e }
-                catch (e: Exception) { storage.report("Couldn’t save to this phone. Check free space.", e) }
+                catch (e: Exception) { storage.report("Changes not saved. Free up space on this phone.", e) }
             }
         }
         loadGarage()
@@ -94,7 +94,7 @@ class Coastal : Application(), RideHost {
                     requestedAt?.let {
                         if (elapsedRealtime() - it >= 12000) {
                             requestedAt = null
-                            problem("Couldn’t confirm distance and charging status. Try starting the ride again.")
+                            problem("Ride not started. Try again.")
                         }
                     }
                     finalAt?.let { if (elapsedRealtime() - it >= DISTANCE_WAIT) end(true) }
@@ -115,7 +115,7 @@ class Coastal : Application(), RideHost {
                 failing.remove(kind)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                if (asked || failing.isEmpty()) storage.report("Couldn’t save to this phone. Check free space.", e)
+                if (asked || failing.isEmpty()) storage.report("Changes not saved. Free up space on this phone.", e)
                 failing.add(kind)
             }
         }
@@ -182,11 +182,11 @@ class Coastal : Application(), RideHost {
                 }
                 problem(when (file.leftOut) {
                     0 -> "Export saved."
-                    1 -> "Export saved. 1 ride file couldn’t be read, so your export doesn’t include it."
-                    else -> "Export saved. ${file.leftOut} ride files couldn’t be read, so your export doesn’t include them."
+                    1 -> "Export saved without 1 ride that couldn’t be read."
+                    else -> "Export saved without ${file.leftOut} rides that couldn’t be read."
                 })
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { storage.report("Couldn’t export your data. Try another location.", e) }
+            catch (e: Exception) { storage.report("Export not saved. Try another location.", e) }
             finally { busy.value = false }
         }
     }
@@ -241,7 +241,7 @@ class Coastal : Application(), RideHost {
         if (!foreground || riding || finding) return
         if (session.phase == Phase.Pairing || session.phase == Phase.Changed) return
         if (board.id == DEMO) demo()
-        else if (!permits(Entry.Restore)) live.value = BoardState(message = "Review terms to connect and record rides.")
+        else if (!permits(Entry.Restore)) live.value = BoardState(message = "Agree to the terms to connect and ride.")
         else if (connectPermissions.all(::allowed)) {
             if (session.address == null) connect(board.id) else session.resume(elapsedRealtime())
         } else live.value = BoardState(message = "Allow Bluetooth access to reconnect.")
@@ -307,7 +307,7 @@ class Coastal : Application(), RideHost {
     fun useDetails(state: BoardState) {
         val identity = state.snapshot.identity() ?: return
         if (riding || !session.useDetails(state.generation, identity, elapsedRealtime()))
-            problem("Details are no longer current. Reconnect and check again.")
+            problem("Readings are out of date. Reconnect and try again.")
     }
 
     fun prepareSearch() {
@@ -325,7 +325,7 @@ class Coastal : Application(), RideHost {
         if (riding || !foreground) return
         session.select(null, elapsedRealtime())
         if (needsLocationSwitch()) {
-            search.value = Search(note = "Turn on Location in Android settings to search for nearby boards.", locationOff = true)
+            search.value = Search(note = "Turn on Location to search", locationOff = true)
             return
         }
         search.value = Search(true)
@@ -375,7 +375,7 @@ class Coastal : Application(), RideHost {
         if (!permits(Entry.Pair, true)) return
         val id = session.address ?: return
         if (radio.pair(id)) problem("Accept pairing in Android, then tap Reconnect.")
-        else problem("Check Android’s Bluetooth settings and try again.")
+        else problem("Pairing didn’t start. Check Bluetooth settings.")
     }
 
     internal fun received(state: BoardState) {
@@ -498,7 +498,7 @@ class Coastal : Application(), RideHost {
         if (!permits(Entry.Service, true)) return
         try {
             startForegroundService(Intent(this, RideService::class.java))
-        } catch (e: RuntimeException) { storage.report("Can’t start recording. Check Bluetooth access.", e) }
+        } catch (e: RuntimeException) { storage.report("Ride not started. Check Bluetooth access.", e) }
     }
 
     fun stopRide() {
@@ -520,7 +520,7 @@ class Coastal : Application(), RideHost {
         val ride = if (checked && fresh && foreground && state.address == id && state.canRecord && !riding)
             settings.setup?.let { Ride.start(id, it, snapshot, System.currentTimeMillis()) } else null
         if (ride == null) {
-            problem("Wait for fresh readings and unplug the charger.")
+            problem("Ride not started. Unplug the charger and wait for readings.")
             return null
         }
         return ride.copy(setupName = settings.kit?.name, wheelColor = settings.kit?.wheel?.name)
@@ -538,7 +538,7 @@ class Coastal : Application(), RideHost {
                 true
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
-                storage.report("Couldn’t save to this phone. No ride started. Check free space.", e)
+                storage.report("No ride started. Free up space on this phone.", e)
                 false
             }
             step.value = null
@@ -647,7 +647,7 @@ class Coastal : Application(), RideHost {
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 failing.add(Repeated.Ride)
-                if (tell) storage.report("Ride not saved. Free up space on this phone, then try again.", e)
+                if (tell) storage.report("Ride not saved. Free up space, then try again.", e)
                 false
             }
             saving = false

@@ -15,12 +15,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.coastal.board.*
 import app.coastal.core.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -41,18 +43,32 @@ class AccessTest {
     private fun pane(title: String) = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)).assertExists()
 
     @Test fun agreeAndStart() {
-        await("Connect a board")
-        compose.onNodeWithText("Connect a board").performClick()
-        await("I agree")
-        pane("Agreement")
-        for (words in listOf("I am 18", "I have read")) {
+        await("Get started")
+        compose.onNodeWithText("Get started").performClick()
+        await("Agree and continue")
+        pane("Before you ride")
+        for ((words, document) in listOf("I’m 18" to "Terms of Use", "I accept the risks" to "Risk Agreement")) {
             val box = compose.onNode(hasText(words, substring = true) and isToggleable()).performScrollTo()
             box.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
-            box.performClick().assertIsOn()
+            // The document is its own stop, and reading it ticks nothing.
+            compose.onNodeWithContentDescription(document).assertHasClickAction().performClick()
+            compose.onNode(isDialog()).assertExists()
+            compose.onNodeWithText("Close").performClick()
+            box.assertIsOff()
+            box.performSemanticsAction(SemanticsActions.OnClick)
+            box.assertIsOn()
         }
-        compose.onNodeWithText("I agree").performScrollTo().assertIsEnabled().performClick()
+        for (document in listOf("Privacy", "Health data", "Data sources"))
+            compose.onNodeWithText(document).assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("Agree and continue").assertIsEnabled().performClick()
+        await("Connect your board")
+        pane("Board")
+        // Android asks for access only once the rider taps Connect.
+        assertNull(shadowOf(compose.activity).lastRequestedPermission)
+        compose.onNodeWithText("Connect").performClick()
         await("Search")
-        pane("Connect a board")
+        pane("Connect")
+        assertNotNull(shadowOf(compose.activity).lastRequestedPermission)
     }
 
     @Test fun readChargeAndRange() {
