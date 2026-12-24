@@ -1,23 +1,19 @@
 import SwiftUI
 
-/// A screen with its buttons in reach of a thumb. The largest text needs the whole screen, so there they scroll with the page.
+/// A screen with its buttons in reach of a thumb. They stay there at every text size.
 struct ActionScreen<Content: View, Actions: View>: View {
     @ViewBuilder let content: Content
     @ViewBuilder let actions: Actions
-    @Environment(\.dynamicTypeSize) private var typeSize
-    private var large: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                content
-                if large { VStack(spacing: 0) { actions } }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+            VStack(alignment: .leading, spacing: 20) { content }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(20)
         }
         .scrollBounceBehavior(.basedOnSize)
         .coversStatusBar()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !large { VStack(spacing: 0) { actions }.padding(.horizontal, 20).padding(.vertical, 8).background(Color.road) }
+            VStack(spacing: 0) { actions }.multilineTextAlignment(.center).padding(.horizontal, 20).padding(.vertical, 8).background(Color.road)
         }
         .background(Color.road.ignoresSafeArea())
     }
@@ -126,6 +122,7 @@ struct Answers {
 /// What the rider reads and checks before agreeing.
 private struct AssentPage: View {
     @Environment(RiderAccess.self) private var access
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var answers: Answers
 
     var body: some View {
@@ -140,6 +137,8 @@ private struct AssentPage: View {
                 AssentRow(copy: .terms, legal: legal, checked: $answers.terms, id: "termsBox")
                 AssentRow(copy: .risks, legal: legal, checked: $answers.risks, id: "riskBox")
             }
+            // The largest text leaves room for two buttons under the words, so the small links scroll with them.
+            if typeSize.isAccessibilitySize { PolicyLinks(legal: legal) }
         } else {
             Text("Couldn’t verify the documents. Update Coastal to finish setup.")
         }
@@ -148,14 +147,16 @@ private struct AssentPage: View {
 
 private struct AssentActions: View {
     @Environment(RiderAccess.self) private var access
+    @Environment(\.dynamicTypeSize) private var typeSize
     let answers: Answers
 
     var body: some View {
         if let legal = LegalDocuments.bundled {
-            Button { decide(true) } label: { Text("Agree and continue").primaryAction() }
+            // The Terms say the rider accepts by tapping "I agree", so the button keeps those words.
+            Button { decide(true) } label: { Text("I agree").primaryAction() }
                 .buttonStyle(.plain).disabled(!answers.both).opacity(answers.both ? 1 : 0.55)
             Button { decide(false) } label: { Text("Not now").quietAction() }.buttonStyle(.plain)
-            PolicyLinks(legal: legal)
+            if !typeSize.isAccessibilitySize { PolicyLinks(legal: legal) }
         } else {
             Button { access.continueWithoutSetup() } label: { Text("Continue without pairing").quietAction() }.buttonStyle(.plain)
         }
@@ -177,6 +178,7 @@ struct TermsView: View {
         ActionScreen {
             if access.allowed { agreed } else { AssentPage(answers: $answers) }
         } actions: {
+            // Reading them again can't take the agreement back. Only Done is there.
             if !access.allowed { AssentActions(answers: answers) }
         }
         .toolbar {

@@ -6,9 +6,9 @@ struct PowerPress: View {
     /// Off when the screen can't be seen, and with Reduce Motion. The drawing then shows the finished step.
     let moving: Bool
     var size: CGFloat = 76
-    private static let beat = 0.4
+    private nonisolated static let beat = 0.4
     /// Five presses, then five beats of the light.
-    private static let beats = 10
+    private nonisolated static let beats = 10
 
     struct Moment: Equatable {
         var presses = 5

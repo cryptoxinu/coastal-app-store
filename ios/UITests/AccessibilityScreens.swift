@@ -99,7 +99,7 @@ final class AccessibilityScreens: XCTestCase {
         XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
         try audit(app, "Welcome")
         app.buttons["Get started"].tap()
-        XCTAssertTrue(app.buttons["Agree and continue"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["I agree"].waitForExistence(timeout: 15))
         try audit(app, "Before you ride")
         app.terminate()
 

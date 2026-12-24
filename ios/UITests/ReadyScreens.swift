@@ -4,6 +4,34 @@ extension ReviewScreens {
     @MainActor func testFirstRunAndPrivacy() { readyScreens(large: false) }
     @MainActor func testFirstRunAndPrivacyLargestText() { readyScreens(large: true) }
 
+    /// A rider who agreed and opens the terms again can only read them and leave. Nothing there records a decline.
+    @MainActor func testReadingTheTermsAgainCannotDecline() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-first-run"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
+        app.buttons["Get started"].tap()
+        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 15), "A first-time rider can still say no")
+        for box in ["termsBox", "riskBox"] { app.buttons[box].tap() }
+        app.buttons["I agree"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Plan"].waitForExistence(timeout: 20))
+        app.tabBars.buttons["Garage"].tap()
+        let review = app.buttons["Documents & agreement"]
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 20))
+        for _ in 0..<6 where !review.exists || !review.isHittable { app.swipeUp() }
+        XCTAssertFalse(app.buttons["Review terms"].exists, "That question is only for a rider who hasn't agreed")
+        // Garage may keep the documents in Legal & privacy instead, where nothing can be declined either.
+        if review.exists {
+            review.tap()
+            XCTAssertTrue(app.staticTexts["Terms & safety"].waitForExistence(timeout: 15))
+            capture(app, "Ready-reading-again")
+            for name in ["Not now", "I agree", "termsBox", "riskBox"] { XCTAssertFalse(app.buttons[name].exists, name) }
+            app.buttons["Done"].tap()
+            XCTAssertTrue(app.staticTexts["Terms & safety"].waitForNonExistence(timeout: 15))
+        }
+        XCTAssertTrue(app.tabBars.buttons["Plan"].exists, "The agreement still stands")
+    }
+
     @MainActor func testBoardCheck() { boardCheck(large: false) }
     @MainActor func testBoardCheckLargestText() { boardCheck(large: true) }
 
@@ -106,13 +134,13 @@ extension ReviewScreens {
         XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
         shot("first-run")
         reveal("Get started").tap()
-        let agree = app.buttons["Agree and continue"]
+        let agree = app.buttons["I agree"]
         XCTAssertTrue(agree.waitForExistence(timeout: 15))
         XCTAssertFalse(agree.isEnabled)
         shot("documents")
         if !large {
             // Everything the rider agrees to shows at once, on the smallest phone too.
-            for button in ["termsBox", "riskBox", "Agree and continue", "Not now", "Privacy", "Health data", "Data sources"] {
+            for button in ["termsBox", "riskBox", "I agree", "Not now", "Privacy", "Health data", "Data sources"] {
                 XCTAssertTrue(app.buttons[button].isHittable, button)
             }
             XCTAssertLessThanOrEqual(app.buttons["riskBox"].frame.maxY, agree.frame.minY, "The buttons cover no terms")
