@@ -67,25 +67,33 @@ struct AgeCheckView: View {
     @State private var attempt = 0
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("Coastal is for adults").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                if result == .underage {
-                    Text("You need to be 18 or older to use Coastal. You’re welcome back when you turn 18.")
-                } else if result == .retry {
-                    Text("Coastal couldn’t confirm that you’re 18 or older. You can try again with your Apple Account.")
-                    Button { result = nil; attempt += 1 } label: { Text("Try again").primaryAction() }
-                        .buttonStyle(.plain)
-                } else {
-                    ProgressView("Checking availability…")
+        ZStack {
+            switch result {
+            case .underage:
+                ActionScreen {
+                    title("Coastal is for adults")
+                    Text("You need to be 18 or older.")
+                } actions: {}
+            case .retry:
+                ActionScreen {
+                    title("Couldn’t confirm your age")
+                    Text("Coastal is for adults. Share your age range to continue.")
+                } actions: {
+                    Button { result = nil; attempt += 1 } label: { Text("Try again").primaryAction() }.buttonStyle(.plain)
                 }
-            }.padding(20)
+            default:
+                ProgressView().accessibilityLabel("Checking…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
-        .background(Color.road).preferredColorScheme(.dark)
+        .background(Color.road.ignoresSafeArea()).preferredColorScheme(.dark)
         .task(id: attempt) { await check() }
         .onChange(of: scene) { _, phase in
             if phase == .active && result == nil && !checking { attempt += 1 }
         }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
     }
 
     private func check() async {

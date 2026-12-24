@@ -34,7 +34,8 @@ struct Dashboard: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 12) {
-                    header
+                    // Before the first board there is nothing to name or edit.
+                    if parked || session.active != nil || session.savedID != nil { header }
                     if session.active == nil, let finished = session.finished,
                        let ride = p.rides.first(where: { $0.id == finished.id }) {
                         FinishedRideCard(session: session, finished: finished, ride: ride)
@@ -57,7 +58,7 @@ struct Dashboard: View {
                             }.accessibilityIdentifier("wrongModel")
                         }
                     } else {
-                        ConnectPanel(session: session, showSetup: layout.shows(.setup), perform: perform, showGuide: { sheet = .guide })
+                        ConnectScene(session: session, covered: sheet != nil || review)
                     }
                 }
                 .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
@@ -97,6 +98,9 @@ struct Dashboard: View {
                     }
                 }
                 rideButton.tint(session.active == nil ? layout.accent.color : Color.ember)
+                if session.active == nil, !parked {
+                    ConnectActions(session: session, perform: perform, showGuide: { sheet = .guide })
+                }
             }
         }
         .background(Color.road.ignoresSafeArea())
@@ -144,7 +148,7 @@ struct Dashboard: View {
         switch sheet {
         case .edit: DashboardEditor(session: session, data: $layoutData)
         case .speed: LiveSpeed(session: session)
-        case .guide: PairingGuide(guide: session.pairingSteps) {
+        case .guide: PairingGuide(guide: session.pairingSteps, demo: session.savedID == nil ? { self.sheet = nil; session.preview() } : nil) {
             self.sheet = nil
             session.scan()
         }
@@ -251,7 +255,8 @@ struct Dashboard: View {
         }
         let rows = layout.rows(beams: !session.connected || session.discovered.contains(.lights))
         let setupUnderBoard = rows.first == [.setup]
-        BoardHero(showSetup: setupUnderBoard, session: session)
+        BoardHero(showSetup: setupUnderBoard, session: session).modifier(BoardArrival(arriving: session.justConnected))
+        ReportedModel(session: session)
         NavigationLink { BatteryView(session: session) } label: {
             ChargePanel(session: session)
         }
@@ -430,7 +435,7 @@ struct ChargePanel: View {
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         VStack(alignment: .leading, spacing: 12) {
             layout {
-                Text(percent.map { "\($0)%" } ?? "—")
+                ChargeCount(percent: percent, arriving: session.justConnected)
                     .font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
@@ -585,117 +590,5 @@ struct StatusCard: View {
                     .font(.headline).foregroundStyle(.tint)
             }
         }.panel()
-    }
-}
-
-private struct ConnectPanel: View {
-    let session: BoardSession
-    let showSetup: Bool
-    let perform: (BoardStatus.Action) -> Void
-    let showGuide: () -> Void
-    private var status: BoardStatus { session.status }
-
-    private var working: Bool {
-        switch status {
-        case .searching, .pairingPrompt, .connecting, .looking: true
-        default: false
-        }
-    }
-
-    var body: some View {
-        VStack(spacing: 22) {
-            BoardHero(showSetup: showSetup, session: session)
-            VStack(spacing: 8) {
-                if let title = status.title {
-                    // One long word shrinks at the largest text instead of splitting.
-                    Text(title).font(.system(.title, design: .rounded, weight: .bold))
-                        .lineLimit(title.contains(" ") ? nil : 1).minimumScaleFactor(0.6)
-                        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("statusTitle")
-                }
-                if let line = status.line, session.unsupportedBoards.isEmpty || status != .notFound {
-                    Text(line).font(.body).foregroundStyle(Color.quiet)
-                }
-                ForEach(session.unsupportedBoards, id: \.self) { message in
-                    Text(message).foregroundStyle(Color.quiet)
-                }
-                if session.longWait {
-                    Text("Close other board apps and disconnect the board from other phones.")
-                        .font(.subheadline).foregroundStyle(Color.quiet)
-                }
-                if status == .newRider {
-                    Text("Turn on your board and keep it close.").foregroundStyle(Color.quiet)
-                }
-                if working { ProgressView().tint(.ember).padding(.top, 6) }
-            }.multilineTextAlignment(.center)
-            if session.savedID != nil, session.nearby.isEmpty, let last = session.lastReading {
-                VStack(spacing: 2) {
-                    Text("\(last.battery)%").font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
-                    Text(last.date, format: .relative(presentation: .named)).font(.subheadline)
-                }
-                .foregroundStyle(Color.quiet)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Last battery reading")
-                .accessibilityValue("\(last.battery) percent, " + last.date.formatted(.relative(presentation: .named)))
-                .accessibilityIdentifier("lastReading")
-                if let away = session.shownRange, !away.live {
-                    let left = "≈\(session.prefs.number(away.estimate.miles)) \(session.prefs.unit) left at last reading"
-                    Text(left).accessibilityLabel(left.spokenFigure)
-                        .foregroundStyle(Color.quiet).accessibilityIdentifier("offlineRange")
-                }
-            }
-            if !session.nearby.isEmpty { boards }
-            actions
-        }
-    }
-
-    private var boards: some View {
-        VStack(spacing: 12) {
-            ForEach(session.nearby) { item in
-                let twins = session.nearby.filter { $0.name == item.name }.count > 1
-                let name = twins ? "\(item.name) · \(item.id.uuidString.suffix(4))" : item.name
-                let hints = session.candidateHints(item).joined(separator: " · ")
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(name).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        if !hints.isEmpty { Text(hints).font(.subheadline).foregroundStyle(Color.quiet) }
-                    }
-                    Spacer()
-                    Button { session.pair(item.id) } label: {
-                        Text("Connect").font(.headline).foregroundStyle(BoardAccent.foreground).padding(.horizontal, 18).frame(minHeight: 44)
-                            .background(.tint, in: Capsule())
-                    }
-                    .accessibilityLabel("Connect to \(name)")
-                    .accessibilityHint(hints)
-                    .accessibilityIdentifier("connectBoard")
-                }.panel()
-            }
-            Text("Not sure? Move away from other boards and scan again.")
-                .font(.subheadline).foregroundStyle(Color.quiet).multilineTextAlignment(.center)
-        }
-    }
-
-    private var actions: some View {
-        VStack(spacing: 8) {
-            if let action = status.action {
-                if action == .cancel {
-                    secondary("Cancel") { perform(.cancel) }
-                } else {
-                    Button { perform(action) } label: { Text(status.actionTitle ?? action.title).primaryAction() }
-                }
-            }
-            if case .looking = status { secondary("Scan") { session.scan() } }
-            if status == .searching || status == .choosing { secondary("Scan again") { session.scan() } }
-            switch status {
-            case .newRider, .searching, .looking, .notFound, .noReply, .unsupported: secondary("How to pair", color: .ember, showGuide)
-            default: EmptyView()
-            }
-            if session.savedID == nil, !working { secondary("Try the demo") { session.preview() } }
-        }
-    }
-
-    private func secondary(_ title: String, color: Color = .quiet, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.headline).foregroundStyle(color).frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
-        }
     }
 }

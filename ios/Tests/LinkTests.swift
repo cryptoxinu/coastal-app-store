@@ -17,8 +17,8 @@ final class LinkTests: XCTestCase {
         let actions: [(BoardStatus, String?)] = [
             (.bluetoothOff, nil), (.noPermission, "Open Settings"), (.noBluetooth, nil), (.newRider, "Connect"),
             (.searching, "Cancel"), (.choosing, "Cancel"), (.pairingPrompt, "Cancel"), (.connecting, "Cancel"),
-            (.looking("Board"), nil), (.disconnected("Board"), "Connect"), (.notFound, "Try Again"), (.noReply, "Try Again"),
-            (.unsupported, "Try Again"), (.pairAgain, "Pair Again"), (.pairingHelp, "How to pair"), (.changed, "Review"), (.missing, "Refresh"),
+            (.looking("Board"), nil), (.disconnected("Board"), "Connect"), (.notFound, "Try again"), (.noReply, "Try again"),
+            (.unsupported, "Try again"), (.pairAgain, "Pair again"), (.pairingHelp, "How to pair"), (.changed, "Review"), (.missing, "Refresh"),
             (.live, nil), (.demo, nil)
         ]
         for (status, action) in actions {

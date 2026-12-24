@@ -18,8 +18,9 @@ struct BackupImportButton: View {
 
     var body: some View {
         Button { picking = true } label: {
-            Label(session.importing ? "Importing…" : reading == nil ? "Import a backup" : "Reading backup…", systemImage: "square.and.arrow.down")
+            Text(session.importing ? "Importing…" : reading == nil ? "Import a backup" : "Reading backup…")
         }
+        .tint(Color.ink)
         .accessibilityIdentifier("importBackup")
         .disabled(reading != nil || session.importing || session.riderDataUnavailable || !session.canSwitchBoard || session.demo)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.json]) { choice in
@@ -33,7 +34,7 @@ struct BackupImportButton: View {
                 } catch {
                     guard !Task.isCancelled, (error as? CocoaError)?.code != .userCancelled else { return }
                     Logger(subsystem: "Coastal", category: "Import").error("Backup read failed, code \((error as NSError).code)")
-                    result = "Couldn’t read this file. Choose a backup exported from Coastal, up to 64 MB."
+                    result = "Couldn’t read this file. Choose a Coastal backup up to 64 MB."
                 }
             }
         }
@@ -41,16 +42,15 @@ struct BackupImportButton: View {
         .sheet(item: $selection) { item in
             NavigationStack {
                 List {
-                    Section("To add") {
+                    Section {
                         LabeledContent("Boards", value: String(item.preview.boards))
                         LabeledContent("Wheel setups", value: String(item.preview.setups))
                         LabeledContent("Rides", value: String(item.preview.rides))
                         LabeledContent("Trips", value: String(item.preview.trips))
-                    }
+                    } header: { Text("New") } footer: { Text("Heart rate, pairing and phone settings aren’t imported.") }
                     Section {
-                        Text("\(item.preview.skipped) items already saved. Your existing items stay as they are.")
-                        Text("Photos and routes come with new boards and rides. Pair your board, then choose Same board, new controller in Garage.")
-                        Text("Pairing, permissions, agreements, heart rate, recent places and phone settings stay on the original phone.")
+                        LabeledContent("Already saved", value: String(item.preview.skipped))
+                        NavigationLink("What a backup brings") { FactsPage(title: "What a backup brings", facts: Facts.backup) }
                     }
                     if !item.preview.empty {
                         Button("Import new items") {
@@ -60,6 +60,7 @@ struct BackupImportButton: View {
                             .accessibilityIdentifier("confirmBackupImport")
                     }
                 }
+                .scrollContentBackground(.hidden).background(Color.road)
                 .navigationTitle("Review backup")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -77,10 +78,10 @@ struct BackupImportButton: View {
         result = nil
         do {
             try await session.restore(item.backup, preview: item.preview)
-            result = "New items added. Open Garage to see your boards."
+            result = "New items added."
         } catch {
             Logger(subsystem: "Coastal", category: "Import").error("Backup not saved, code \((error as NSError).code)")
-            result = "Couldn’t add these items. Check free space and review the backup again."
+            result = "Couldn’t add these items. Free some space and try again."
         }
     }
 

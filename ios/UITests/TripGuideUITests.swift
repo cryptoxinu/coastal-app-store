@@ -105,11 +105,11 @@ final class TripGuideUITests: XCTestCase {
     }
 
     /// Owner setting (S18): "Track trips as Watch workouts", after opting in, with its footer whole at the largest text,
-    /// also in its longest variant, with saving workouts denied.
+    /// also in its longest variant, with saving workouts denied, and the page with the rest.
     @MainActor
     func testTripWorkoutSettingReadsWholeAtLargestText() {
-        let onFooter = "On: your Watch keeps directions on screen and taps you at turns, even with your wrist down, and each trip is saved to Apple Health as a workout. Off: no workout is saved, and Watch turns arrive only while the Coastal Watch app is open. Taps are best effort: one can come late or not at all. Changes apply from your next trip."
-        let deniedFooter = "Apple Health doesn’t allow Coastal to save workouts, so trips can’t run as Watch workouts, and Watch turns arrive only while the Coastal Watch app is open. Allow it in Settings › Privacy & Security › Health › Coastal. Changes apply from your next trip."
+        let onFooter = "Taps at turns can come late or not at all."
+        let deniedFooter = "Apple Health isn’t letting Coastal save workouts."
         for (large, state) in [(false, "ready"), (true, "ready"), (true, "denied")] {
             let app = XCUIApplication()
             // A paired Watch with Coastal and Health allowed, or saving workouts denied, whatever the simulator has.
@@ -145,24 +145,9 @@ final class TripGuideUITests: XCTestCase {
             XCTAssertEqual(toggle.value as? String, "1", "Opted in to trip workouts")
             let footer = app.staticTexts["watchTripWorkoutsFooter"].firstMatch
             XCTAssertEqual(footer.label, state == "denied" ? deniedFooter : onFooter)
-            if !large {
-                // With "Save rides to Health" off the Watch saves nothing, so the footer promises no Health workout.
-                let saves = app.switches["watchSavesToHealth"].firstMatch
-                for _ in 0..<6 where !shown(saves) { app.swipeDown() }
-                XCTAssertTrue(shown(saves))
-                saves.switches.firstMatch.tap()
-                wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: saves)], timeout: 15)
-                XCTAssertEqual(saves.value as? String, "0")
-                XCTAssertEqual(footer.label, "On: your Watch keeps directions on screen and taps you at turns, even with your wrist down; trips aren’t saved to Apple Health because “Save rides to Health” is off. Off: no workout is saved, and Watch turns arrive only while the Coastal Watch app is open. Taps are best effort: one can come late or not at all. Changes apply from your next trip.")
-                saves.switches.firstMatch.tap()
-                wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: saves)], timeout: 15)
-                XCTAssertEqual(saves.value as? String, "1", "Back on, as found")
-                XCTAssertEqual(footer.label, onFooter)
-            }
             XCTAssertGreaterThanOrEqual(footer.frame.minX, window.minX)
             XCTAssertLessThanOrEqual(footer.frame.maxX, window.maxX, "No line runs off the side")
-            // At the largest text the footer is taller than the screen: its first line and its last
-            // line must each scroll fully into view, so no part of it is clipped.
+            // Its first line and its last line must each scroll fully into view, so no part of it is clipped.
             // Below the navigation bar, and above the floating tab bar, which covers the list's last points.
             let top = window.minY + 100, bottom = min(window.maxY - 40, app.tabBars.firstMatch.frame.minY)
             drag(footer, edge: \.minY, to: top + 20, in: app)
@@ -172,6 +157,15 @@ final class TripGuideUITests: XCTestCase {
             drag(footer, edge: \.maxY, to: bottom - 20, in: app)
             XCTAssertLessThan(footer.frame.maxY, bottom, "The footer's last line shows")
             if large { shot(app, name + "-end") }
+            XCTAssertEqual(app.buttons["watchTripSettings"].exists, state == "denied")
+            if state == "denied" { app.terminate(); continue }
+            // The rest is one tap away, and true to whether workouts are saved.
+            let facts = app.buttons["watchTripFacts"].firstMatch
+            for _ in 0..<8 where !shown(facts) { app.swipeUp(velocity: .slow) }
+            facts.tap()
+            XCTAssertTrue(app.staticTexts["Tracked as workouts"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.staticTexts["Each tracked trip is saved as a workout."].exists)
+            shot(app, name + "-facts")
             app.terminate()
         }
     }

@@ -5,11 +5,13 @@ import XCTest
 /// UI and accessibility fixes: where rider messages go, the post-ride card, the rider's
 /// reserve on the Watch, complication age and ride export.
 final class UIFixesTests: XCTestCase {
-    /// Release 20 lifecycle L1: following a trip keeps location on, also in the background, so Garage's note names it.
-    func testGarageLocationNoteNamesTripFollowing() {
+    /// Release 20 lifecycle L1: following a trip keeps location on, also in the background, so the page Garage opens names it, with everyone who gets it.
+    func testLocationFactsNameEveryUseAndReceiver() {
+        let facts = Facts.location.map { $0.title + " " + $0.text }.joined(separator: " ")
         for use in ["plan trips", "give directions", "record ride speed", "screen is locked", "Apple Maps",
-                    "National Weather Service", "unless you share them", "Apple Watch"] {
-            XCTAssertTrue(Garage.locationNote.contains(use), use)
+                    "National Weather Service", "unless you share them", "Apple Watch", "your position and the route ahead",
+                    "exact location", "Google Maps"] {
+            XCTAssertTrue(facts.contains(use), use)
         }
     }
 
@@ -92,7 +94,7 @@ final class UIFixesTests: XCTestCase {
         session.beginRide()
         XCTAssertNil(session.active)
         XCTAssertNil(session.message, "A start that can't happen yet isn't an alert")
-        XCTAssertEqual(session.notice, "Waiting for battery and mileage readings. Try again.")
+        XCTAssertEqual(session.notice, "Readings not ready. Try again.")
     }
 
     @MainActor

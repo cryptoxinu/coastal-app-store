@@ -24,10 +24,9 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments = ["-uitest"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
-        let demo = app.buttons["Try the demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["How to pair"].waitForExistence(timeout: 60))
         capture(app, "Board-disconnected")
-        demo.tap()
+        app.startDemo()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
         capture(app, "Board-demo")
         app.buttons["Start ride"].tap()
@@ -83,6 +82,13 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Watch-settings")
         app.swipeUp()
         capture(app, "Watch-settings-2")
+        app.navigationBars.buttons.firstMatch.tap()
+        let location = app.buttons["locationFacts"]
+        for _ in 0..<5 where !location.exists || !location.isHittable { app.swipeDown() }
+        capture(app, "Garage-riding")
+        location.tap()
+        XCTAssertTrue(app.staticTexts["National Weather Service"].waitForExistence(timeout: 15))
+        capture(app, "Garage-location")
         reviewRemote(app, size: "standard")
     }
 
@@ -205,6 +211,8 @@ final class ReviewScreens: XCTestCase {
         readyScreens(large: false, small: true)
         readyScreens(large: true, small: true)
         boardCheck(large: false, small: true)
+        connectStates(large: false, small: true)
+        connectStates(large: true, small: true)
         reviewRemote(app, size: "smallest")
     }
 
@@ -222,16 +230,27 @@ final class ReviewScreens: XCTestCase {
         remote.tap()
         XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 20))
         capture(app, "Remote-" + size)
+        let mode = app.buttons["changeRideMode"]
+        // Clear of the tab bar, which takes the tap from a row half under it.
+        let floor = app.tabBars.firstMatch.frame.minY
+        for _ in 0..<10 where !mode.isHittable || mode.frame.maxY > floor { app.swipeUp(velocity: .slow) }
+        mode.tap()
+        XCTAssertTrue(app.navigationBars["Ride mode"].waitForExistence(timeout: 15))
+        capture(app, "Remote-mode-" + size)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 15))
         let orange = app.buttons["remoteLight-amber"]
-        for _ in 0..<10 where !orange.isHittable { app.swipeUp() }
+        for _ in 0..<10 where !orange.isHittable || orange.frame.maxY > floor { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(orange.isHittable)
+        orange.tap()
+        XCTAssertTrue(orange.isSelected, "The light the rider saw is saved")
         capture(app, "Remote-light-" + size)
         let charge = app.buttons["I charged the remote"]
-        for _ in 0..<6 where !charge.isHittable { app.swipeDown(velocity: .slow) }
+        for _ in 0..<10 where !charge.isHittable || charge.frame.maxY > floor { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(charge.isHittable)
         charge.tap()
         // The new lines push the button down, so the picture waits until it is clear of them.
-        let note = app.staticTexts["Time outside recorded rides isn’t counted."]
+        let note = app.descendants(matching: .any)["remoteRideTime"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         for _ in 0..<40 where charge.frame.minY < note.frame.maxY { usleep(250_000) }
         XCTAssertGreaterThanOrEqual(charge.frame.minY, note.frame.maxY)

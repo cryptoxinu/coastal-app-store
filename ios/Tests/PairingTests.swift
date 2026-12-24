@@ -78,7 +78,7 @@ extension PairingTests {
         XCTAssertTrue(session.nearby.isEmpty)
         XCTAssertNil(session.boardScan)
         XCTAssertEqual(session.status, .notFound)
-        XCTAssertEqual(session.status.actionTitle, "Try Again")
+        XCTAssertEqual(session.status.actionTitle, "Try again")
         XCTAssertNil(session.savedID)
         XCTAssertTrue(session.writable.isEmpty)
         session.preview()
