@@ -10,6 +10,10 @@ on:
         description: Build number. It must be higher than the last one uploaded.
         type: number
         required: true
+      public:
+        description: For people outside the test group. Refuses a sample publisher or contact.
+        type: boolean
+        default: false
 permissions: { contents: read }
 concurrency: { group: ios-archive, cancel-in-progress: false }
 defaults: { run: { shell: bash } }
@@ -46,13 +50,14 @@ jobs:
           BUILD: ${{ inputs.build }}
           PUBLISHER: ${{ secrets.IOS_PUBLISHER }}
           CONTACT: ${{ secrets.IOS_CONTACT }}
+          PUBLIC: ${{ inputs.public && 'YES' || 'NO' }}
         run: |
           [[ "$BUILD" =~ ^[1-9][0-9]*$ ]] || { echo "::error::The build number must be a whole number."; exit 1; }
           cd ios
           # The full log names private settings, so it stays here. Only errors are shown.
           xcodebuild archive -project Coastal.xcodeproj -scheme Coastal -configuration Release \
             -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/Coastal.xcarchive" \
-            CURRENT_PROJECT_VERSION="$BUILD" COASTAL_PUBLISHER="$PUBLISHER" COASTAL_CONTACT="$CONTACT" \
+            CURRENT_PROJECT_VERSION="$BUILD" COASTAL_PUBLISHER="$PUBLISHER" COASTAL_CONTACT="$CONTACT" COASTAL_PUBLIC="$PUBLIC" \
             CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > "$RUNNER_TEMP/archive.log" 2>&1 \
             || { grep -E "error:|\*\* " "$RUNNER_TEMP/archive.log" | sort -u | head -40; exit 1; }
       - name: Check what was built

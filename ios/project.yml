@@ -25,16 +25,8 @@ targets:
       - name: Check publisher and contact
         basedOnDependencyAnalysis: false
         script: |
-          if [ "$CONFIGURATION" = Release ] && [ "$PLATFORM_NAME" = iphoneos ]; then
-            case "$COASTAL_PUBLISHER" in
-              *[![:space:]]*) ;;
-              *) echo "error: Set COASTAL_PUBLISHER for distribution."; exit 1 ;;
-            esac
-            case "$COASTAL_CONTACT" in
-              *[[:space:]]*) echo "error: Check COASTAL_CONTACT for spaces."; exit 1 ;;
-              ?*@?*.?*) ;;
-              *) echo "error: Set COASTAL_CONTACT to a support address for distribution."; exit 1 ;;
-            esac
+          if [ "$COASTAL_PUBLIC" = YES ] || { [ "$CONFIGURATION" = Release ] && [ "$PLATFORM_NAME" = iphoneos ]; }; then
+            sh "$SRCROOT/../tools/ci/check_publisher.sh"
           fi
     entitlements:
       path: Coastal/Coastal.entitlements
@@ -56,6 +48,7 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/Frameworks"]
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MACCATALYST: NO
+        COASTAL_PUBLIC: "NO" # YES refuses sample values for the publisher and contact.
     info:
       path: Coastal/Info.plist
       properties:

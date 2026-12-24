@@ -3,6 +3,11 @@
 name: Android release
 on:
   workflow_dispatch:
+    inputs:
+      public:
+        description: For people outside the test group. Refuses a missing or sample publisher or contact.
+        type: boolean
+        default: false
 permissions: { contents: read }
 concurrency: { group: android-release, cancel-in-progress: false }
 defaults: { run: { shell: bash } }
@@ -24,6 +29,11 @@ jobs:
       # No Gradle cache here: a release never uses files another branch could have written.
       - name: Test and build
         working-directory: android
+        # The app shows both on its privacy screen. GitHub masks them in the log.
+        env:
+          COASTAL_PUBLISHER: ${{ secrets.COASTAL_PUBLISHER }}
+          COASTAL_CONTACT: ${{ secrets.COASTAL_CONTACT }}
+          COASTAL_PUBLIC: ${{ inputs.public && 'YES' || 'NO' }}
         run: ./gradlew --no-daemon :core:test :board:testDebugUnitTest :app:testDebugUnitTest assembleRelease -PversionCode=${{ github.run_number }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: unsigned, path: android/app/build/outputs/apk/release/app-release-unsigned.apk, retention-days: 1, if-no-files-found: error }

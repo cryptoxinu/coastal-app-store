@@ -47,7 +47,7 @@ class ScreenTest {
     private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
         "camo", "custom", "setup", "empty", "full", "garage", "detail", "find",
         "camo-kit", "setup-color", "last", "changed", "long", "agreement", "accept", "declined",
-        "privacy", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall", "recall-link", "model", "unsaved")
+        "privacy", "contact", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall", "recall-link", "model", "unsaved")
 
     private fun record(size: String, scale: Float) {
         RuntimeEnvironment.setFontScale(scale)
@@ -76,7 +76,11 @@ class ScreenTest {
                 }
                 when (name) {
                     "accept" -> compose.onNodeWithText("Not now").performScrollTo()
-                    "settings" -> compose.onNodeWithText("Delete all Coastal data").performScrollTo()
+                    "contact" -> compose.onNodeWithText("Message us on Reddit").performScrollTo().assertIsDisplayed()
+                    "settings" -> {
+                        compose.onNodeWithText("This build doesn’t name a contact.").assertExists()
+                        compose.onNodeWithText("Delete all Coastal data").performScrollTo()
+                    }
                     "recall" -> compose.onNodeWithText("Battery recall").assertIsDisplayed()
                     "full-battery" -> compose.onNodeWithText(fullBatteryNotice.detail).assertIsDisplayed()
                     "recall-link" -> {
@@ -164,7 +168,7 @@ class ScreenTest {
             "empty", "full" -> Screen.Rides
             "garage", "remote" -> Screen.Garage
             "agreement", "accept", "document" -> Screen.Agreement
-            "privacy", "settings", "delete" -> Screen.Privacy
+            "privacy", "contact", "settings", "delete" -> Screen.Privacy
             "location", "legacy" -> Screen.Location
             "detail" -> Screen.Detail
             "find" -> Screen.Find
@@ -180,7 +184,9 @@ class ScreenTest {
             when (tab) {
                 Screen.Agreement -> AgreementScreen(policies) { _, _ -> }
                 Screen.Privacy -> {
-                    PrivacyScreen(policies, garage.copy(agreement = policies.record(1700000000000L, true, true)), false, {}, {}, {})
+                    PrivacyScreen(policies, garage.copy(agreement = policies.record(1700000000000L, true, true)), false, {}, {}, {},
+                        if (scene == "contact") PublisherInfo("u/example", "https://www.reddit.com/user/example")
+                        else PublisherInfo("", ""))
                     if (scene == "delete") DeleteDialog(true, {}, {})
                 }
                 Screen.Location -> LocationScreen(scene == "legacy", {}, {})

@@ -105,9 +105,36 @@ final class ReadyTests: XCTestCase {
             "privacy@draft-4": "164e8cfbd6da70f9259b3c65d315225f7e02c712a1615569a3d9e238382e1697",
             "privacy@draft-5": "fba611f6f83918454b93e1638ff914db7e7eb0ded97bc1cd17dae7e9f911ed78",
             "health-data@draft-4": "c303f62d025034eec81c44edef984c940219609e2b40970abd678649cff304e2",
+            "terms@1.0": "241434082c8b0db840fa0fe56cf30bf2014e7186f9294f965505503e592f0619",
+            "safety@1.0": "0cc172ca830c97486595332c24e588ff01ad10c01f28b3ffad205c8d6ccf495a",
+            "privacy@1.0": "1a81a3c2d66559835bc891756626669367b6cd8bd835e9559bc26cebe0ce96c4",
+            "health-data@1.0": "0463a5532ba08a6331610fd75882beb463fc9435bec533627cb0369931ca747c",
+            "notices@1.0": "f1cffa971ecce5f2e49b672eaaac4409decb670c2a7f6752d405df219b638b4d",
         ]
         for doc in legal.documents {
             XCTAssertEqual(versions[doc.id + "@" + doc.version], doc.sha256)
+        }
+    }
+
+    func testOnlyAnHTTPSContactIsShownAndABuildFromSourceNamesNobody() {
+        let set = PublisherInfo(name: " u/example ", contact: "https://www.reddit.com/user/example")
+        XCTAssertEqual(set.name, "u/example")
+        XCTAssertEqual(set.contact?.host(), "www.reddit.com")
+        for contact in ["", "$(COASTAL_CONTACT)", "http://www.reddit.com/user/example", "mailto:someone@example.com", "https://"] {
+            XCTAssertNil(PublisherInfo(name: nil, contact: contact).contact, contact)
+        }
+        for name in ["", "  ", "$(COASTAL_PUBLISHER)"] { XCTAssertNil(PublisherInfo(name: name, contact: nil).name) }
+    }
+
+    /// The documents send riders to the contact link, so no older way to reach the publisher may be left in them.
+    func testDocumentsNameTheContactLinkAndNoEmail() throws {
+        let legal = try LegalDocuments(bundle: .main)
+        for doc in legal.documents {
+            let text = try XCTUnwrap(legal.text[doc.id])
+            for word in ["test build", "draft", "email", "pending"] { XCTAssertFalse(text.localizedCaseInsensitiveContains(word), doc.id) }
+        }
+        for id in ["terms", "privacy", "health-data"] {
+            XCTAssertTrue(legal.text[id]?.contains("open **Garage**, then **Legal & privacy**") == true, id)
         }
     }
 
