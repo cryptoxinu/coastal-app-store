@@ -146,6 +146,76 @@ final class NavigationEngineTests: XCTestCase {
         }
     }
 
+    /// Route points for a fork: 400 m east, then off by `bend` degrees for 110 m, then north.
+    private func forked(_ bend: Double) -> [(Double, Double)] {
+        let turn = bend * .pi / 180, end = (400 + 110 * cos(turn), 110 * sin(turn))
+        return [(0, 0), (400, 0), end, (end.0, end.1 + 400)]
+    }
+
+    /// A fix a second along `points` as a phone gives them: positions that wander, a course that wavers by 5 degrees.
+    private func wander(_ points: [(Double, Double)], speed: Double, seed: Int) -> [TripFix] {
+        var noise = ReplayNoise(seed), east = 0.0, north = 0.0, fixes: [TripFix] = [], start = 0.0
+        for (a, b) in zip(points, points.dropFirst()) {
+            let length = hypot(b.0 - a.0, b.1 - a.1), way = atan2(b.0 - a.0, b.1 - a.1)
+            var gone = start
+            while gone < length {
+                east = 0.9 * east + 0.436 * noise.normal()
+                north = 0.9 * north + 0.436 * noise.normal()
+                let x = a.0 + sin(way) * gone + east * 5 / 1.5, y = a.1 + cos(way) * gone + north * 5 / 1.5
+                let course = (way * 180 / .pi + 5 * noise.normal() + 360).truncatingRemainder(dividingBy: 360)
+                fixes.append(at(x, y, Double(fixes.count), speed: max(0, speed + 0.3 * noise.normal()), course: course))
+                gone += speed
+            }
+            start = gone - length
+        }
+        return fixes
+    }
+
+    /// At a slight fork one fix can agree with the other way by chance. Riders who go straight on never hear the turn
+    /// after it, and those who take it always do.
+    func testASlightForkIsNotTakenOnOneFix() {
+        for bend in [20.0, 25, 30] {
+            for speed in [5.4, 10.7] {
+                for seed in 0..<30 {
+                    let line = route(forked(bend)), name = "\(bend) degrees, \(speed) m/s, seed \(seed)"
+                    var missed = RouteFollower(route: line), taken = RouteFollower(route: line)
+                    let wrong = prompts(&missed, wander([(0, 0), (1000, 0)], speed: speed, seed: seed))
+                    XCTAssertFalse(wrong.contains { $0.hasPrefix("2 ") }, name)
+                    let right = prompts(&taken, wander(forked(bend), speed: speed, seed: seed))
+                    XCTAssertTrue(right.contains("2 now"), name)
+                }
+            }
+        }
+    }
+
+    /// Without a course only the position can tell, and on a step that runs straight on it always does.
+    func testAStepStraightOnDoesntSilenceTheNextTurn() {
+        var follower = RouteFollower(route: route([(0, 0), (150, 0), (400, 0), (400, 300)]))
+        let given = prompts(&follower, (0..<78).map { at(Double($0) * 5, 0, Double($0)) })
+        XCTAssertEqual(given.filter { $0.hasPrefix("2 ") }, ["2 early", "2 approach", "2 now"])
+    }
+
+    /// Joining 25 m short of a left with a right 40 m after it, at 8 m/s: "then turn right" would be cut off at the corner.
+    /// The left is said alone, and the right is still told on its own.
+    func testTheSecondTurnIsNamedOnlyWithTimeToSayBoth() {
+        var follower = RouteFollower(route: route([(0, 0), (100, 0), (100, 40), (500, 40)]))
+        XCTAssertEqual(prompts(&follower, ride(from: (67, 0), course: 90, speed: 8, t: 0, seconds: 1)), ["1 now"])
+        XCTAssertNil(follower.also)
+        XCTAssertEqual(prompts(&follower, ride(from: (100, 3), course: 0, speed: 8, t: 5, seconds: 1)), ["2 approach", "2 now"])
+    }
+
+    /// The phone hands over a good fix at the turn and a rough one after it together. The turn is still said.
+    func testATurnThenARoughFixInOneDeliveryIsStillSaid() {
+        start(route([(0, 0), (600, 0), (600, 400)]))
+        feed(ride(from: (0, 0), course: 90, speed: 6, t: 0, seconds: 95))
+        XCTAssertNotEqual(speech.said.last, "Turn onto Street 1")
+        clock.now = Grid.start + 97
+        location.onFixes?([at(576, 0, 96, speed: 6, course: 90),
+                           TripFix(spot: Grid.spot(582, 10), accuracy: 60, time: Grid.start + 97, speed: 6, course: 90)])
+        XCTAssertFalse(trips.follower?.guiding ?? true)
+        XCTAssertEqual(speech.said.last, "Turn onto Street 1")
+    }
+
     /// Joining 8 m before a corner at 8 m/s: words would end after it. The arrow shows, and nothing is said or tapped.
     func testNothingIsSaidTooLateToTurn() {
         start(route([(0, 0), (100, 0), (100, 300), (400, 300)]))
@@ -314,12 +384,12 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertEqual(old.asked, 3, "A trip saved before this still resumes")
     }
 
-    /// Every new route shares the rider's street for a block, so each is joined in two fixes and left again. That doesn't
-    /// count as taking it up: at one request every 20 s, the trip's twelve would be gone in four minutes.
+    /// Every new route shares the rider's street for a block or two, so each is joined and left again. That doesn't count
+    /// as taking it up: at one request every 20 s, the trip's twelve would be gone in four minutes.
     func testSharingABlockWithNewRoutesDoesntUseUpTheRequests() async {
         reroutes.answers = { here, end in
             let east = (here.lon - Grid.origin.lon) * 111_320 * cos(Grid.origin.lat * .pi / 180)
-            return [[here, Grid.spot(east + 60, 0), Grid.spot(east + 60, 1500), end]]
+            return [[here, Grid.spot(east + 20, 0), Grid.spot(east + 120, 0), Grid.spot(east + 120, 1500), end]]
         }
         start(route([(0, 0), (300, 0), (300, 1500)]))
         for fix in ride(from: (0, 0), course: 90, speed: 8, t: 0, seconds: 200) {
@@ -330,13 +400,14 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertLessThanOrEqual(reroutes.requests.count, 5)
     }
 
-    /// 100 m along a new route, or a turn made on it, is taking it up.
-    func testARouteIsTakenUpAfterABlockOrATurn() {
-        var follower = RouteFollower(route: route([(0, 0), (500, 0), (500, 300)]), rerouted: true)
-        _ = prompts(&follower, ride(from: (0, 0), course: 90, speed: 6, t: 0, seconds: 10))
+    /// A long way along a new route, or a turn made on it, is taking it up. A step that runs straight on isn't a turn.
+    func testARouteIsTakenUpAfterALongWayOrATurn() {
+        var follower = RouteFollower(route: route([(0, 0), (40, 0), (900, 0), (900, 300)]), rerouted: true)
+        _ = prompts(&follower, ride(from: (0, 0), course: 90, speed: 6, t: 0, seconds: 60))
         XCTAssertEqual(follower.phase, .following)
+        XCTAssertEqual(follower.next?.ordinal, 2, "Past the step straight on")
         XCTAssertFalse(follower.takenUp)
-        _ = prompts(&follower, ride(from: (66, 0), course: 90, speed: 6, t: 11, seconds: 10))
+        _ = prompts(&follower, ride(from: (366, 0), course: 90, speed: 6, t: 61, seconds: 10))
         XCTAssertTrue(follower.takenUp)
         follower = RouteFollower(route: route([(0, 0), (40, 0), (40, 300)]), rerouted: true)
         _ = prompts(&follower, ride(from: (0, 0), course: 90, speed: 6, t: 0, seconds: 6))

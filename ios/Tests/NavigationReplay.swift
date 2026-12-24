@@ -23,6 +23,8 @@ struct ReplayRide {
     var rough: [ClosedRange<Double>] = []
     /// Meters along the route and seconds stopped there.
     var stops: [(Double, Double)] = []
+    /// Seconds the course runs behind, as on phones that smooth it.
+    var lag = 0
 
     static let city: [(Double, Double)] = [(0, 0), (400, 0), (400, 250), (490, 250), (490, 310), (990, 310), (990, 10)]
 
@@ -44,6 +46,8 @@ struct ReplayRide {
         along("ride 5 mph", 2.24),
         along("ride 12 mph", 5.4),
         along("ride 24 mph", 10.7),
+        along("late course 18 mph", 8.05) { $0.accuracy = 12; $0.lag = 3 },
+        along("late course 24 mph", 10.7) { $0.accuracy = 12; $0.lag = 3 },
         along("tall buildings", 5.4) {
             $0.accuracy = 12
             $0.drift = [(30...52, (12, 42)), (130...152, (5, 45)), (215...240, (40, 5))]
@@ -187,7 +191,7 @@ extension ReplayRide {
             result.runs += 1
             var noise = ReplayNoise(seed), follower = RouteFollower(route: route), relaxed = false
             var east = 0.0, north = 0.0, last = 0.0, notice: Double?, shown: (ordinal: Int, tens: Int)?
-            var heard: [String: [(time: Double, moving: Bool)]] = [:]
+            var heard: [String: [(time: Double, moving: Bool)]] = [:], courses: [Double] = []
             for moment in ride {
                 let now = Grid.start + moment.time
                 let rough = rough.contains { $0.contains(moment.time) }
@@ -202,7 +206,8 @@ extension ReplayRide {
                     offset.1 += by.1 * share
                 }
                 let measured = moment.moving ? max(0, speed + 0.3 * noise.normal()) : abs(0.15 * noise.normal())
-                let course = moment.moving ? (moment.course + 5 * noise.normal() + 360).truncatingRemainder(dividingBy: 360) : -1
+                courses.append(moment.moving ? (moment.course + 5 * noise.normal() + 360).truncatingRemainder(dividingBy: 360) : -1)
+                let course = moment.moving ? courses[max(0, courses.count - 1 - lag)] : -1
                 let fix = TripFix(spot: Grid.spot(moment.spot.0 + offset.0, moment.spot.1 + offset.1), accuracy: accuracy, time: now,
                                   speed: measured, course: course)
                 let events = gaps.contains { $0.contains(moment.time) } ? follower.check(now: now) : follower.ingest(fix, now: now)
