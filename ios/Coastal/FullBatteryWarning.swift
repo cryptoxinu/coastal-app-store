@@ -4,7 +4,7 @@ import Foundation
 enum FullBatteryWarning {
     static let threshold = 95
     static let title = "Battery nearly full"
-    static let detail = "Don't ride down a hill yet. Your brakes may weaken or stop, or the board may shut off. Braking puts energy back into a battery that has no room for it. If you aren't sure, walk down."
+    static let detail = "Don't ride down a hill yet. If you aren't sure, walk down. Your brakes may weaken or stop, or the board may shut off. Braking puts energy back into a battery that has no room for it."
 
     static func applies(to board: Snapshot, at now: Date) -> Bool {
         guard board.hasLiveCharge(at: now), let percent = board.byte(.battery),

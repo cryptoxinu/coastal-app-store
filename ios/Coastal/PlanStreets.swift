@@ -257,7 +257,7 @@ extension RoadSafety {
         else { summary = "Traffic unknown." }
         guard coverage < 0.99999 else { return summary }
         let percent = min(99, max(1, Int((coverage * 100).rounded())))
-        return summary + " Data for \(percent)% of the route."
+        return summary + " Traffic data covers \(percent)% of the route."
     }
 }
 

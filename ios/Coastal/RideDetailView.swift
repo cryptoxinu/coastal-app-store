@@ -187,8 +187,9 @@ struct RideDetail: View {
                 Button {
                     selection = (hardest.startMeters + hardest.meters / 2) / RideAnalysis.metersPerMile * p.conversion
                 } label: {
-                    Label("Most energy at \(p.number(hardest.startMeters / RideAnalysis.metersPerMile)) \(p.unit)" +
-                          (hardest.whPerMile.map { " · \(p.efficiency($0)) \(p.efficiencyUnit) Est." } ?? ""),
+                    // No rate here: the map marks longer stretches, so its numbers differ.
+                    let start = hardest.startMeters / RideAnalysis.metersPerMile
+                    Label(start < 0.05 ? "Most energy used at the start" : "Most energy used at \(p.number(start)) \(p.unit)",
                           systemImage: "bolt.fill")
                         .font(.caption.weight(.semibold))
                         .frame(minHeight: 44, alignment: .leading).contentShape(Rectangle())

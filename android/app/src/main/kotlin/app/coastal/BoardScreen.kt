@@ -187,8 +187,8 @@ private fun MileageRow(profile: Profile, board: Snapshot, setup: Setup, metric: 
 
 data class Notice(val id: String, val title: String, val detail: String)
 val fullBatteryNotice = Notice("full-battery", "Battery nearly full",
-    "Don't ride down a hill yet. Your brakes may weaken or stop, or the board may shut off. " +
-        "Braking puts energy back into a battery that has no room for it. If you aren't sure, walk down.")
+    "Don't ride down a hill yet. If you aren't sure, walk down. Your brakes may weaken or stop, or the board may shut off. " +
+        "Braking puts energy back into a battery that has no room for it.")
 
 @Composable
 private fun RecallLink(label: String) {

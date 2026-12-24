@@ -586,7 +586,9 @@ private struct ConnectPanel: View {
             BoardHero(showSetup: showSetup, session: session)
             VStack(spacing: 8) {
                 if let title = status.title {
+                    // One long word shrinks at the largest text instead of splitting.
                     Text(title).font(.system(.title, design: .rounded, weight: .bold))
+                        .lineLimit(title.contains(" ") ? nil : 1).minimumScaleFactor(0.6)
                         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("statusTitle")
                 }
                 if let line = status.line, session.unsupportedBoards.isEmpty || status != .notFound {

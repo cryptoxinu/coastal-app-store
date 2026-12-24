@@ -89,7 +89,7 @@ struct BoardCheck: View {
     private var consequence: String {
         let choice = "Not your board? Tap Change and pick yours. A swapped part can make a board report another model. Your saved rides stay the same."
         // Stock parts follow the model, and a trip ends when the parts under it change.
-        return p.activeSetup == nil ? choice + " On stock wheels, distances can change and the trip starts over." : choice
+        return p.activeSetup == nil ? choice + " Changing the model can change distances and restarts your trip count." : choice
     }
 
     private var model: some View {
