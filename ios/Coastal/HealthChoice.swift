@@ -67,7 +67,7 @@ struct HealthSettings: View {
     var body: some View {
         Section {
             if health.choice == nil {
-                Text("On rides and trips, your Watch reads heart rate and active energy. Heart rate is saved with your rides on this iPhone, workouts in Apple Health. We never receive it. Turning it off deletes it from your rides. Health workouts stay until you delete them.")
+                Text("On rides and trips, your Watch reads heart rate and active energy. Heart rate is saved with your rides on this iPhone, and workouts in Apple Health. We never receive either. Turning this off deletes heart rate from your rides. Health workouts stay until you delete them.")
                 if let legal = LegalDocuments.bundled, let policy = legal.documents.first(where: { $0.id == "health-data" }) {
                     NavigationLink("Health data policy") { DocumentView(document: policy, text: legal.text[policy.id] ?? "") }
                 }
