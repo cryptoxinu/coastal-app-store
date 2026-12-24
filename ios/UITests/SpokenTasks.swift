@@ -28,17 +28,9 @@ final class SpokenTasks: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
     }
 
-    /// Scrolls either way until the element is clear of the bars, then taps it.
     @MainActor private func tap(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        _ = element.waitForExistence(timeout: 20)
-        let screen = app.windows.firstMatch.frame
-        for _ in 0..<14 {
-            let before = element.exists ? element.frame : .null
-            if element.exists, element.isHittable, before.midY <= screen.height * 0.86 { break }
-            if element.exists, before.midY < screen.height / 2 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
-            // Nothing left to scroll: a button at the foot of a sheet stays where it is.
-            if element.exists, element.isHittable, element.frame == before { break }
-        }
+        // A title bar's own button never scrolls.
+        if !element.waitForExistence(timeout: 5) || !app.navigationBars.buttons[element.label].exists { app.bringIntoView(element) }
         XCTAssertTrue(element.exists && element.isHittable, "Not reachable: \(element)", file: file, line: line)
         element.tap()
     }
@@ -99,20 +91,22 @@ final class SpokenTasks: XCTestCase {
         let speed = named("Speed", in: app)
         XCTAssertTrue(speed.waitForExistence(timeout: 20))
         XCTAssertFalse((speed.value as? String ?? "").isEmpty)
+        XCTAssertLessThanOrEqual(speed.frame.maxY, app.buttons["Finish ride"].frame.minY, "The speed shows without scrolling")
         let time = named("Ride time", in: app)
         XCTAssertTrue(time.exists)
         XCTAssertFalse((time.value as? String ?? "").isEmpty, "The timer says its time")
         shot(app, "riding")
         app.buttons["Finish ride"].tap()
         tap(button("Last ride, ", in: app), in: app)
-        XCTAssertTrue(app.descendants(matching: .any)["Top speed"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any)["Distance"].firstMatch.waitForExistence(timeout: 30))
         app.tabBars.buttons["Rides"].tap()
 
         let rides = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", " mi", "% used"))
         let ride = rides.firstMatch
         XCTAssertTrue(app.staticTexts["Rides"].firstMatch.waitForExistence(timeout: 20))
         // The rows load as they scroll into view.
-        for _ in 0..<12 where !ride.exists || !ride.isHittable || ride.frame.maxY > app.tabBars.firstMatch.frame.minY { app.swipeUp(velocity: .slow) }
+        app.bringIntoView(ride)
+        XCTAssertTrue(ride.exists && ride.isHittable)
         shot(app, "rides")
         let name = ride.label
         ride.press(forDuration: 1.2)
@@ -142,7 +136,7 @@ final class SpokenTasks: XCTestCase {
         let setup = button("Weekend, ", in: app)
         XCTAssertTrue(setup.waitForExistence(timeout: 20))
         XCTAssertTrue(setup.isSelected)
-        for _ in 0..<10 where !setup.isHittable { app.swipeUp(velocity: .slow) }
+        app.bringIntoView(setup)
         setup.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Duplicate"].waitForExistence(timeout: 10), "Editing doesn't need a swipe")
         shot(app, "setup-menu")

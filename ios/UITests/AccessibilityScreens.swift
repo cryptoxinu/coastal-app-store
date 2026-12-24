@@ -130,7 +130,7 @@ final class AccessibilityScreens: XCTestCase {
         XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 15))
         try audit(app, "Your board")
         let new = app.buttons["New setup"]
-        for _ in 0..<10 where !new.exists || !new.isHittable { app.swipeUp(velocity: .slow) }
+        app.bringIntoView(new)
         new.tap()
         XCTAssertTrue(app.textFields["Setup name"].waitForExistence(timeout: 15))
         try audit(app, "New setup")
