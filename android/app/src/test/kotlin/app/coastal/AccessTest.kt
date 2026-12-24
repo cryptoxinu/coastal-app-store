@@ -1,10 +1,12 @@
 package app.coastal.android
 
 import android.app.Application
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
@@ -136,19 +138,24 @@ class ConnectAccessTest {
 
     @Test fun aMissedReadingIsNotAnnouncedButALongGapIs() {
         var gap by mutableStateOf(false)
+        // The raw value is on screen too, so a change the screen never saw can't pass as a steady one.
+        fun change(to: Boolean, after: Long) {
+            compose.runOnIdle { gap = to; Snapshot.sendApplyNotifications() }
+            compose.mainClock.advanceTimeBy(after)
+            compose.onNodeWithText("Gap $to").assertExists()
+        }
         compose.mainClock.autoAdvance = false
-        compose.setContent { Text(steady(if (gap) "Ride paused" else "Connected", gap)) }
-        gap = true
-        compose.mainClock.advanceTimeBy(1000)
+        compose.setContent { Column {
+            Text("Gap $gap")
+            Text(steady(if (gap) "Ride paused" else "Connected", gap))
+        } }
+        change(true, after = 1000)
         compose.onNodeWithText("Connected").assertExists()
-        gap = false
-        compose.mainClock.advanceTimeBy(5000)
+        change(false, after = 5000)
         compose.onNodeWithText("Connected").assertExists()
-        gap = true
-        compose.mainClock.advanceTimeBy(4000)
+        change(true, after = 4000)
         compose.onNodeWithText("Ride paused").assertExists()
-        gap = false
-        compose.mainClock.advanceTimeBy(100)
+        change(false, after = 100)
         compose.onNodeWithText("Connected").assertExists()
     }
 
