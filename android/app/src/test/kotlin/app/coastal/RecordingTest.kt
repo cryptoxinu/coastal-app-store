@@ -564,4 +564,106 @@ class RecordingTest {
         assertEquals(emptyList<String>(), app.ridePermissions(true))
     }
 
+    private fun reconnected(field: Field, changed: Byte): Mileage {
+        open()
+        val garage = app.garage.value!!
+        val trip = Mileage(BoardModel.MiniX, 2, 1, garage.setup!!.tripKey)
+        app.garage.value = garage.save(garage.board!!.copy(mileage = trip))
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        val state = ticks(board(), 9)
+        app.received(state.copy(snapshot = state.snapshot.ingest(field, byteArrayOf(changed), SystemClock.elapsedRealtime())))
+        return app.garage.value!!.board!!.mileage!!
+    }
+
+    @Test fun aReplacementMotorControllerEndsTheTrip() {
+        val mileage = reconnected(Field.MotorId, 5)
+        assertEquals(9L, mileage.ticks)
+        assertNull(mileage.origin)
+    }
+
+    @Test fun aFirmwareUpdateKeepsTheTrip() {
+        val mileage = reconnected(Field.Firmware, 2)
+        assertEquals(listOf(2), app.garage.value!!.board!!.identity!!.firmware)
+        assertEquals(9L, mileage.ticks)
+        assertEquals(1L, mileage.origin)
+    }
+
+    /// Writes run in order, so once this photo is gone everything queued before it has been tried.
+    private fun flush() {
+        val marker = java.io.File(app.noBackupFilesDir, "marker.jpg").apply { writeText("photo") }
+        app.discardDraftPhoto(marker.name)
+        settle("writes") { !marker.exists() }
+    }
+
+    private fun reports(write: () -> Unit): Boolean {
+        app.storage.error.value = null
+        write()
+        flush()
+        return app.storage.error.value != null
+    }
+
+    @Test fun aRouteThatCannotBeSavedIsReportedOnceUntilASaveWorks() {
+        open()
+        val save = app.store
+        app.store = { _, _ -> }
+        assertTrue(begin())
+        val ride = app.active.value!!
+        fun point() = reports {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(3))
+            app.position(android.location.Location("gps").apply {
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            })
+        }
+        // A point can't be saved without its ride. That stands in for a full phone.
+        assertTrue(point())
+        assertFalse(point())
+        runBlocking { app.storage.checkpoint(ride, true) }
+        assertFalse(point())
+        runBlocking { app.storage.journal.delete(ride.id) }
+        assertTrue(point())
+        app.store = save
+        finish()
+    }
+
+    @Test fun readingsThatCannotBeSavedAreReportedOnceButTheRidersOwnChangeAlways() {
+        open()
+        flush()
+        fun reading(percent: Int) = reports {
+            val state = board()
+            app.received(state.copy(snapshot = state.snapshot
+                .ingest(Field.Battery, byteArrayOf(percent.toByte()), SystemClock.elapsedRealtime())))
+        }
+        val folder = java.io.File(app.filesDir, "datastore")
+        assertTrue(folder.setWritable(false))
+        try {
+            assertTrue(reading(80))
+            assertFalse(reading(79))
+            assertTrue(reports { app.save(app.garage.value!!.copy(metric = true)) })
+        } finally { folder.setWritable(true) }
+        assertFalse(reading(78))
+        assertEquals(78, runBlocking { app.storage.garage.first() }.board!!.last!!.charge)
+    }
+
+    @Test @Config(sdk = [30])
+    fun legacyBoardReconnectsWithoutLocation() {
+        settle("load") { !app.loading.value }
+        @Suppress("DEPRECATION")
+        app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter.enable()
+        app.garage.value = Garage(agreement = app.policies.record(1, true, true)).save(profile.copy(id = "00:11:22:33:AA:BB"))
+        app.visible(true)
+        assertNull(app.live.value.message)
+        assertEquals(Phase.Connecting, app.live.value.phase)
+    }
+
+    @Test @Config(sdk = [30])
+    fun legacySearchWithoutLocationAccessNamesLocation() {
+        settle("load") { !app.loading.value }
+        shadowOf(app.getSystemService(android.location.LocationManager::class.java)).setLocationEnabled(true)
+        app.garage.value = Garage(agreement = app.policies.record(1, true, true))
+        app.visible(true)
+        app.scan()
+        assertFalse(app.search.value.scanning)
+        assertEquals("Allow Location access to search for nearby boards.", app.search.value.note)
+    }
+
 }

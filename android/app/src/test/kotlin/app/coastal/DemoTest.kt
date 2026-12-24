@@ -1,9 +1,11 @@
 package app.coastal.android
 
 import androidx.compose.ui.test.*
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import app.coastal.core.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,6 +105,32 @@ class DemoTest {
         compose.onNodeWithText("Board").performClick()
         compose.onNodeWithText("Try the demo").performClick()
         compose.onNodeWithText("82%").assertExists()
+    }
+
+    // Coastal is always dark, so its icons stay light whatever theme the phone uses.
+    @Test @Config(qualifiers = "w412dp-h892dp-notnight-mdpi")
+    fun systemBarIconsStayLightOnALightPhone() {
+        await("Try the demo")
+        compose.runOnIdle {
+            val window = compose.activity.window
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            assertFalse(bars.isAppearanceLightStatusBars)
+            assertFalse(bars.isAppearanceLightNavigationBars)
+        }
+    }
+
+    @Test @Config(sdk = [30])
+    fun reconnectingOnOlderAndroidDoesNotAskForLocation() {
+        await("Try the demo")
+        val app = compose.activity.application as Coastal
+        compose.runOnIdle {
+            app.garage.value = Garage(agreement = app.policies.record(1, true, true))
+                .save(Profile("00:11:22:33:AA:BB", "My board", BoardModel.MiniX))
+        }
+        await("Reconnect")
+        compose.onNodeWithText("Reconnect").performScrollTo().performClick()
+        compose.onNodeWithText("Find nearby boards").assertDoesNotExist()
+        compose.onNodeWithText("My board").assertExists()
     }
 
 }
