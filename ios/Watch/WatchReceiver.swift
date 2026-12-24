@@ -11,7 +11,7 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
     private(set) var packet: WatchPacket?
     var setupComplete: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-watch-sample") { return true }
+        if ProcessInfo.processInfo.arguments.contains("-watch-sample"), packet != nil || nav != nil { return true }
         #endif
         return SetupGate.watch(packet).permits(.watch)
     }
@@ -438,8 +438,15 @@ final class WatchReceiver: NSObject, WCSessionDelegate {
 
 #if DEBUG && targetEnvironment(simulator)
 extension WatchReceiver {
-    /// Screenshot fixture: `-watch-sample board|gps|dashboard|ride|offline|nav|nav-transit`. Simulator debug builds only.
-    func startSample(_ page: String) {
+    /// Screenshot fixtures: `-watch-sample <page>`, a `WatchPage`, `nav` or `nav-transit`, with `-watch-state <state>` for what is
+    /// happening. Simulator debug builds only. Everything in them is made up.
+    enum SampleState: String {
+        case riding, parked, metric, low, charging, long, offline, quiet, old
+        /// A board that reported nothing yet, and an iPhone that has never been heard from.
+        case unread, silent
+    }
+
+    func startSample(_ page: String, state: SampleState) {
         let trip = UUID()
         var sequence: Int64 = 0
         Task { @MainActor [weak self] in
@@ -447,41 +454,62 @@ extension WatchReceiver {
                 let now = Date.now
                 if page.hasPrefix("nav") {
                     sequence += 1
-                    self.nav = Self.sampleNav(trip: trip, sequence: sequence, transit: page == "nav-transit", at: now)
+                    var nav = Self.sampleNav(trip: trip, sequence: sequence, transit: page == "nav-transit", long: state == .long, at: now)
+                    // As a phone in a pocket leaves it: the last turn, long passed, or a train's times gone by.
+                    if state == .old { nav = Self.aged(nav, by: 420) }
+                    self.nav = nav
                 }
-                var settings = WatchDashboard()
-                settings.openingPage = page == "offline" ? .dashboard : (page == "offline-board" ? .board : (WatchPage(rawValue: page) ?? .board))
-                let until = now.addingTimeInterval(3)
-                let readings: [WatchMetric: WatchReading] = [
-                    .speed: WatchReading(value: "18.4", unit: "mph", validUntil: until),
-                    .battery: WatchReading(value: "76", unit: "%", validUntil: until),
-                    .odometer: WatchReading(value: "327.4", unit: "mi", validUntil: until),
-                    .range: WatchReading(value: "6.8", unit: "mi", validUntil: until),
-                ]
-                let live = WatchPacket(sentAt: now, connected: true, recording: true, dashboard: settings,
-                                       setup: "80 mm · 56T", readings: readings,
-                                       gpsSpeed: WatchReading(value: "17.9", unit: "mph", validUntil: until),
-                                       gpsAccuracy: "±0.4 mph", rideStart: now.addingTimeInterval(-754))
-                if page.hasPrefix("offline") {
-                    let old = WatchPacket(sentAt: now.addingTimeInterval(-720), connected: true, recording: false,
-                                      dashboard: settings, setup: live.setup, readings: readings)
-                    self.readings = old
-                    self.packet = WatchPacket(sentAt: now, connected: false, recording: false, dashboard: settings,
-                                         setup: live.setup, readings: [:])
-                    return
-                }
+                if state == .silent { return }
+                let live = Self.samplePacket(page, state: state, at: now)
+                let last = live.connected ? live : Self.samplePacket(page, state: .parked, at: now.addingTimeInterval(-720))
                 self.packet = live
-                self.readings = live
+                if state != .unread { self.readings = last }
+                // A phone that went quiet, or let the board go, sends nothing more.
+                if [.offline, .quiet, .old, .unread].contains(state) { return }
                 try? await Task.sleep(for: .seconds(1))
             }
         }
     }
 
-    private static func sampleNav(trip: UUID, sequence: Int64, transit: Bool, at now: Date) -> WatchNav {
+    private static func samplePacket(_ page: String, state: SampleState, at now: Date) -> WatchPacket {
+        var settings = WatchDashboard()
+        settings.openingPage = WatchPage(rawValue: page) ?? .board
+        settings.showsHeartRate = true
+        if state == .long { settings.main = .odometer; settings.left = .range; settings.right = .trip }
+        let sent = state == .quiet ? now.addingTimeInterval(-300) : now
+        let until = sent.addingTimeInterval(3)
+        let connected = ![.offline, .unread].contains(state)
+        let riding = connected && ![.parked, .charging].contains(state)
+        let metric = state == .metric
+        func reading(_ value: String, _ unit: String) -> WatchReading { WatchReading(value: value, unit: unit, validUntil: until) }
+        let miles = metric ? "km" : "mi", mph = metric ? "km/h" : "mph"
+        let readings: [WatchMetric: WatchReading] = [
+            .speed: reading(!riding ? "0.0" : metric ? "29.6" : "18.4", mph),
+            .battery: reading(state == .low ? "9" : state == .charging ? "47" : state == .long ? "100" : "76", "%"),
+            .odometer: reading(metric ? "526.9" : state == .long ? "12,345.6" : "327.4", miles),
+            .trip: reading(state == .long ? "1,204.8" : "3.1", miles),
+            .range: reading(state == .low ? "0.4" : metric ? "10.9" : state == .long ? "14.2" : "6.8", miles),
+        ]
+        var packet = WatchPacket(sentAt: sent, connected: connected, recording: riding, dashboard: settings,
+                                 setup: state == .long ? "Early morning waterfront wheels" : "80 mm · 56T", readings: connected ? readings : [:],
+                                 gpsSpeed: riding ? reading(metric ? "28.8" : "17.9", mph) : nil,
+                                 gpsAccuracy: riding ? (metric ? "±0.6 km/h" : "±0.4 mph") : nil,
+                                 gpsHint: riding ? nil : "Start a ride on iPhone", rideStart: riding ? sent.addingTimeInterval(-754) : nil)
+        packet.healthAllowed = true
+        if state == .charging { packet.chargingUntil = sent.addingTimeInterval(25) }
+        return packet
+    }
+
+    private static func sampleNav(trip: UUID, sequence: Int64, transit: Bool, long: Bool, at now: Date) -> WatchNav {
         let path = [(40.71935, -73.95716), (40.72203, -73.96197), (40.71662, -73.96610)].map { WatchNav.Point(lat: $0.0, lon: $0.1) }
         var nav = WatchNav(trip: trip, sequence: sequence, sentAt: now, validUntil: now.addingTimeInterval(10), leg: .skate,
                            title: "Skate to Grand St", symbol: "arrow.turn.up.left", distance: "350 ft",
                            text: "Turn left onto Kent Ave", progress: 0.42, path: path, position: WatchNav.Point(lat: 40.72085, lon: -73.95985))
+        if long {
+            nav.title = "Skate to Flatbush Av–Brooklyn College"
+            nav.distance = "1,250 ft"
+            nav.text = WatchNav.clip("Turn slightly right onto the Hudson River Greenway toward West Side Highway and Pier 84")
+        }
         if transit {
             nav.leg = .transit
             nav.title = "Take the L toward 8 Av from Bedford Av"
@@ -492,8 +520,24 @@ extension WatchReceiver {
             nav.position = nil
             nav.transit = .init(line: "L", board: "Bedford Av", exit: "14 St–Union Sq", stops: 3, stopsLeft: nil, action: "Board",
                                 toward: "8 Av", departs: now.addingTimeInterval(360), source: "scheduled", next: "Lorimer St")
+            if long {
+                nav.title = "Take the Bx12-SBS toward Bay Plaza from Broadway/W 207 St"
+                nav.text = nav.title
+                nav.transit = .init(line: "Bx12-SBS", board: "Broadway/W 207 St", exit: "Fordham Rd/Grand Concourse", stops: 12, stopsLeft: 9,
+                                    action: "Ride", toward: "Bay Plaza Shopping Center", departs: now, source: "live",
+                                    next: "Sedgwick Av/W Fordham Rd", arrives: now.addingTimeInterval(900))
+            }
         }
         return nav
+    }
+
+    /// The same packet, sent `seconds` ago.
+    private static func aged(_ nav: WatchNav, by seconds: TimeInterval) -> WatchNav {
+        var old = WatchNav(trip: nav.trip, sequence: nav.sequence, sentAt: nav.sentAt.addingTimeInterval(-seconds),
+                           validUntil: nav.validUntil.addingTimeInterval(-seconds), leg: nav.leg, title: nav.title, symbol: nav.symbol,
+                           distance: nav.distance, text: nav.text, progress: nav.progress, path: nav.path, position: nav.position)
+        old.transit = nav.transit
+        return old
     }
 }
 #endif

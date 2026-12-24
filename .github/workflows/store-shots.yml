@@ -1,0 +1,72 @@
+# App Store pictures of the iPhone and Watch apps, and every Watch screen for review. Started by hand.
+# Sample data only: no board, no account and no one's recorded route.
+name: Store pictures
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: Which pictures to make.
+        type: choice
+        options: [all, phone, watch]
+        default: all
+  push: # Temporary, while this is built.
+    branches: [lane/public-store]
+    paths: ['ios/Watch/**', 'ios/WatchComplications/**', 'ios/Tools/WatchShots/**', '.github/workflows/store-shots.yml']
+permissions: { contents: read }
+concurrency:
+  group: store-shots-${{ github.ref }}
+  cancel-in-progress: true
+defaults: { run: { shell: bash } }
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  XCODEGEN: 2.49.1
+  XCODEGEN_SHA: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+jobs:
+  watch:
+    name: Apple Watch
+    if: inputs.what != 'phone'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Generate the project
+        run: &project |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN/xcodegen.zip"
+          echo "$XCODEGEN_SHA  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd ios && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Start the Watches while the app builds
+        run: |
+          for _ in {1..24}; do
+            xcrun simctl list devices available | grep -q "Apple Watch SE 3 (40mm)" && break
+            sleep 5
+          done
+          xcrun simctl list devices available | grep "Apple Watch"
+          (xcrun simctl boot "Apple Watch SE 3 (40mm)" || true) &
+      - name: Build the Watch app
+        run: |
+          set -o pipefail
+          cd ios && xcodebuild build -project Coastal.xcodeproj -scheme CoastalWatch -destination 'generic/platform=watchOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=NO \
+            | tee "$RUNNER_TEMP/build.log" | xcbeautify --renderer github-actions
+      - name: Take the review pictures
+        run: |
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-watchsimulator/CoastalWatch.app"
+          sudo systemsetup -settimezone America/Los_Angeles > /dev/null 2>&1 || true
+          ios/Tools/WatchShots/run.sh "Apple Watch SE 3 (40mm)" "$app" "$RUNNER_TEMP/shots/40mm" review
+          ios/Tools/WatchShots/run.sh "Apple Watch SE 3 (40mm)" "$app" "$RUNNER_TEMP/shots/40mm-large-text" large
+      - name: Take the store pictures
+        run: |
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-watchsimulator/CoastalWatch.app"
+          xcrun simctl shutdown all
+          ios/Tools/WatchShots/run.sh "Apple Watch Ultra 3 (49mm)" "$app" "$RUNNER_TEMP/shots/store" store
+          sudo sntp -sS time.apple.com > /dev/null || true
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-watch
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/build.log
+          retention-days: 7
