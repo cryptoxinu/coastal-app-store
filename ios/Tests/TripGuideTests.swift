@@ -2014,6 +2014,20 @@ final class TripGuideTests: XCTestCase {
             dropped.ingest(TripFix(spot: near, accuracy: 10, time: time))
             XCTAssertNil(dropped.noteMissed(now: time), "Nothing says it left")
         }
+
+        // Tracked again, still in reach: the guide goes back to it, as the countdown does.
+        time = start
+        let back = F.at(day, "08:05")
+        let feeds = [list([("KP-0826", next)], fetched: start + 60), list([("KP-0806", back), ("KP-0826", next)], fetched: start + 90)]
+        let found = TripGuide(option: option, alternatives: [], destination: "Kings Plaza", live: list([("KP-0806", due)], fetched: start),
+                              control: FakeRides(), source: SteppedLive(feeds: feeds), clock: { time })
+        found.begin()
+        for (seconds, aimed) in [(60.0, next), (90, back)] {
+            time = start + seconds
+            await found.refresh()
+            XCTAssertEqual(found.aim?.departs, aimed)
+            XCTAssertEqual(found.board(for: 1, now: time)?.departures.first?.departs, aimed)
+        }
     }
 
     /// A scheduled L from Bedford Av to Union Sq at `minutes` past `now`, calling at `via` on the way.

@@ -154,6 +154,9 @@ final class RideEnergyTests: XCTestCase {
             let analysis = RideAnalysis(ride: ride, route: route(points, ride: ride))
             XCTAssertEqual(analysis.gpsMiles != nil, whole, "\(late)")
             XCTAssertEqual(analysis.whPerMile != nil, whole, "\(late)")
+            var saved = ride
+            saved.gpsMiles = 0.5
+            XCTAssertEqual(RideAnalysis(ride: saved, route: route(points, ride: ride)).gpsMiles != nil, whole, "An older ride kept it, \(late)")
         }
     }
 
