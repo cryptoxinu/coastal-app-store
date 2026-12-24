@@ -1,7 +1,7 @@
 // node --test server/relay/worker.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import worker, { TransitFeeds, serve, slimAlerts, slimBuses, slimBusTrips, timedAlerts } from './worker.js'
+import worker, { TransitFeeds, network, serve, slimAlerts, slimBuses, slimBusTrips, timedAlerts } from './worker.js'
 
 const alert = (start, end, routes, header) => ({ alert: {
   active_period: [{ start, end }], informed_entity: routes.map((route_id) => ({ route_id })),
@@ -139,10 +139,7 @@ test('alerts carry until', async (t) => {
 // Different edge caches still reach the same coordinator. Replacing its instance simulates eviction.
 function cluster() {
   const rows = new Map()
-  const state = { storage: { get: async key => rows.get(key), put: async (key, value) => rows.set(key, value),
-    list: async ({ prefix }) => new Map([...rows].filter(([key]) => key.startsWith(prefix))),
-    delete: async keys => keys.forEach(key => rows.delete(key)),
-    getAlarm: async () => state.alarm ?? null, setAlarm: async at => { state.alarm = at } } }
+  const state = { storage: { get: async key => rows.get(key), put: async (key, value) => rows.set(key, value) } }
   let object
   const env = { FEEDS: { idFromName: name => name, get: () => object } }
   const restart = () => { object = new TransitFeeds(state, env) }
@@ -270,7 +267,7 @@ test('asks for feeds in a way Cloudflare accepts and never uses a redirect', asy
   assert.equal(calls.mock.callCount(), 2)
 })
 
-test('made-up bus stops cannot flood the MTA or fill the storage', async t => {
+test('made-up bus stops cannot flood the MTA or touch the storage', async t => {
   let calls = 0
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
   t.mock.method(globalThis, 'fetch', async () => {
@@ -282,23 +279,46 @@ test('made-up bus stops cannot flood the MTA or fill the storage', async t => {
   const get = path => feeds.fetch(new Request('https://relay.example' + path))
   for (let stop = 0; stop < 500; stop++) await get('/v1/bus/' + (300000 + stop))
   assert.equal(calls, 120)
-  assert.equal(rows.size, 120, 'A refused stop leaves nothing behind')
+  assert.equal(rows.size, 0, 'Trains and alerts need the free plan’s storage writes')
+  assert.equal(feeds.stops.size, 120, 'A refused stop leaves nothing behind')
   assert.equal((await get('/v1/bus/300000')).status, 200, 'Stops already known still answer')
+  assert.equal(calls, 120)
   assert.equal((await get('/v1/alerts')).status, 502, 'Trains and alerts have no such limit')
   assert.equal(calls, 121)
 
   t.mock.timers.tick(60_000)
   assert.equal((await get('/v1/bus/300400')).status, 200, 'The next minute starts afresh')
-
-  assert.ok(state.alarm > Date.now())
   t.mock.timers.tick(299_000)
-  state.alarm = undefined
-  await feeds.alarm()
-  assert.deepEqual([...rows.keys()].filter(key => key.startsWith('/v1/bus/')), ['/v1/bus/300400'], 'Old stops go')
-  assert.ok(state.alarm, 'And the rest are looked at again')
-  t.mock.timers.tick(300_000)
-  state.alarm = undefined
-  await feeds.alarm()
-  assert.equal([...rows.keys()].filter(key => key.startsWith('/v1/bus/')).length, 0)
-  assert.equal(state.alarm, undefined, 'Nothing left to look at')
+  assert.equal((await get('/v1/bus/300401')).status, 200)
+  assert.deepEqual([...feeds.stops.keys()], ['/v1/bus/300400', '/v1/bus/300401'], 'Old stops go')
+})
+
+test('one address cannot use up everyone’s live buses', async t => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ Siri: { ServiceDelivery: { StopMonitoringDelivery: [{ MonitoredStopVisit: [] }] } } }))
+  const { env } = cluster()
+  env.BUS_KEY = 'test'
+  const counts = new Map()
+  env.BUS_LIMIT = { limit: async ({ key }) => {
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    return { success: counts.get(key) <= 2 }
+  } }
+  const cache = edge()
+  const ask = async (path, ip) =>
+    (await serve(new Request('https://relay.example/v1/' + path, { headers: { 'cf-connecting-ip': ip } }), env, cache)).status
+  assert.equal(await ask('bus/300000', '203.0.113.9'), 200)
+  assert.equal(await ask('bus/300000', '203.0.113.9'), 200, 'A shared copy is free')
+  assert.equal(await ask('bus/300001', '203.0.113.9'), 200)
+  assert.equal(await ask('bus/300002', '203.0.113.9'), 429)
+  assert.equal(await ask('bus/300002', '198.51.100.1'), 200, 'Other riders still get buses')
+  assert.equal(await ask('alerts', '203.0.113.9'), 502, 'Only buses are held back')
+})
+
+test('one home or phone counts as one address, however many IPv6 addresses it has', () => {
+  assert.equal(network('203.0.113.9'), '203.0.113.9')
+  assert.equal(network('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), '2001:db8:1:2')
+  assert.equal(network('2001:db8:1:2::7'), '2001:db8:1:2')
+  assert.equal(network('2001:db8::7'), '2001:db8:0:0')
+  assert.equal(network('2001:0db8::7'), '2001:db8:0:0')
+  assert.equal(network(null), 'unknown')
 })

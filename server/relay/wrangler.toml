@@ -24,3 +24,9 @@ new_sqlite_classes = ["TransitFeeds"]
 name = "LIMIT"
 namespace_id = "31001"
 simple = { limit = 60, period = 60 }
+
+# A plan asks for up to four bus stops a minute. Bus calls are few and shared by everyone, so one address gets less.
+[[ratelimits]]
+name = "BUS_LIMIT"
+namespace_id = "31002"
+simple = { limit = 12, period = 60 }

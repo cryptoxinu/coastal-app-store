@@ -8,6 +8,7 @@ const BUS = 'https://bustime-classic.mta.info/api/siri/stop-monitoring.json'
 const MINUTE = 60000
 const MAX_AGE = 300
 // Any 4 to 7 digit number could be a bus stop, so made-up ones may cost only this many calls a minute in all.
+// BUS_LIMIT in wrangler.toml keeps one address from using them up.
 const MOST_BUS_CALLS = 120
 const MAX_FEED_BYTES = 7 << 20 // Leave room for metadata in one SQLite-backed value.
 const fail = status => new Response(null, { status })
@@ -121,6 +122,8 @@ export class TransitFeeds {
     this.storage = state.storage
     this.env = env
     this.pending = new Map()
+    // Bus stops stay in memory. There can be many, and each stored row uses up the free plan's daily writes.
+    this.stops = new Map()
     this.buses = { since: 0, calls: 0 }
   }
 
@@ -139,16 +142,18 @@ export class TransitFeeds {
   }
 
   async refresh(path) {
-    const last = await this.storage.get(path)
+    const bus = path.startsWith('/v1/bus/')
     const now = Date.now()
+    if (bus) for (const [stop, row] of this.stops) if (now - row.attempt >= MAX_AGE * 1000) this.stops.delete(stop)
+    const rows = bus ? { get: key => this.stops.get(key), put: (key, row) => this.stops.set(key, row) } : this.storage
+    const last = await rows.get(path)
     if (last && now - last.attempt < MINUTE) return last.good
-    if (path.startsWith('/v1/bus/')) {
+    if (bus) {
       if (now - this.buses.since >= MINUTE) this.buses = { since: now, calls: 0 }
       if (this.buses.calls >= MOST_BUS_CALLS) return last?.good
       this.buses.calls += 1
-      if (!await this.storage.getAlarm()) await this.storage.setAlarm(now + MAX_AGE * 1000)
     }
-    await this.storage.put(path, { attempt: now, good: last?.good })
+    await rows.put(path, { attempt: now, good: last?.good })
     let response
     try {
       response = await upstream(path, this.env)
@@ -158,17 +163,8 @@ export class TransitFeeds {
     }
     if (!response) return last?.good
     const good = { ...response, at: now }
-    await this.storage.put(path, { attempt: now, good })
+    await rows.put(path, { attempt: now, good })
     return good
-  }
-
-  // Bus stops nobody asked about for five minutes go, so the storage stays small. Trains and alerts are ten fixed rows.
-  async alarm() {
-    const stops = await this.storage.list({ prefix: '/v1/bus/' })
-    const old = [...stops].filter(([, row]) => Date.now() - row.attempt >= MAX_AGE * 1000).map(([path]) => path)
-    // One delete takes at most 128 keys.
-    for (let i = 0; i < old.length; i += 128) await this.storage.delete(old.slice(i, i + 128))
-    if (old.length < stops.size) await this.storage.setAlarm(Date.now() + MAX_AGE * 1000)
   }
 }
 
@@ -185,12 +181,19 @@ function riderResponse(response) {
     'x-transit-age': String(seconds), 'x-transit-stale': seconds >= 60 ? '1' : '0', 'cache-control': 'no-store' } })
 }
 
+// Who a limit counts. One IPv6 connection owns a whole /64, so its first four groups stand for all of it.
+export function network(ip) {
+  if (!ip?.includes(':')) return ip ?? 'unknown'
+  const [head, tail] = ip.split('::').map((part) => part.split(':').filter(Boolean))
+  const gap = tail ? Array(Math.max(0, 8 - head.length - tail.length)).fill('0') : []
+  return [...head, ...gap, ...(tail ?? [])].slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':')
+}
+
 export async function serve(request, env, cache) {
   if (request.method !== 'GET') return fail(405)
-  if (env.LIMIT) {
-    const { success } = await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' })
-    if (!success) return fail(429)
-  }
+  const rider = network(request.headers.get('cf-connecting-ip'))
+  const over = async (limit) => limit && !(await limit.limit({ key: rider })).success
+  if (await over(env.LIMIT)) return fail(429)
   const { origin, pathname } = new URL(request.url)
   // Legacy build 19 assets.
   if (env.ASSETS && /^\/v1\/schedule\/Plan(Subway|Bus)\.json$/.test(pathname)) {
@@ -202,6 +205,7 @@ export async function serve(request, env, cache) {
   const key = new Request(origin + pathname)
   const cached = await cache?.match(key).catch(() => undefined)
   if (age(cached) < 60) return riderResponse(cached)
+  if (pathname.startsWith('/v1/bus/') && await over(env.BUS_LIMIT)) return fail(429)
   try {
     const object = env.FEEDS.get(env.FEEDS.idFromName('nyc'))
     const response = await object.fetch(key)
