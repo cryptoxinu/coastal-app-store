@@ -72,7 +72,6 @@ final class RideBehaviorTests: XCTestCase {
 
     func testSummaryIsShort() {
         let b = behavior([0, 0, 5, 10, 15, 15, 15, 15, 9, 3, 0, 0, 0, 0, 0, 0, 0])
-        XCTAssertEqual(b.summary, "1 hard brake · 1 hard start · 1 stop")
         XCTAssertTrue(RideEvents.summary(b).hasPrefix("1 hard brake · 1 hard start"))
         XCTAssertFalse(RideEvents.summary(b).contains("0 "), "What didn't happen isn't listed")
     }

@@ -66,17 +66,6 @@ struct RideBehavior: Sendable {
 
     func count(_ kind: RideEventKind) -> Int { events.filter { $0.kind == kind }.count }
 
-    var summary: String {
-        let parts: [(RideEventKind, String, String)] = [
-            (.hardBrake, "hard brake", "hard brakes"), (.hardStart, "hard start", "hard starts"), (.stop, "stop", "stops"),
-        ]
-        let text = parts.map { kind, one, many in
-            let n = count(kind)
-            return "\(n) \(n == 1 ? one : many)"
-        }
-        return text.joined(separator: " · ")
-    }
-
     /// Board speed when there are enough readings, otherwise GPS speed.
     static func timeline(log: RideLog?, factor: Double) -> ([SpeedPoint], Source)? {
         let board = (log?.board ?? []).compactMap { sample in

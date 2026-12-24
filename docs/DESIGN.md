@@ -52,7 +52,7 @@ Steps of 4: 4, 8, 12, 16, 20, 24, 32. Screen edge 20. Card padding 16, radius 22
 
 ## Motion
 
-Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from where they were. The board flips, a setup slides into place, the charge bar fills once when readings arrive. With Reduce Motion on, use a cross-fade. Nothing loops.
+Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from where they were. The board flips, a setup slides into place, the charge bar fills once when readings arrive. With Reduce Motion on, use a cross-fade. Only two things loop, and only while the rider waits or copies them: the rings while Coastal looks for a board, and the drawn button presses. With Reduce Motion on, both stand still.
 
 ## Words
 

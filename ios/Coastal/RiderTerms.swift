@@ -92,9 +92,13 @@ struct LimitedBoard: View {
             VStack(alignment: .leading, spacing: 20) {
                 BoardStage().frame(height: 220).frame(maxWidth: .infinity)
                 Text("Agree to the terms to connect, ride and plan." + (hasRides ? " Your rides are still saved." : ""))
-                Button { access.reviewing = true } label: { Text("Review terms").primaryAction() }.buttonStyle(.plain)
             }.padding(20)
-        }.navigationTitle("Board").background(Color.road)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button { access.reviewing = true } label: { Text("Review terms").primaryAction() }.buttonStyle(.plain)
+                .padding(.horizontal, 20).padding(.vertical, 12).background(Color.road)
+        }
+        .navigationTitle("Board").background(Color.road)
     }
 }
 
