@@ -10,14 +10,14 @@ from mathutils import Matrix, Vector
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import paint, shape
 from boards import BOARDS
-from shape import (belt, box, ease, frame, inset, lathe, loft, mirrored, moved, plate, rounded, slab, tube)
+from shape import (belt, box, ease, frame, inset, lathe, loft, moved, plate, rounded, slab, tube)
 
 UNIT = .01   # Blender units per millimeter.
 DROP = 57    # From the underside of the deck to the axle.
 MOUNT = 32   # From the axle to the middle of the truck's bolts, toward the end of the board.
-WHEEL_AT = 133, 50   # Middle of each wheel from the board's center line, and its width.
+WHEEL = 50           # Width.
 MOTOR = 59, 27, (12, 76)  # Distance from the axle, radius, and span across the board.
-VIEWS = {'top': (30, 43), 'under': (25, 54)}  # How far the camera is turned and raised, in degrees.
+VIEWS = {'top': (30, 41), 'under': (25, 54)}  # How far the camera is turned and raised, in degrees.
 DISTANCE = 52
 
 
@@ -121,7 +121,7 @@ def deck_paint(spec):
     size = spec['length'], spec['width']
     kind = spec['under']
     if kind == 'camo':
-        return paint.camouflage(*size), .24
+        return paint.camouflage(*size), .3
     if kind == 'bamboo':
         base = paint.bamboo(*size, '#DBA764', '#87552A')
     elif kind == 'maple':
@@ -129,10 +129,10 @@ def deck_paint(spec):
     elif kind == 'pine':
         base = paint.veneer(*size, '#3F6152', '#1D332B')
     elif kind == 'slate':
-        base = paint.veneer(*size, '#5F7A92', '#33475A')
+        base = paint.veneer(*size, '#647888', '#3B4A58')
     else:
-        base = paint.veneer(*size, '#2A2B2D', '#141516')
-    return paint.mix(base, paint.rgb(spec['stripe']), stripe_mask(spec, spec['stripes']) * .94), .27
+        base = paint.veneer(*size, '#38393C', '#1D1E20')
+    return paint.mix(base, paint.rgb(spec['stripe']), stripe_mask(spec, spec['stripes']) * .94), .33
 
 
 def deck_materials(spec):
@@ -141,7 +141,7 @@ def deck_materials(spec):
     art = under.add('ShaderNodeTexImage', {'Vector': under.place('UV')}, image=picture('under', base), interpolation='Cubic')
     wood = 0 if spec['under'] == 'camo' else .06
     painted = under.finish(base_color=art.outputs[0], roughness=under.math('ADD', under.math('MULTIPLY', under.noise(3, 4), .1), roughness),
-                           coat_weight=.6, coat_roughness=.1, normal=under.bump(art.outputs[0], wood, .1))
+                           coat_weight=.35, coat_roughness=.2, normal=under.bump(art.outputs[0], wood, .1))
 
     ply = Nodes('ply')
     height = ply.add('ShaderNodeAttribute', attribute_name='height').outputs['Fac']
@@ -190,19 +190,20 @@ class Model:
         if name not in self.materials:
             s = self.spec
             make = {
-                'plastic': lambda: solid(name, '#303134', .44, grain=.35, coat=.05, scale=95),
+                'plastic': lambda: solid(name, '#37383B', .44, grain=.35, coat=.05, scale=95),
                 'plastic-smooth': lambda: solid(name, '#26272A', .3, coat=.3),
                 'rubber': lambda: solid(name, '#1D1E20', .62, grain=.2),
-                'cast': lambda: solid(name, '#2B2C2F', .4, grain=.18, bevel=0, coat=.25, scale=40),
-                'can': lambda: turned_metal(name, '#3A3C40', .34),
-                'plate': lambda: turned_metal(name, '#C3C6CA', .3) if s['metal'] else solid(name, '#2B2C2F', .36, coat=.3),
+                'cast': lambda: solid(name, '#3B3C40', .4, grain=.18, bevel=0, coat=.25, scale=40),
+                'can': lambda: turned_metal(name, '#6A6D73', .36),
+                'plate': lambda: turned_metal(name, '#C3C6CA', .3) if s['metal'] else solid(name, '#3A3B3F', .36, coat=.3),
                 'steel': lambda: turned_metal(name, '#B9BCC1', .24),
-                'dark-steel': lambda: turned_metal(name, '#55585D', .3),
+                'dark-steel': lambda: turned_metal(name, '#7E8187', .3),
                 'belt': lambda: solid(name, '#18191A', .55, grain=.15, bevel=.3),
                 'bushing': lambda: solid(name, s['bushing'], .4),
                 'tire': lambda: urethane(name, s['tire']),
                 'hub': lambda: solid(name, s['hub'], .38, coat=.25, bevel=.5),
                 'sprocket': lambda: turned_metal(name, '#C9CCD0', .32),
+                'accent': lambda: solid(name, s['accent'], .4, bevel=0),
                 'light': lambda: self.glow(name),
             }[name]
             self.materials[name] = make()
@@ -298,7 +299,7 @@ def deck_height(spec, x, y):
 
 def add_deck(m):
     s = m.spec
-    outline = mirrored(s['half'])
+    outline = shape.deck_outline(s['length'], s['widths'], s['ends'])
     half = s['thick'] / 2
     rings, heights = [], []
 
@@ -318,18 +319,21 @@ def add_deck(m):
     ring(6.3, 1, .9)
     for f in np.linspace(-.1, -.999, 13):
         ring(f, 1, .9)
-    part = loft(rings)
-    item = m.put(part, deck_materials(s), 'deck', angle=60, name='deck')
-    mesh, n = item.data, len(outline)
+    where, faces = loft(rings)
+    n = len(outline)
+    # Close the seam down the middle: each point meets its mirror image.
+    seams = [[(k + i, k + i + 1, k + n - i - 1, k + n - i) for i in range(1, n // 2 - 1)] for k in (0, (len(rings) - 1) * n)]
+    item = m.put((where, faces + seams[0] + seams[1]), deck_materials(s), 'deck', angle=60, name='deck')
+    mesh = item.data
     mesh.attributes.new('height', 'FLOAT', 'POINT').data.foreach_set('value', np.concatenate(heights))
     slots = np.repeat([0 if r < 14 else 1 if r < first_grip else 2 for r in range(len(rings) - 1)], n)
-    where = part[0]
+    slots = np.concatenate([slots, [0] * len(seams[0]), [2] * len(seams[1])])
     uv = mesh.uv_layers.new(name='flat')
     corner = np.empty(len(mesh.loops), int)
     mesh.loops.foreach_get('vertex_index', corner)
     flat = np.stack([where[:, 0] / s['length'] + .5, where[:, 1] / s['width'] + .5], 1)
     uv.data.foreach_set('uv', flat[corner].ravel())
-    mesh.polygons.foreach_set('material_index', slots[:len(mesh.polygons)])
+    mesh.polygons.foreach_set('material_index', slots)
     mesh.update()
 
 
@@ -413,14 +417,14 @@ def add_truck(m, axle_x, drive):
             m.put(hexagon((x0 + dx, dy, top - 10.2), down, 8, 4), 'steel', 'trucks')
             m.put(frame((x0 + dx, dy, top - 14), down)(lathe([(0, 0), (2.3, 0), (2.3, 3), (0, 3)], 20)), 'steel', 'trucks')
 
-    reach = WHEEL_AT[0] + 3
+    reach = s['track'] + 3
     m.put(moved(lathe([(0, -reach), (4, -reach), (4, reach), (0, reach)], 32), axle), 'steel', 'trucks')
     if drive:
         add_drive(m, axle, -end, top)
     for side in (-1, 1):
         add_wheel(m, axle, side, drive)
         if not drive:
-            spacer = lathe(rounded([(0, 84), (8, 84), (8, 105), (0, 105)], .8), 40)
+            spacer = lathe(rounded([(0, 84), (8, 84), (8, s['track'] - 14), (0, s['track'] - 14)], .8), 40)
             m.put((spacer[0] * (1, side, 1) + axle, spacer[1]), 'steel', 'trucks')
 
 
@@ -447,12 +451,13 @@ def add_drive(m, axle, inboard, top):
             a = math.radians(45 + 90 * k)
             spot = np.array([motor[0] + 15 * math.cos(a), side * (y1 + 8), motor[2] + 15 * math.sin(a)])
             m.put(socket(spot, (0, side, 0), 2.9, 2.6), 'steel', 'trucks')
-        small = lathe(rounded([(0, y1 + 8), (12.5, y1 + 8), (12.5, y1 + 9.4), (9.5, y1 + 9.4), (9.5, y1 + 24.6), (12.5, y1 + 24.6), (12.5, y1 + 26), (0, y1 + 26)], .3), 48)
+        small = lathe(rounded([(0, y1 + 8), (12.5, y1 + 8), (12.5, y1 + 9.4), (9.5, y1 + 9.4), (9.5, y1 + 24.6), (12.5, y1 + 24.6), (12.5, y1 + 26), (7.5, y1 + 26), (7, y1 + 24.4), (0, y1 + 24.4)], .3), 48)
         m.put(flip(moved(small, (motor[0], 0, motor[2]))), 'steel', 'trucks')
+        m.put(socket((motor[0], side * (y1 + 24.4), motor[2]), (0, side, 0), 4.6, 2.6), 'dark-steel', 'trucks')
         m.put(flip(belt([(*here, 31.2), (*there, 10)], y1 + 10, y1 + 24)), 'belt', 'trucks', name='belt')
         m.put(flip(moved(sprocket(y1 + 9, y1 + 25.4), axle)), 'sprocket', 'pulleys', name='sprocket')
         # Wires run flat along the deck to the controller.
-        case = max(m.spec['cases'][0]['x'])if inboard < 0 else min(m.spec['cases'][0]['x'])
+        case = m.spec['cases'][0]['x'][0]
         for k in (0, 1, 2):
             y = side * (15 + k * 7.2)
             start = np.array([motor[0] + inboard * (radius - 10), y, motor[2] + 14])
@@ -478,22 +483,23 @@ def sprocket(y0, y1, teeth=68, radius=32.4):
 
 def add_wheel(m, axle, side, drive):
     s = m.spec
-    middle, width = WHEEL_AT
-    big, w = s['wheel'] / 2, width / 2
+    middle = s['track']
+    big, w = s['wheel'] / 2, WHEEL / 2
     core = min(24.0, big * .56)
 
-    def put(profile, material, segments=128, soft=0.0):
-        part = lathe(rounded(profile, soft) if soft else profile, segments)
+    def put(profile, material, segments=128, soft=0.0, ring=False):
+        part = lathe(rounded(profile, soft) if soft else profile, segments, ring)
         m.put((part[0] * (1, side, 1) + axle + (0, side * middle, 0), part[1]), material, 'wheels', angle=50, name='wheel')
     lip = 6.5
     face = [(core - 1, -w + 6), (core, -w + 6), (core + 2, -w + 5), (big - 13, -w + 2.2), (big - 12.2, -w + 2.8), (big - 11.4, -w + 2.1), (big - 6, -w)]
     tread = [(big - .5, -w + lip), (big, -w * .3), (big, w * .3), (big - .5, w - lip)]
     out = [(r, -y) for r, y in reversed(face)]
     corner = lambda y, d: [(big - lip * 1.0 + lip * math.sin(t) - .3, y * (w - lip * .9 + lip * .9 * math.cos(t))) for t in np.linspace(.2, 1.4, 8)][::d]
-    put(face + corner(-1, 1) + tread + corner(1, -1) + out + [(core - 1, w - 6), (core - 1, -w + 6)], 'tire', 160)
+    put(face + corner(-1, 1) + tread + corner(1, -1) + out + [(core - 1, w - 6)], 'tire', 160, ring=True)
+    put([(big - 17, w - 3.0), (big - 17, w - 2.55), (big - 15.6, w - 2.25), (big - 15.6, w - 2.9)], 'accent', 128, ring=True)
     # The core: a rim, a dished web with six ribs, and a bearing seat.
     put([(core + .2, -w + 6.4), (core + .2, w - 6.4), (core - 2.6, w - 6.0), (core - 3.4, w - 12), (13.5, w - 13), (13.2, w - 8), (11, w - 8), (11, w - 14),
-         (0, w - 14), (0, -w + 12), (11, -w + 12), (13.4, -w + 8), (13.6, -w + 12), (core - 3.2, -w + 12), (core - 2.6, -w + 6)], 'hub', 96, .5)
+         (0, w - 14), (0, -w + 12), (11, -w + 12), (13.4, -w + 8), (13.6, -w + 12), (core - 3.2, -w + 12), (core - 2.6, -w + 6)], 'hub', 96, .5, ring=True)
     for k in range(6):
         a = math.radians(60 * k + 20)
         v, f = box((core - 14.4, 5, 3.2), ((core + 9.6) / 2, w - 10.6, 0))
@@ -513,14 +519,8 @@ def add_case(m, case):
     x0, x1 = case['x']
     y0, y1 = case['y']
     high = case['high'] + s.get('case_extra', 0)
-    middle, length = (x0 + x1) / 2, x1 - x0
-    r = .16 * length if length > 200 else .24 * length
-    half = [(x0, 0), (x0, y0 * .5), (x0 + r * .12, y0 * .84), (x0 + r, y0), (middle, (y0 + y1) / 2 * 1.03),
-            (x1 - r, y1), (x1 - r * .12, y1 * .84), (x1, y1 * .5), (x1, 0)]
-    outline = mirrored(half, 260)
-    spine = x0 + min(y0, length * .42), x1 - min(y1, length * .42)
-    if spine[0] > spine[1]:
-        spine = middle - 1, middle + 1
+    outline = shape.case_outline(x0, x1, y0, y1, 40)
+    spine = x0 + min(y0, (x1 - x0) * .46), x1 - min(y1, (x1 - x0) * .46)
 
     def settle(v):
         """Lays a part whose z is its height above the deck onto the board."""
@@ -533,45 +533,46 @@ def add_case(m, case):
     walls += [(16.6 + 11 * (1 - math.cos(t)), high - 9 + 9 * math.sin(t)) for t in np.linspace(.12, math.pi / 2, 9)]
     rings = []
     for d, h in walls:
-        p = inset(outline, spine, d)
+        p = shape.shrink(outline, d)
         rings.append(np.column_stack([p, np.full(len(p), float(h))]))
-    crown = inset(outline, spine, walls[-1][0])
+    crown = shape.shrink(outline, walls[-1][0])
     for k in np.linspace(.12, .96, 8):
         rings.append(np.column_stack([inset(crown, spine, -k), np.full(len(crown), high + 1.6 * (1 - (1 - k) ** 2))]))
     verts, faces = loft(rings, cap=True)
-    item = m.put((settle(verts), faces), 'plastic', 'deck', angle=34, name=case['kind'])
+    item = m.put((settle(verts), faces), 'plastic', 'deck', angle=34, name='case')
 
     cutters = []
-    if case['kind'] == 'control':
-        run = length * .5
+    control, battery = case.get('control'), case.get('battery')
+    if control:
+        middle, run = (control[0] + control[1]) / 2, (control[1] - control[0]) * .52
         for k in range(-5, 6):  # Cooling slots, along the airflow.
-            y = k * 8.4
-            shrink = run - abs(k) * 2.4
-            v, f = slab(shrink, 4.2, 2.1, 14, .2, (middle, y, high - 4.5), 40)
+            v, f = slab(run - abs(k) * 2.4, 4.2, 2.1, 14, .2, (middle, k * 8.4, high - 4.5), 40)
             cutters.append((settle(v), f))
-    else:
+    if battery:
+        middle, run = battery[0] * .56 + battery[1] * .44, (battery[1] - battery[0]) * .46
         for k in (-1, 0, 1):  # Three shallow lines down the lid.
-            v, f = slab(length * .5, 2.2, 1.1, 14, .2, (middle - length * .1, k * 9, high - .3), 40)
+            v, f = slab(run, 2.2, 1.1, 14, .2, (middle, k * 9, high - .3), 40)
             cutters.append((settle(v), f))
+    if control and battery:  # The gap between the two lids.
+        v, f = box((1.5, 2 * max(y0, y1), 40), (control[1], 0, 4.6 + 20))
+        cutters.append((settle(v), f))
     m.carve(item, cutters)
 
-    screws = inset(outline, spine, 6.2)
-    turn = np.linspace(0, len(screws), 10 if length > 200 else 6, endpoint=False).astype(int)
-    for i in turn + len(screws) // (20 if length > 200 else 12):
-        x, y = screws[i % len(screws)]
-        z = settle([(x, y, 3.8)])[0]
+    screws = shape.shrink(outline, 6.2)
+    count = 12 if x1 - x0 > 300 else 10 if x1 - x0 > 200 else 6
+    for i in ((np.arange(count) + .5) * len(screws) / count).astype(int):
+        z = settle([(*screws[i], 3.8)])[0]
         m.put(socket(z, (0, 0, -1), 3.4, 2.2), 'dark-steel', 'deck')
 
     def lay(part, material):
         m.put((settle(part[0]), part[1]), material, 'deck')
-    if case['kind'] == 'battery':
-        lid = high + 1.2
-        bx = x1 - min(length * .24, 60)
-        lay(frame((bx, 0, lid - 1), (0, 0, 1))(lathe(rounded([(0, 0), (12, 0), (12, 2), (10.6, 2.4), (10.2, 1.2), (0, 1.2)], .3), 72)), 'dark-steel')
-        lay(frame((bx, 0, lid - 1), (0, 0, 1))(lathe(rounded([(0, 0), (9.6, 0), (9.6, 2.6), (8.4, 3.2), (0, 2.8)], .4), 72)), 'plastic-smooth')
+    if battery:
+        lid, bx = high + 1.2, battery[1] - 58
+        upright = frame((bx, 0, lid - 1), (0, 0, 1))
+        lay(upright(lathe(rounded([(0, 0), (12, 0), (12, 2), (10.6, 2.4), (10.2, 1.2), (0, 1.2)], .3), 72)), 'steel')
+        lay(upright(lathe(rounded([(0, 0), (9.6, 0), (9.6, 2.6), (8.4, 3.2), (0, 2.8)], .4), 72)), 'plastic-smooth')
         for k in range(4):
             lay(slab(2, 5.4, 1, 1.4, .3, (bx - 25, (k - 1.5) * 9, lid - .4), 24), 'light')
-        lay(slab(17, 27, 7, 3, 1, (x1 - 25, -y1 * .0 + 0, 4), 40), 'rubber') if length > 400 else None
 
 
 def build(name):
@@ -591,13 +592,13 @@ def build(name):
 def add_bumper(m):
     """A replaceable skid under the kicktail."""
     s = m.spec
-    v, f = slab(26, 118, 11, 7, 2.4, (0, 0, 0))
+    v, f = slab(26, 112, 11, 7, 2.4, (0, 0, 0))
     bend = (v[:, 1] / 59) ** 2 * 7
-    x = v[:, 0] - 351 + bend
+    x = v[:, 0] - 349 + bend
     z = deck_height(s, x, v[:, 1]) - s['thick'] - v[:, 2] + .8
     m.put((np.column_stack([x, v[:, 1], z]), f), 'rubber', 'deck', name='skid')
     for y in (-40, 40):
-        x = -351 + (y / 59) ** 2 * 7
+        x = -349 + (y / 59) ** 2 * 7
         m.put(socket((x, y, float(deck_height(s, x, y)) - s['thick'] - 5.4), (0, 0, -1), 3.6, 1.8), 'steel', 'deck')
 
 
@@ -619,13 +620,13 @@ def studio(view):
     world = bpy.data.worlds.new('studio')
     bpy.context.scene.world = world
     background = world.node_tree.nodes.get('Background') or world.node_tree.nodes.new('ShaderNodeBackground')
-    background.inputs[0].default_value = (.75, .85, 1, 1)
-    background.inputs[1].default_value = .16
+    background.inputs[0].default_value = (.93, .96, 1, 1)
+    background.inputs[1].default_value = .3
     top = view == 'top'
     light('key', (-5, 9, 11), (0, 0, 0), (13, 5), 1500 if top else 1250, (1, .985, .96))
     light('over', (4, -2, 13), (0, 0, 0), (9, 7), 620 if top else 760)
-    light('rim', (3, 15, 2.2), (0, 0, 0), (17, 2), 900, (.86, .93, 1))
-    light('front', (-4, -14, 4.0), (0, 0, -.3), (12, 2.4), 720 if top else 620, (1, .97, .93))
+    light('rim', (3, 15, 2.2), (0, 0, 0), (17, 2), 950, (.95, .98, 1))
+    light('front', (-4, -14, 4.0), (0, 0, -.3), (12, 2.4), 1000 if top else 950, (1, .97, .93))
     light('tail', (-15, -3, 3), (0, 0, 0), (2, 8), 380, (.92, .96, 1))
 
 

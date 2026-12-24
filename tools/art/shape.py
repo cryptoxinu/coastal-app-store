@@ -33,6 +33,49 @@ def mirrored(half, samples=480):
     return spline(list(half) + back, samples)
 
 
+def deck_outline(length, widths, ends, power=2.5, samples=480):
+    """A deck seen from above. `widths` lists (x, half width) along the board; `ends` is how long each rounded end is."""
+    xs = length / 2 * -np.cos(np.linspace(0, math.pi, 41))
+    at, half = zip(*widths)
+    y = np.array([_smooth(at, half, x) for x in xs])
+    for sign, reach in zip((-1, 1), ends):
+        t = np.clip((sign * xs - (length / 2 - reach)) / reach, 0, 1)
+        y = y * np.clip(1 - t ** power, 0, 1) ** (1 / power)
+    y[0] = y[-1] = 0
+    return mirrored(list(zip(xs, y)), samples)
+
+
+def _smooth(at, value, x):
+    """A smooth curve through a few values: cubic between points, flat beyond the ends."""
+    if x <= at[0] or x >= at[-1]:
+        return value[0] if x <= at[0] else value[-1]
+    step = np.diff(value) / np.diff(at)
+    slope = np.zeros(len(at))
+    for k in range(1, len(at) - 1):  # No overshoot: the slope is flat at a peak and never steeper than its neighbors allow.
+        a, b = step[k - 1], step[k]
+        slope[k] = 2 * a * b / (a + b) if a * b > 0 else 0
+    i = int(np.searchsorted(at, x)) - 1
+    h = at[i + 1] - at[i]
+    t = (x - at[i]) / h
+    return ((2 * t ** 3 - 3 * t * t + 1) * value[i] + (t ** 3 - 2 * t * t + t) * h * slope[i]
+            + (3 * t * t - 2 * t ** 3) * value[i + 1] + (t ** 3 - t * t) * h * slope[i + 1])
+
+
+def case_outline(x0, x1, y0, y1, corner, samples=280):
+    """A box seen from above, y0 half wide at x0 and y1 at x1, with round corners and slightly bowed sides."""
+    pts = []
+    for cx, cy, turn in ((x0 + corner, y0 - corner, 180), (x1 - corner, y1 - corner, 90)):
+        for a in np.linspace(turn, turn - 90, 9):
+            pts.append((cx + corner * math.cos(math.radians(a)), cy + corner * math.sin(math.radians(a))))
+        if turn == 180:
+            for t in np.linspace(0, 1, 11)[1:-1]:
+                x = x0 + corner + (x1 - x0 - 2 * corner) * t
+                pts.append((x, y0 + (y1 - y0) * t + 5 * t * (1 - t)))
+    pts = [(x0, 0)] + [(x0, y0 * k) for k in (.25, .5) if y0 * k < y0 - corner - 4] + pts
+    pts += [(x1, y1 * k) for k in (.5, .25) if y1 * k < y1 - corner - 4] + [(x1, 0)]
+    return mirrored(pts, samples)
+
+
 def inset(outline, spine, distance):
     """The outline moved inward by a distance (or by a fraction when it is negative), toward a line down the middle."""
     s = np.stack([np.clip(outline[:, 0], *spine), np.zeros(len(outline))], 1)
@@ -53,8 +96,16 @@ def loft(rings, cap=False):
     return verts, faces
 
 
+def shrink(outline, distance):
+    """The outline moved inward by the same distance all the way around. Keep it below the smallest corner radius."""
+    along = np.roll(outline, -1, 0) - np.roll(outline, 1, 0)
+    along /= np.linalg.norm(along, axis=1, keepdims=True)
+    inward = np.stack([along[:, 1], -along[:, 0]], 1)  # Outlines run clockwise: tail, +y side, nose, -y side.
+    return outline + inward * distance
+
+
 def lathe(profile, segments=96, closed=False):
-    """Spins (radius, y) points around the Y axis."""
+    """Spins (radius, y) points around the Y axis. A closed profile makes a ring with a hole."""
     p = list(profile) + ([profile[0]] if closed else [])
     turn = np.linspace(0, 2 * math.pi, segments, endpoint=False)
     rings = [np.stack([max(r, 1e-3) * np.cos(turn), np.full(segments, float(y)), max(r, 1e-3) * np.sin(turn)], 1)
