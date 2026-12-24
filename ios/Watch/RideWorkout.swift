@@ -327,5 +327,9 @@ extension RideWorkout {
         energy = 96
         phase = .running
     }
+
+    func simulateSummary() {
+        summary = Summary(duration: 754, energy: 96, savedToHealth: true)
+    }
 }
 #endif

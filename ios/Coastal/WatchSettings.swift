@@ -62,6 +62,14 @@ struct WatchReadout: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// The longest title that fits.
+    private func name(_ metric: WatchMetric) -> some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(metric.titles, id: \.self) { Text($0.uppercased()) }
+        }
+        .tracking(0.6).foregroundStyle(.secondary)
+    }
+
     /// Label leading, value trailing, on one line.
     private func line(_ metric: WatchMetric, icon: String?) -> some View {
         let sample = reading(metric)
@@ -73,7 +81,7 @@ struct WatchReadout: View {
                     .foregroundStyle(dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(dashboard.accent.color))
                     .accessibilityHidden(true)
             }
-            Text(metric.title.uppercased()).tracking(0.6).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            name(metric).font(.caption2.weight(.semibold))
             Spacer(minLength: 4)
             // The value gets its width first; the label shrinks, then truncates.
             Text(unavailable ? "—" : sample.value)
@@ -106,8 +114,10 @@ struct WatchReadout: View {
                         .foregroundStyle(dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent))
                         .accessibilityHidden(true)
                 }
-                Text(metric.title.uppercased()).tracking(0.6).foregroundStyle(.secondary)
+                name(metric)
             }
+            // Clear of the Watch's page dots.
+            .padding(.trailing, primary ? 10 : 0)
             .font(.caption2.weight(.semibold))
             .lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -115,6 +125,7 @@ struct WatchReadout: View {
                     Text("Not available")
                         .font(.system(.body, design: .rounded).weight(.medium))
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(sample.value)
                         .font(.system(size: size, weight: .semibold, design: .rounded))

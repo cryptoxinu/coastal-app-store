@@ -8,10 +8,15 @@ struct NavigationPage: View {
     let nav: WatchNav
     let accent: Color
     let alwaysOn: Bool
+    // Capped, so the turn's words still share the first screen on a small watch.
+    @ScaledMetric(relativeTo: .title) private var scaledArrow: CGFloat = 34
+    @ScaledMetric(relativeTo: .title) private var scaledDistance: CGFloat = 30
+    private var arrowSize: CGFloat { min(scaledArrow, 46) }
+    private var distanceSize: CGFloat { min(scaledDistance, 38) }
 
     var body: some View {
         // Redrawn when the turn's distance ages, when the train's times expire and as they age.
-        TimelineView(.explicit(nav.redraws)) { context in
+        TimelineView(.explicit(nav.redraws(from: .now))) { context in
             let fresh = nav.isFresh(at: context.date)
             let shown = nav.shown(at: context.date)
             ScrollView {
@@ -45,11 +50,11 @@ struct NavigationPage: View {
     private func turn(_ shown: WatchNav.Shown) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: shown.symbol).font(.system(size: 34, weight: .bold))
+                Image(systemName: shown.symbol).font(.system(size: arrowSize, weight: .bold))
                     .foregroundStyle(alwaysOn || !shown.current ? .white : accent)
                     .accessibilityHidden(true)
                 if let distance = shown.distance {
-                    Text(distance).font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text(distance).font(.system(size: distanceSize, weight: .bold, design: .rounded)).monospacedDigit()
                         .minimumScaleFactor(0.6).lineLimit(1)
                 }
             }
@@ -65,11 +70,16 @@ struct NavigationPage: View {
         let card = transit.card(stopsLeft: stopsLeft)
         return VStack(alignment: .leading, spacing: 4) {
             if let action = card.action { Text(action).font(.title3.bold()).foregroundStyle(accent) }
-            HStack(spacing: 8) {
-                Text(transit.line).font(.headline.bold()).foregroundStyle(.primary)
-                    .frame(minWidth: 30, minHeight: 30).padding(.horizontal, 8)
-                    .overlay(Capsule().stroke(.secondary))
-                Text(card.beside).font(.headline).fixedSize(horizontal: false, vertical: true)
+            // A long line name or destination goes on two rows, so neither breaks mid-word.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    lineName(transit.line)
+                    Text(card.beside).font(.headline).lineLimit(1)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    lineName(transit.line)
+                    Text(card.beside).font(.headline).fixedSize(horizontal: false, vertical: true)
+                }
             }
             ForEach(Array(card.details.enumerated()), id: \.offset) { _, row in
                 Text(row).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -78,6 +88,12 @@ struct NavigationPage: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(card.spoken)
         .accessibilityIdentifier("navTransit")
+    }
+
+    private func lineName(_ line: String) -> some View {
+        Text(line).font(.headline.bold()).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.7)
+            .frame(minWidth: 30, minHeight: 30).padding(.horizontal, 8)
+            .overlay(Capsule().stroke(.secondary))
     }
 
     private var map: some View {

@@ -16,7 +16,8 @@ extension PlanRider {
 extension TripPlanner {
     /// The planner the Plan tab starts with. Debug launch arguments keep UI tests and screenshots off the network:
     /// `-plan-sample` uses fixed routes and weather and plans the sample trip (`-plan-rain` adds rain, `-plan-short` plans
-    /// a few blocks instead), `-plan-offline`
+    /// a few blocks instead), `-plan-store` plans the App Store trip on Apple's real routes with dry weather and scheduled
+    /// times, `-plan-offline`
     /// then takes the routes and weather away, `-plan-live-sample` adds made-up train times, and `-plan-clock HH:MM`
     /// starts the planner's clock at that New York time today, so schedule-based tests pass at any hour.
     @MainActor static var forLaunch: TripPlanner {
@@ -41,6 +42,9 @@ extension TripPlanner {
             planner = TripPlanner(routes: SampleRoutes(),
                                   forecast: SampleForecast(rain: arguments.contains("-plan-rain")), live: NoLiveTimes())
 
+        }
+        if arguments.contains("-plan-store") {
+            planner = TripPlanner(forecast: SampleForecast(rain: false), live: NoLiveTimes())
         }
         // Applied after the sample, so the two together give the sample trip with no routes or weather.
         if arguments.contains("-plan-offline") {
@@ -146,7 +150,9 @@ extension FrozenRoute {
 extension PlanSearch {
     static let samples = [
         PlanPlace(name: "Union Station", spot: Spot(lat: 39.7527, lon: -104.9992)),
-        PlanPlace(name: "Civic Center Park", spot: Spot(lat: 39.7392, lon: -104.9889))
+        PlanPlace(name: "Civic Center Park", spot: Spot(lat: 39.7392, lon: -104.9889)),
+        PlanPlace(name: "Lake Merritt", spot: Spot(lat: 37.8084, lon: -122.2496)),
+        PlanPlace(name: "Dolores Park", spot: Spot(lat: 37.7597, lon: -122.4271))
     ]
 }
 #endif

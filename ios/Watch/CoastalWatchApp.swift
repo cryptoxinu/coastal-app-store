@@ -17,8 +17,10 @@ struct CoastalWatchApp: App {
         #if DEBUG && targetEnvironment(simulator)
         let arguments = ProcessInfo.processInfo.arguments
         if let index = arguments.firstIndex(of: "-watch-sample"), arguments.indices.contains(index + 1) {
-            bridge.startSample(arguments[index + 1])
+            let state = arguments.firstIndex(of: "-watch-state").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+            bridge.startSample(arguments[index + 1], state: state.flatMap(WatchReceiver.SampleState.init) ?? .riding)
             if arguments.contains("-watch-riding") { RideWorkout.shared.simulateRide() }
+            if arguments.contains("-watch-finished") { RideWorkout.shared.simulateSummary() }
         }
         #endif
         _bridge = State(initialValue: bridge)

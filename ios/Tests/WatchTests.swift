@@ -658,6 +658,25 @@ final class WatchTests: XCTestCase {
         XCTAssertNil(WatchComplication.load(from: nil))
     }
 
+    /// A board that hasn't reported its mode has no range estimate. The complication then read "82% · — left".
+    func testAComplicationSaysOnlyWhatItKnows() {
+        let read = Date(timeIntervalSince1970: 1_800_000_000)
+        func summary(_ battery: Int?, _ range: String?, _ odometer: String?, focus: WatchComplicationFocus = .battery) -> WatchComplication {
+            WatchComplication(battery: battery, range: range, odometer: odometer, unit: "mi", asOf: read, riding: false, accent: .orange, focus: focus)
+        }
+        XCTAssertEqual(summary(82, "6.8", "327.4").mainText, "82% · ≈6.8 mi left")
+        XCTAssertEqual(summary(82, nil, "327.4").mainText, "82%")
+        XCTAssertEqual(summary(nil, nil, "327.4").mainText, "Charge not read yet")
+        XCTAssertEqual(summary(82, "6.8", nil).inlineText(at: read), "82% · ≈6.8 mi")
+        XCTAssertEqual(summary(82, nil, nil).inlineText(at: read), "82%")
+        XCTAssertEqual(summary(82, "6.8", nil).inlineText(at: read + 9 * 3600), "82% · 9h")
+        XCTAssertEqual(summary(82, nil, nil).spokenText, "Battery 82 percent")
+        XCTAssertEqual(summary(82, "6.8", nil, focus: .range).focusText, "≈6.8 mi")
+        XCTAssertNil(summary(82, nil, nil, focus: .range).focusText)
+        XCTAssertEqual(summary(82, nil, nil, focus: .range).focusUnit, "", "No unit under a dash")
+        XCTAssertEqual(summary(82, nil, nil).focusText, "82%")
+    }
+
     func testAnOldChargeSaysHowOldItIs() throws {
         let read = Date(timeIntervalSince1970: 1_800_000_000)
         let summary = try XCTUnwrap(WatchComplication(readings: packet(at: read), settings: WatchDashboard()))
@@ -916,6 +935,26 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(nav.shownTransit(at: sent + LiveTransit.staleAfter - 1), waiting)
         XCTAssertEqual(nav.shownTransit(at: sent + LiveTransit.staleAfter)?.rows(stopsLeft: nil),
                        ["L toward 8 Av", "about \(clock(sent - 5 * 60)) · last seen 5 min ago", "Get off at 14 St–Union Sq", "3 stops total"])
+    }
+
+    /// SwiftUI draws a timeline as if its first date had come. The page once led with the turn's expiry, so every
+    /// fresh turn showed as paused.
+    func testTheWatchDrawsAFreshTurnAsCurrent() throws {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        let nav = WatchNav(trip: UUID(), sequence: 1, sentAt: now, validUntil: now + 10, leg: .skate, title: "Skate to Grand St",
+                           symbol: "arrow.turn.up.left", distance: "350 ft", text: "Turn left onto Kent Ave", progress: 0.4)
+        let dates = nav.redraws(from: now + 1)
+        XCTAssertEqual(dates, [now + 1, now + 10])
+        XCTAssertEqual(nav.shown(at: try XCTUnwrap(dates.first)).text, "Turn left onto Kent Ave")
+        XCTAssertFalse(nav.shown(at: dates[1]).current)
+        XCTAssertEqual(nav.redraws(from: now + 20), [now + 20])
+    }
+
+    func testTheBatteryGlyphMatchesTheCharge() {
+        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 0, width: 15), 0)
+        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 9, width: 15), 2, "a low charge still shows")
+        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 50, width: 15), 7.5)
+        XCTAssertEqual(WatchFaceLayout.batteryFill(percent: 100, width: 15), 15)
     }
 
     /// Once the phone's own live time is too old, it sends no source word, the time and when it was
