@@ -484,10 +484,10 @@ extension WatchReceiver {
                            text: "Turn left onto Kent Ave", progress: 0.42, path: path, position: WatchNav.Point(lat: 40.72085, lon: -73.95985))
         if transit {
             nav.leg = .transit
-            nav.title = "Board the L toward 8 Av at Bedford Av"
+            nav.title = "Take the L toward 8 Av from Bedford Av"
             nav.symbol = "tram.fill"
             nav.distance = nil
-            nav.text = "Board the L toward 8 Av at Bedford Av"
+            nav.text = "Take the L toward 8 Av from Bedford Av"
             nav.path = []
             nav.position = nil
             nav.transit = .init(line: "L", board: "Bedford Av", exit: "14 St–Union Sq", stops: 3, stopsLeft: nil, action: "Board",

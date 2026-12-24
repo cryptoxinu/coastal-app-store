@@ -40,13 +40,16 @@ enum DemoRoute {
         // The integral of one-second readings must equal the recorded odometer distance.
         let scale = ride.miles * 3600 / speeds.reduce(0, +)
         speeds = speeds.map { $0 * scale }
-        let total = max(1, speeds.reduce(0, +))
-        let drop = max(1, ride.initial - ride.remaining)
+        // Climbs cost more. The shares add up to the ride's whole drop, so the graph ends on the ride's last reading.
+        let effort = speeds.enumerated().map { t, speed in
+            speed * (1 + max(0, cos(Double(t) / Double(seconds) * .pi * 3)))
+        }
+        let total = max(1, effort.reduce(0, +))
+        let drop = Double(max(1, ride.initial - ride.remaining))
         var used = 0.0, battery: [Int] = []
-        for (t, speed) in speeds.enumerated() {
-            let climb = max(0, cos(Double(t) / Double(seconds) * .pi * 3))
-            used += speed * (1 + climb) / (total * 1.5) * Double(drop)
-            battery.append(max(ride.remaining, ride.initial - Int(used)))
+        for share in effort {
+            used += share / total * drop
+            battery.append(max(ride.remaining, ride.initial - Int(used + 0.000_001)))
         }
         return Profile(start: ride.start, speeds: speeds, battery: battery,
                        noise: speeds.map { _ in random.next() - 0.5 })

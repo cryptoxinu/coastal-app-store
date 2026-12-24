@@ -242,6 +242,7 @@ final class RideEnergyTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(mph.max()), ride.peak, accuracy: 0.001)
             XCTAssertEqual(analysis.trace.compactMap(\.mph).max(), analysis.maxMPH)
             XCTAssertEqual(try XCTUnwrap(analysis.gpsMiles), ride.miles * DemoRoute.gpsRatio, accuracy: 0.015)
+            XCTAssertEqual(log.board.last?.battery, ride.remaining, "The battery graph ends where the ride says it did")
         }
     }
 

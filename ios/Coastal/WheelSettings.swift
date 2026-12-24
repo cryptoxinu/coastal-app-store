@@ -29,7 +29,7 @@ struct WheelSettings: View {
                 }
                 Section {
                     BoardModelPicker(prefs: $session.prefs).disabled(!session.canSwitchBoard)
-                } header: { Text("Model override") } footer: {
+                } header: { Text("Board model") } footer: {
                     Text("Choose a model if the board reports the wrong one. Only stock parts and estimates change.")
                 }
                 Section {

@@ -69,7 +69,7 @@ struct BoardFindingsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("What Coastal found").font(.headline).accessibilityAddTraits(.isHeader)
+            Text("What Coastal found").font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             ForEach(BoardFindings(board: board, discovered: discovered).rows, id: \.title) { row in
                 Divider()
                 let layout = size.isAccessibilitySize
@@ -78,7 +78,7 @@ struct BoardFindingsCard: View {
                 layout {
                     Text(row.title).frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                        if let value = row.value { Text(value).font(.headline) }
+                        if let value = row.value { Text(value).font(.headline).fixedSize(horizontal: false, vertical: true) }
                         Text(row.value == nil ? "Not reported" : "Detected").font(.footnote).foregroundStyle(Color.quiet)
                     }
                 }.accessibilityElement(children: .combine)

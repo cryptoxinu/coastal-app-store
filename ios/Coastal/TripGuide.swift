@@ -34,14 +34,14 @@ struct TripLeg: Identifiable, Equatable, Sendable {
     /// "Exit by the stairs, northeast side": a street leg that leaves a station by an entrance the timetable knows.
     var exit: String?
 
-    /// "Board the L toward 8 Av at Bedford Av". A line the live feed swapped in names the stop to get off instead. With
+    /// "Take the L toward 8 Av from Bedford Av". A line the live feed swapped in names the stop to get off instead. With
     /// no run left to board, "L from Bedford Av · no trains listed", never Board.
     var title: String {
         switch kind {
         case .ride:
             guard let ride else { return "" }
             if ride.unserved { return "\(ride.line) from \(ride.from.name) · no \(ride.bus ? "buses" : "trains") listed" }
-            return "Board the \(ride.line) \(ride.way) at \(ride.from.name)"
+            return "Take the \(ride.line) \(ride.way) from \(ride.from.name)"
         case .skate: return "Skate to \(endName)"
         case .walk: return "Walk to \(endName)"
         }

@@ -743,7 +743,7 @@ enum PlanPair {
     }
 }
 
-/// A ride's step on a Plan card, in the guide's words (§3.7.1 item 6): "Board the L toward 8 Av at Bedford Av · 1:45 AM",
+/// A ride's step on a Plan card, in the guide's words (§3.7.1 item 6): "Take the L toward 8 Av from Bedford Av · 1:45 AM",
 /// its time's source as a word, then "Get off at 14 St-Union Sq · 3 stops".
 enum PlanStep {
     static func stationDetail(_ move: TransitMove) -> String {
@@ -767,7 +767,7 @@ enum PlanStep {
 
     /// An aged live time with no timetable counterpart is an estimate: "about 1:41 AM", never relabelled scheduled.
     static func board(_ ride: TransitRide, now: Date) -> String {
-        let text = "Board the \(ride.line) \(ride.way) at \(ride.from.name)"
+        let text = "Take the \(ride.line) \(ride.way) from \(ride.from.name)"
         guard let time = time(ride, now: now) else { return text }
         let estimate = aged(ride, now: now) != nil && ride.scheduledDeparts == nil
         return text + " · " + (estimate ? "about " : "") + RegionClock.time(time, in: ride.zone, now: now)

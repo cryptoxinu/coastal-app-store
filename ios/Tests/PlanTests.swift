@@ -726,7 +726,7 @@ final class PlanScoreTests: XCTestCase {
         let ride = try XCTUnwrap(trip.rides.first)
         XCTAssertEqual(ride.source, .live)
         XCTAssertEqual(ride.toward, "")
-        XCTAssertTrue(PlanStep.board(ride, now: now).hasPrefix("Board the Q to Stop B at Stop A"), PlanStep.board(ride, now: now))
+        XCTAssertTrue(PlanStep.board(ride, now: now).hasPrefix("Take the Q to Stop B from Stop A"), PlanStep.board(ride, now: now))
     }
 
     func testLiveTimesPickTheTrainTheRiderCanCatch() throws {
@@ -1282,9 +1282,9 @@ final class PlanScheduleTests: XCTestCase {
             return PlanStep.board(try XCTUnwrap(option.timed(rider, mode: nil, live: live, at: now).rides.first), now: now)
         }
         let first = try board(walking: 2), second = try board(walking: 6), unsigned = try board(walking: 12)
-        XCTAssertTrue(first.hasPrefix("Board the B62 toward Downtown Brooklyn at Bedford Av"), first)
-        XCTAssertTrue(second.hasPrefix("Board the B62 toward Long Island City at Bedford Av"), second)
-        XCTAssertTrue(unsigned.hasPrefix("Board the B62 to Grand St at Bedford Av"), unsigned)
+        XCTAssertTrue(first.hasPrefix("Take the B62 toward Downtown Brooklyn from Bedford Av"), first)
+        XCTAssertTrue(second.hasPrefix("Take the B62 toward Long Island City from Bedford Av"), second)
+        XCTAssertTrue(unsigned.hasPrefix("Take the B62 to Grand St from Bedford Av"), unsigned)
     }
 
     func testSlowerStreetLegCatchesTheNextRun() throws {
@@ -1345,8 +1345,8 @@ final class PlanScheduleTests: XCTestCase {
         // "Scheduled" goes with the run's own timetable time, never the old prediction.
         func time(_ date: Date) -> String { newYorkTime(date) }
         XCTAssertEqual(ride.scheduledDeparts, F.at(sunday, "01:45:30"), "The same run, so its timetable time is known")
-        XCTAssertEqual(PlanStep.board(ride, now: now), "Board the L toward \(ride.toward) at Bedford Av · \(time(F.at(sunday, "01:46:30")))")
-        XCTAssertEqual(PlanStep.board(ride, now: now + 301), "Board the L toward \(ride.toward) at Bedford Av · \(time(F.at(sunday, "01:45:30")))")
+        XCTAssertEqual(PlanStep.board(ride, now: now), "Take the L toward \(ride.toward) from Bedford Av · \(time(F.at(sunday, "01:46:30")))")
+        XCTAssertEqual(PlanStep.board(ride, now: now + 301), "Take the L toward \(ride.toward) from Bedford Av · \(time(F.at(sunday, "01:45:30")))")
 
         // A train the timetable doesn't have: its last prediction, as an estimate with its age.
         var added = LiveTransit(schedule: map)
@@ -1359,7 +1359,7 @@ final class PlanScheduleTests: XCTestCase {
         XCTAssertNil(unknown.scheduledDeparts, "No timetable counterpart")
         XCTAssertEqual(PlanStep.source(unknown, now: now + 360), "Last seen 6 min ago")
         // Its sign is unknown too, so the step names the stop to get off.
-        XCTAssertEqual(PlanStep.board(unknown, now: now + 360), "Board the L to 14 St-Union Sq at Bedford Av · about \(time(F.at(sunday, "01:41")))")
+        XCTAssertEqual(PlanStep.board(unknown, now: now + 360), "Take the L to 14 St-Union Sq from Bedford Av · about \(time(F.at(sunday, "01:41")))")
     }
 
     func testStepsNameTheBoardingAndTheStopToGetOff() throws {
@@ -1367,7 +1367,7 @@ final class PlanScheduleTests: XCTestCase {
         let option = try lTrip(map, walk: 2, at: now).timed(rider, mode: nil, live: LiveTransit(schedule: map), at: now)
         let ride = try XCTUnwrap(option.rides.first)
         let time = newYorkTime(try XCTUnwrap(ride.scheduledDeparts))
-        XCTAssertEqual(PlanStep.board(ride, now: now), "Board the L toward \(ride.toward) at Bedford Av · \(time)")
+        XCTAssertEqual(PlanStep.board(ride, now: now), "Take the L toward \(ride.toward) from Bedford Av · \(time)")
         XCTAssertEqual(PlanStep.getOff(ride), "Get off at 14 St-Union Sq · 3 stops")
         XCTAssertFalse(ride.toward.isEmpty)
         // Without the timetable in LiveTransit, the search's run is named only while the re-timed trip still catches
@@ -1377,7 +1377,7 @@ final class PlanScheduleTests: XCTestCase {
         let late = try lTrip(map, walk: 2, at: now).timed(rider, mode: nil, live: LiveTransit(), at: now + 3600)
         let plain = try XCTUnwrap(late.rides.first)
         XCTAssertTrue(late.estimated)
-        XCTAssertEqual(PlanStep.board(plain, now: now), "Board the L toward \(plain.toward) at Bedford Av")
+        XCTAssertEqual(PlanStep.board(plain, now: now), "Take the L toward \(plain.toward) from Bedford Av")
         XCTAssertNil(PlanStep.source(plain, now: now))
     }
 

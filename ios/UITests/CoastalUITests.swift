@@ -935,7 +935,10 @@ extension CoastalUITests {
         let conditions = app.descendants(matching: .any)["planConditions"].firstMatch
         XCTAssertTrue(conditions.exists)
         XCTAssertFalse(conditions.label.contains("Rain"), conditions.label)
+        XCTAssertTrue(labelled(app, "Not legal to ride in New York City.").exists)
         attach(app, "Rain warning")
+        let start = app.buttons["startTrip"].firstMatch
+        XCTAssertLessThanOrEqual(start.frame.maxY, app.tabBars.firstMatch.frame.minY, "Start must show under both warnings without scrolling")
     }
 
     /// Scrolls the plan up by about a quarter of the screen.
@@ -1109,9 +1112,9 @@ extension CoastalUITests {
         XCTAssertLessThan(abs(lower.frame.minY - upper.frame.maxY), 60, "The rows sit together")
         attach(app, "Apple and Coastal transit pair")
         coast.tap()
-        let board = labelled(app, "Board the ")
+        let board = labelled(app, "Take the ")
         XCTAssertTrue(board.waitForExistence(timeout: 20), "The chosen transit card lists its steps")
-        XCTAssertTrue(board.label.contains(" at "), board.label)
+        XCTAssertTrue(board.label.contains(" from "), board.label)
         XCTAssertTrue(labelled(app, "Get off at ").exists)
         XCTAssertTrue(labelled(app, "Scheduled · ").exists, "Timetable times say so in words")
         XCTAssertFalse(coast.label.contains("Live"), coast.label)
@@ -1134,7 +1137,7 @@ extension CoastalUITests {
         for _ in 0..<30 where apple.frame.minY > top { nudge(app) }
         attach(app, "Apple Maps row at AX XXXL")
         coast.tap()
-        XCTAssertTrue(labelled(app, "Board the ").waitForExistence(timeout: 20))
+        XCTAssertTrue(labelled(app, "Take the ").waitForExistence(timeout: 20))
         let lastStep = coast.frame.maxY
         for _ in 0..<40 where coast.frame.maxY > app.windows.firstMatch.frame.maxY * 0.82 { nudge(app) }
         XCTAssertLessThan(coast.frame.maxY, lastStep + 1)

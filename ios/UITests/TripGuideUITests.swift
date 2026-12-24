@@ -198,7 +198,7 @@ final class TripGuideUITests: XCTestCase {
     }
 
     /// S21 §3.7.3 items 1 and 2 at the default size and at accessibility XXXL: the plan's departure line and the guide's
-    /// steps read "Board the … at …", "Get off at … · N stops" and "scheduled", agree on the first departure, and
+    /// steps read "Take the … from …", "Get off at … · N stops" and "scheduled", agree on the first departure, and
     /// nothing is clipped at the right edge (F2: "About every 4 min from Bedford Av" was cut off at AX5).
     @MainActor
     func testTransitStepsAndLargestText() {
@@ -296,7 +296,7 @@ final class TripGuideUITests: XCTestCase {
 
         reveal(next, in: app)
         next.tap()
-        XCTAssertTrue(label(app, "Board the ").waitForExistence(timeout: 20), "The ride step says what to do")
+        XCTAssertTrue(label(app, "Take the ").waitForExistence(timeout: 20), "The ride step says what to do")
         XCTAssertTrue(label(app, "Get off at ").exists)
         XCTAssertTrue(label(app, " stops").exists || label(app, " stop").exists)
         // Checked every run, not only when a child's identifier happens to show.
@@ -305,7 +305,7 @@ final class TripGuideUITests: XCTestCase {
         XCTAssertFalse(label(app, "ride won’t be recorded").exists)
         XCTAssertTrue(onBoard.label.contains("Get off at "), "Where to get off: \(onBoard.label)")
         XCTAssertTrue(onBoard.label.contains("scheduled") || onBoard.label.contains("live"), "Read with its source: \(onBoard.label)")
-        for element in [label(app, "Board the "), onBoard] {
+        for element in [label(app, "Take the "), onBoard] {
             XCTAssertLessThanOrEqual(element.frame.maxX, window.maxX + 0.5, "Not cut at the right edge: \(element.label)")
             XCTAssertGreaterThanOrEqual(element.frame.minX, window.minX - 0.5)
         }

@@ -316,7 +316,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(legs.map(\.kind), [.skate, .ride, .ride, .walk])
         XCTAssertEqual(legs.map(\.id), [0, 1, 2, 3])
         XCTAssertEqual(legs[0].title, "Skate to Bedford Av")
-        XCTAssertEqual(legs[1].title, "Board the L toward 8 Av at Bedford Av")
+        XCTAssertEqual(legs[1].title, "Take the L toward 8 Av from Bedford Av")
         XCTAssertEqual(legs[2].change, "14 St-Union Sq")
         XCTAssertEqual(legs[3].title, "Walk to Grand Central")
     }
@@ -820,7 +820,7 @@ final class TripGuideTests: XCTestCase {
 
     // MARK: Steps and times (S21 §3.7.3 items 1 and 2)
 
-    /// "Board the L toward 8 Av at Bedford Av", "Get off at 14 St–Union Sq · 3 stops", then the exit by its entrance.
+    /// "Take the L toward 8 Av from Bedford Av", "Get off at 14 St–Union Sq · 3 stops", then the exit by its entrance.
     /// Buses use the same words; the step's buttons say stop and bus.
     func testRideStepsReadBoardGetOffExit() {
         let names = ["Bedford Av", "1 Av", "3 Av", "14 St–Union Sq"]
@@ -842,7 +842,7 @@ final class TripGuideTests: XCTestCase {
             .move(TransitMove(from: origin, to: bedford, toward: "Bedford Av", miles: 0.4, minutes: 0, station: 2)), .ride(ride), .move(out)
         ], extraFares: 0))
         let legs = TripLeg.build(option, destination: "Bryant Park")
-        XCTAssertEqual(legs.map(\.title), ["Skate to Bedford Av", "Board the L toward 8 Av at Bedford Av", "Skate to Bryant Park"])
+        XCTAssertEqual(legs.map(\.title), ["Skate to Bedford Av", "Take the L toward 8 Av from Bedford Av", "Skate to Bryant Park"])
         XCTAssertEqual(legs[2].exit, "Exit by the stairs, northeast side")
         XCTAssertEqual(legs[1].getOff, "Get off at 14 St–Union Sq · 3 stops", "Three stops from four calls, not the 200-point line")
         XCTAssertNil(legs[0].getOff)
@@ -861,7 +861,7 @@ final class TripGuideTests: XCTestCase {
                               wait: 6, minutes: 18)
         let busLegs = TripLeg.build(TripOption(id: "bus", kind: .transit, draft: Itinerary(steps: [.ride(bus)], extraFares: 0)),
                                     destination: "Kings Plaza")
-        XCTAssertEqual(busLegs[0].title, "Board the B46 toward Kings Plaza at Utica Av")
+        XCTAssertEqual(busLegs[0].title, "Take the B46 toward Kings Plaza from Utica Av")
         XCTAssertEqual(busLegs[0].getOff, "Get off at Kings Plaza", "No calls, so no stop count is guessed")
     }
 
@@ -1662,14 +1662,14 @@ final class TripGuideTests: XCTestCase {
                               control: FakeRides(), source: FixedLive(live: visits), clock: { [now] in now })
         aimed.begin()
         XCTAssertEqual(aimed.aim?.leg, 1)
-        XCTAssertEqual(aimed.legs[1].title, "Board the B62 toward Long Island City at Bedford", "The bus aimed at")
+        XCTAssertEqual(aimed.legs[1].title, "Take the B62 toward Long Island City from Bedford", "The bus aimed at")
 
         // Resume: the saved run isn't in the timetable by its key, so the nearest one is taken, with its own sign.
         let resumed = TripGuide(option: mixed(ride: bus), alternatives: [], destination: "Bryant Park", live: LiveTransit(),
                                 control: FakeRides(), source: NoLiveTimes(), clock: { [now] in now })
         resumed.adopt(FixedSchedule([RideDeparture(departs: now + 600, arrives: now + 1320, source: .scheduled, route: "B62",
                                                    toward: "Long Island City", run: nil, calls: [], fetched: nil)]))
-        XCTAssertEqual(resumed.legs[1].title, "Board the B62 toward Long Island City at Bedford", "The run found again")
+        XCTAssertEqual(resumed.legs[1].title, "Take the B62 toward Long Island City from Bedford", "The run found again")
     }
 
     /// The aimed 12-minute L is signed 8 Av, the 20-minute one Lorimer St.
@@ -1685,12 +1685,12 @@ final class TripGuideTests: XCTestCase {
                              live: LiveTransit(schedule: schedule), control: FakeRides(), source: NoLiveTimes(), clock: { time })
         trip.begin()
         XCTAssertEqual(trip.aim?.departs, now + 720)
-        XCTAssertEqual(trip.legs[1].title, "Board the L toward 8 Av at Bedford Av")
+        XCTAssertEqual(trip.legs[1].title, "Take the L toward 8 Av from Bedford Av")
         time = now + 900
         trip.ingest(fix(approaching, age: -890))
         XCTAssertEqual(trip.board(for: 1, now: time)?.departures.first?.departs, now + 1200, "The step's times")
         XCTAssertEqual(trip.aim?.departs, now + 1200, "The aim")
-        XCTAssertEqual(trip.legs[1].title, "Board the L toward Lorimer St at Bedford Av", "The title")
+        XCTAssertEqual(trip.legs[1].title, "Take the L toward Lorimer St from Bedford Av", "The title")
     }
 
     /// Next at the change with 3 min still to walk to the platform, and the only run leaves
@@ -2358,7 +2358,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(TripGuideView.nextLabel(train), "I’m at the station")
         train.next()
         XCTAssertEqual(TripGuideView.nextLabel(train), "I’m off the train")
-        XCTAssertEqual(TripGuideView.stepAnnouncement(train), "Step 2 of 3. Board the L toward 8 Av at Bedford Av. Get off at 14 St-Union Sq.",
+        XCTAssertEqual(TripGuideView.stepAnnouncement(train), "Step 2 of 3. Take the L toward 8 Av from Bedford Av. Get off at 14 St-Union Sq.",
                        "With the phone in a pocket, the stop to get off at is heard too")
 
         let bus = TransitRide(route: "B62", toward: "Downtown Brooklyn", from: stop("1", "Bedford Av", bedford, bus: true),

@@ -1007,7 +1007,7 @@ final class TripSessionTests: XCTestCase {
         let trip = guide(mixedOption(swapped: true))
         trips.start(trip, routes: [2: Grid.routeA], navigator: .coast)
         trips.next()
-        XCTAssertEqual(trip.leg.title, "Board the L to 1 Av at Bedford Av")
+        XCTAssertEqual(trip.leg.title, "Take the L to 1 Av from Bedford Av")
         let transit = try XCTUnwrap(watch.sent.last?.transit)
         XCTAssertNil(transit.toward, "Not toward the stop to get off")
         XCTAssertEqual(transit.rows(stopsLeft: nil)[1], "L to 1 Av")
@@ -1018,7 +1018,7 @@ final class TripSessionTests: XCTestCase {
         let trip = guide(mixedOption(toward: ""))
         trips.start(trip, routes: [2: Grid.routeA], navigator: .coast)
         trips.next()
-        XCTAssertEqual(trip.leg.title, "Board the L to 1 Av at Bedford Av")
+        XCTAssertEqual(trip.leg.title, "Take the L to 1 Av from Bedford Av")
         let transit = try XCTUnwrap(watch.sent.last?.transit)
         XCTAssertNil(transit.toward, "No empty direction")
         XCTAssertEqual(transit.rows(stopsLeft: nil)[1], "L to 1 Av")
@@ -1170,7 +1170,7 @@ final class TripSessionTests: XCTestCase {
         XCTAssertNil(transit.arrives)
         XCTAssertNil(transit.source)
         XCTAssertNil(trips.transitNote)
-        // No "Board the L" in the guide, the voice, the Lock Screen or the Watch heading.
+        // No "Take the L" in the guide, the voice, the Lock Screen or the Watch heading.
         let neutral = "L from Bedford Av · no trains listed"
         XCTAssertEqual(trip.leg.title, neutral)
         XCTAssertEqual(speech.said.last, "L from Bedford Av, no trains listed", "Said on the leg change, with a pause for the dot")
@@ -2224,7 +2224,7 @@ final class TripSessionTests: XCTestCase {
     /// a live transit time on the Lock Screen goes stale when its feed does, not at the trip's
     /// deadline. A turn keeps its 30 s; with no live time the deadline applies as before.
     func testALiveTransitNoteGoesStaleWithItsFeed() {
-        let leg = TripAttributes.ContentState(phase: .leg, symbol: "tram.fill", text: "Board the L", note: "Arrive 2:15 AM · live")
+        let leg = TripAttributes.ContentState(phase: .leg, symbol: "tram.fill", text: "Take the L", note: "Arrive 2:15 AM · live")
         let deadline = Grid.start + 3600, expires = Grid.start + 200
         XCTAssertEqual(TripActivity.staleDate(leg, at: Grid.start, deadline: deadline, liveUntil: expires), expires)
         XCTAssertEqual(TripActivity.staleDate(leg, at: Grid.start, deadline: deadline, liveUntil: nil), deadline)

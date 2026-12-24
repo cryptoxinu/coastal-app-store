@@ -151,7 +151,7 @@ struct TripGuideView: View {
         // Stairs come last, so the street part is what's left before them.
         let miles = leg.minutes > 0 ? leg.miles * min(3, max(0, minutes - leg.stairs) / leg.minutes) : leg.miles
         let meters = guide.routedMeters(at: now) ?? miles * 1609.344
-        return "\(TurnWords.distance(meters, metric: prefs.metric)), about \(max(1, Int(minutes.rounded()))) min"
+        return "\(TurnWords.distance(meters, metric: prefs.metric)) left, about \(max(1, Int(minutes.rounded()))) min"
     }
 
     /// The train or bus the rider is on or waiting for: where to get off, and when it leaves or arrives, with the

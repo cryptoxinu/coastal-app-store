@@ -230,6 +230,11 @@ final class ReviewScreens: XCTestCase {
         for _ in 0..<6 where !charge.isHittable { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(charge.isHittable)
         charge.tap()
+        // The new lines push the button down, so the picture waits until it is clear of them.
+        let note = app.staticTexts["Time outside recorded rides isn’t counted."]
+        XCTAssertTrue(note.waitForExistence(timeout: 10))
+        for _ in 0..<40 where charge.frame.minY < note.frame.maxY { usleep(250_000) }
+        XCTAssertGreaterThanOrEqual(charge.frame.minY, note.frame.maxY)
         capture(app, "Remote-charged-" + size)
 
         app.terminate()
@@ -249,7 +254,10 @@ final class ReviewScreens: XCTestCase {
         for _ in 0..<10 where !findings.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(findings.isHittable)
         capture(app, "Board-findings-" + size)
-        for _ in 0..<10 where !app.staticTexts["Battery recall"].firstMatch.isHittable { app.swipeUp() }
+        // The recall comes first on Board, above what Coastal found.
+        let recall = app.buttons["I checked my battery"].firstMatch
+        for _ in 0..<20 where !recall.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(recall.isHittable)
         capture(app, "Battery-recall-" + size)
     }
 

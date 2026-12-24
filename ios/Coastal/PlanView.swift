@@ -494,18 +494,16 @@ struct PlanView: View {
             Button("Retry") { model.retry() }.buttonStyle(.bordered).disabled(model.phase == .planning)
                 .accessibilityIdentifier("retryStreetRoutes")
         }
-        if stacked {
-            // At the largest text the whole notice fills the panel, so its headline comes first and the rest follows the plan.
-            if let headline = plan.placeHeadline {
-                Label(headline, systemImage: "exclamationmark.triangle.fill")
-                    .font(.headline).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
-            }
-        } else { ridingNotice(plan) }
+        // The whole notice would push Start off the panel, so its headline comes first and the rest follows the plan.
+        if let headline = plan.placeHeadline {
+            Label(headline, systemImage: "exclamationmark.triangle.fill")
+                .font(.headline).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
+        } else if !stacked { ridingNotice(plan) }
         if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {
             TripBatteryNotice(title: title)
         }
         hero(plan, option)
-        if stacked { ridingNotice(plan) }
+        if stacked || plan.placeHeadline != nil { ridingNotice(plan) }
         if option.kind == .transit { TripDepartureLine(option: option, live: plan.live, clock: model.clock) }
         if !option.modes.isEmpty { modePicker(option) }
         if let text = conditions(plan, option) {
