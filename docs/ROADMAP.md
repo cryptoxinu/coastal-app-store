@@ -57,7 +57,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | From and To in either order, swap, and no location needed | A rider who refuses location can still plan |
 | ✅ | Location trouble never hides a good plan or hangs | Every request ends within 12 seconds |
 | ✅ | Regions as data | A rider in Denver or Berlin sees nothing about New York |
-| 🔨 | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance. Trains and alerts are live. Each address has its own limit for buses, which start once the build with the late-bus fixes is out |
+| ✅ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance. Trains, alerts and buses are live. Each address has its own limit for buses |
 | ⏳ | Bundle fresh New York schedules | Buses covered past January 2, 2027. The MTA hadn't published them on December 23; the daily refresh picks them up |
 | ✅ | San Francisco Bay Area train schedules | Added as data plus one region entry |
 | 🔨 | Live BART times | The relay answers and test builds use it. Checked on a real trip |
