@@ -20,6 +20,9 @@ enum class RideStep { Starting, Finishing, Unsaved }
 
 private const val SAVE_RETRY = 15000L
 
+/// The saves a connected board or a ride repeats every few seconds.
+private enum class Repeated { Garage, Ride, Route }
+
 class Coastal : Application(), RideHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val writes = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -47,8 +50,8 @@ class Coastal : Application(), RideHost {
     // The finished ride, kept until it's on the phone.
     private var ended: Ride? = null
     private var saving = false
-    /// The last checkpoint of this ride couldn't be written, so a restart would lose what came after the one before.
-    private var behind = false
+    /// Saves whose last try failed. While `Ride` is here, a restart would lose what came after the last checkpoint.
+    private val failing = mutableSetOf<Repeated>()
     private var triedAt = 0L
     private var saved: () -> Unit = {}
     private var foreground = false
@@ -99,6 +102,21 @@ class Coastal : Application(), RideHost {
                     if (step.value == RideStep.Unsaved && elapsedRealtime() - triedAt >= SAVE_RETRY) saveEnded(false)
                 } else session.tick(elapsedRealtime())
                 delay(1000)
+            }
+        }
+    }
+
+    /// A full phone fails these again within seconds, so only the first failure is reported until they all work.
+    /// Something the rider asked for is always reported.
+    private fun write(kind: Repeated, asked: Boolean = false, action: suspend () -> Unit) {
+        writes.trySend {
+            try {
+                action()
+                failing.remove(kind)
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                if (asked || failing.isEmpty()) storage.report("Couldn’t save to this phone. Check free space.", e)
+                failing.add(kind)
             }
         }
     }
@@ -224,15 +242,19 @@ class Coastal : Application(), RideHost {
         if (session.phase == Phase.Pairing || session.phase == Phase.Changed) return
         if (board.id == DEMO) demo()
         else if (!permits(Entry.Restore)) live.value = BoardState(message = "Review terms to connect and record rides.")
-        else if (scanPermissions.all(::allowed)) {
+        else if (connectPermissions.all(::allowed)) {
             if (session.address == null) connect(board.id) else session.resume(elapsedRealtime())
         } else live.value = BoardState(message = "Allow Bluetooth access to reconnect.")
     }
 
     fun save(value: Garage) {
+        save(value, true)
+    }
+
+    private fun save(value: Garage, asked: Boolean) {
         if (busy.value) return
         garage.value = value
-        writes.trySend {
+        write(Repeated.Garage, asked) {
             storage.save(value)
             value.board?.let { session.saved(it.id, it.identity) }
         }
@@ -371,7 +393,7 @@ class Coastal : Application(), RideHost {
         if (state.phase == Phase.Changed && current.boards.any { it.id == id }) {
             finding = false
             connecting = null
-            if (current.selected != id) save(current.copy(selected = id))
+            if (current.selected != id) save(current.copy(selected = id), false)
         }
         if (state.phase != Phase.Live) return
         finding = false
@@ -390,7 +412,10 @@ class Coastal : Application(), RideHost {
             LastReading(System.currentTimeMillis(), requireNotNull(snapshot.battery), snapshot.mode,
                 snapshot.capacity, snapshot.pack, snapshot.packId ?: board.last?.packId, snapshot.identifiedXR)
         } else if (packChanged) null else board.last
-        val updated = if (board.model == model) board.copy(identity = identity ?: board.identity, last = observed)
+        // Another motor controller brings its own odometer, so the old trip start means nothing on it.
+        val swapped = identity != null && board.identity != null && identity.motorId != board.identity.motorId
+        val updated = if (board.model == model) board.copy(identity = identity ?: board.identity,
+                mileage = board.mileage.takeUnless { swapped }, last = observed)
             else board.copy(model = model, modelOverride = null, identity = identity, mileage = null, finish = Finish.Stock, kit = null, last = observed)
         var notices = updated.seenNotices
         if (packChanged) notices = notices - BATTERY_RECALL
@@ -402,7 +427,7 @@ class Coastal : Application(), RideHost {
             lastMileage = now
             remembered.copy(mileage = updated.mileage?.advance(ticks) ?: Mileage(model, ticks))
         } else remembered
-        if (current.board != next) save(current.save(next))
+        if (current.board != next) save(current.save(next), false)
         requestedAt?.let { start ->
             if (snapshot.charging == true) {
                 requestedAt = null
@@ -519,7 +544,6 @@ class Coastal : Application(), RideHost {
             step.value = null
             if (stored) {
                 rideBeganAt = now
-                behind = false
                 lastSave = elapsedRealtime()
                 gap = null
                 segment = 0
@@ -538,16 +562,7 @@ class Coastal : Application(), RideHost {
 
     private fun checkpoint(ride: Ride, recording: Boolean) {
         lastSave = elapsedRealtime()
-        writes.trySend {
-            behind = try {
-                store(ride, recording)
-                false
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                if (!behind) storage.report("Couldn’t save to this phone. Check free space.", e)
-                true
-            }
-        }
+        write(Repeated.Ride) { store(ride, recording) }
     }
 
     override fun sample(): String? {
@@ -577,7 +592,7 @@ class Coastal : Application(), RideHost {
         paused.value = false
         active.value = updated
         if (now - lastSave >= 4000) checkpoint(updated, true)
-        if (behind) return "Can’t save. Free up space on this phone."
+        if (Repeated.Ride in failing) return "Can’t save. Free up space on this phone."
         return formatDistance(updated.miles, garage.value?.metric) + " · " + elapsed(updated.seconds)
     }
 
@@ -588,7 +603,7 @@ class Coastal : Application(), RideHost {
         if (lastPoint > 0 && time - lastPoint > 15000) segment++
         lastPoint = time
         val point = Point(ride.id, time, fix.latitude, fix.longitude, segment)
-        writes.trySend { storage.journal.append(point) }
+        write(Repeated.Route) { storage.journal.append(point) }
     }
 
     override fun finish(interrupted: Boolean, saved: () -> Unit) {
@@ -631,6 +646,7 @@ class Coastal : Application(), RideHost {
                 true
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
+                failing.add(Repeated.Ride)
                 if (tell) storage.report("Ride not saved. Free up space on this phone, then try again.", e)
                 false
             }
@@ -641,6 +657,7 @@ class Coastal : Application(), RideHost {
 
     private fun closeRide() {
         ended = null
+        failing.removeAll(setOf(Repeated.Ride, Repeated.Route))
         active.value = null
         step.value = null
         saved()

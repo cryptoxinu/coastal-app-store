@@ -18,6 +18,8 @@ import java.util.UUID
 
 val scanPermissions get() = if (Build.VERSION.SDK_INT >= 31) arrayOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)
     else arrayOf(ACCESS_FINE_LOCATION)
+/// Before Android 12, only a search needs location. A saved board connects without asking for anything.
+val connectPermissions: Array<String> get() = if (Build.VERSION.SDK_INT >= 31) arrayOf(BLUETOOTH_CONNECT) else emptyArray()
 
 fun Context.allowed(permission: String) = checkSelfPermission(permission) == PERMISSION_GRANTED
 fun Context.needsLocationSwitch(): Boolean = when {
@@ -57,8 +59,8 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
     private val cccd = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     val session = Session(this, publish)
 
-    private fun attempt(action: () -> Boolean): Boolean = try {
-        scanPermissions.all(context::allowed) && action()
+    private fun attempt(permissions: Array<String> = connectPermissions, action: () -> Boolean): Boolean = try {
+        permissions.all(context::allowed) && action()
     } catch (error: RuntimeException) {
         Log.w("Coastal", "Bluetooth unavailable (${error.javaClass.simpleName})")
         false
@@ -79,7 +81,7 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
             }
         }
         scan = callback
-        val started = session.foreground && attempt {
+        val started = session.foreground && attempt(scanPermissions) {
             val source = adapter?.bluetoothLeScanner ?: return@attempt false
             scanner = source
             // A Rev can advertise only a name. Filter locally during the foreground search.
@@ -88,10 +90,11 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
         }
         if (!started) {
             stopScan()
-            finished(when (power()) {
-                Power.Off -> "Turn on Bluetooth"
-                Power.Denied -> "Allow Bluetooth access to search."
-                Power.On -> "Can’t search. Try again."
+            finished(when {
+                !scanPermissions.all(context::allowed) -> if (Build.VERSION.SDK_INT >= 31) "Allow Bluetooth access to search."
+                    else "Allow Location access to search for nearby boards."
+                power() == Power.Off -> "Turn on Bluetooth"
+                else -> "Can’t search. Try again."
             })
         } else main.postDelayed({
             if (scan === callback) {
@@ -104,12 +107,12 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
     fun stopScan() {
         val previous = scan
         scan = null
-        if (previous != null) attempt { scanner?.stopScan(previous); true }
+        if (previous != null) attempt(scanPermissions) { scanner?.stopScan(previous); true }
         scanner = null
     }
 
     override fun power(): Power {
-        if (!scanPermissions.all(context::allowed)) return Power.Denied
+        if (!connectPermissions.all(context::allowed)) return Power.Denied
         return try {
             if (adapter?.isEnabled == true) Power.On else Power.Off
         } catch (_: SecurityException) { Power.Denied }
