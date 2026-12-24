@@ -38,6 +38,10 @@ private val bottom = listOf(
     Axle(209.7f, 404.8f, 1.0f, near = true, pulley = 192.7f to 373.5f)
 )
 
+/// Mipmaps keep thin lines whole when the picture is drawn much smaller than it is.
+@Composable
+private fun layer(id: Int) = ImageBitmap.imageResource(id).also { it.asAndroidBitmap().setHasMipMap(true) }
+
 private fun Canvas.piece(image: ImageBitmap, x: Float, y: Float, side: Float, tint: Color? = null) {
     val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     if (tint != null) paint.colorFilter = PorterDuffColorFilter(tint.toArgb(), PorterDuff.Mode.MULTIPLY)
@@ -47,15 +51,15 @@ private fun Canvas.piece(image: ImageBitmap, x: Float, y: Float, side: Float, ti
 /// Drawn from the back to the front, so the deck and the trucks cover the right part of each wheel.
 @Composable
 fun Camo(underside: Boolean, parts: Parts, wheel: Wheel, modifier: Modifier) {
-    val deck = ImageBitmap.imageResource(if (underside) R.drawable.look_orange_camo_under else R.drawable.look_orange_camo_top)
-    val trucks = ImageBitmap.imageResource(
+    val deck = layer(if (underside) R.drawable.look_orange_camo_under else R.drawable.look_orange_camo_top)
+    val trucks = layer(
         if (underside) R.drawable.look_orange_camo_under_trucks else R.drawable.look_orange_camo_top_trucks)
     // Each wheel is a white picture times its color, with the core and highlights on top.
-    val nearTire = ImageBitmap.imageResource(if (underside) R.drawable.look_wheel_under_near else R.drawable.look_wheel_top_near)
-    val nearCore = ImageBitmap.imageResource(if (underside) R.drawable.look_wheel_under_near_core else R.drawable.look_wheel_top_near_core)
-    val farTire = ImageBitmap.imageResource(if (underside) R.drawable.look_wheel_under_far else R.drawable.look_wheel_top_far)
-    val farCore = ImageBitmap.imageResource(if (underside) R.drawable.look_wheel_under_far_core else R.drawable.look_wheel_top_far_core)
-    val pulley = ImageBitmap.imageResource(R.drawable.look_pulley)
+    val nearTire = layer(if (underside) R.drawable.look_wheel_under_near else R.drawable.look_wheel_top_near)
+    val nearCore = layer(if (underside) R.drawable.look_wheel_under_near_core else R.drawable.look_wheel_top_near_core)
+    val farTire = layer(if (underside) R.drawable.look_wheel_under_far else R.drawable.look_wheel_top_far)
+    val farCore = layer(if (underside) R.drawable.look_wheel_under_far_core else R.drawable.look_wheel_top_far_core)
+    val pulley = layer(R.drawable.look_pulley)
     val axles = if (underside) bottom else top
     Canvas(modifier.semantics { contentDescription = "Orange camo, ${wheel.name} wheels, ${parts.detail}" }) {
         val c = drawContext.canvas.nativeCanvas
