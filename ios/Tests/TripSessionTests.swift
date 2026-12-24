@@ -435,7 +435,7 @@ final class TripSessionTests: XCTestCase {
     func testLocationDeniedLeavesTheStepsByHand() {
         trips.start(guide(mixedOption()), routes: [2: Grid.routeA], navigator: .coast)
         location.state = .denied
-        XCTAssertEqual(trips.status, "Location off · Tap the button at each step.")
+        XCTAssertEqual(trips.status, "Location is off")
         trips.next()
         trips.next()
         XCTAssertEqual(trips.guide?.index, 2)
@@ -447,7 +447,7 @@ final class TripSessionTests: XCTestCase {
     func testReducedAccuracyAsksForPreciseLocation() {
         trips.start(guide(skateOption()), routes: [0: Grid.routeA], navigator: .coast)
         location.state = .approximate
-        XCTAssertEqual(trips.status, "Precise Location needed for turns.")
+        XCTAssertEqual(trips.status, "Precise Location is off")
     }
 
     /// Before Start, the chooser names the legs that have no street route, so no turns.
@@ -476,7 +476,7 @@ final class TripSessionTests: XCTestCase {
         trips.start(guide(skateOption()), routes: [:], navigator: .coast)
         XCTAssertNil(trips.follower)
         XCTAssertEqual(location.starts.last, .coarse, "No precise GPS without a route to follow")
-        XCTAssertEqual(trips.status, "Street directions unavailable")
+        XCTAssertEqual(trips.status, "No street directions")
     }
 
     func testFastTurnsExpireOnEverySurfaceAndStraysMuteThem() throws {
@@ -756,13 +756,13 @@ final class TripSessionTests: XCTestCase {
         manager.status = .denied
         location.locationManagerDidChangeAuthorization(manager)
         XCTAssertFalse(manager.updating)
-        XCTAssertEqual(trips.status, "Location off · Tap the button at each step.")
+        XCTAssertEqual(trips.status, "Location is off")
         XCTAssertTrue(trips.active, "The trip carries on by hand")
 
         manager.status = .authorizedWhenInUse
         trips.becameActive()
         XCTAssertTrue(manager.updating, "Back from Settings, location restarts")
-        XCTAssertNotEqual(trips.status, "Location off · Tap the button at each step.")
+        XCTAssertNotEqual(trips.status, "Location is off")
         trips.end()
         XCTAssertFalse(manager.updating)
         XCTAssertFalse(manager.allowsBackgroundLocationUpdates, "GPS stops with the trip")
@@ -774,7 +774,7 @@ final class TripSessionTests: XCTestCase {
         trips.start(guide(mixedOption()), routes: [0: Grid.routeA, 2: Grid.routeA], navigator: .coast)
         location.locationManagerDidChangeAuthorization(manager)
         XCTAssertFalse(manager.updating)
-        XCTAssertEqual(trips.status, "Precise Location needed for turns.")
+        XCTAssertEqual(trips.status, "Precise Location is off")
         trips.next()
         XCTAssertTrue(manager.updating, "Approximate is enough to count stops on the train")
         XCTAssertNil(trips.status)
@@ -907,7 +907,7 @@ final class TripSessionTests: XCTestCase {
         await trips.start(guide(skateOption()), routes: [0: Grid.routeA], choosing: .apple, opener: opener)
         XCTAssertEqual(trips.navigator, .coast)
         XCTAssertNotNil(trips.follower)
-        XCTAssertEqual(trips.status, "Couldn’t open Apple Maps. Stay in Coastal.")
+        XCTAssertEqual(trips.status, "Couldn’t open Apple Maps.")
         XCTAssertTrue(trips.status?.hasPrefix(TripMaps.openFailure) == true, "Plan's words for the same failure")
     }
 
@@ -920,7 +920,7 @@ final class TripSessionTests: XCTestCase {
         let opener = FakeOpener()
         opener.succeeds = false
         await trips.handOff(to: .apple, opener: opener)
-        XCTAssertEqual(TripGuideView.stepProblem(trips, follows: false, missed: false), "Couldn’t open Apple Maps. Stay in Coastal.")
+        XCTAssertEqual(TripGuideView.stepProblem(trips, follows: false, missed: false), "Couldn’t open Apple Maps.")
         XCTAssertNil(TripGuideView.stepProblem(trips, follows: true, missed: false), "Said in the turn banner instead")
         XCTAssertNil(TripGuideView.stepProblem(trips, follows: false, missed: true), "Said in the missed-connection card instead")
         trips.next()
@@ -933,7 +933,7 @@ final class TripSessionTests: XCTestCase {
         opener.succeeds = false
         await trips.handOff(to: .apple, opener: opener)
         XCTAssertEqual(trips.navigator, .coast)
-        XCTAssertEqual(trips.status, "Couldn’t open Apple Maps. Stay in Coastal.")
+        XCTAssertEqual(trips.status, "Couldn’t open Apple Maps.")
         XCTAssertNotNil(trips.follower)
         XCTAssertEqual(trips.preferred, .coast, "A failed choice isn't remembered")
     }

@@ -10,7 +10,6 @@ struct TripGuideView: View {
     @State private var showsSteps = false
     /// The ride leg the rider said they boarded, before its train or bus was due to leave.
     @State private var boardedLeg: Int?
-    @State private var notesHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .largeTitle) private var scaledNumber: CGFloat = 62
     @ScaledMetric(relativeTo: .largeTitle) private var scaledStop: CGFloat = 44
     @Environment(TripSession.self) private var trips
@@ -24,12 +23,13 @@ struct TripGuideView: View {
 
     var body: some View {
         NavigationStack {
-            GeometryReader { proxy in
-                VStack(spacing: 0) {
-                    if follows { FollowPanel(trips: trips, metric: prefs.metric).frame(maxHeight: .infinity) }
+            Group {
+                if follows {
+                    following
+                } else {
                     TimelineView(.periodic(from: .now, by: 10)) { _ in
                         switch guide.state {
-                        case .active: step(guide.now, height: proxy.size.height)
+                        case .active: step(guide.now)
                         case .arrived: arrived(guide.now)
                         case .ended: ended
                         }
@@ -38,6 +38,8 @@ struct TripGuideView: View {
             }
             .background(Color.road.ignoresSafeArea())
             .navigationTitle(guide.state == .active ? "To \(guide.destination)" : "").navigationBarTitleDisplayMode(.inline)
+            // The map fills the screen. Its own bar has End.
+            .toolbar(follows ? .hidden : .visible, for: .navigationBar)
             .toolbar {
                 if guide.state == .active {
                     ToolbarItem(placement: .cancellationAction) {
@@ -45,7 +47,14 @@ struct TripGuideView: View {
                         Button("End") { confirmEnd = true }.tint(Color.ink).disabled(guide.starting).accessibilityIdentifier("endTrip")
                     }
                     ToolbarItem(placement: .principal) { heading }
-                    ToolbarItem(placement: .primaryAction) { navigatorButton.tint(Color.ink) }
+                    ToolbarItem(placement: .primaryAction) {
+                        if trips.external {
+                            Button("Use Coastal") { trips.followInCoastal() }.tint(Color.ink).accessibilityIdentifier("followInCoastal")
+                        } else {
+                            Button(action: openMaps) { Image(systemName: Self.mapsIcon) }
+                                .tint(Color.ink).accessibilityLabel(mapsLabel).accessibilityIdentifier("openInMaps")
+                        }
+                    }
                 }
             }
         }
@@ -83,7 +92,13 @@ struct TripGuideView: View {
     /// Where the trip goes, and whether this skate is being recorded.
     private var heading: some View {
         VStack(spacing: 1) {
-            Text("To \(guide.destination)").font(.headline)
+            Text("To \(guide.destination)").font(.headline).lineLimit(1)
+            recordingLine
+        }
+    }
+
+    @ViewBuilder private var recordingLine: some View {
+        Group {
             if guide.recording {
                 HStack(spacing: 5) {
                     Circle().fill(Color.stop).frame(width: 7, height: 7).accessibilityHidden(true)
@@ -100,41 +115,98 @@ struct TripGuideView: View {
 
     private var notRecording: Bool { guide.notice == TripGuide.notConnected && guide.leg.skates }
 
+    private static let mapsIcon = "arrow.triangle.turn.up.right.diamond.fill"
+    private var mapsLabel: String { trips.preferred == .google ? "Open in Google Maps" : "Open in Maps" }
+
     /// One tap either way, mid-leg. Neither touches the recording or the accepted route.
-    @ViewBuilder private var navigatorButton: some View {
-        if trips.external {
-            Button("Use Coastal") { trips.followInCoastal() }.accessibilityIdentifier("followInCoastal")
-        } else {
-            Button {
-                let opener = SystemMapsOpener()
-                let app: Navigator = trips.preferred == .google && opener.hasGoogle ? .google : .apple
-                Task { await trips.handOff(to: app, opener: opener) }
-            } label: { Image(systemName: "arrow.triangle.turn.up.right.diamond.fill") }
-                .accessibilityLabel(trips.preferred == .google ? "Open in Google Maps" : "Open in Maps")
-                .accessibilityIdentifier("openInMaps")
+    private func openMaps() {
+        let opener = SystemMapsOpener()
+        let app: Navigator = trips.preferred == .google && opener.hasGoogle ? .google : .apple
+        Task { await trips.handOff(to: app, opener: opener) }
+    }
+
+    // MARK: On the street
+
+    /// A street leg with its route: the map fills the screen, the turn above it, one slim bar under it.
+    private var following: some View {
+        FollowPanel(trips: trips, metric: prefs.metric) {
+            TimelineView(.periodic(from: .now, by: 10)) { _ in
+                VStack(alignment: .leading, spacing: 8) {
+                    notes(guide.now)
+                    if large { VStack(alignment: .leading, spacing: 12) { coming(guide.now, waiting: false) }.modifier(TripCard()) }
+                }
+            }
+        } tools: {
+            if trips.external {
+                Button { trips.followInCoastal() } label: {
+                    Text("Use Coastal").font(.headline).foregroundStyle(Color.ink)
+                        .padding(.horizontal, 16).frame(minHeight: 48).background(Color.surface, in: Capsule())
+                }
+                .buttonStyle(PressStyle()).accessibilityIdentifier("followInCoastal")
+            } else {
+                Button(action: openMaps) { MapButtonLabel(icon: Self.mapsIcon) }
+                    .buttonStyle(PressStyle()).accessibilityLabel(mapsLabel).accessibilityIdentifier("openInMaps")
+            }
+        } bar: {
+            TimelineView(.periodic(from: .now, by: 10)) { _ in bar(guide.now) }
         }
+    }
+
+    /// The arrival, minutes and distance left. It pulls up, or opens with a tap, to every step.
+    private func bar(_ now: Date) -> some View {
+        VStack(spacing: 10) {
+            Button { showsSteps = true } label: {
+                VStack(spacing: 8) {
+                    Capsule().fill(Color.quiet.opacity(0.6)).frame(width: 36, height: 5)
+                    // The bar's own line doesn't grow far. At those sizes the warning is a card under the turn.
+                    if !large || guide.recording { recordingLine.dynamicTypeSize(...DynamicTypeSize.accessibility2) }
+                    if !large { coming(now, waiting: false) } else { Text("All steps").font(.headline) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityLabel("All steps").accessibilityValue(barValue(now)).accessibilityIdentifier("tripSteps")
+            buttons(waiting: false)
+        }
+        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
+        .background {
+            UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous).fill(Color.road)
+                .ignoresSafeArea(edges: .bottom)
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 16).onEnded { if $0.translation.height < -24 { showsSteps = true } })
+    }
+
+    /// Everything the bar shows, which VoiceOver reads as the button's value.
+    private func barValue(_ now: Date) -> String {
+        let left = remaining(now)
+        var parts = ["Step \(guide.index + 1) of \(guide.legs.count)", "\(left.minutes) minutes, \(left.distance) to \(guide.leg.endName)"]
+        if guide.recording { parts.append("Recording") } else if notRecording { parts.append(TripGuide.notConnected) }
+        if !trips.restInMaps {
+            if let next = guide.nextRide, let ride = guide.legs[next].ride, let board = guide.board(for: next, now: now) {
+                parts.append(Self.spokenDepartures(board, ride: ride, now: now))
+            }
+            if let door = Self.door(guide, now: now) { parts.append("Arrive about \(RegionClock.time(door, in: zone, now: now))") }
+        }
+        return parts.joined(separator: ". ")
     }
 
     // MARK: Current step
 
-    /// What to do now fills the screen, or the map does. The button stays pinned under both. At accessibility sizes only
-    /// the button is pinned and the rest scrolls.
-    private func step(_ now: Date, height: CGFloat) -> some View {
+    /// Without a street to follow, what to do now fills the screen. The button stays pinned under it. At accessibility
+    /// sizes only the button is pinned and the rest scrolls.
+    private func step(_ now: Date) -> some View {
         let waiting = boardedLeg != guide.index && Self.waiting(guide, passed: trips.stopsPassed, now: now)
         return VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if !follows { lead(now, waiting: waiting).padding(.top, 20) }
+                    lead(now, waiting: waiting).padding(.top, 20)
                     if large { coming(now, waiting: waiting).padding(.top, 20) }
                     notes(now)
                     if large { stepsButton.padding(.top, 12) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { notesHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            // Under the map, only as tall as its lines, so the map never gives way to empty space.
-            .frame(height: follows ? min(notesHeight, height * 0.32) : nil)
             VStack(spacing: 12) {
                 if !large { coming(now, waiting: waiting) }
                 buttons(waiting: waiting)
@@ -187,7 +259,7 @@ struct TripGuideView: View {
     /// At the stop: where to board, which line, when it leaves with the source of that time in words, and the runs after it.
     private func boarding(_ ride: TransitRide, _ now: Date) -> some View {
         let run = guide.shownArrival(now: now)
-        let shown = run.map { Self.split(TripTiming.line($0, now: now, in: ride.zone)) }
+        let shown = run.map { Self.split(TripTiming.line($0, now: now, in: ride.zone, phone: ride.zone)) }
         let stopped = guide.stopped(now: now)?.leg == guide.index
         let later = run.map { run in
             TripTiming.board(for: ride, live: guide.live, reaching: now, now: now).departures.filter { $0.departs > run.departs + 30 }.prefix(2)
@@ -202,7 +274,7 @@ struct TripGuideView: View {
                 number(shown?.time ?? (stopped ? Self.notRunning : "No times known"))
                 if let source = shown?.source { Text(source).font(.title3.weight(.semibold)) }
                 if !later.isEmpty {
-                    Text("Then " + later.map { TripTiming.laterTime($0, now: now, in: ride.zone) }.formatted(.list(type: .and)))
+                    Text("Then " + later.map { TripTiming.laterTime($0, now: now, in: ride.zone, phone: ride.zone) }.formatted(.list(type: .and)))
                         .font(.headline).monospacedDigit().foregroundStyle(Color.quiet).padding(.top, 6)
                 }
             }
@@ -218,7 +290,7 @@ struct TripGuideView: View {
     private func onBoard(_ ride: TransitRide, _ now: Date) -> some View {
         let run = guide.shownArrival(now: now)
         let left = Self.left(ride, passed: trips.stopsPassed, run: run, now: now)
-        let times = run.map { Self.rideTimes($0, now: now, in: ride.zone, aboard: true) }
+        let times = run.map { Self.rideTimes($0, now: now, in: ride.zone, aboard: true, phone: ride.zone) }
         return VStack(alignment: .leading, spacing: 16) {
             line(ride).foregroundStyle(Color.quiet)
             VStack(alignment: .leading, spacing: 2) {
@@ -250,18 +322,24 @@ struct TripGuideView: View {
 
     // MARK: What comes after
 
-    /// One row: the next thing on the left, the arrival at the door on the right.
+    /// One row: the next thing on the left, the arrival at the door on the right. Over the map the left is this street's
+    /// minutes and distance, and the train or bus after it has its own row.
     @ViewBuilder private func coming(_ now: Date, waiting: Bool) -> some View {
         if !trips.restInMaps {
             (large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))) {
                 after(now, waiting: waiting)
                 if !large { Spacer(minLength: 0) }
                 if let door = Self.door(guide, now: now) {
-                    let time = RegionClock.time(door, in: zone, now: now)
-                    pair(time, "Arrive about", trailing: !large)
-                        .accessibilityElement(children: .ignore).accessibilityLabel("Arrive about \(time)")
+                    pair(RegionClock.time(door, in: zone, now: now, phone: zone), "Arrive about", trailing: !large)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Arrive about \(RegionClock.time(door, in: zone, now: now))")
                         .fixedSize(horizontal: !large, vertical: true)
                 }
+            }
+            if follows, let next = guide.nextRide { departure(next, now).frame(maxWidth: .infinity, alignment: .leading) }
+            // Said once, and only when the phone's clock reads differently. Every time above is bare.
+            if let zoned = guide.legs.contains(where: { $0.ride != nil }) ? RegionClock.zoneNote(at: now, in: zone) : nil {
+                Text(zoned).font(.footnote).foregroundStyle(Color.quiet).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -281,11 +359,13 @@ struct TripGuideView: View {
                     }.accessibilityElement(children: .combine)
                 }
             }
+        } else if follows {
+            let left = remaining(now)
+            pair("\(left.minutes) min · \(left.distance)", guide.isLast ? "left" : "to \(guide.leg.endName)").accessibilityElement(children: .combine)
         } else if let next = guide.nextRide {
             departure(next, now)
         } else {
-            let left = remaining(now)
-            pair("\(left.minutes) min", follows ? "\(left.distance) left" : "left").accessibilityElement(children: .combine)
+            pair("\(remaining(now).minutes) min", "left").accessibilityElement(children: .combine)
         }
     }
 
@@ -293,7 +373,7 @@ struct TripGuideView: View {
     @ViewBuilder private func departure(_ index: Int, _ now: Date, title: String? = nil) -> some View {
         if let ride = guide.legs[index].ride, let board = guide.board(for: index, now: now) {
             let stopped = guide.stopped(now: now)?.leg == index
-            let shown = Self.departures(board, ride: ride, now: now).map(Self.split)
+            let shown = Self.departures(board, ride: ride, now: now, phone: ride.zone).map(Self.split)
             let time = shown?.time ?? (stopped ? Self.notRunning : "No times known")
             HStack(alignment: .top, spacing: 10) {
                 LineBadge(ride: ride, size: 30)
@@ -347,12 +427,13 @@ struct TripGuideView: View {
 
     /// "Leaves 1:45 AM · scheduled" before the doors close, then "Arrive 2:15 AM · live, 2 min ago", or "Arrive about
     /// 2:15 AM · last seen 6 min ago" once the live time is too old to call live. `aboard` before it leaves: the arrival.
-    static func rideTimes(_ run: RideDeparture, now: Date, in zone: TimeZone, aboard: Bool = false) -> (text: String, spoken: String) {
+    static func rideTimes(_ run: RideDeparture, now: Date, in zone: TimeZone, aboard: Bool = false,
+                          phone: TimeZone = .current) -> (text: String, spoken: String) {
         if now < run.departs, !aboard {
             let prefix = run.source.advisory == nil ? "Leaves " : ""
-            return (prefix + TripTiming.line(run, now: now, in: zone), TripTiming.spoken(run, now: now, in: zone))
+            return (prefix + TripTiming.line(run, now: now, in: zone, phone: phone), TripTiming.spoken(run, now: now, in: zone))
         }
-        let time = RegionClock.time(run.arrives, in: zone, now: now)
+        let time = RegionClock.time(run.arrives, in: zone, now: now, phone: phone)
         if let age = TripTiming.age(run, now: now) {
             return ("Arrive about \(time) · last seen \(age) min ago", "Arrives about \(time), estimate last seen \(age) minutes ago")
         }
@@ -410,7 +491,7 @@ struct TripGuideView: View {
                     .font(.headline).tint(Color.ink).frame(minHeight: 44).accessibilityIdentifier("tripLocation")
             }
         }
-        .padding(.top, 16)
+        .modifier(TripNote(card: follows))
     }
 
     private var locationFix: String? {
@@ -429,8 +510,8 @@ struct TripGuideView: View {
     /// What was missed, that the line has stopped, or both.
     private func connectionText(missed: TransitRide?, idle: TransitRide?, starts: RideDeparture?, now: Date) -> String {
         var parts: [String] = []
-        if let missed { parts.append(Self.missedText(missed, aim: guide.missedRun, next: guide.nextRun, now: now)) }
-        if let idle { parts.append(Self.stoppedText(idle, next: starts, now: now)) }
+        if let missed { parts.append(Self.missedText(missed, aim: guide.missedRun, next: guide.nextRun, now: now, phone: missed.zone)) }
+        if let idle { parts.append(Self.stoppedText(idle, next: starts, now: now, phone: idle.zone)) }
         return parts.joined(separator: " ")
     }
 
@@ -441,7 +522,7 @@ struct TripGuideView: View {
             warning(text)
             Button {
                 Task { await trips.recoverMissed(opener: SystemMapsOpener()) }
-            } label: { TripButtonLabel(title: "Rest of trip in Apple Maps", main: false) }
+            } label: { TripButtonLabel(title: "Rest of trip in Apple Maps", kind: .plain) }
             .buttonStyle(PressStyle()).accessibilityIdentifier("tripRecover")
             .accessibilityHint("Shows routes from \(ride.from.name) to \(guide.destination) in Apple Maps")
             if let problem = trips.problem { Text(problem).font(.subheadline).foregroundStyle(Color.quiet) }
@@ -451,17 +532,18 @@ struct TripGuideView: View {
     }
 
     /// "The 3:05 PM L has left. Next L 3:17 PM · scheduled."
-    static func missedText(_ ride: TransitRide, aim: TripGuide.Aim?, next: RideDeparture? = nil, now: Date = .now) -> String {
-        let time = aim.map { " " + RegionClock.time($0.departs, in: ride.zone) } ?? ""
-        let then = next.map { " Next \(ride.line) \(TripTiming.line($0, now: now, in: ride.zone))." } ?? ""
+    static func missedText(_ ride: TransitRide, aim: TripGuide.Aim?, next: RideDeparture? = nil, now: Date = .now,
+                           phone: TimeZone = .current) -> String {
+        let time = aim.map { " " + RegionClock.time($0.departs, in: ride.zone, phone: phone) } ?? ""
+        let then = next.map { " Next \(ride.line) \(TripTiming.line($0, now: now, in: ride.zone, phone: phone))." } ?? ""
         return "The\(time) \(ride.line) has left." + then
     }
 
     /// As Plan's card says it.
     static let notRunning = "Not running now"
     /// "The L isn’t running now. Next L Thu 5:12 AM · scheduled."
-    static func stoppedText(_ ride: TransitRide, next: RideDeparture?, now: Date) -> String {
-        "The \(ride.line) isn’t running now." + (next.map { " Next \(ride.line) \(TripTiming.line($0, now: now, in: ride.zone))." } ?? "")
+    static func stoppedText(_ ride: TransitRide, next: RideDeparture?, now: Date, phone: TimeZone = .current) -> String {
+        "The \(ride.line) isn’t running now." + (next.map { " Next \(ride.line) \(TripTiming.line($0, now: now, in: ride.zone, phone: phone))." } ?? "")
     }
 
     /// Before boarding, Apple Maps' transit time from here beats Coastal's by 5 min or more: one tap, never automatic.
@@ -505,8 +587,8 @@ struct TripGuideView: View {
 
     /// "1:45 AM · live, in 6 min", or "1:45 AM · scheduled" from the timetable. Nil with neither: no frequency is made
     /// up from one wait.
-    static func departures(_ board: TripTiming.Board, ride: TransitRide, now: Date) -> String? {
-        board.departures.first.map { TripTiming.line($0, now: now, in: ride.zone) }
+    static func departures(_ board: TripTiming.Board, ride: TransitRide, now: Date, phone: TimeZone = .current) -> String? {
+        board.departures.first.map { TripTiming.line($0, now: now, in: ride.zone, phone: phone) }
     }
 
     static func spokenDepartures(_ board: TripTiming.Board, ride: TransitRide, now: Date) -> String {
@@ -526,38 +608,43 @@ struct TripGuideView: View {
     // MARK: Buttons
 
     /// The one button for this step. Starting or ending the ride comes first when the board needs it, and the step's
-    /// own button steps back.
+    /// own button steps back. Over the map the route is the one orange thing, so no button is.
     private func buttons(waiting: Bool) -> some View {
         VStack(spacing: 10) {
             endRideButton
-            // Side by side where both fit on one line, so the map keeps its room.
             if guide.offersSkate {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { skateButton.lineLimit(1); nextButton(waiting: waiting).lineLimit(1) }
-                    VStack(spacing: 10) { skateButton; nextButton(waiting: waiting) }
+                Button { trips.startSkating() } label: { TripButtonLabel(title: guide.skateButton, kind: leadKind) }
+                    .buttonStyle(PressStyle()).accessibilityHint("Starts recording a ride on the board")
+            }
+            HStack(spacing: 10) {
+                if follows {
+                    // Wait for a ride start in flight, so it can't record after the trip view is gone.
+                    Button { confirmEnd = true } label: { TripButtonLabel(title: "End", kind: .plain) }
+                        .buttonStyle(PressStyle()).disabled(guide.starting).accessibilityIdentifier("endTrip")
+                        .frame(maxWidth: large ? 120 : 84)
                 }
-            } else {
                 nextButton(waiting: waiting)
             }
         }
     }
 
-    private var skateButton: some View {
-        Button { trips.startSkating() } label: { TripButtonLabel(title: guide.skateButton) }
-            .buttonStyle(PressStyle()).accessibilityHint("Starts recording a ride on the board")
-    }
+    /// The button that leads: ember on a plain screen, white over the map.
+    private var leadKind: TripButtonLabel.Kind { follows ? .white : .main }
 
     private func nextButton(waiting: Bool) -> some View {
         Button {
             if waiting { boardedLeg = guide.index } else { trips.next() }
-        } label: { TripButtonLabel(title: waiting ? Self.boardLabel(guide) : Self.nextLabel(guide), main: !guide.offersSkate && !guide.offersFinish) }
-            .buttonStyle(PressStyle()).accessibilityIdentifier("tripNext")
+        } label: {
+            TripButtonLabel(title: waiting ? Self.boardLabel(guide) : Self.nextLabel(guide),
+                            kind: follows || guide.offersSkate || guide.offersFinish ? .plain : .main)
+        }
+        .buttonStyle(PressStyle()).accessibilityIdentifier("tripNext")
     }
 
     /// A station radius moved on with the phone locked and left the ride recording.
     @ViewBuilder private var endRideButton: some View {
         if guide.offersFinish {
-            Button { trips.endRide() } label: { TripButtonLabel(title: "End ride") }
+            Button { trips.endRide() } label: { TripButtonLabel(title: "End ride", kind: leadKind) }
                 .buttonStyle(PressStyle()).accessibilityIdentifier("tripEndRide").accessibilityHint("Finishes the ride on the board")
         }
     }
@@ -619,7 +706,7 @@ struct TripGuideView: View {
         } actions: {
             endRideButton
             if trips.canResume, let ending = trips.ending {
-                Button { trips.resumeEnded() } label: { TripButtonLabel(title: "Resume", main: !guide.offersFinish) }
+                Button { trips.resumeEnded() } label: { TripButtonLabel(title: "Resume", kind: guide.offersFinish ? .plain : .main) }
                     .buttonStyle(PressStyle()).accessibilityIdentifier("tripResume")
                     .accessibilityHint("Follows the trip again from here, until \(ending.until.formatted(date: .omitted, time: .shortened))")
             }
@@ -647,7 +734,7 @@ struct TripGuideView: View {
     }
 
     private func doneButton(main: Bool) -> some View {
-        Button { trips.close(); close() } label: { TripButtonLabel(title: guide.starting ? "Starting ride…" : "Done", main: main) }
+        Button { trips.close(); close() } label: { TripButtonLabel(title: guide.starting ? "Starting ride…" : "Done", kind: main ? .main : .plain) }
             .buttonStyle(PressStyle()).disabled(guide.starting)
     }
 
@@ -659,16 +746,36 @@ struct TripGuideView: View {
     }
 }
 
-/// A trip button: ember for the one to press now, raised for the other.
+/// A trip button: ember for the one to press now, raised for the other. White leads over the map, where the route has
+/// the ember.
 struct TripButtonLabel: View {
+    enum Kind { case main, white, plain }
     let title: String
-    var main = true
+    var kind = Kind.main
 
     var body: some View {
-        Text(title).font(.headline).multilineTextAlignment(.center).foregroundStyle(main ? Color.onEmber : Color.ink)
+        Text(title).font(.headline).multilineTextAlignment(.center).foregroundStyle(kind == .plain ? Color.ink : Color.onEmber)
             .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 56)
-            .background(main ? Color.ember : Color.raised, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(kind == .main ? Color.ember : kind == .white ? Color.ink : Color.raised,
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .contentShape(Rectangle())
+    }
+}
+
+/// A solid card for words over the map.
+struct TripCard: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+/// One note: its own card over the map, plain text with space above it elsewhere.
+private struct TripNote: ViewModifier {
+    let card: Bool
+
+    func body(content: Content) -> some View {
+        if card { content.modifier(TripCard()) } else { content.padding(.top, 16) }
     }
 }
 
@@ -695,25 +802,4 @@ extension Arrival {
 
 extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
-}
-
-struct ScheduledMark: View {
-    var body: some View {
-        Text("Scheduled").font(.caption2.weight(.bold)).foregroundStyle(Color.quiet)
-            .padding(.horizontal, 6).padding(.vertical, 2).background(.white.opacity(0.08), in: Capsule())
-    }
-}
-
-/// Live or Scheduled beside a time, from that time's own source. Nothing beside no time.
-struct SourceMark: View {
-    let source: TimeSource?
-
-    var body: some View {
-        switch source {
-        case .live?, .liveBoarding?: LiveMark()
-        case .expected?, .delayed?: EmptyView() // The time already includes the status.
-        case .scheduled?: ScheduledMark()
-        case nil: EmptyView()
-        }
-    }
 }

@@ -16,21 +16,21 @@ struct TripActivityWidget: Widget {
             let state = context.state, stale = context.isStale
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    TurnArrow(state: state, stale: stale, size: 34).padding(.leading, 4)
+                    TurnArrow(state: state, stale: stale, size: 40).padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if let distance = state.shownDistance(stale: stale) {
-                        Text(distance).font(.system(.title2, design: .rounded).bold()).monospacedDigit().padding(.trailing, 4)
+                        Text(distance).font(.system(.largeTitle, design: .rounded).bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                            .padding(.trailing, 4)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(state.shownText(stale: stale)).font(.headline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(state.shownText(stale: stale)).font(.title3.weight(.semibold)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
                 TurnArrow(state: state, stale: stale, size: 16)
             } compactTrailing: {
                 Text(state.shownDistance(stale: stale) ?? "").font(.system(.body, design: .rounded).bold()).monospacedDigit()
-                    .foregroundStyle(Color.ember)
             } minimal: {
                 TurnArrow(state: state, stale: stale, size: 14)
             }
@@ -58,11 +58,12 @@ private struct TurnArrow: View {
     let state: TripAttributes.ContentState
     let stale: Bool
     let size: CGFloat
+    private var warns: Bool { state.phase == .offRoute || state.phase == .paused || stale && !state.final }
 
     var body: some View {
         Image(systemName: stale && !state.final ? "location.slash" : state.symbol)
             .font(.system(size: size, weight: .bold))
-            .foregroundStyle(state.phase == .offRoute ? Color.yellow : Color.ember)
+            .foregroundStyle(warns ? Color.caution : Color.ember)
             .accessibilityHidden(true)
     }
 }
@@ -73,17 +74,17 @@ private struct TripBanner: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            TurnArrow(state: state, stale: stale, size: 38).frame(width: 48)
+            TurnArrow(state: state, stale: stale, size: 44).frame(width: 56)
             VStack(alignment: .leading, spacing: 2) {
                 if let distance = state.shownDistance(stale: stale) {
-                    Text(distance).font(.system(.title, design: .rounded).bold()).monospacedDigit()
+                    Text(distance).font(.system(.largeTitle, design: .rounded).bold()).monospacedDigit()
                 }
                 Text(state.shownText(stale: stale)).font(.headline).lineLimit(2)
-                if let note = state.note, !stale { Text(note).font(.subheadline).foregroundStyle(.white.opacity(0.75)).lineLimit(1) }
+                if let note = state.note, !stale { Text(note).font(.subheadline).foregroundStyle(Color.quiet).lineLimit(1) }
             }
             Spacer(minLength: 0)
             if state.recording {
-                Image(systemName: "record.circle").foregroundStyle(.red).accessibilityLabel("Recording")
+                Image(systemName: "record.circle").foregroundStyle(Color.stop).accessibilityLabel("Recording")
             }
         }
         .foregroundStyle(.white)

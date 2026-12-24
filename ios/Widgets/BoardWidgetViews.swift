@@ -3,13 +3,7 @@ import WidgetKit
 
 struct WidgetBackdrop: View {
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color.surface, .road], startPoint: .top, endPoint: .bottom)
-            GeometryReader { space in
-                RadialGradient(colors: [.ember.opacity(0.34), .clear], center: UnitPoint(x: 0.1, y: 1.1),
-                               startRadius: 0, endRadius: max(space.size.width, space.size.height) * 0.85)
-            }
-        }
+        Color.road
     }
 }
 

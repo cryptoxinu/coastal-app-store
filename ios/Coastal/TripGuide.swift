@@ -222,15 +222,16 @@ enum TripTiming {
     /// - scheduled: "1:45 AM · scheduled";
     /// - aged: "about 1:45 AM · last seen 6 min ago". Live data older than `LiveTransit.staleAfter` is never called live,
     ///   and never scheduled either: it is an estimate.
-    static func line(_ run: RideDeparture, now: Date, in zone: TimeZone) -> String {
-        let time = RegionClock.time(run.departs, in: zone, now: now)
+    /// The zone is named beside the time unless `phone` is the same one, for a screen that names it once.
+    static func line(_ run: RideDeparture, now: Date, in zone: TimeZone, phone: TimeZone = .current) -> String {
+        let time = RegionClock.time(run.departs, in: zone, now: now, phone: phone)
         if let age = age(run, now: now) { return "about \(time) · last seen \(age) min ago" }
         if let label = run.source.advisory { return "\(label) \(time)" }
         return "\(time) · \(sourceWords(run, now: now))"
     }
 
-    static func laterTime(_ run: RideDeparture, now: Date, in zone: TimeZone) -> String {
-        let time = RegionClock.time(run.departs, in: zone, now: now)
+    static func laterTime(_ run: RideDeparture, now: Date, in zone: TimeZone, phone: TimeZone = .current) -> String {
+        let time = RegionClock.time(run.departs, in: zone, now: now, phone: phone)
         guard let label = shownSource(run, now: now)?.advisory else { return time }
         return label + " " + time
     }
@@ -517,9 +518,9 @@ final class TripGuide: Identifiable {
     /// plan compares that ride with that leg's time only.
     @ObservationIgnored var claimed: ((_ ride: UUID, _ option: String, _ leg: Int, _ baseline: TripPromise.Baseline) -> Void)?
 
-    static let notConnected = "Board not connected. This ride won’t be recorded."
-    static let recordingStopped = "Recording stopped. Guidance continues."
-    static let didNotStart = "Ride didn’t start. Check the board, then tap Start skating."
+    static let notConnected = "Board not connected. Not recording."
+    static let recordingStopped = "Recording stopped."
+    static let didNotStart = "Ride didn’t start. Check the board."
 
     init(option: TripOption, alternatives: [TripOption], destination: String, live: LiveTransit, control: any TripRideControl,
          source: any LiveSource, clock: @escaping () -> Date = { .now }, id: UUID = UUID()) {
