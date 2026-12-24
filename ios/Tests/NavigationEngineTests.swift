@@ -285,6 +285,34 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertEqual(TripProgress.check(legs, at: 1, fix: at(2990, 0, 0), now: Grid.start), .advance, "No speed says nothing")
     }
 
+    /// An elevated train with fixes good to 20 m all the way: from standing to 14 m/s, a stop halfway, and in to the
+    /// last. The step may end as it brakes at the platform, not blocks before, nor at the stop halfway.
+    func testATrainRideEndsAtThePlatform() {
+        let legs = TripLeg.build(stationTrip(bus: false).option, destination: "Kent Ave")
+        var ends: [Double] = []
+        for seed in 0..<12 {
+            var noise = ReplayNoise(seed), x = 200.0, speed = 0.0, seconds = 0.0, dwell = 0.0, stops = [1600.0, 3000.0]
+            while let stop = stops.first {
+                let accuracy = 20.0
+                let fix = TripFix(spot: Grid.spot(x + accuracy / 1.5 * noise.normal(), accuracy / 1.5 * noise.normal()), accuracy: accuracy,
+                                  time: Grid.start + seconds, speed: max(0, speed + 0.5 * noise.normal()), course: 90)
+                if TripProgress.check(legs, at: 1, fix: fix, now: fix.time) == .advance {
+                    ends.append(3000 - x)
+                    break
+                }
+                seconds += 1
+                if dwell > 0 { dwell -= 1; continue }
+                // Brakes at 1 m/s² for the stop.
+                speed = min(14, speed + 1, (2 * max(0, stop - x)).squareRoot())
+                x += speed
+                if stop - x < 1 { x = stop; speed = 0; dwell = 25; stops.removeFirst() }
+            }
+        }
+        print("REPLAY | train ride, step ended with meters to go | median \(ReplayResult.median(ends)) | most \(ReplayResult.most(ends))")
+        XCTAssertEqual(ends.count, 12, "Every ride ends by itself")
+        XCTAssertLessThan(ReplayResult.most(ends), 60)
+    }
+
     // MARK: Arriving
 
     /// On foot, 40 m from the door is half a minute early.
