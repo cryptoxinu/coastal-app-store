@@ -36,8 +36,13 @@ final class CoastalUITests: XCTestCase {
         app.buttons["JSON"].tap()
         // The share sheet opens; close it without sharing.
         let close = app.navigationBars.buttons["Close"].firstMatch
+        let garage = app.tabBars.buttons["Garage"]
         if close.waitForExistence(timeout: 60) { close.tap() } else { app.swipeDown(velocity: .fast) }
-        app.tabBars.buttons["Garage"].tap()
+        // On a slow machine the sheet can still cover the tab bar, and a tap there does nothing.
+        let uncovered = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isHittable == true"), object: garage)
+        XCTAssertEqual(XCTWaiter.wait(for: [uncovered], timeout: 30), .completed, "The share sheet closes")
+        garage.tap()
+        XCTAssertTrue(app.buttons["Leave demo"].waitForExistence(timeout: 20))
         app.buttons["Leave demo"].tap()
         XCTAssertTrue(app.navigationBars["Garage"].exists)
         app.tabBars.buttons["Board"].tap()
@@ -936,7 +941,8 @@ extension CoastalUITests {
         let conditions = app.descendants(matching: .any)["planConditions"].firstMatch
         XCTAssertTrue(conditions.exists)
         XCTAssertFalse(conditions.label.contains("Rain"), conditions.label)
-        XCTAssertTrue(labelled(app, "Not legal to ride in New York City.").exists)
+        // This way may have no skating in it, so the headline can be gone. The full notice never is.
+        XCTAssertTrue(labelled(app, "New York City says electric skateboards aren't legal to ride here.").exists)
         attach(app, "Rain warning")
         let start = app.buttons["startTrip"].firstMatch
         XCTAssertLessThanOrEqual(start.frame.maxY, app.tabBars.firstMatch.frame.minY, "Start must show under both warnings without scrolling")
