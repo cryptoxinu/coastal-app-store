@@ -187,7 +187,7 @@ struct PlanView: View {
                         .disabled(model.origin == nil && model.destination == nil)
                     if model.destination != nil || model.origin != nil {
                         Button { model.clear() } label: { Image(systemName: "xmark.circle.fill").dynamicTypeSize(...Self.chromeGlyphs).tapArea() }
-                            .accessibilityLabel("Clear destination")
+                            .accessibilityLabel("Clear start and destination")
                     }
                 }
             }

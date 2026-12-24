@@ -6,8 +6,9 @@ struct Introduction: View {
     @State private var terms = false
 
     var body: some View {
+        // Each step replaces the last one in place, so VoiceOver is told to start again at its top.
         if terms {
-            NavigationStack { TermsView() }
+            NavigationStack { TermsView() }.onAppear { AccessibilityNotification.ScreenChanged().post() }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -29,6 +30,7 @@ struct Introduction: View {
                     }
                 }.padding(20).id(safety)
             }.coversStatusBar()
+            .onChange(of: safety) { AccessibilityNotification.ScreenChanged().post() }
         }
     }
 }

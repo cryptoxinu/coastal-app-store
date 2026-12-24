@@ -79,6 +79,8 @@ struct RideSummary: View {
                     if let wh = ride.energyWh {
                         PointMark(x: .value("Date", ride.start), y: .value(p.efficiencyUnit, wh / ride.miles / p.conversion))
                             .foregroundStyle(Color.ember)
+                            .accessibilityLabel(ride.start.formatted(date: .abbreviated, time: .shortened))
+                            .accessibilityValue("\(p.efficiency(wh / ride.miles)) \(p.efficiencyUnit)")
                     }
                 }
                 .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }

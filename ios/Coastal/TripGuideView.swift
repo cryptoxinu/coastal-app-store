@@ -74,6 +74,10 @@ struct TripGuideView: View {
         // The trip session gives the arrival and Trip ended haptics, on screen or not (S22).
         // The Watch couldn't start its workout after Start: said once, as the line appears.
         .onChange(of: trips.watchNote) { _, note in if let note { AccessibilityNotification.Announcement(note).post() } }
+        .onChange(of: guide.state) { _, state in
+            // Coastal's turn voice says it itself, unless it's muted or Maps has the trip.
+            if state == .arrived, !trips.voice.on || trips.external { AccessibilityNotification.Announcement("You’ve arrived.").post() }
+        }
         .onChange(of: trips.ending) { _, ending in
             if let ending { AccessibilityNotification.Announcement("Trip ended. \(ending.reason.text).").post() }
         }
@@ -484,7 +488,7 @@ struct TripGuideView: View {
 
     private func alternatives(_ now: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Other ways").font(.headline)
+            Text("Other ways").font(.headline).accessibilityAddTraits(.isHeader)
             ForEach(guide.alternatives) { other in
                 let first = TripTiming.plan(other, live: guide.live, now: now)
                 // At accessibility sizes the lines, the first time with its source and the minutes stack, so none is cut

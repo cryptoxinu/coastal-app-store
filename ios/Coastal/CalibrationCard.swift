@@ -4,6 +4,7 @@ import SwiftUI
 struct CalibrationCard: View {
     @Bindable var session: BoardSession
     @State private var confirm = false
+    @Environment(\.dynamicTypeSize) private var typeSize
     private var p: Preferences { session.prefs }
 
     private var suggestion: CalibrationSuggestion? { session.calibrationSuggestion }
@@ -17,7 +18,8 @@ struct CalibrationCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(detail(suggestion)).font(.caption).foregroundStyle(Color.quiet)
                 if let cause = suggestion.cause { Text(cause).font(.caption.weight(.medium)).foregroundStyle(Color.ember) }
-                HStack {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                layout {
                     if suggestion.applicable {
                         Button { confirm = true } label: { Text("Correct distances").foregroundStyle(BoardAccent.foreground) }
                             .buttonStyle(.borderedProminent).disabled(locked)

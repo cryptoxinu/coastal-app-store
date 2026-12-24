@@ -42,6 +42,8 @@ struct RideList: View {
                     Chart(p.rides.prefix(14)) { ride in
                         BarMark(x: .value("Day", ride.start, unit: .day), y: .value(p.unit, ride.miles * p.conversion))
                             .foregroundStyle(Color.ember.gradient).cornerRadius(4)
+                            .accessibilityLabel(ride.start.formatted(date: .abbreviated, time: .shortened))
+                            .accessibilityValue("\(p.number(ride.miles, digits: 2)) \(p.unit)")
                     }.frame(height: 110).chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
                     NavigationLink { RideSummary(session: session) } label: {
                         Label("All rides", systemImage: "map")
@@ -80,6 +82,8 @@ struct RideList: View {
                         .swipeActions(allowsFullSwipe: false) {
                             Button("Delete", role: .destructive) { deletion = ride.id }
                         }
+                        // The same choice without a swipe.
+                        .contextMenu { Button("Delete", role: .destructive) { deletion = ride.id } }
                     }
                 }
                 if session.calibrationSuggestion != nil
@@ -201,6 +205,7 @@ struct RideCalibration: View {
                 LabeledContent("Average", value: "\(p.number(ride.miles * 3600 / max(1, ride.duration))) \(p.speedUnit)")
                 LabeledContent("Top speed", value: "\(p.number(ride.peak)) \(p.speedUnit)")
                 LabeledContent("Battery", value: "\(ride.initial)% → \(ride.remaining)%")
+                    .accessibilityValue("\(ride.initial)% to \(ride.remaining)%")
                 if ride.interrupted {
                     Label("Partial ride. The connection ended early.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(Color.caution)

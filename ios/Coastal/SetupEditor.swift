@@ -58,7 +58,7 @@ struct SetupEditor: View {
                         measurement("Pulley", unit: "teeth", text: $teeth, bounds: 40...100)
                     }.panel()
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Wheel color").font(.headline)
+                        Text("Wheel color").font(.headline).accessibilityAddTraits(.isHeader)
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
                             ForEach(WheelColor.allCases, id: \.self) { value in
                                 Button { color = value } label: {
@@ -76,6 +76,9 @@ struct SetupEditor: View {
                         }
                     }.panel()
                     if !session.canSwitchBoard { Text("Finish your ride to change setups.") }
+                    else if draft.name.isEmpty {
+                        Text("Name this setup to save it").foregroundStyle(Color.quiet)
+                    }
                 }.padding(20)
             }
             .background(Color.road)
