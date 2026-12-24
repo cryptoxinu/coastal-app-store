@@ -17,6 +17,9 @@ import app.coastal.board.*
 import app.coastal.core.*
 import android.Manifest.permission.*
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -74,18 +77,20 @@ enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail, Agreem
 fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Boolean = false, content: @Composable () -> Unit) {
     val tabs = listOf(Screen.Board, Screen.Rides, Screen.Garage)
     val icons = listOf(R.drawable.deck, R.drawable.route, R.drawable.garage)
-    Column(Modifier.fillMaxSize().background(road).safeDrawingPadding().imePadding()) {
+    val caption = when (tab) {
+        Screen.Board, Screen.Rides, Screen.Garage -> tab.name
+        Screen.Agreement -> "Agreement"
+        Screen.Privacy -> "Settings and privacy"
+        Screen.Location -> "Location"
+        Screen.Detail -> "Ride details"
+        Screen.Setup -> if (editing) "Edit setup" else "New setup"
+        Screen.Customize -> "Your board"
+        Screen.Find -> "Connect a board"
+    }
+    // The pane's title is what TalkBack says when one screen replaces another.
+    Column(Modifier.fillMaxSize().semantics { paneTitle = caption }.background(road).safeDrawingPadding().imePadding()) {
         if (tab !in tabs) {
-            val caption = when (tab) {
-                Screen.Agreement -> "Agreement"
-                Screen.Privacy -> "Settings and privacy"
-                Screen.Location -> "Location"
-                Screen.Detail -> "Ride details"
-                Screen.Setup -> if (editing) "Edit setup" else "New setup"
-                Screen.Customize -> "Your board"
-                else -> "Connect a board"
-            }
-            TopAppBar(title = { Text(caption, style = if (largeText || windowWidth < 350.dp) heading else title) },
+            TopAppBar(title = { Heading(caption, style = if (largeText || windowWidth < 350.dp) heading else title) },
                 navigationIcon = {
                     IconButton(onClick = back) { Icon(painterResource(R.drawable.back), "Back") }
                 }, colors = TopAppBarDefaults.topAppBarColors(containerColor = road),
@@ -104,6 +109,20 @@ fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Bo
             }
         }
     }
+}
+
+/// After two refusals Android stops asking, so only its settings can allow access.
+@Composable
+fun AccessRefused(text: String, close: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(onDismissRequest = close, text = { Text(text) },
+        confirmButton = {
+            TextButton({
+                close()
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            }) { Text("Open Settings") }
+        },
+        dismissButton = { TextButton(close) { Text("Not now", color = ink) } })
 }
 
 @Composable
@@ -135,18 +154,19 @@ private fun Home(app: Coastal) {
     var scanReason by rememberSaveable { mutableStateOf(false) }
     var returnTo by rememberSaveable { mutableStateOf(Screen.Board) }
     var fromReview by rememberSaveable { mutableStateOf(false) }
+    var refused by rememberSaveable { mutableStateOf<String?>(null) }
     val export = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
         if (uri != null) app.export(uri)
     }
     val bluetooth = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         val address = reconnect
         if (permissions(address).all(app::allowed)) address?.let(app::connect) ?: app.scan()
-        else app.problem((if (Build.VERSION.SDK_INT < 31) "Location" else "Bluetooth") +
-            " access is needed to find your board. You can still try the demo.")
+        else refused = (if (Build.VERSION.SDK_INT < 31) "Location" else "Bluetooth") +
+            " access is needed to find your board. You can still try the demo."
     }
     val location = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         if (app.permits(Entry.Connect) && app.allowed(ACCESS_FINE_LOCATION)) app.garage.value?.let { value -> app.save(value.copy(routes = true)) }
-        else app.problem("Routes are off. You can record a ride without location.")
+        else refused = "Routes are off. You can record a ride without location."
     }
     val rideAccess = rememberLauncherForActivityResult(RequestMultiplePermissions()) { app.startRide() }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
@@ -237,6 +257,7 @@ private fun Home(app: Coastal) {
         text = { Text(error.orEmpty()) }, confirmButton = {
             TextButton(onClick = { app.storage.error.value = null }) { Text("OK") }
         })
+    refused?.let { AccessRefused(it) { refused = null } }
     if (settings == null || busy || loading) {
         Box(Modifier.fillMaxSize().background(road).safeDrawingPadding().padding(20.dp), contentAlignment = Alignment.Center) {
             if (busy || loading) CircularProgressIndicator()

@@ -43,7 +43,7 @@ private fun LookPicker(board: Profile, kit: Kit?, update: (Profile) -> Unit, pho
         add(Finish.Photo to "Your photo")
     }
     Panel {
-        Text("Look", style = heading)
+        Heading("Look")
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (largeText) 1 else looks.size) {
             for ((look, name) in looks) {
@@ -56,7 +56,7 @@ private fun LookPicker(board: Profile, kit: Kit?, update: (Profile) -> Unit, pho
                     }.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (look == Finish.Photo && board.photo == null) {
                         Icon(painterResource(R.drawable.photo), null, Modifier.height(60.dp).width(28.dp), tint = quiet)
-                    } else BoardArt(board.copy(finish = look, underside = look == Finish.Camo), 60, kit = kit)
+                    } else BoardArt(board.copy(finish = look, underside = look == Finish.Camo), 60, Modifier.clearAndSetSemantics {}, kit)
                     Text(name, Modifier.fillMaxWidth(), style = label, textAlign = TextAlign.Center,
                         minLines = if (!largeText && (windowWidth < 390.dp || LocalDensity.current.fontScale > 1f)) 2 else 1,
                         color = if (chosen) ember else ink)
@@ -97,13 +97,16 @@ private fun KitRow(name: String, parts: Parts, wheel: Wheel, chosen: Boolean, se
 }
 
 @Composable
-private fun Adjustment(name: String, value: Float, range: ClosedFloatingPointRange<Float>, update: (Float) -> Unit) {
+private fun Adjustment(name: String, value: Float, spoken: String, range: ClosedFloatingPointRange<Float>, update: (Float) -> Unit) {
     val slider = remember(range) { SliderState(value, 0, range) }
     Slider(slider, {
         slider.value = it
         update(it)
-    }, modifier = Modifier.semantics { contentDescription = name },
-        colors = SliderDefaults.colors(activeTrackColor = ember, inactiveTrackColor = raised, thumbColor = ember))
+    }, modifier = Modifier.semantics {
+        contentDescription = name
+        // Without this TalkBack says how far along the track the thumb is.
+        stateDescription = spoken
+    }, colors = SliderDefaults.colors(activeTrackColor = ember, inactiveTrackColor = raised, thumbColor = ember))
 }
 
 @Composable
@@ -125,7 +128,7 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
         Box(Modifier.weight(1f)) {
             Page {
                 if (garage.board?.model == null) Panel {
-                    Text("Choose your model", style = heading)
+                    Heading("Choose your model")
                     Choices(BoardModel.entries.map { it.title }, BoardModel.entries.indexOf(board.model)) {
                         update(board.copy(model = BoardModel.entries[it], finish = Finish.Stock))
                     }
@@ -133,7 +136,7 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                 if (setup != null) {
                     LookPicker(board, kit, update, photo)
                     Panel {
-                        Text("Wheels & pulley", style = heading)
+                        Heading("Wheels & pulley")
                         KitRow("Stock", Setup(setup.model).fitted, Wheel.Graphite, kit == null, { update(board.copy(kit = null)) })
                         for (item in garage.kits) key(item.id) {
                             KitRow(item.name, item.parts, item.wheel, item.id == kit?.id, { update(board.copy(kit = item.id)) },
@@ -165,14 +168,14 @@ fun YourBoard(garage: Garage, board: Profile, update: (Profile) -> Unit, photo: 
                         }
                     }
                     Label("Reserve · ${board.reserve}%")
-                    Adjustment("Battery reserve", board.reserve.toFloat(), 0f..50f) { update(board.copy(reserve = it.roundToInt())) }
+                    Adjustment("Battery reserve", board.reserve.toFloat(), "${board.reserve} percent", 0f..50f) { update(board.copy(reserve = it.roundToInt())) }
                 }
                 if (setup != null) Panel {
                     Action(if (advanced) "Hide advanced" else "Advanced") { advanced = !advanced }
                     if (advanced) key(setup.key) {
                         Text("Distance calibration · ${(setup.calibration * 100).roundToInt()}%", style = heading)
                         Label("Adjust if distances read long or short.")
-                        Adjustment("Distance calibration", setup.calibration.toFloat(), 0.6f..1.5f) {
+                        Adjustment("Distance calibration", setup.calibration.toFloat(), "${(setup.calibration * 100).roundToInt()} percent", 0.6f..1.5f) {
                             update(board.copy(calibration = board.calibration + (setup.key to (it * 100).roundToInt() / 100.0)))
                         }
                     }
@@ -251,7 +254,7 @@ fun SetupEditor(board: Profile, original: Kit?, save: (Kit) -> Unit) {
                     }
                 }
                 Panel {
-                    Text("Wheel color · ${wheel.name}", style = heading)
+                    Heading("Wheel color · ${wheel.name}")
                     for (row in Wheel.entries.chunked(4)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             row.forEach { color ->
