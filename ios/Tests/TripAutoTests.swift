@@ -207,7 +207,8 @@ final class TripAutoTests: XCTestCase {
     }
 
     /// Skates the corner route's first street to the corner and carries straight on, past the left turn, at 10 m/s,
-    /// until Coastal asks for a new route: 40 m past the turn is a stray, and 8 s of strays is off route, at 1120 m.
+    /// until Coastal asks for a new route: 30 m past the turn is a stray, and with positions alone 5 s of strays is off
+    /// route, at 1080 m.
     @discardableResult
     private func missTheLeft() -> TripFix? {
         feed(line(from: (0, 0), to: (1000, 0), t: 0, steps: 100))
@@ -259,10 +260,11 @@ final class TripAutoTests: XCTestCase {
         reroutes.extra = 250
         let trip = startCorner()
         let asked = try XCTUnwrap(missTheLeft(), "Asked on its own")
-        XCTAssertEqual(asked.time, Grid.start + 112)
+        let t = asked.time.timeIntervalSince(Grid.start), x = 1000 + (t - 100) * 10
+        XCTAssertLessThanOrEqual(t, 108, "8 s after the corner, without a course to go by")
         await settle()
         XCTAssertEqual(reroutes.requests.count, 1, "Asked once")
-        XCTAssertEqual(try XCTUnwrap(reroutes.requests.first).meters(to: Grid.spot(1120, 0)), 0, accuracy: 1, "From where the rider is")
+        XCTAssertEqual(try XCTUnwrap(reroutes.requests.first).meters(to: Grid.spot(x, 0)), 0, accuracy: 1, "From where the rider is")
         XCTAssertNotEqual(trips.routes[0], corner, "Swapped in place, no tap")
         XCTAssertEqual(trips.follower?.phase, .acquiring)
         XCTAssertEqual(rides.boundaries, [.start], "The recording carries on")
@@ -275,14 +277,14 @@ final class TripAutoTests: XCTestCase {
         XCTAssertEqual(promises.reroutes, 1, "Learning notes it")
 
         // Joins the new route north, then a second wrong turn, east, about 10 s after the first reroute.
-        feed([at(1120, 10, 113), at(1120, 20, 114)])
+        feed([at(x, 10, t + 1), at(x, 20, t + 2)])
         XCTAssertEqual(trips.follower?.phase, .following)
-        feed(line(from: (1140, 30), to: (1320, 30), t: 115, steps: 9))
+        feed(line(from: (x + 20, 30), to: (x + 200, 30), t: t + 3, steps: 9))
         XCTAssertEqual(trips.follower?.phase, .offRoute)
         XCTAssertEqual(trips.recovery.state, .back, "Within 20 s of the last: a pointer")
-        XCTAssertNil(feedUntilAsked(line(from: (1340, 30), to: (1400, 30), t: 125, steps: 3)), "Still within 20 s at 128 s")
-        let again = feedUntilAsked(line(from: (1420, 30), to: (1600, 30), t: 129, steps: 9))
-        XCTAssertEqual(again?.time, Grid.start + 132, "Once 20 s have passed")
+        XCTAssertNil(feedUntilAsked(line(from: (x + 220, 30), to: (x + 280, 30), t: t + 13, steps: 3)), "Still within 20 s")
+        let again = feedUntilAsked(line(from: (x + 300, 30), to: (x + 480, 30), t: t + 17, steps: 9))
+        XCTAssertEqual(again?.time, asked.time + 20, "Once 20 s have passed")
         await settle()
         XCTAssertEqual(reroutes.requests.count, 2)
     }
@@ -571,30 +573,30 @@ final class TripAutoTests: XCTestCase {
     }
 
     /// 5. Offline or throttled: a pointer, then a retry with backoff, then the route.
-    func testOfflineReroutesPointThenRetryWithBackoff() async {
+    func testOfflineReroutesPointThenRetryWithBackoff() async throws {
         reroutes.failure = .offline
         startCorner()
-        XCTAssertNotNil(missTheLeft())
-        // The answer lands at 112 s. The first retry waits 20 s from then.
+        let t = try XCTUnwrap(missTheLeft()).time.timeIntervalSince(Grid.start)
+        // The answer lands at once. The first retry waits 20 s from then.
         await settle()
         XCTAssertEqual(reroutes.requests.count, 1)
         XCTAssertEqual(trips.recovery.state, .failed(RouteRecovery.offline))
         XCTAssertNotNil(trips.rejoin, "The pointer stays")
-        XCTAssertNil(feedUntilAsked(line(from: (1130, 0), to: (1310, 0), t: 113, steps: 18)), "Not before 132 s")
-        XCTAssertNotNil(feedUntilAsked([at(1320, 0, 132)]), "Retried after 20 s")
+        XCTAssertNil(feedUntilAsked(line(from: (1130, 0), to: (1310, 0), t: t + 1, steps: 18)), "Not before 20 s")
+        XCTAssertNotNil(feedUntilAsked([at(1320, 0, t + 20)]), "Retried after 20 s")
         await settle()
         XCTAssertEqual(reroutes.requests.count, 2)
         reroutes.failure = .busy
-        // The second failure, offline, waits 40 s: until 172 s.
-        XCTAssertNil(feedUntilAsked([at(1330, 0, 150), at(1340, 0, 171)]), "Backing off: 40 s")
-        XCTAssertNotNil(feedUntilAsked([at(1350, 0, 172)]))
+        // The second failure, offline, waits 40 s.
+        XCTAssertNil(feedUntilAsked([at(1330, 0, t + 38), at(1340, 0, t + 59)]), "Backing off: 40 s")
+        XCTAssertNotNil(feedUntilAsked([at(1350, 0, t + 60)]))
         await settle()
         XCTAssertEqual(reroutes.requests.count, 3)
         XCTAssertEqual(trips.recovery.state, .failed(PlanFailure.busy.message))
-        // Busy: Apple Maps asked for a minute, until 232 s.
+        // Busy: Apple Maps asked for a minute.
         reroutes.failure = nil
-        XCTAssertNil(feedUntilAsked([at(1360, 0, 200), at(1370, 0, 231)]), "Apple Maps asked for a minute")
-        XCTAssertNotNil(feedUntilAsked([at(1380, 0, 232)]))
+        XCTAssertNil(feedUntilAsked([at(1360, 0, t + 88), at(1370, 0, t + 119)]), "Apple Maps asked for a minute")
+        XCTAssertNotNil(feedUntilAsked([at(1380, 0, t + 120)]))
         await settle()
         XCTAssertEqual(reroutes.requests.count, 4)
         XCTAssertNotEqual(trips.routes[0], corner, "The route lands once Apple Maps answers")

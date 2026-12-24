@@ -174,7 +174,7 @@ extension ReplayRide {
     }
 
     /// `easy` says when the phone may use its cheaper accuracy: fixes are then half as rough again.
-    func measure(seeds: Int = 12, easy: (RouteFollower) -> Bool = { _ in false }) -> ReplayResult {
+    func measure(seeds: Int = 12, easy: (RouteFollower) -> Bool = { $0.easy }) -> ReplayResult {
         var result = ReplayResult(name: name)
         let ride = moments(), route = frozen, cues = RouteFollower(route: route).cues
         let left = ride.first { $0.along == nil }?.time
@@ -225,7 +225,7 @@ extension ReplayRide {
                     case .backOnRoute, .uncertain: break
                     }
                 }
-                let current = follower.currentCue(at: now), distance = follower.toNext
+                let current = follower.currentCue(at: now), distance = follower.toNext(at: now)
                 guard let along = moment.along else {
                     let place = Grid.spot(moment.spot.0, moment.spot.1)
                     if current != nil, follower.index.spot(at: follower.along).meters(to: place) > 25 { result.wrong += 1 }
