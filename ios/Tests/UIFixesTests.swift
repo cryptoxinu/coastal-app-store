@@ -5,11 +5,13 @@ import XCTest
 /// UI and accessibility fixes: where rider messages go, the post-ride card, the rider's
 /// reserve on the Watch, complication age and ride export.
 final class UIFixesTests: XCTestCase {
-    /// Release 20 lifecycle L1: following a trip keeps location on, also in the background, so Garage's note names it.
-    func testGarageLocationNoteNamesTripFollowing() {
+    /// Release 20 lifecycle L1: following a trip keeps location on, also in the background, so the page Garage opens names it, with everyone who gets it.
+    func testLocationFactsNameEveryUseAndReceiver() {
+        let facts = Facts.location.map { $0.title + " " + $0.text }.joined(separator: " ")
         for use in ["plan trips", "give directions", "record ride speed", "screen is locked", "Apple Maps",
-                    "National Weather Service", "unless you share them", "Apple Watch"] {
-            XCTAssertTrue(Garage.locationNote.contains(use), use)
+                    "National Weather Service", "unless you share them", "Apple Watch", "your position and the route ahead",
+                    "exact location", "Google Maps"] {
+            XCTAssertTrue(facts.contains(use), use)
         }
     }
 
@@ -381,7 +383,7 @@ final class Release20ScreenTests: XCTestCase {
 
     func testBatteryAndRangeCopy() {
         XCTAssertEqual(BatteryView.footer(reserve: 15),
-                       "Coastal learns from your rides. Both estimates for this charge stop at your 15% reserve. Full charge shows the distance from 100% to empty.")
+                       "This charge’s figures stop at your 15% reserve. A full charge runs to empty.")
         let estimate = RangeEstimate(miles: 8, low: 7, high: 9, full: 12, rated: 12, ratedLeft: 8, rides: 4, trips: 11,
                                      confidence: .precise, learned: nil)
         XCTAssertEqual(BatteryView.learnedTitle, "Learned from")

@@ -206,7 +206,7 @@ struct BatteryView: View {
 
     /// The board doesn't report range. Rated is the original Boosted app's formula; Coastal's figure learns from rides.
     static func footer(reserve: Int) -> String {
-        "Coastal learns from your rides. Both estimates for this charge stop at your \(reserve)% reserve. Full charge shows the distance from 100% to empty."
+        "This charge’s figures stop at your \(reserve)% reserve. A full charge runs to empty."
     }
 
     static let ratedTitle = "Boosted’s figure for this charge"
@@ -325,7 +325,8 @@ struct BatteryView: View {
             Section {
                 Stepper(Self.reserveTitle(p.reserve), value: $session.prefs.reserve, in: 0...50, step: 5)
             }
-        }.navigationTitle("Battery & range").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(Color.road)
+        .navigationTitle("Battery & range").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -388,7 +389,8 @@ struct BatteryLog: View {
                         .swipeActions(allowsFullSwipe: false) { Button("Delete", role: .destructive) { session.prefs.balanceNotes.removeAll { $0.id == item.id } } }
                 }
             } footer: { Text(Self.footer) }
-        }.navigationTitle("Battery log").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(Color.road)
+        .navigationTitle("Battery log").navigationBarTitleDisplayMode(.inline)
     }
 }
 

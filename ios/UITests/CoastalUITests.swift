@@ -246,7 +246,7 @@ extension CoastalUITests {
         reveal(battery, in: app)
         battery.tap()
         XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(labelled(app, "Coastal learns from your rides.").exists)
+        XCTAssertTrue(labelled(app, "This charge’s figures stop at your ").exists)
         XCTAssertFalse(labelled(app, "Calibration").exists)
         let starting = labelled(app, "Starting range")
         for _ in 0..<4 where !(starting.exists && starting.isHittable) { app.swipeUp() }
@@ -337,7 +337,7 @@ extension CoastalUITests {
         let remote = app.buttons["Remote"]
         reveal(remote, in: app)
         remote.tap()
-        XCTAssertTrue(app.staticTexts["Coastal can’t check this for you."].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(text(app, "Coastal can’t check it.").waitForExistence(timeout: 20))
         XCTAssertFalse(app.staticTexts["No remote signal seen"].firstMatch.exists)
         attach(app, "Remote")
     }
@@ -744,7 +744,7 @@ extension CoastalUITests {
         // Styling sits behind one Customize row; the essentials stay on the first screen.
         XCTAssertFalse(app.switches["Show icons"].exists)
         let customize = app.buttons["watchCustomize"].firstMatch
-        for _ in 0..<3 where !customize.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !customize.isHittable { app.swipeDown() }
         customize.tap()
         XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 15))
         let icons = app.switches["Show icons"].firstMatch
@@ -757,6 +757,7 @@ extension CoastalUITests {
         let reset = app.buttons["Reset watch settings"].firstMatch
         for _ in 0..<3 where !reset.isHittable { app.swipeUp() }
         reset.tap()
+        for _ in 0..<3 where !customize.isHittable { app.swipeDown() }
         customize.tap()
         XCTAssertTrue(icons.waitForExistence(timeout: 15))
         XCTAssertEqual(icons.value as? String, previous, "Reset restores the styling too")

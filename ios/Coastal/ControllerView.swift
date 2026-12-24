@@ -16,62 +16,63 @@ struct ControllerView: View {
     }
 
     var guideContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            guide("Check the connection") {
-                Text("The remote’s connection light is solid blue when it’s paired and connected.")
-                Text("Coastal can’t check this for you.").foregroundStyle(Color.quiet)
-            }
-            guide("Pair a new remote") {
+        VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Pair a remote").font(.title.bold()).accessibilityAddTraits(.isHeader)
                 step(1, "Park the board and turn both on.")
                 step(2, "Press the remote’s button 5 times quickly.")
                 step(3, "Press the board’s power button 5 times quickly.")
                 step(4, "Wait for solid blue.")
                 if !session.demo { search }
             }
-            guide("Change mode") {
-                Text("Stop completely. Tap the remote’s button 3 times. The beeps count the mode.")
+            VStack(alignment: .leading, spacing: 0) {
+                row("Connected", "Solid blue light. Coastal can’t check it.")
+                line
+                row("Change mode", "Stop completely, then tap the remote’s button 3 times. Beeps count the mode.")
             }
-            guide("Charging") {
-                if session.historyUnavailable {
-                    Text("Ride history is unavailable.").foregroundStyle(Color.quiet)
-                } else if let seconds = session.prefs.remoteRideTime(active: session.active) {
-                    let time = Duration.seconds(seconds.rounded(.down)).formatted(.units(
-                        allowed: [.hours, .minutes], width: .abbreviated, fractionalPart: .hide(rounded: .down)))
-                    Text("\(time) of recorded rides since you charged it.").monospacedDigit()
-                    Text("Time outside recorded rides isn’t counted.").font(.footnote).foregroundStyle(Color.quiet)
-                }
+            battery
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+    }
+
+    private var battery: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Battery light").font(.headline).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
+            ForEach(RemoteCheck.Light.allCases, id: \.self) { light in
                 Button {
-                    session.prefs.remoteChargedAt = .now
-                    session.prefs.remoteCheck = nil
-                } label: { Text("I charged the remote").tapArea() }
+                    session.prefs.remoteCheck = RemoteCheck(light: light, date: .now)
+                } label: {
+                    HStack(spacing: 12) {
+                        words(light.title, light.meaning)
+                        Spacer(minLength: 0)
+                        let picked = session.prefs.remoteCheck?.light == light
+                        Image(systemName: picked ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(picked ? Color.ember : Color.quiet)
+                    }.padding(.vertical, 12).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                .accessibilityLabel("\(light.title). \(light.meaning)")
+                .accessibilityAddTraits(session.prefs.remoteCheck?.light == light ? .isSelected : [])
+                .accessibilityIdentifier("remoteLight-\(light)")
+                line
             }
-            guide("Which light is on?") {
-                ForEach(RemoteCheck.Light.allCases, id: \.self) { light in
-                    Button {
-                        session.prefs.remoteCheck = RemoteCheck(light: light, date: .now)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(light.title)
-                                Text(light.meaning).font(.footnote).foregroundStyle(Color.quiet)
-                            }
-                            Spacer()
-                            let picked = session.prefs.remoteCheck?.light == light
-                            Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(picked ? Color.ember : Color.quiet)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    .accessibilityLabel("\(light.title). \(light.meaning)")
-                    .accessibilityAddTraits(session.prefs.remoteCheck?.light == light ? .isSelected : [])
-                    .accessibilityIdentifier("remoteLight-\(light)")
-                }
-                if let check = session.prefs.remoteCheck {
-                    Text("Last logged \(check.date.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.footnote).foregroundStyle(Color.quiet)
-                    Button { session.prefs.remoteCheck = nil } label: { Text("Clear").tapArea() }
-                }
+            if let check = session.prefs.remoteCheck {
+                row("Last logged", check.date.formatted(date: .abbreviated, time: .shortened))
+                Button { session.prefs.remoteCheck = nil } label: { Text("Clear").tapArea() }.tint(Color.ink)
+                line
             }
-        }.padding(20)
+            if session.historyUnavailable {
+                row("Since charging", "Ride history is unavailable.")
+            } else if let seconds = session.prefs.remoteRideTime(active: session.active) {
+                let time = Duration.seconds(seconds.rounded(.down)).formatted(.units(
+                    allowed: [.hours, .minutes], width: .abbreviated, fractionalPart: .hide(rounded: .down)))
+                row("Since charging", "\(time) of recorded rides").monospacedDigit().accessibilityIdentifier("remoteRideTime")
+            }
+            Button {
+                session.prefs.remoteChargedAt = .now
+                session.prefs.remoteCheck = nil
+            } label: { Text("I charged the remote").tapArea() }.tint(Color.ink)
+        }
     }
 
     @ViewBuilder private var search: some View {
@@ -83,7 +84,7 @@ struct ControllerView: View {
         case .unavailable:
             Text("Bluetooth is unavailable. Check Settings.").foregroundStyle(Color.quiet)
         case .ended:
-            Text("Scan ended. Check for a solid blue light on the remote.").foregroundStyle(Color.quiet)
+            Text("Scan ended. Look for solid blue on the remote.").foregroundStyle(Color.quiet)
         case .idle: EmptyView()
         }
         if scanner.state != .scanning {
@@ -91,17 +92,24 @@ struct ControllerView: View {
         }
     }
 
-    private func guide(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            content()
-        }.frame(maxWidth: .infinity, alignment: .leading).panel()
+    private var line: some View { Rectangle().fill(Color.line).frame(height: 1).accessibilityHidden(true) }
+
+    private func words(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+            Text(text).font(.subheadline).foregroundStyle(Color.quiet)
+        }
+    }
+
+    private func row(_ title: String, _ text: String) -> some View {
+        words(title, text).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
     }
 
     private func step(_ number: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)").font(.headline.monospacedDigit()).foregroundStyle(Color.quiet)
+            Text("\(number)").monospacedDigit().foregroundStyle(Color.quiet)
             Text(text)
-        }.accessibilityElement(children: .combine)
+        }.font(.title3).accessibilityElement(children: .combine)
     }
 }

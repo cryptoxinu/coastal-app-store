@@ -58,17 +58,29 @@ extension ReviewScreens {
         app.terminate()
     }
 
-    /// The Garage asks before deleting routes, and leaving the question deletes nothing.
-    @MainActor func testGarageAsksBeforeDeletingRoutes() {
+    /// Legal & privacy asks before deleting routes, and leaving the question deletes nothing.
+    @MainActor func testAsksBeforeDeletingRoutes() {
         let app = XCUIApplication()
         app.launchArguments = ["-garage", "-skip-first-run"]
         app.launch()
         let delete = app.buttons["Delete all routes"].firstMatch
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
+        let privacy = app.buttons["privacy"].firstMatch
+        for _ in 0..<10 where !privacy.exists || !privacy.isHittable { app.swipeUp() }
+        capture(app, "Garage-end")
+        privacy.tap()
+        XCTAssertTrue(app.navigationBars["Legal & privacy"].waitForExistence(timeout: 15))
+        capture(app, "Privacy")
         for _ in 0..<10 where !delete.exists || !delete.isHittable { app.swipeUp() }
         delete.tap()
         shotOfQuestion(app, "Ride stats and heart rate stay", name: "Garage-delete-routes")
         XCTAssertTrue(delete.isHittable)
+        let leaves = app.buttons["What leaves this iPhone"].firstMatch
+        for _ in 0..<10 where !leaves.exists || !leaves.isHittable { app.swipeUp() }
+        capture(app, "Privacy-end")
+        leaves.tap()
+        XCTAssertTrue(app.staticTexts["Your IP address"].waitForExistence(timeout: 15))
+        capture(app, "Privacy-sharing")
     }
 
     /// Checks that the question is on screen, then leaves it without agreeing.

@@ -67,9 +67,12 @@ struct HealthSettings: View {
     var body: some View {
         Section {
             if health.choice == nil {
-                Text("Your Apple Watch can show heart rate and active energy, save rides as workouts in Apple Health and add heart rate to a ride on your iPhone. It is never sent to us. Turn it off at any time in Watch settings, which also deletes heart rate saved with rides. Workouts stay in Apple Health until you delete them there.")
+                Text("On rides and trips, your Watch reads heart rate and active energy. Heart rate is saved with your rides on this iPhone, workouts in Apple Health. We never receive it. Turning it off deletes it from your rides. Health workouts stay until you delete them.")
+                if let legal = LegalDocuments.bundled, let policy = legal.documents.first(where: { $0.id == "health-data" }) {
+                    NavigationLink("Health data policy") { DocumentView(document: policy, text: legal.text[policy.id] ?? "") }
+                }
                 Button("Use heart rate") { choose(true) }.frame(minHeight: 44)
-                Button("Not now") { choose(false) }.frame(minHeight: 44)
+                Button("Not now") { choose(false) }.tint(Color.ink).frame(minHeight: 44)
             } else {
                 Toggle("Use heart rate and workouts", isOn: Binding(get: { health.enabled }, set: { on in
                     if on { choose(true) } else { asking = true }
@@ -79,18 +82,18 @@ struct HealthSettings: View {
                     Button("Turn off and delete", role: .destructive) { choose(false) }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("This deletes the heart rate saved with your rides on this iPhone. Your rides, routes and Health workouts stay.")
+                    Text("This deletes the heart rate saved with your rides on this iPhone and can’t be undone. Rides, routes and Health workouts stay. A Watch out of reach stops reading when it reconnects.")
                 }
             }
             if !health.enabled, hasSaved {
                 ConfirmButton(title: "Delete saved heart rate", question: "Delete saved heart rate?", confirm: "Delete",
-                              detail: "Heart rate is removed from every ride on this iPhone. Your rides, routes and Health workouts stay.",
+                              detail: "It goes from every ride on this iPhone. Rides, routes and Health workouts stay. This can’t be undone.",
                               action: health.deleteSaved)
             }
         } header: {
-            Text(health.choice == nil ? "Use heart rate with your rides?" : "Heart rate & workouts")
+            Text(health.choice == nil ? "Use heart rate?" : "Heart rate")
         } footer: {
-            Text("Turning this off deletes ride heart rate on this iPhone. A disconnected Watch stops reading when it reconnects. Workouts saved in Apple Health stay there.")
+            if health.enabled { Text("Turning this off deletes heart rate saved with your rides.") }
         }
     }
 

@@ -83,6 +83,13 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Watch-settings")
         app.swipeUp()
         capture(app, "Watch-settings-2")
+        app.navigationBars.buttons.firstMatch.tap()
+        let location = app.buttons["locationFacts"]
+        for _ in 0..<5 where !location.exists || !location.isHittable { app.swipeDown() }
+        capture(app, "Garage-riding")
+        location.tap()
+        XCTAssertTrue(app.staticTexts["National Weather Service"].waitForExistence(timeout: 15))
+        capture(app, "Garage-location")
         reviewRemote(app, size: "standard")
     }
 
@@ -227,11 +234,11 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(orange.isHittable)
         capture(app, "Remote-light-" + size)
         let charge = app.buttons["I charged the remote"]
-        for _ in 0..<6 where !charge.isHittable { app.swipeDown(velocity: .slow) }
+        for _ in 0..<10 where !charge.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(charge.isHittable)
         charge.tap()
         // The new lines push the button down, so the picture waits until it is clear of them.
-        let note = app.staticTexts["Time outside recorded rides isn’t counted."]
+        let note = app.descendants(matching: .any)["remoteRideTime"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         for _ in 0..<40 where charge.frame.minY < note.frame.maxY { usleep(250_000) }
         XCTAssertGreaterThanOrEqual(charge.frame.minY, note.frame.maxY)
