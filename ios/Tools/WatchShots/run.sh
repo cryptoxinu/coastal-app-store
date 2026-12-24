@@ -41,7 +41,7 @@ trips() {
     shot "nav-transit-$state" -watch-sample nav-transit -watch-state "$state" -watch-riding
   done
   for state in riding near; do
-    WAIT=8 shot "nav-map-$state" -watch-sample nav -watch-state "$state" -watch-page map -watch-riding
+    WAIT=14 shot "nav-map-$state" -watch-sample nav -watch-state "$state" -watch-page map -watch-riding
     shot "nav-corner-$state" -watch-sample nav -watch-state "$state" -watch-page board -watch-riding
     shot "nav-$state-dimmed" -watch-sample nav -watch-state "$state" -watch-riding -watch-dimmed
   done
@@ -56,7 +56,7 @@ if [ "$set" = store ]; then
   shot 3-train -watch-sample nav-transit -watch-riding
   shot 4-dashboard -watch-sample dashboard
   shot 5-ride -watch-sample ride -watch-riding
-  WAIT=9 shot 6-map -watch-sample nav -watch-page map -watch-riding
+  WAIT=14 shot 6-map -watch-sample nav -watch-page map -watch-riding
   # The trip pages on the largest Watch, for review and not for the store.
   mkdir -p "$out/../49mm" && out=$(cd "$out/../49mm" && pwd)
   trips

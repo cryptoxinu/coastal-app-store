@@ -521,10 +521,10 @@ extension WatchReceiver {
             return .end(trip: trip, sequence: sequence, at: now, text: state == .arrived ? WatchNav.arrived : "Trip ended · No movement for an hour",
                         tap: nil, workout: nil, attempt: nil)
         }
-        let path = [(40.71935, -73.95716), (40.72203, -73.96197), (40.71662, -73.96610)].map { WatchNav.Point(lat: $0.0, lon: $0.1) }
+        let path = [(40.72013, -73.95630), (40.72210, -73.95984), (40.71896, -73.96323)].map { WatchNav.Point(lat: $0.0, lon: $0.1) }
         var nav = WatchNav(trip: trip, sequence: sequence, sentAt: now, validUntil: now.addingTimeInterval(10), leg: .skate,
                            title: "Skate to Grand St", symbol: "arrow.turn.up.left", distance: "350 ft",
-                           text: "Turn left onto Kent Ave", progress: 0.42, path: path, position: WatchNav.Point(lat: 40.72085, lon: -73.95985))
+                           text: "Turn left onto Kent Ave", progress: 0.42, path: path, position: WatchNav.Point(lat: 40.72153, lon: -73.95881))
         if transit { return sampleTransit(nav, state: state, at: now) }
         switch state {
         case .long:
@@ -542,7 +542,7 @@ extension WatchReceiver {
             nav.text = "Continue onto Kent Ave"
         case .near:
             nav.distance = "100 ft"
-            nav.position = WatchNav.Point(lat: 40.72185, lon: -73.96165)
+            nav.position = WatchNav.Point(lat: 40.72194, lon: -73.95949)
         case .pair:
             nav.distance = "200 ft"
             nav.symbol = "arrow.turn.up.right"
