@@ -72,12 +72,21 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 **Rides.** The latest ride leads. Each ride's map comes before its numbers.
 
 **Plan.** From and To are always there and always editable. Works with no board and no location permission.
-- *The answer is a list.* Every way there is one row: the way in icons, when it leaves with the next departures, minutes and arrival. Several by train and bus always show, even when skating is quicker. Live and scheduled are said in words. Only the chosen row has a background. The recommended row says why, in one line.
+- *The answer is a list.* Every way there is one row: the way in icons, when it leaves with the next departures, minutes and arrival. Several by train and bus always show, even when skating is quicker. Live and scheduled are said in words. The recommended way is first and the rest run in order of arrival. Only the chosen row has a background, and its steps and details open inside it. The recommended row says why, in one line.
+- *When* is one button above the list: Leave now, Leave at or Arrive by. To be there by a time, each row says when to leave, and the way that leaves last comes first. A trip for later has no Start, only a way back to now.
 - *Nothing is said twice.* A departure time is in its row, not again in the steps. A time zone is named once above the list, and only when the phone's differs.
 - *Steps* open in place, one tap from the chosen row. Battery, ride modes, hills, streets and weather wait under one button.
+- *The map* shows one route at a time: orange to skate, white to ride, thin grey to walk, with every station named beside its dot. Another street route is a grey line that a tap chooses. Street colors show only before there is a route.
 - *Start directions* is pinned under the list and goes straight into turn by turn. Another maps app is a small button beside it.
 - *Apple's transit* is a link after Coastal's own ways. Apple gives apps a time but no steps.
-- *The local rule* is one line of small print by Start that never leaves the screen. A tap shows all of it. At the largest text sizes it comes first in the list instead.
+- *The local rule* is one line of small print by Start that never leaves the screen. A tap shows all of it. At the largest text sizes it stays there and stops growing, so it can't cover the routes.
+
+**Trip.** One glance while standing on a street. One orange thing at a time: the route on the map, the button everywhere else.
+- *On a street* the map fills the screen, heading up and slightly tilted, with the rider low on it. It comes closer as a turn nears. The part done fades, later legs are thin and grey, and stops have their names. Recenter shows only after the rider moves the map. With Reduce Motion the map is flat and doesn't glide.
+- *The turn* is a solid card: a big arrow, the distance, the street. "Then" and a second arrow show when two turns are close.
+- *The bar* has minutes and distance left, the arrival, the next train or bus, End and the step's button. It pulls up to every step, the other ways and where the times come from.
+- *At a stop*, the time to board leads. *Aboard*, the stop to get off at leads, then what's left.
+- The Lock Screen and Dynamic Island show the same arrow and distance.
 
 **Garage.** Boards first, then riding, devices, units and alerts, and help last.
 

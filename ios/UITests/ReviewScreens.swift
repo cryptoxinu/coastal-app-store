@@ -24,10 +24,9 @@ final class ReviewScreens: XCTestCase {
         app.launchArguments = ["-uitest"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
-        let demo = app.buttons["Try the demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["How to pair"].waitForExistence(timeout: 60))
         capture(app, "Board-disconnected")
-        demo.tap()
+        app.startDemo()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
         capture(app, "Board-demo")
         app.buttons["Start ride"].tap()
@@ -39,7 +38,7 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Board-after-ride")
 
         app.tabBars.buttons["Rides"].tap()
-        XCTAssertTrue(app.staticTexts["Ride history"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["allRides"].waitForExistence(timeout: 15))
         capture(app, "Rides")
         app.swipeUp()
         capture(app, "Rides-bottom")
@@ -63,10 +62,10 @@ final class ReviewScreens: XCTestCase {
         let upper = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
         lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.25)
         capture(app, "Ride-detail-2")
-        let bands = app.descendants(matching: .any)["Time at speed"].firstMatch
-        for _ in 0..<9 where !bands.exists || bands.frame.maxY > window.frame.maxY - 120 {
-            lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.25)
-        }
+        let more = app.buttons["More"].firstMatch
+        app.bringIntoView(more)
+        more.tap()
+        lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.25)
         capture(app, "Ride-detail-3")
 
         app.terminate()
@@ -83,6 +82,13 @@ final class ReviewScreens: XCTestCase {
         capture(app, "Watch-settings")
         app.swipeUp()
         capture(app, "Watch-settings-2")
+        app.navigationBars.buttons.firstMatch.tap()
+        let location = app.buttons["locationFacts"]
+        for _ in 0..<5 where !location.exists || !location.isHittable { app.swipeDown() }
+        capture(app, "Garage-riding")
+        location.tap()
+        XCTAssertTrue(app.staticTexts["National Weather Service"].waitForExistence(timeout: 15))
+        capture(app, "Garage-location")
         reviewRemote(app, size: "standard")
     }
 
@@ -201,10 +207,21 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(mileage.isHittable)
         XCTAssertLessThanOrEqual(mileage.frame.maxY, start.frame.minY)
         capture(app, "Board-smallest-controls")
+        start.tap()
+        let finish = app.buttons["Finish ride"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 20))
+        let mode = app.staticTexts["liveMode"].firstMatch
+        XCTAssertTrue(mode.waitForExistence(timeout: 15))
+        XCTAssertLessThanOrEqual(mode.frame.maxY, finish.frame.minY, "A ride never needs scrolling")
+        capture(app, "Board-recording-smallest")
+        finish.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 20))
         app.terminate()
         readyScreens(large: false, small: true)
         readyScreens(large: true, small: true)
         boardCheck(large: false, small: true)
+        connectStates(large: false, small: true)
+        connectStates(large: true, small: true)
         reviewRemote(app, size: "smallest")
     }
 
@@ -222,16 +239,27 @@ final class ReviewScreens: XCTestCase {
         remote.tap()
         XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 20))
         capture(app, "Remote-" + size)
+        let mode = app.buttons["changeRideMode"]
+        // Clear of the tab bar, which takes the tap from a row half under it.
+        let floor = app.tabBars.firstMatch.frame.minY
+        for _ in 0..<10 where !mode.isHittable || mode.frame.maxY > floor { app.swipeUp(velocity: .slow) }
+        mode.tap()
+        XCTAssertTrue(app.navigationBars["Ride mode"].waitForExistence(timeout: 15))
+        capture(app, "Remote-mode-" + size)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Remote"].waitForExistence(timeout: 15))
         let orange = app.buttons["remoteLight-amber"]
-        for _ in 0..<10 where !orange.isHittable { app.swipeUp() }
+        for _ in 0..<10 where !orange.isHittable || orange.frame.maxY > floor { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(orange.isHittable)
+        orange.tap()
+        XCTAssertTrue(orange.isSelected, "The light the rider saw is saved")
         capture(app, "Remote-light-" + size)
         let charge = app.buttons["I charged the remote"]
-        for _ in 0..<6 where !charge.isHittable { app.swipeDown(velocity: .slow) }
+        for _ in 0..<10 where !charge.isHittable || charge.frame.maxY > floor { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(charge.isHittable)
         charge.tap()
         // The new lines push the button down, so the picture waits until it is clear of them.
-        let note = app.staticTexts["Time outside recorded rides isn’t counted."]
+        let note = app.descendants(matching: .any)["remoteRideTime"].firstMatch
         XCTAssertTrue(note.waitForExistence(timeout: 10))
         for _ in 0..<40 where charge.frame.minY < note.frame.maxY { usleep(250_000) }
         XCTAssertGreaterThanOrEqual(charge.frame.minY, note.frame.maxY)
@@ -250,11 +278,18 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(dismiss.waitForExistence(timeout: 15))
         capture(app, "Full-battery-" + size)
         dismiss.tap()
-        let findings = app.staticTexts["What Coastal found"]
-        for _ in 0..<10 where !findings.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(findings.isHittable)
+        let details = app.buttons["boardDetails"]
+        // Clear of the pinned bar: a row half under it counts as hittable, and the tap starts a ride.
+        let bar = app.buttons["Start ride"].frame.minY - 10
+        for _ in 0..<14 where !details.isHittable || details.frame.maxY > bar { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(details.isHittable)
+        capture(app, "Board-first-connection-" + size)
+        details.tap()
+        XCTAssertTrue(app.navigationBars["Board details"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Boosted Dual+")).firstMatch.exists)
         capture(app, "Board-findings-" + size)
-        // The recall comes first on Board, above what Coastal found.
+        app.navigationBars.buttons.firstMatch.tap()
+        // The recall comes first on Board, above the charge.
         let recall = app.buttons["I checked my battery"].firstMatch
         for _ in 0..<20 where !recall.isHittable { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(recall.isHittable)
@@ -272,6 +307,65 @@ final class ReviewScreens: XCTestCase {
         app.tabBars.buttons["Rides"].tap()
         XCTAssertTrue(app.staticTexts["No rides yet"].firstMatch.waitForExistence(timeout: 15))
         capture(app, "Rides-empty")
+    }
+
+    /// Every ride screen, at the usual text size and the largest. Also run on the smallest phone.
+    @MainActor
+    func testRideScreens() {
+        let app = XCUIApplication()
+        for (size, extra) in [("", [String]()), ("-largest", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            app.launchArguments = ["-demo", "-skip-first-run"] + extra
+            app.launch()
+            XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 60))
+            app.buttons["Start ride"].tap()
+            XCTAssertTrue(app.buttons["Finish ride"].waitForExistence(timeout: 30))
+            app.buttons["Finish ride"].tap()
+            XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 30))
+            app.tabBars.buttons["Rides"].tap()
+            let rows = app.buttons.matching(identifier: "rideRow")
+            XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30))
+            sleep(3)
+            capture(app, "Rides-list" + size)
+            rows.firstMatch.tap()
+            XCTAssertTrue(app.descendants(matching: .any)["Distance"].firstMatch.waitForExistence(timeout: 30))
+            sleep(3)
+            capture(app, "Ride-short" + size)
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            let info = app.buttons["calibrationEvidence"].firstMatch
+            app.bringIntoView(info)
+            capture(app, "Rides-calibration" + size)
+            info.tap()
+            XCTAssertTrue(app.buttons["Hide suggestion"].waitForExistence(timeout: 20))
+            capture(app, "Rides-calibration-info" + size)
+            app.buttons["OK"].firstMatch.tap()
+            app.bringIntoView(rows.element(boundBy: 1))
+            rows.element(boundBy: 1).tap()
+            XCTAssertTrue(app.descendants(matching: .any)["rideMap"].firstMatch.waitForExistence(timeout: 60))
+            sleep(3)
+            capture(app, "Ride-speed" + size)
+            if size.isEmpty {
+                for layer in ["Energy", "Elevation", "Heart rate"] {
+                    app.buttons[layer].firstMatch.tap()
+                    sleep(2)
+                    capture(app, "Ride-" + layer.lowercased().replacingOccurrences(of: " ", with: "-"))
+                }
+            }
+            for id in ["rideEvents", "speedBands", "moreStats"] {
+                let row = app.buttons[id].firstMatch
+                app.bringIntoView(row)
+                row.tap()
+                sleep(1)
+                capture(app, "Ride-" + id + size)
+            }
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            let all = app.buttons["allRides"].firstMatch
+            for _ in 0..<10 where !all.exists || !all.isHittable { app.swipeDown(velocity: .slow) }
+            all.tap()
+            XCTAssertTrue(app.navigationBars["All rides"].waitForExistence(timeout: 20))
+            sleep(3)
+            capture(app, "All-rides" + size)
+            app.terminate()
+        }
     }
 
     @MainActor

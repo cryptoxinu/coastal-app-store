@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.Saver
 import kotlinx.serialization.json.Json
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -70,26 +71,31 @@ internal fun Context.ridePermissions(routes: Boolean): List<String> = buildList 
 /// A known board only needs a connection. Without an address, Coastal has to search.
 private fun permissions(address: String?) = if (address == null) scanPermissions else connectPermissions
 
-enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail, Agreement, Privacy, Location }
+enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail, Agreement, Privacy, Location, Help, Remote, Mode }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Boolean = false, content: @Composable () -> Unit) {
     val tabs = listOf(Screen.Board, Screen.Rides, Screen.Garage)
+    // Connecting happens on Board, so nothing around it moves.
+    val home = if (tab == Screen.Find) Screen.Board else tab
     val icons = listOf(R.drawable.deck, R.drawable.route, R.drawable.garage)
     val caption = when (tab) {
         Screen.Board, Screen.Rides, Screen.Garage -> tab.name
-        Screen.Agreement -> "Agreement"
+        Screen.Agreement -> "Before you ride"
         Screen.Privacy -> "Settings and privacy"
         Screen.Location -> "Location"
         Screen.Detail -> "Ride details"
         Screen.Setup -> if (editing) "Edit setup" else "New setup"
         Screen.Customize -> "Your board"
-        Screen.Find -> "Connect a board"
+        Screen.Find -> "Connect"
+        Screen.Help -> "How to pair"
+        Screen.Remote -> "New remote"
+        Screen.Mode -> "Ride mode"
     }
     // The pane's title is what TalkBack says when one screen replaces another.
     Column(Modifier.fillMaxSize().semantics { paneTitle = caption }.background(road).safeDrawingPadding().imePadding()) {
-        if (tab !in tabs) {
+        if (home !in tabs) {
             TopAppBar(title = { Heading(caption, style = if (largeText || windowWidth < 350.dp) heading else title) },
                 navigationIcon = {
                     IconButton(onClick = back) { Icon(painterResource(R.drawable.back), "Back") }
@@ -97,10 +103,10 @@ fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Bo
                 windowInsets = WindowInsets(0))
         }
         Box(Modifier.weight(1f)) { content() }
-        if (tab in tabs) {
+        if (home in tabs) {
             NavigationBar(containerColor = surface, windowInsets = WindowInsets(0)) {
                 tabs.forEachIndexed { i, screen ->
-                    NavigationBarItem(selected = tab == screen, onClick = { navigate(screen) },
+                    NavigationBarItem(selected = home == screen, onClick = { navigate(screen) },
                         icon = { Icon(painterResource(icons[i]), null) },
                         label = { Text(screen.name, style = label) },
                         colors = NavigationBarItemDefaults.colors(selectedIconColor = ember, selectedTextColor = ember,
@@ -120,9 +126,9 @@ fun AccessRefused(text: String, close: () -> Unit) {
             TextButton({
                 close()
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
-            }) { Text("Open Settings") }
+            }) { Text("Open Settings", style = heading, color = ink) }
         },
-        dismissButton = { TextButton(close) { Text("Not now", color = ink) } })
+        dismissButton = { TextButton(close) { Text("Not now", style = heading, color = ink) } })
 }
 
 @Composable
@@ -153,7 +159,6 @@ private fun Home(app: Coastal) {
     var reconnect by rememberSaveable { mutableStateOf<String?>(null) }
     var scanReason by rememberSaveable { mutableStateOf(false) }
     var returnTo by rememberSaveable { mutableStateOf(Screen.Board) }
-    var fromReview by rememberSaveable { mutableStateOf(false) }
     var refused by rememberSaveable { mutableStateOf<String?>(null) }
     val export = rememberLauncherForActivityResult(CreateDocument("application/json")) { uri ->
         if (uri != null) app.export(uri)
@@ -161,12 +166,11 @@ private fun Home(app: Coastal) {
     val bluetooth = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         val address = reconnect
         if (permissions(address).all(app::allowed)) address?.let(app::connect) ?: app.scan()
-        else refused = (if (Build.VERSION.SDK_INT < 31) "Location" else "Bluetooth") +
-            " access is needed to find your board. You can still try the demo."
+        else refused = "Allow ${if (Build.VERSION.SDK_INT < 31) "Location" else "Nearby devices"} to find your board."
     }
     val location = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
         if (app.permits(Entry.Connect) && app.allowed(ACCESS_FINE_LOCATION)) app.garage.value?.let { value -> app.save(value.copy(routes = true)) }
-        else refused = "Routes are off. You can record a ride without location."
+        else refused = "Routes are off. Rides still record without location."
     }
     val rideAccess = rememberLauncherForActivityResult(RequestMultiplePermissions()) { app.startRide() }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
@@ -178,7 +182,7 @@ private fun Home(app: Coastal) {
                     draft = draft?.copy(photo = photo, finish = Finish.Photo, underside = false)
                 } else app.discardDraftPhoto(photo)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { app.storage.report("Couldn’t open this photo. Choose another.", e) }
+            catch (e: Exception) { app.storage.report("Photo didn’t open. Choose another.", e) }
         }
     }
 
@@ -192,18 +196,23 @@ private fun Home(app: Coastal) {
             tab = Screen.Location
         } else bluetooth.launch(permissions(address))
     }
+    /// A board that has just connected stays connected.
+    fun leaveSearch() {
+        if (tab == Screen.Find && live.phase != Phase.Live) app.cancelSearch()
+    }
     fun back() {
-        if (tab == Screen.Find) app.cancelSearch()
+        leaveSearch()
         if (tab == Screen.Customize) {
             app.discardDraftPhoto(draft?.photo)
             draft = null
         }
         tab = when (tab) {
-            Screen.Location -> returnTo
+            Screen.Location, Screen.Help -> returnTo
+            Screen.Remote, Screen.Mode -> Screen.Help
             Screen.Privacy -> Screen.Garage
             Screen.Agreement -> {
                 app.review.value = false
-                Screen.Board
+                if (app.policies.allowed(Entry.Connect, app.garage.value?.agreement)) Screen.Privacy else Screen.Board
             }
             Screen.Detail -> Screen.Rides
             Screen.Setup -> Screen.Customize
@@ -218,9 +227,13 @@ private fun Home(app: Coastal) {
         if (!app.permits(Entry.Scan, true)) return
         app.prepareSearch()
         tab = Screen.Find
+        access(null)
+    }
+    fun help() {
+        returnTo = tab
+        tab = Screen.Help
     }
     fun decide(terms: Boolean, risks: Boolean) {
-        fromReview = terms && risks
         app.decide(terms, risks)
         tab = Screen.Board
     }
@@ -230,9 +243,6 @@ private fun Home(app: Coastal) {
         val accepted = app.permits(Entry.Connect)
         if (review || (local.agreement != null && !accepted && !local.declined)) {
             if (tab != Screen.Agreement) tab = Screen.Agreement
-        } else if (fromReview && accepted) {
-            fromReview = false
-            if (local.board == null) find()
         }
     }
     // Without notifications, nothing else tells a returning rider that a ride is still open.
@@ -251,17 +261,34 @@ private fun Home(app: Coastal) {
         }
     }
     LaunchedEffect(live.phase, tab) {
-        if (tab == Screen.Find && live.phase in setOf(Phase.Live, Phase.Changed) && !search.scanning) tab = Screen.Board
+        if (tab != Screen.Find || live.phase !in setOf(Phase.Live, Phase.Changed) || search.scanning) return@LaunchedEffect
+        // Long enough to see the board light up and its charge arrive.
+        if (live.phase == Phase.Live) delay(1300)
+        tab = Screen.Board
+    }
+    // Each link that opens while its rider is looking gets one short welcome. Returning to Board later doesn't.
+    var greeted by rememberSaveable { mutableLongStateOf(-1L) }
+    LaunchedEffect(live.phase, live.generation, active != null, tab) {
+        if (live.phase == Phase.Live && (active != null || tab != Screen.Board && tab != Screen.Find)) greeted = live.generation
+    }
+    // The link on which the rider last tapped Pair.
+    var asked by rememberSaveable { mutableLongStateOf(-1L) }
+    fun pair() {
+        asked = live.generation
+        app.pair()
     }
     if (error != null) AlertDialog(onDismissRequest = { app.storage.error.value = null },
         text = { Text(error.orEmpty()) }, confirmButton = {
-            TextButton(onClick = { app.storage.error.value = null }) { Text("OK") }
+            TextButton(onClick = { app.storage.error.value = null }) { Text("OK", style = heading, color = ink) }
         })
     refused?.let { AccessRefused(it) { refused = null } }
     if (settings == null || busy || loading) {
         Box(Modifier.fillMaxSize().background(road).safeDrawingPadding().padding(20.dp), contentAlignment = Alignment.Center) {
             if (busy || loading) CircularProgressIndicator()
-            else Panel { Text("Couldn’t load your garage."); Action("Retry", click = app::loadGarage) }
+            else Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Heading("Garage didn’t load")
+                Action("Try again", primary = true, click = app::loadGarage)
+            }
         }
         return
     }
@@ -270,18 +297,18 @@ private fun Home(app: Coastal) {
     val changes = app.policies.changes(garage)
     if (changes.isNotEmpty() && active == null) {
         val acknowledge = { app.save(garage.copy(seenVersions = app.policies.versions)) }
-        AlertDialog(onDismissRequest = acknowledge, title = { Text("What changed") }, text = {
+        AlertDialog(onDismissRequest = acknowledge, title = { Text("What changed", style = heading) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 for (doc in changes) {
                     Text(doc.title, style = heading)
                     Text(doc.changes?.takeIf { it.isNotBlank() } ?: "Updated ${doc.effectiveDate}")
                 }
             }
-        }, confirmButton = { TextButton(acknowledge) { Text("Got it") } })
+        }, confirmButton = { TextButton(acknowledge) { Text("Got it", style = heading, color = ink) } })
     }
-    if (profile == null && tab == Screen.Board) {
+    if (profile == null && tab == Screen.Board && garage.agreement == null && !garage.declined) {
         Box(Modifier.fillMaxSize().background(road).safeDrawingPadding()) {
-            Welcome({ app.choose(demoBoard) }, ::find, declined = garage.declined, settings = { tab = Screen.Privacy })
+            Welcome({ app.permits(Entry.Connect, true) }, { app.choose(demoBoard) })
         }
         return
     }
@@ -291,13 +318,30 @@ private fun Home(app: Coastal) {
         return points
     }
 
-    Frame(tab, { tab = it }, ::back, original != null) {
+    Frame(tab, { leaveSearch(); tab = it }, ::back, original != null) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = 1f - 0.35f * progress
             if (ValueAnimator.areAnimatorsEnabled()) translationX = 32.dp.toPx() * progress
         }) {
-            when (tab) {
-                Screen.Agreement -> AgreementScreen(app.policies, ::decide)
+            if (tab == Screen.Find || tab == Screen.Board && profile == null) {
+                val finding = tab == Screen.Find
+                val seeking = if (finding) search else Search()
+                val link = if (finding) live else BoardState()
+                // Before any board, it is the one from the welcome screen.
+                val board = garage.boards.find { it.id == link.address && it.shownModel != null }
+                ConnectScene(connectStep(finding || app.permits(Entry.Connect), seeking, link, asked == link.generation, board?.name),
+                    board ?: demoBoard, garage.kits.find { it.id == board?.kit }, seeking.scanning, garage.boards,
+                    { greeted = live.generation }, app::connect) { next ->
+                    when (next) {
+                        Next.Pair -> pair()
+                        Next.Reconnect -> live.address?.let(app::connect)
+                        Next.Cancel -> back()
+                        Next.Help -> help()
+                        else -> if (finding) access(null) else find()
+                    }
+                }
+            } else when (tab) {
+                Screen.Agreement -> AgreementScreen(app.policies, app.policies.allowed(Entry.Connect, garage.agreement), ::back, ::decide)
                 Screen.Privacy -> PrivacyScreen(app.policies, garage, active != null, { tab = Screen.Agreement },
                     { export.launch("Coastal.json") }, {
                         app.erase(it)
@@ -316,23 +360,28 @@ private fun Home(app: Coastal) {
                         else location.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
                     }
                 }, ::back)
-                Screen.Board -> Dashboard(garage, live, rides, active, paused, ::edit, ::find,
-                    { access(live.address ?: profile?.id) }, app::pair, {
+                Screen.Help -> PairingHelp({ tab = Screen.Remote }) { tab = Screen.Mode }
+                Screen.Remote -> Steps(remoteSteps)
+                Screen.Mode -> Steps(modeSteps)
+                Screen.Find -> Unit
+                Screen.Board -> if (profile != null) Dashboard(garage, live, rides, active, paused, ::edit, ::find,
+                    { access(live.address ?: profile.id) }, ::pair, {
                         // "Only this time" ends with the app, so a rider with routes on is asked again.
                         val missing = app.ridePermissions(garage.routes)
                         when {
                             active != null -> app.stopRide()
                             !app.permits(Entry.Start, true) -> Unit
-                            missing.isNotEmpty() && profile?.id != DEMO -> rideAccess.launch(missing.toTypedArray())
+                            missing.isNotEmpty() && profile.id != DEMO -> rideAccess.launch(missing.toTypedArray())
                             else -> app.startRide()
                         }
                     }, app::restartTrip, useDetails = { app.useDetails(live) }, forget = {
                         live.address?.let(app::forget)
                         tab = Screen.Board
                     }, deferChange = app::deferChange, acknowledgeRecall = app::acknowledgeRecall, dismissBattery = {
-                        profile?.let { app.save(garage.save(it.copy(seenNotices = it.seenNotices + fullBatteryNotice.id))) }
-                    }, step = step, keepCheckpoint = app::keepCheckpoint)
-                Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards)
+                        app.save(garage.save(profile.copy(seenNotices = profile.seenNotices + fullBatteryNotice.id)))
+                    }, step = step, keepCheckpoint = app::keepCheckpoint, asked = asked == live.generation,
+                    arriving = live.phase == Phase.Live && live.generation != greeted && active == null,
+                    arrived = { greeted = live.generation })
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },
                     { detail = it.id; tab = Screen.Detail }, { tab = Screen.Board })
                 Screen.Detail -> rides.find { it.id == detail }?.let { item ->
@@ -356,7 +405,7 @@ private fun Home(app: Coastal) {
                     }, app::save, { id ->
                         app.forget(id)
                         if (app.garage.value?.board == null) tab = Screen.Board
-                    }, { tab = Screen.Privacy })
+                    }, { tab = Screen.Privacy }, ::help)
                 Screen.Customize -> (draft ?: profile)?.let { board ->
                     YourBoard(garage, board, { draft = it },
                         { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },

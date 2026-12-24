@@ -46,7 +46,33 @@ let states: [(String, WatchComplication?)] = [
     try! data.write(to: folder.appending(path: name + ".png"))
 }
 
+/// Every arrow of the turn page, large and as small as "then" and the corner of the other pages.
+@MainActor func saveArrows() {
+    let shapes = WatchNav.Maneuver.Shape.allCases
+    let sheet = VStack(spacing: 12) {
+        ForEach([false, true], id: \.self) { left in
+            HStack(spacing: 12) {
+                ForEach(shapes, id: \.self) { shape in
+                    TurnArrow(maneuver: .init(shape, left: left)).frame(width: 80, height: 80)
+                }
+            }
+        }
+        HStack(spacing: 12) {
+            ForEach(shapes.prefix(4), id: \.self) { shape in
+                TurnArrow(maneuver: .init(shape, left: true, roundabout: true)).frame(width: 80, height: 80)
+            }
+            ForEach(shapes.prefix(5), id: \.self) { TurnArrow(maneuver: .init($0)).frame(width: 17, height: 17) }
+        }
+    }
+    .foregroundStyle(.white).padding(16).background(.black)
+    let renderer = ImageRenderer(content: sheet)
+    renderer.scale = 2
+    guard let data = renderer.uiImage?.pngData() else { fatalError("No image for the arrows") }
+    try! data.write(to: folder.appending(path: "arrows.png"))
+}
+
 MainActor.assumeIsolated {
+    saveArrows()
     save("complications-40mm", 42, CGSize(width: 150, height: 47))
     save("complications-49mm", 50, CGSize(width: 183, height: 58))
     save("complications-40mm-large-text", 42, CGSize(width: 150, height: 47), text: .accessibility1)

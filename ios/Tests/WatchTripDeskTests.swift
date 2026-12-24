@@ -895,30 +895,36 @@ final class WatchTripDeskTests: XCTestCase {
         XCTAssertLessThanOrEqual(shared.trace.end, ride.upperBound + HeartRateTrace.interval)
     }
 
-    // MARK: The setting's footer (N1, R4)
+    // MARK: The setting's footer and facts (N1, R4)
 
-    private let off = "Off: no workout is saved, and Watch turns arrive only while the Coastal Watch app is open."
-    private let onSaved = "On: your Watch keeps directions on screen and taps you at turns, even with your wrist down, and each trip is saved to Apple Health as a workout."
-    private let onUnsaved = "On: your Watch keeps directions on screen and taps you at turns, even with your wrist down; trips aren’t saved to Apple Health because “Save rides to Health” is off."
-    private let tail = "Taps are best effort: one can come late or not at all. Changes apply from your next trip."
-
-    /// It says what happens now: a Health workout only when one is saved, no promise without a Watch or with saving
-    /// denied, taps as best effort, and that a change applies from the next trip.
+    /// It says what happens now: no promise without a Watch or with saving denied, and a tap at a turn is best effort.
     func testTheTripWorkoutsFooterSaysWhatHappens() {
-        func footer(_ tracks: Bool, _ saves: Bool, _ watch: TripWorkoutWatch) -> String {
-            WatchDashboard.tripWorkoutsFooter(tracks: tracks, savesToHealth: saves, watch: watch)
+        func footer(_ tracks: Bool, _ watch: TripWorkoutWatch) -> String {
+            WatchDashboard.tripWorkoutsFooter(tracks: tracks, watch: watch)
         }
-        XCTAssertEqual(footer(true, true, .ready), "\(onSaved) \(off) \(tail)", "On")
-        XCTAssertEqual(footer(true, false, .ready), "\(onUnsaved) \(off) \(tail)", "Saving off")
-        XCTAssertEqual(footer(false, true, .ready), "\(off) \(onSaved) \(tail)", "Off")
-        XCTAssertEqual(footer(false, false, .ready), "\(off) \(onUnsaved) \(tail)", "Off, saving off")
-        XCTAssertEqual(footer(true, true, .none),
-                       "No Apple Watch is paired with this iPhone, so trips don’t use one.")
-        XCTAssertEqual(footer(true, true, .notInstalled),
-                       "The Coastal Watch app isn’t on your Apple Watch, so trips can’t use it.")
-        XCTAssertEqual(footer(true, true, .denied),
-                       "Apple Health doesn’t allow Coastal to save workouts, so trips can’t run as Watch workouts, and Watch turns arrive only while the Coastal Watch app is open. Allow it in Settings › Privacy & Security › Health › Coastal. Changes apply from your next trip.")
-        XCTAssertEqual(footer(false, true, .denied), "\(off) \(onSaved) \(tail)", "Off: nothing was asked of Health")
+        let off = "When off, turns show only while Coastal is open on your Watch."
+        XCTAssertEqual(footer(true, .ready), "Taps at turns can come late or not at all.")
+        XCTAssertEqual(footer(false, .ready), off)
+        XCTAssertEqual(footer(true, .none), "No Apple Watch is paired with this iPhone.")
+        XCTAssertEqual(footer(true, .notInstalled), "Install Coastal on your Apple Watch first.")
+        XCTAssertEqual(footer(true, .denied), "Apple Health isn’t letting Coastal save workouts.")
+        XCTAssertEqual(footer(false, .denied), off, "Off: nothing was asked of Health")
+    }
+
+    /// The page behind it keeps every fact, and promises a Health workout only when one is saved.
+    func testTheTripFactsPromiseAWorkoutOnlyWhenOneIsSaved() {
+        func facts(_ saves: Bool) -> String {
+            WatchDashboard.tripFacts(savesToHealth: saves).map { $0.title + ": " + $0.text }.joined(separator: " ")
+        }
+        for saves in [true, false] {
+            for fact in ["even with your wrist down", "No workout is saved, and turns arrive only while Coastal is open on your Watch.",
+                         "One can come late or not at all.", "Settings › Privacy & Security › Health", "They apply from your next trip."] {
+                XCTAssertTrue(facts(saves).contains(fact), fact)
+            }
+        }
+        XCTAssertTrue(facts(true).contains("Each tracked trip is saved as a workout."))
+        XCTAssertFalse(facts(false).contains("Each tracked trip is saved"))
+        XCTAssertTrue(facts(false).contains("“Save to Apple Health” is off"))
     }
 
     func testHealthOffForgetsRunningAndQueuedWorkoutOwners() {

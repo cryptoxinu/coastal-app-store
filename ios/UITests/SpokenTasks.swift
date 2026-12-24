@@ -39,10 +39,15 @@ final class SpokenTasks: XCTestCase {
 
     @MainActor func testAgreeAndStart() {
         let app = open(["-first-run"])
-        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60))
-        tap(app.buttons["Continue"], in: app)
-        tap(app.buttons["Read agreements"], in: app)
-        for words in ["I am 18 or older", "I have read the Risk Agreement"] {
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
+        tap(app.buttons["Get started"], in: app)
+        for document in ["Terms of Use", "Risk Agreement"] {
+            tap(app.buttons[document], in: app)
+            XCTAssertTrue(app.scrollViews["legalDocument"].waitForExistence(timeout: 20), "\(document) opens from its sentence")
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.buttons[document].waitForExistence(timeout: 20))
+        }
+        for words in ["I’m 18 or older", "I accept the risks"] {
             let box = button(words, in: app)
             XCTAssertTrue(box.waitForExistence(timeout: 20))
             XCTAssertEqual(box.value as? String, "Unchecked")
@@ -59,16 +64,20 @@ final class SpokenTasks: XCTestCase {
     }
 
     @MainActor func testConnectABoard() {
-        let app = open(["-expired-board", "-skip-first-run"])
+        var app = open(["-uitest", "-skip-first-run"])
+        XCTAssertTrue(app.buttons["How to pair"].waitForExistence(timeout: 60))
+        tap(app.buttons["How to pair"], in: app)
+        XCTAssertTrue(named("Turn on the board", in: app).waitForExistence(timeout: 20))
+        tap(app.buttons["Close"], in: app)
+        app.terminate()
+        app = open(["-expired-board", "-skip-first-run"])
         XCTAssertTrue(app.staticTexts["Choose your board"].waitForExistence(timeout: 60))
         // The fixture's board is gone, so the end of this task is the reason and the next step.
         tap(app.buttons["Connect to Demo board"], in: app)
         XCTAssertTrue(app.staticTexts["Board not found"].waitForExistence(timeout: 20))
         shot(app, "board-not-found")
-        tap(app.buttons["How to pair"], in: app)
-        XCTAssertTrue(named("Turn on the board", in: app).waitForExistence(timeout: 20))
-        tap(app.buttons["Close"], in: app)
-        XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Try again"].isHittable, "The way on shows without scrolling")
     }
 
     @MainActor func testReadChargeAndRange() {
@@ -81,7 +90,7 @@ final class SpokenTasks: XCTestCase {
         XCTAssertFalse(value.contains("≈"), value)
         tap(charge, in: app)
         XCTAssertTrue(app.navigationBars["Battery & range"].waitForExistence(timeout: 20))
-        XCTAssertTrue(named("On a full charge", in: app).exists || named("Left now", in: app).exists)
+        XCTAssertTrue(named("Full charge to empty", in: app).exists && named("Left now", in: app).exists)
         shot(app, "battery")
     }
 
@@ -103,14 +112,14 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Distance"].firstMatch.waitForExistence(timeout: 30))
         app.tabBars.buttons["Rides"].tap()
 
-        let rides = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", " mi", "% used"))
-        let ride = rides.firstMatch
+        let ride = app.buttons.matching(identifier: "rideRow").firstMatch
         XCTAssertTrue(app.staticTexts["Rides"].firstMatch.waitForExistence(timeout: 20))
         // The rows load as they scroll into view.
         app.bringIntoView(ride)
         XCTAssertTrue(ride.exists && ride.isHittable)
         shot(app, "rides")
         let name = ride.label
+        XCTAssertTrue(name.contains(" mi"), name)
         ride.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 10), "Deleting doesn't need a swipe")
         shot(app, "ride-menu")
@@ -126,9 +135,9 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(board.waitForExistence(timeout: 60))
         board.tap()
         tap(app.buttons["New setup"], in: app)
-        XCTAssertTrue(app.staticTexts["Name this setup to save it"].waitForExistence(timeout: 20))
-        XCTAssertFalse(app.buttons["Save"].isEnabled)
         let name = app.textFields["Setup name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
         tap(name, in: app)
         name.typeText("Weekend\n")
         tap(app.buttons["Orange"], in: app)
@@ -151,9 +160,9 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(app.buttons["Start directions"].waitForExistence(timeout: 60))
         shot(app, "plan")
         tap(app.buttons["Start directions"], in: app)
-        XCTAssertTrue(named("Step 1 of", in: app).waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["All steps"].waitForExistence(timeout: 20))
         shot(app, "trip")
-        for step in ["I’m at the station", "I’m off the train", "I’ve arrived"] {
+        for step in ["I’m at the station", "I’m on the train", "I’m off the train", "I’ve arrived"] {
             XCTAssertTrue(app.buttons[step].waitForExistence(timeout: 20), step)
             tap(app.buttons[step], in: app)
         }
@@ -177,6 +186,6 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(app.alerts["Delete everything?"].waitForExistence(timeout: 20))
         shot(app, "delete")
         app.alerts.buttons["Delete"].tap()
-        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60) || app.tabBars.buttons["Garage"].exists)
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60) || app.tabBars.buttons["Garage"].exists)
     }
 }

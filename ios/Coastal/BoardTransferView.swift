@@ -17,7 +17,7 @@ struct BoardMatchPrompt: ViewModifier {
                 dismissed = link
             }
         } message: { _ in
-            Text("Move the saved look, setup and ride history to this board. Controls will stay locked.")
+            Text("Its look, setup and rides move to this board. Controls stay locked.")
         }
     }
 }
@@ -26,17 +26,24 @@ struct TransferBoardButton: View {
     let session: BoardSession
     @State private var choosing = false
     @State private var previous: BoardProfile?
+    @State private var blocked = false
     @State private var link = UUID()
 
     var body: some View {
         if !session.transferCandidates.isEmpty {
             Button {
+                guard session.canTransfer else { blocked = true; return }
                 link = session.linkID
                 choosing = true
-            } label: {
-                Label("Same board, new controller", systemImage: "arrow.triangle.2.circlepath")
+            } label: { Text("Same board, new controller") }
+            .tint(Color.ink)
+            .alert("Can’t move a board yet", isPresented: $blocked) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(session.prefs.profile.hasCustomSettings
+                     ? "The current board has its own settings. Use a new controller without any, so both boards keep theirs."
+                     : "Connect the new controller and finish any ride first.")
             }
-            .disabled(!session.canTransfer)
             .confirmationDialog("Which saved board is this?", isPresented: $choosing, titleVisibility: .visible) {
                 ForEach(session.transferCandidates) { board in
                     Button(board.title) { previous = board }
@@ -48,13 +55,7 @@ struct TransferBoardButton: View {
                 Button("Yes") { session.transferBoard(board.id, on: link) }
                 Button("No, it’s another board", role: .cancel) {}
             } message: { _ in
-                Text("Move the saved look, setup and ride history to the connected board. Controls will stay locked.")
-            }
-            if !session.canTransfer {
-                Text(session.prefs.profile.hasCustomSettings
-                     ? "Choose a new controller without custom settings to keep both boards’ changes."
-                     : "Connect the new controller and finish any ride first.")
-                    .font(.footnote).foregroundStyle(Color.quiet)
+                Text("Its look, setup and rides move to the connected board. Controls stay locked.")
             }
         }
     }

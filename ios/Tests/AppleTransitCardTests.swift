@@ -395,6 +395,34 @@ final class AppleTransitCardTests: XCTestCase {
         XCTAssertEqual(model.plan?.apple, .known(minutes: 20), "Bryant Park's 50 minutes never reach Union Square's plan")
     }
 
+    func testAPlanForLaterKeepsItsTimeAndAsksAppleForIt() async throws {
+        let clock = Clock(noon), apple = ScriptedApple([bryantPark: 30]), model = try model(apple, clock: clock), leave = noon + 7200
+        go(model, to: bryantPark)
+        try await settle { model.phase == .ready && model.plan?.apple.minutes != nil }
+        model.schedule(.leave(leave))
+        XCTAssertNil(model.plan, "Times for now never sit under a later choice")
+        model.replan(model.rider)
+        try await settle { model.phase == .ready && model.plan?.apple.minutes != nil }
+        XCTAssertEqual(model.plan?.updated, leave)
+        XCTAssertEqual(apple.leavings, [noon, leave], "Another time is another question, inside the two minutes too")
+        clock.advance(60)
+        await model.refreshTimes()
+        XCTAssertEqual(model.plan?.updated, leave, "A minute on, the trip is still for then")
+        XCTAssertEqual(model.clock(for: try XCTUnwrap(model.option))(), leave)
+        model.clear()
+        XCTAssertEqual(model.when, .now)
+    }
+
+    func testAppleIsNotSetAgainstWaysThatArriveByATime() async throws {
+        let clock = Clock(noon), model = try model(ScriptedApple([bryantPark: 5]), clock: clock)
+        model.schedule(.arrive(noon + 7200))
+        go(model, to: bryantPark)
+        try await settle { model.phase == .ready && model.plan?.apple.minutes != nil }
+        let plan = try XCTUnwrap(model.plan)
+        XCTAssertNil(plan.pair?.lead, "They leave at different times")
+        XCTAssertNil(plan.comparison(try XCTUnwrap(plan.options.first { $0.kind == .apple })))
+    }
+
     func testPlanAsksAppleNothingForTransit() async throws {
         let apple = ScriptedApple([bryantPark: 25])
         var planner = TripPlanner(routes: apple, forecast: NoForecast(), live: NoLiveTimes())

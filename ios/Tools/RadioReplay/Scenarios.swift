@@ -796,7 +796,7 @@ extension BoardSession {
             ], rssi: -35)
             r.advance(21)
             precondition(!r.central.isScanning && r.s.status == .choosing && r.s.status.action == .cancel)
-            precondition(r.s.candidateHints(r.s.nearby[0]) == ["Saved", "Pairing signal"])
+            precondition(r.s.candidateHints(r.s.nearby[0]) == ["Saved", "Ready to pair"])
             r.s.cancelConnection()
             precondition(r.s.nearby.isEmpty && r.s.state == .offline && r.connects == attempts)
         }

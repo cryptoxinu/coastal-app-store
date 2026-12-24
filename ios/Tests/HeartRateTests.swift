@@ -547,13 +547,14 @@ final class HeartRateTests: XCTestCase {
         XCTAssertFalse(heart.mapped)
         XCTAssertEqual(heart.insight(Preferences()), "Heart rate peaked at 160 bpm, 14 min in.")
         XCTAssertFalse(RouteMetric.available(analysis).contains(.heartRate))
+        XCTAssertEqual(RouteMetric.layers(analysis), [.heartRate], "Its chart still shows, with nothing else to pick")
     }
 
     func testNoWatchMeansNoHeartRateAnywhere() {
         let ride = F.ride(seconds: 1300, initial: 82, remaining: 44, miles: 3)
         let analysis = RideAnalysis(ride: ride, route: DemoRoute.make(for: ride), log: DemoRoute.log(for: ride))
         XCTAssertNil(analysis.heart)
-        XCTAssertEqual(RouteMetric.available(analysis), [.energy, .speed, .elevation])
+        XCTAssertEqual(RouteMetric.available(analysis), [.speed, .energy, .elevation])
         XCTAssertTrue(analysis.segments.allSatisfy { $0.heartRate == nil })
     }
 

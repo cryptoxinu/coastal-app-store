@@ -17,7 +17,7 @@ enum BoardStatus: Equatable {
             case .findBoard: "Connect"
             case .cancel: "Cancel"
             case .connect: "Connect"
-            case .pairAgain: "Pair Again"
+            case .pairAgain: "Pair again"
             case .review: "Review"
             case .refresh: "Refresh"
             }
@@ -32,14 +32,14 @@ enum BoardStatus: Equatable {
         case .newRider: "Connect your board"
         case .searching: "Looking for your board"
         case .choosing: "Choose your board"
-        case .pairingPrompt: "Pair with iPhone"
+        case .pairingPrompt: "Tap Pair"
         case .connecting: "Connecting…"
         case .looking(let name): "Looking for \(name)…"
         case .disconnected: "Disconnected"
         case .notFound: "Board not found"
         case .noReply: "Couldn’t connect"
         case .unsupported: "Board not supported"
-        case .pairAgain: "Pair again"
+        case .pairAgain: "Pairing lost"
         case .pairingHelp: "Pair your board"
         case .changed: "Board changed"
         case .missing: "Some readings are missing"
@@ -52,11 +52,10 @@ enum BoardStatus: Equatable {
         case .bluetoothOff: "Turn it on to connect."
         case .noPermission: "Coastal needs it to reach the board."
         case .noBluetooth: "This device can’t connect to a board."
-        case .searching: "Press its power button 5 times."
-        case .pairingPrompt: "Tap Pair when iOS asks."
-        case .looking: "Turn it on and keep it nearby."
+        case .searching: "Press the power button 5 times."
+        case .looking: "Turn it on and keep it close."
         case .notFound, .noReply: "Turn it on and move closer."
-        case .unsupported: "Coastal doesn’t recognize it."
+        case .unsupported: "Try another board."
         case .pairAgain: "The board forgot this iPhone."
         case .pairingHelp: "Couldn’t confirm the pairing."
         case .changed: "Controls are locked."
@@ -82,7 +81,7 @@ enum BoardStatus: Equatable {
 
     var actionTitle: String? {
         switch self {
-        case .notFound, .noReply, .unsupported: "Try Again"
+        case .notFound, .noReply, .unsupported: "Try again"
         case .pairingHelp: "How to pair"
         default: action?.title
         }
@@ -161,11 +160,15 @@ enum ControlLock: Equatable {
     }
 }
 
-/// What the pairing guide shows. Pair Again opens it for the board the status is about.
+/// What the pairing guide shows. Pair again opens it for the board the status is about.
 struct PairingSteps: Equatable {
+    /// The picture that shows the step.
+    enum Art: Equatable { case turnOn, fivePresses, pair, forget }
+
     struct Step: Equatable {
         let title: String
         let hint: String?
+        let art: Art
     }
 
     /// The board dropped this iPhone, so iOS may still hold the old pairing.
@@ -173,21 +176,21 @@ struct PairingSteps: Equatable {
     /// Pairing again didn't help, so the old pairing has to go first.
     var forgetFirst = false
 
-    static let forget = Step(title: "Forget this device", hint: "In iPhone Settings > Bluetooth, tap the info button next to your board.")
+    static let forget = Step(title: "Forget this device", hint: "In Settings > Bluetooth, tap the info button by your board.", art: .forget)
 
     var title: String { again ? "Pair again" : "How to pair" }
 
     var steps: [Step] {
-        let pair = [Step(title: "Turn on the board", hint: "Leave the remote off."),
-                    Step(title: "Press its power button 5 times", hint: "Quickly. The light flashes blue."),
-                    Step(title: "Tap Connect", hint: "Accept the pairing request.")]
+        let pair = [Step(title: "Turn on the board", hint: "Leave the remote off.", art: .turnOn),
+                    Step(title: "Press the power button 5 times", hint: "Quickly, until the light flashes blue.", art: .fivePresses),
+                    Step(title: "Tap Connect, then Pair", hint: nil, art: .pair)]
         guard again else { return pair }
-        return forgetFirst ? [Self.forget] + pair : pair + [Step(title: "Still not pairing? Forget this device", hint: Self.forget.hint)]
+        return forgetFirst ? [Self.forget] + pair : pair + [Step(title: "Still not pairing? Forget this device", hint: Self.forget.hint, art: .forget)]
     }
 }
 
 extension BoardSession {
-    /// The pairing guide's steps. Pair Again always opens the recovery steps, for a saved board or one that never
+    /// The pairing guide's steps. Pair again always opens the recovery steps, for a saved board or one that never
     /// finished its first pairing, and a saved board that lost its pairing keeps them while Coastal scans for it.
     var pairingSteps: PairingSteps {
         let again = status == .pairAgain || (hold == .pairing && pairingRemoved && status != .unsupported)

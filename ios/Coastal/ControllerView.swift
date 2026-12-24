@@ -16,62 +16,83 @@ struct ControllerView: View {
     }
 
     var guideContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            guide("Check the connection") {
-                Text("The remote’s connection light is solid blue when it’s paired and connected.")
-                Text("Coastal can’t check this for you.").foregroundStyle(Color.quiet)
-            }
-            guide("Pair a new remote") {
-                step(1, "Park the board and turn both on.")
-                step(2, "Press the remote’s button 5 times quickly.")
-                step(3, "Press the board’s power button 5 times quickly.")
-                step(4, "Wait for solid blue.")
+        VStack(alignment: .leading, spacing: 32) {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(RemoteStep.pairing, id: \.self) { RemoteStepRow(step: $0, prefs: session.prefs) }
                 if !session.demo { search }
             }
-            guide("Change mode") {
-                Text("Stop completely. Tap the remote’s button 3 times. The beeps count the mode.")
+            card {
+                NavigationLink { RideModeGuide(prefs: session.prefs) } label: {
+                    HStack {
+                        Text("Change ride mode")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
+                    }.frame(minHeight: 52).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("changeRideMode")
             }
-            guide("Charging") {
+            battery
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+    }
+
+    private var battery: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Which light is on?").font(.headline).accessibilityAddTraits(.isHeader)
+            card {
+                ForEach(RemoteCheck.Light.allCases, id: \.self) { light in
+                    if light != RemoteCheck.Light.allCases.first { line }
+                    lamp(light)
+                }
+            }
+            Text("Not green? Charge it before you ride.").font(.subheadline).foregroundStyle(Color.quiet)
+            card {
                 if session.historyUnavailable {
-                    Text("Ride history is unavailable.").foregroundStyle(Color.quiet)
+                    charged("Ride history is unavailable.")
                 } else if let seconds = session.prefs.remoteRideTime(active: session.active) {
                     let time = Duration.seconds(seconds.rounded(.down)).formatted(.units(
                         allowed: [.hours, .minutes], width: .abbreviated, fractionalPart: .hide(rounded: .down)))
-                    Text("\(time) of recorded rides since you charged it.").monospacedDigit()
-                    Text("Time outside recorded rides isn’t counted.").font(.footnote).foregroundStyle(Color.quiet)
+                    charged("\(time) of recorded rides")
                 }
                 Button {
                     session.prefs.remoteChargedAt = .now
                     session.prefs.remoteCheck = nil
-                } label: { Text("I charged the remote").tapArea() }
+                } label: {
+                    Text("I charged the remote").frame(maxWidth: .infinity, minHeight: 52, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
-            guide("Which light is on?") {
-                ForEach(RemoteCheck.Light.allCases, id: \.self) { light in
-                    Button {
-                        session.prefs.remoteCheck = RemoteCheck(light: light, date: .now)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(light.title)
-                                Text(light.meaning).font(.footnote).foregroundStyle(Color.quiet)
-                            }
-                            Spacer()
-                            let picked = session.prefs.remoteCheck?.light == light
-                            Image(systemName: picked ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(picked ? Color.ember : Color.quiet)
-                        }.frame(minHeight: 44).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    .accessibilityLabel("\(light.title). \(light.meaning)")
-                    .accessibilityAddTraits(session.prefs.remoteCheck?.light == light ? .isSelected : [])
-                    .accessibilityIdentifier("remoteLight-\(light)")
-                }
-                if let check = session.prefs.remoteCheck {
-                    Text("Last logged \(check.date.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.footnote).foregroundStyle(Color.quiet)
-                    Button { session.prefs.remoteCheck = nil } label: { Text("Clear").tapArea() }
-                }
-            }
-        }.padding(20)
+        }
+    }
+
+    /// The light the rider saw is saved with its time, and shown with its day. A second tap takes it back.
+    private func lamp(_ light: RemoteCheck.Light) -> some View {
+        let saved = session.prefs.remoteCheck.flatMap { $0.light == light ? $0.date : nil }
+        let detail = light.state + (saved.map { " · Saved " + $0.formatted(.dateTime.month(.abbreviated).day()) } ?? "")
+        return Button {
+            session.prefs.remoteCheck = saved == nil ? RemoteCheck(light: light, date: .now) : nil
+        } label: {
+            HStack(spacing: 12) {
+                BatteryLamp(light: light)
+                words(light.title, detail)
+                Spacer(minLength: 0)
+                if saved != nil { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Color.ember) }
+            }.padding(.vertical, 12).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .accessibilityLabel("\(light.title). \(detail)")
+        .accessibilityAddTraits(saved == nil ? [] : .isSelected)
+        .accessibilityHint(saved == nil ? "Saves this light." : "Clears it.")
+        .accessibilityIdentifier("remoteLight-\(light)")
+    }
+
+    @ViewBuilder private func charged(_ text: String) -> some View {
+        words("Since charging", text).monospacedDigit().padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine).accessibilityIdentifier("remoteRideTime")
+        line
+    }
+
+    private func card(@ViewBuilder _ rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: rows).padding(.horizontal, 16)
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 22))
     }
 
     @ViewBuilder private var search: some View {
@@ -83,7 +104,7 @@ struct ControllerView: View {
         case .unavailable:
             Text("Bluetooth is unavailable. Check Settings.").foregroundStyle(Color.quiet)
         case .ended:
-            Text("Scan ended. Check for a solid blue light on the remote.").foregroundStyle(Color.quiet)
+            Text("Scan ended. Check the remote’s light.").foregroundStyle(Color.quiet)
         case .idle: EmptyView()
         }
         if scanner.state != .scanning {
@@ -91,17 +112,29 @@ struct ControllerView: View {
         }
     }
 
-    private func guide(_ title: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            content()
-        }.frame(maxWidth: .infinity, alignment: .leading).panel()
+    private var line: some View { Rectangle().fill(Color.line).frame(height: 1).accessibilityHidden(true) }
+
+    private func words(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+            Text(text).font(.subheadline).foregroundStyle(Color.quiet)
+        }
+    }
+}
+
+/// Ride modes are changed on the remote. Two drawn steps, one tap below Remote.
+struct RideModeGuide: View {
+    let prefs: Preferences
+
+    var body: some View {
+        ScrollView { content }
+            .background(Color.road.ignoresSafeArea())
+            .navigationTitle("Ride mode").navigationBarTitleDisplayMode(.inline)
     }
 
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)").font(.headline.monospacedDigit()).foregroundStyle(Color.quiet)
-            Text(text)
-        }.accessibilityElement(children: .combine)
+    var content: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(RemoteStep.rideMode, id: \.self) { RemoteStepRow(step: $0, prefs: prefs) }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
     }
 }

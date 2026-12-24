@@ -52,6 +52,8 @@ struct RouteRow: View {
     var skateName = "Skate"
     /// Why this is the way to take, on the recommended row only.
     var note: String?
+    /// To be there by a time, when to set off is the answer.
+    var showsStart = false
     var clock: @Sendable () -> Date = { .now }
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -134,8 +136,11 @@ struct RouteRow: View {
                     .contentTransition(.numericText(value: option.minutes))
                 Text("min").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet)
             }
+            if showsStart {
+                Text("Leave " + RegionClock.time(updated, in: option.zone, phone: option.zone)).font(.footnote.weight(.semibold)).monospacedDigit()
+            }
             if let arrive = PlanView.arrival(option, at: updated, phone: option.zone) {
-                Text(stacked ? arrive : arrive.replacingOccurrences(of: "Arrive ", with: "")).font(.footnote).monospacedDigit()
+                Text(stacked || showsStart ? arrive : arrive.replacingOccurrences(of: "Arrive ", with: "")).font(.footnote).monospacedDigit()
                     .foregroundStyle(Color.quiet).accessibilityLabel(arrive)
             }
         }.fixedSize(horizontal: !stacked, vertical: true)
@@ -342,6 +347,8 @@ struct RidingCaption: View {
             .font(.caption).foregroundStyle(Color.quiet)
             .frame(maxWidth: .infinity, minHeight: 32).contentShape(Rectangle())
         }
+        // It stays under Start at every size, so it can't grow until it covers the routes. A tap shows it all, full size.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .buttonStyle(.plain)
         .accessibilityHint("Shows the whole notice.")
         .accessibilityIdentifier("planRidingNotice")

@@ -1222,6 +1222,26 @@ final class PlanExposureTests: XCTestCase {
         XCTAssertFalse(shown.contains("walk/Z/A"), "Far slower than the rest")
     }
 
+    /// The strip asks for 183 points for these three, then adds them up as 183.00000000000003. "Skate" dropped onto
+    /// a second line and covered the distance.
+    func testAWrappingRowFitsTheWidthItAskedFor() {
+        let sizes = [46, 230.0 / 3, 151.0 / 3].map { CGSize(width: $0, height: 20) }
+        let asked = sizes.reduce(0) { $0 + $1.width } + 5 * 2
+        XCTAssertEqual(WrappingRow.rows(sizes, width: asked, spacing: 5), [[0, 1, 2]])
+        XCTAssertEqual(WrappingRow.rows(sizes, width: asked - 10, spacing: 5), [[0, 1], [2]])
+    }
+
+    /// Coastal ranks a quick way with a change under a slower one without. On screen, the times still run in order.
+    func testTheListRunsInOrderOfArrivalAfterTheRecommendedWay() throws {
+        let now = hour("2026-12-20T17:00:00Z")
+        let direct = draft("walk/L", [walk(0.1), ride("L", "A", "B", minutes: 8)])
+        let change = draft("walk/N/G", [walk(0.1), ride("N", "A", "C", minutes: 4), ride("G", "C", "B", minutes: 4)])
+        let slower = draft("walk/F", [walk(0.1), ride("F", "A", "B", minutes: 13)])
+        let ranked = plan([direct, change, slower], at: now)
+        XCTAssertEqual(ranked.options.map(\.id), ["walk/L", "walk/F", "walk/N/G"])
+        XCTAssertEqual(PlanView.listed(ranked).map(\.id), ["walk/L", "walk/N/G", "walk/F"])
+    }
+
     /// Before streets are asked for, one way of each kind is kept even when another kind fills the top four.
     func testTheShortlistKeepsOneOfEachKind() throws {
         let now = hour("2026-12-20T17:00:00Z")

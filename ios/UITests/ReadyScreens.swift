@@ -4,6 +4,34 @@ extension ReviewScreens {
     @MainActor func testFirstRunAndPrivacy() { readyScreens(large: false) }
     @MainActor func testFirstRunAndPrivacyLargestText() { readyScreens(large: true) }
 
+    /// A rider who agreed and opens the terms again can only read them and leave. Nothing there records a decline.
+    @MainActor func testReadingTheTermsAgainCannotDecline() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-first-run"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
+        app.buttons["Get started"].tap()
+        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 15), "A first-time rider can still say no")
+        for box in ["termsBox", "riskBox"] { app.buttons[box].tap() }
+        app.buttons["I agree"].tap()
+        XCTAssertTrue(app.tabBars.buttons["Plan"].waitForExistence(timeout: 20))
+        app.tabBars.buttons["Garage"].tap()
+        let review = app.buttons["Documents & agreement"]
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 20))
+        for _ in 0..<6 where !review.exists || !review.isHittable { app.swipeUp() }
+        XCTAssertFalse(app.buttons["Review terms"].exists, "That question is only for a rider who hasn't agreed")
+        // Garage may keep the documents in Legal & privacy instead, where nothing can be declined either.
+        if review.exists {
+            review.tap()
+            XCTAssertTrue(app.staticTexts["Terms & safety"].waitForExistence(timeout: 15))
+            capture(app, "Ready-reading-again")
+            for name in ["Not now", "I agree", "termsBox", "riskBox"] { XCTAssertFalse(app.buttons[name].exists, name) }
+            app.buttons["Done"].tap()
+            XCTAssertTrue(app.staticTexts["Terms & safety"].waitForNonExistence(timeout: 15))
+        }
+        XCTAssertTrue(app.tabBars.buttons["Plan"].exists, "The agreement still stands")
+    }
+
     @MainActor func testBoardCheck() { boardCheck(large: false) }
     @MainActor func testBoardCheckLargestText() { boardCheck(large: true) }
 
@@ -23,22 +51,26 @@ extension ReviewScreens {
         let model = app.buttons.matching(identifier: "checkModel").firstMatch
         for _ in 0..<6 where !model.isHittable || model.frame.maxY > connect.frame.minY { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(model.label.hasPrefix("Boosted Stealth"))
-        model.tap()
         let mini = app.buttons["Boosted Mini X"]
-        XCTAssertTrue(app.buttons["Boosted Dual"].waitForExistence(timeout: 15))
-        capture(app, "Check-models" + size)
-        // With the largest text the last models don't exist until the menu scrolls.
-        for _ in 0..<6 where !mini.exists || !mini.isHittable { app.swipeUp(velocity: .slow) }
-        mini.tap()
+        let change = app.alerts["Change to Boosted Mini X?"]
+        func pick() {
+            model.tap()
+            XCTAssertTrue(app.buttons["Boosted Dual"].waitForExistence(timeout: 15))
+            capture(app, "Check-models" + size)
+            // With the largest text the last models don't exist until the menu scrolls.
+            for _ in 0..<6 where !mini.exists || !mini.isHittable { app.swipeUp(velocity: .slow) }
+            mini.tap()
+            XCTAssertTrue(change.waitForExistence(timeout: 15), "The rider is told what changes first")
+        }
+        pick()
+        capture(app, "Check-change" + size)
+        change.buttons["Cancel"].tap()
+        XCTAssertTrue(change.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(model.label.hasPrefix("Boosted Stealth"), "Cancel changes nothing")
+        pick()
+        change.buttons["Change model"].tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Boosted Mini X. Your pick")).firstMatch.waitForExistence(timeout: 15))
         capture(app, "Check-picked" + size)
-        let guide = app.buttons["How to pair"]
-        for _ in 0..<6 where !guide.isHittable || guide.frame.maxY > connect.frame.minY { app.swipeUp(velocity: .slow) }
-        capture(app, "Check-end" + size)
-        guide.tap()
-        XCTAssertTrue(app.buttons["guideConnect"].waitForExistence(timeout: 15))
-        app.buttons["Close"].tap()
-        XCTAssertTrue(connect.waitForExistence(timeout: 15))
         let later = app.buttons["Not now"]
         if !large { XCTAssertTrue(later.isHittable, "The way out shows without scrolling") }
         for _ in 0..<6 where !later.isHittable { app.swipeUp(velocity: .slow) }
@@ -58,17 +90,29 @@ extension ReviewScreens {
         app.terminate()
     }
 
-    /// The Garage asks before deleting routes, and leaving the question deletes nothing.
-    @MainActor func testGarageAsksBeforeDeletingRoutes() {
+    /// Legal & privacy asks before deleting routes, and leaving the question deletes nothing.
+    @MainActor func testAsksBeforeDeletingRoutes() {
         let app = XCUIApplication()
         app.launchArguments = ["-garage", "-skip-first-run"]
         app.launch()
         let delete = app.buttons["Delete all routes"].firstMatch
         XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
+        let privacy = app.buttons["privacy"].firstMatch
+        for _ in 0..<10 where !privacy.exists || !privacy.isHittable { app.swipeUp() }
+        capture(app, "Garage-end")
+        privacy.tap()
+        XCTAssertTrue(app.navigationBars["Legal & privacy"].waitForExistence(timeout: 15))
+        capture(app, "Privacy")
         for _ in 0..<10 where !delete.exists || !delete.isHittable { app.swipeUp() }
         delete.tap()
         shotOfQuestion(app, "Ride stats and heart rate stay", name: "Garage-delete-routes")
         XCTAssertTrue(delete.isHittable)
+        let leaves = app.buttons["What leaves this iPhone"].firstMatch
+        for _ in 0..<10 where !leaves.exists || !leaves.isHittable { app.swipeUp() }
+        capture(app, "Privacy-end")
+        leaves.tap()
+        XCTAssertTrue(app.staticTexts["Your IP address"].waitForExistence(timeout: 15))
+        capture(app, "Privacy-sharing")
     }
 
     /// Checks that the question is on screen, then leaves it without agreeing.
@@ -95,30 +139,52 @@ extension ReviewScreens {
         func shot(_ name: String) { capture(app, "Ready-" + name + (small ? "-small" : "") + (large ? "-largest" : "")) }
         func reveal(_ button: String) -> XCUIElement {
             let target = app.buttons[button].firstMatch
-            for _ in 0..<10 where !target.exists || !target.isHittable { app.swipeUp() }
+            // What scrolls under the pinned buttons still counts as hittable, but they take the tap.
+            let pinned = app.buttons["I agree"]
+            func covered() -> Bool {
+                ["Terms of Use", "Risk Agreement", "riskBox"].contains(button) && pinned.exists && target.frame.midY > pinned.frame.minY
+            }
+            for _ in 0..<16 where !target.exists || !target.isHittable || covered() { if covered() { app.scrollPage() } else { app.swipeUp() } }
             XCTAssertTrue(target.isHittable, button)
+            XCTAssertFalse(covered(), button)
             return target
         }
-        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
         shot("first-run")
-        reveal("Continue").tap()
-        XCTAssertTrue(app.buttons["Read agreements"].waitForExistence(timeout: 15))
-        shot("risks")
-        reveal("Read agreements").tap()
+        reveal("Get started").tap()
         let agree = app.buttons["I agree"]
         XCTAssertTrue(agree.waitForExistence(timeout: 15))
         XCTAssertFalse(agree.isEnabled)
         shot("documents")
+        if !large {
+            // Everything the rider agrees to shows at once, on the smallest phone too.
+            for button in ["termsBox", "riskBox", "I agree", "Not now", "Privacy", "Health data", "Data sources"] {
+                XCTAssertTrue(app.buttons[button].isHittable, button)
+            }
+            XCTAssertLessThanOrEqual(app.buttons["riskBox"].frame.maxY, agree.frame.minY, "The buttons cover no terms")
+        }
+        for document in ["Terms of Use", "Risk Agreement"] {
+            reveal(document).tap()
+            XCTAssertTrue(app.scrollViews["legalDocument"].waitForExistence(timeout: 15), document)
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.buttons[document].waitForExistence(timeout: 15))
+        }
+        for box in ["termsBox", "riskBox"] {
+            XCTAssertEqual(app.buttons[box].value as? String, "Unchecked", "Reading a document agrees to nothing")
+        }
         if large {
-            reveal("Terms of Use").tap()
+            for _ in 0..<10 where !app.buttons["Terms of Use"].isHittable { app.swipeDown() }
+            app.buttons["Terms of Use"].tap()
             XCTAssertTrue(app.scrollViews["legalDocument"].waitForExistence(timeout: 15))
             shot("terms")
             app.swipeUp()
             app.swipeUp()
             shot("terms-reading")
             app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.buttons["termsBox"].waitForExistence(timeout: 15))
         }
-        reveal("termsBox").tap()
+        for _ in 0..<10 where !app.buttons["termsBox"].isHittable { app.swipeDown() }
+        app.buttons["termsBox"].tap()
         XCTAssertFalse(agree.isEnabled)
         reveal("riskBox").tap()
         XCTAssertTrue(agree.isEnabled)

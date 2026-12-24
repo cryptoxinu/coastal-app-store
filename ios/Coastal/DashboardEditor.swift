@@ -18,11 +18,8 @@ struct DashboardEditor: View {
                     .onMove { offsets, destination in
                         change { $0.move(offsets, to: destination) }
                     }
-                } header: {
-                    Text("Cards")
-                } footer: {
-                    Text("Drag to reorder. Charge, range, connection, warnings and ride controls always stay in place.")
-                }
+                } header: { Text("Cards") }
+                    .listRowBackground(Color.surface)
                 Section("Accent color") {
                     ForEach(BoardAccent.allCases, id: \.self) { accent in
                         Button { change { $0.accent = accent } } label: {
@@ -35,9 +32,11 @@ struct DashboardEditor: View {
                         }
                         .accessibilityAddTraits(layout.accent == accent ? .isSelected : [])
                     }
-                }
-                Section { Button("Reset") { change { $0.reset() } } }
+                }.listRowBackground(Color.surface)
+                Section { Button("Reset") { change { $0.reset() } } }.listRowBackground(Color.surface)
             }
+            .scrollContentBackground(.hidden)
+            .background(Color.road)
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Edit Board")
             .navigationBarTitleDisplayMode(.inline)
@@ -80,7 +79,7 @@ struct DashboardEditor: View {
                 if up { Button("Move up") { move(index, up: true) } }
                 if down { Button("Move down") { move(index, up: false) } }
             } label: {
-                Image(systemName: "arrow.up.arrow.down").frame(width: 44, height: 44)
+                Image(systemName: "arrow.up.arrow.down").foregroundStyle(Color.quiet).frame(width: 44, height: 44)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel("Move " + card.title)
@@ -89,7 +88,7 @@ struct DashboardEditor: View {
     }
 
     private func note(_ card: BoardCard) -> String? {
-        if card == .weather { return "Uses the route selected in Plan." }
+        if card == .weather { return "For your route in Plan." }
         guard let field = card.reading else { return nil }
         if !session.connected { return card == .lights ? "Only on boards with Beams." : nil }
         guard !session.discovered.contains(field) else { return nil }

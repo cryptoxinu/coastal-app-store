@@ -156,6 +156,7 @@ struct WatchSettings: View {
     let preferences: Preferences
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     /// What a trip's Watch workout can do on this iPhone, for the Trips footer. Read again on the setting, on coming
     /// back from Settings or the Watch app, and when the paired Watch or Coastal on it changes.
     @State private var tripWatch = TripWorkoutWatch.ready
@@ -172,9 +173,8 @@ struct WatchSettings: View {
                         .strokeBorder(.white.opacity(0.18), lineWidth: 3))
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("watchPreview")
-            } footer: {
-                Text("Changes sync to your watch.")
             }
+            .listRowBackground(Color.clear)
             Section {
                 NavigationLink {
                     WatchPagesEditor(dashboard: $dashboard)
@@ -183,49 +183,50 @@ struct WatchSettings: View {
                 }
                 .accessibilityIdentifier("watchPages")
                 accentPicker
+                NavigationLink("Customize") { WatchCustomize(dashboard: $dashboard) }
+                    .accessibilityIdentifier("watchCustomize")
             }
             HealthSettings(dashboard: $dashboard, hasSaved: preferences.rides.contains { $0.heartSummary != nil || $0.heartRate != nil })
-            Section {
-                Toggle("Start with iPhone rides", isOn: $dashboard.startsWithPhoneRide)
-                    .accessibilityIdentifier("watchAutoStart")
-                Toggle("Save rides to Health", isOn: $dashboard.savesToHealth)
-                    .accessibilityIdentifier("watchSavesToHealth")
-            } header: {
-                Text("Rides")
-            } footer: {
-                Text("Watch rides also record on iPhone.")
+            if health.enabled {
+                Section("Rides") {
+                    Toggle("Start with iPhone rides", isOn: $dashboard.startsWithPhoneRide)
+                        .accessibilityIdentifier("watchAutoStart")
+                    // Trips saved as workouts follow this too.
+                    Toggle("Save to Apple Health", isOn: $dashboard.savesToHealth)
+                        .accessibilityIdentifier("watchSavesToHealth")
+                }
             }
-            .disabled(!health.enabled)
             Section {
-                Toggle("Track trips as Watch workouts", isOn: $dashboard.tracksTrips)
-                    .accessibilityIdentifier("watchTripWorkouts")
+                if health.enabled {
+                    Toggle("Track trips as Watch workouts", isOn: $dashboard.tracksTrips)
+                        .accessibilityIdentifier("watchTripWorkouts")
+                    if dashboard.tracksTrips, tripWatch == .denied {
+                        Button("Open Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }.accessibilityIdentifier("watchTripSettings")
+                    }
+                }
+                NavigationLink("Trips on your Watch") {
+                    FactsPage(title: "Trips on your Watch", facts: WatchDashboard.tripFacts(savesToHealth: dashboard.savesToHealth))
+                }
+                .accessibilityIdentifier("watchTripFacts")
             } header: {
                 Text("Trips")
             } footer: {
-                Text(WatchDashboard.tripWorkoutsFooter(tracks: health.enabled && dashboard.tracksTrips, savesToHealth: dashboard.savesToHealth,
-                                                       watch: tripWatch))
-                    .accessibilityIdentifier("watchTripWorkoutsFooter")
-            }
-            .disabled(!health.enabled)
-            .task(id: TripWatchRead(tracks: health.enabled && dashboard.tracksTrips, active: scenePhase == .active, changes: watchChanges)) {
-                tripWatch = WatchTripWorkout.status(tracks: health.enabled && dashboard.tracksTrips)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .coastWatchStateChanged)) { _ in watchChanges += 1 }
-            Section {
-                NavigationLink {
-                    WatchCustomize(dashboard: $dashboard)
-                } label: {
-                    Label("Customize", systemImage: "slider.horizontal.3")
+                if health.enabled {
+                    Text(WatchDashboard.tripWorkoutsFooter(tracks: dashboard.tracksTrips, watch: tripWatch))
+                        .accessibilityIdentifier("watchTripWorkoutsFooter")
                 }
-                .accessibilityIdentifier("watchCustomize")
-                LabeledContent("Units", value: "\(preferences.speedUnit), \(preferences.unit)")
-            } footer: {
-                Text("Units follow Garage.")
             }
             Button("Reset watch settings") {
                 dashboard = resetLayout
-            }.disabled(dashboard == resetLayout)
+            }.tint(Color.ink).disabled(dashboard == resetLayout)
         }
+        .scrollContentBackground(.hidden).background(Color.road)
+        .task(id: TripWatchRead(tracks: health.enabled && dashboard.tracksTrips, active: scenePhase == .active, changes: watchChanges)) {
+            tripWatch = WatchTripWorkout.status(tracks: health.enabled && dashboard.tracksTrips)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .coastWatchStateChanged)) { _ in watchChanges += 1 }
         .navigationTitle("Apple Watch")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -293,6 +294,7 @@ struct WatchCustomize: View {
                 }
             }
         }
+        .scrollContentBackground(.hidden).background(Color.road)
         .navigationTitle("Customize")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -338,8 +340,6 @@ struct WatchPagesEditor: View {
                 .onDelete { dashboard.pages.remove(atOffsets: $0) }
             } header: {
                 Text("Shown")
-            } footer: {
-                Text("Drag to reorder. The first page is at the top.")
             }
             if !hidden.isEmpty {
                 Section("Hidden") {
@@ -355,6 +355,7 @@ struct WatchPagesEditor: View {
             }
         }
         .environment(\.editMode, .constant(.active))
+        .scrollContentBackground(.hidden).background(Color.road)
         .navigationTitle("Watch pages")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -380,23 +381,30 @@ enum TripWorkoutWatch: Equatable, Sendable {
 }
 
 extension WatchDashboard {
-    /// The trip workouts footer, true to what happens now: it promises
-    /// a Health workout only when one is saved, says when no Watch can run one, that taps are best effort, and that a
-    /// change applies from the next trip.
-    static func tripWorkoutsFooter(tracks: Bool, savesToHealth: Bool, watch: TripWorkoutWatch) -> String {
-        let next = "Changes apply from your next trip."
+    /// One line, true to what happens now: when no Watch can run a workout, when Health blocks it, and that a tap at a turn
+    /// can't be relied on. `tripFacts` has the rest.
+    static func tripWorkoutsFooter(tracks: Bool, watch: TripWorkoutWatch) -> String {
         switch watch {
-        case .none: return "No Apple Watch is paired with this iPhone, so trips don’t use one."
-        case .notInstalled: return "The Coastal Watch app isn’t on your Apple Watch, so trips can’t use it."
-        case .denied where tracks:
-            return "Apple Health doesn’t allow Coastal to save workouts, so trips can’t run as Watch workouts, and Watch turns arrive only while the Coastal Watch app is open. Allow it in Settings › Privacy & Security › Health › Coastal. \(next)"
-        case .ready, .denied: break
+        case .none: "No Apple Watch is paired with this iPhone."
+        case .notInstalled: "Install Coastal on your Apple Watch first."
+        case .denied where tracks: "Apple Health isn’t letting Coastal save workouts."
+        case .ready, .denied:
+            tracks ? "Taps at turns can come late or not at all." : "When off, turns show only while Coastal is open on your Watch."
         }
-        let on = savesToHealth
-            ? "On: your Watch keeps directions on screen and taps you at turns, even with your wrist down, and each trip is saved to Apple Health as a workout."
-            : "On: your Watch keeps directions on screen and taps you at turns, even with your wrist down; trips aren’t saved to Apple Health because “Save rides to Health” is off."
-        let off = "Off: no workout is saved, and Watch turns arrive only while the Coastal Watch app is open."
-        let taps = "Taps are best effort: one can come late or not at all."
-        return (tracks ? [on, off] : [off, on]).joined(separator: " ") + " \(taps) \(next)"
     }
+
+    #if os(iOS)
+    /// Promises a Health workout only when one is saved.
+    static func tripFacts(savesToHealth: Bool) -> [Fact] {
+        [
+            Fact(title: "Tracked as workouts", text: "Your Watch keeps directions on screen and taps you at turns, even with your wrist down."),
+            Fact(title: "Not tracked", text: "No workout is saved, and turns arrive only while Coastal is open on your Watch."),
+            Fact(title: "Taps", text: "One can come late or not at all."),
+            Fact(title: "Apple Health", text: savesToHealth ? "Each tracked trip is saved as a workout." : "Trips aren’t saved, because “Save to Apple Health” is off."),
+            // iOS has no link straight to this page, so the way there is written out.
+            Fact(title: "If Health blocks workouts", text: "Allow Coastal in Settings › Privacy & Security › Health."),
+            Fact(title: "Changes", text: "They apply from your next trip."),
+        ]
+    }
+    #endif
 }

@@ -118,6 +118,10 @@ struct TransitQuery: Sendable {
     var limit = 180.0
     /// Most rides in one trip.
     var maxRides = 3
+    /// `date` is when to be there, not when to leave.
+    var arriving = false
+    /// The stops around both ends, when a plan's searches share them. It must reach at least as far as `reach`.
+    var around: TransitReach? = nil
 }
 
 /// Subway and local buses as one network, routed on exact timetable runs with RAPTOR (TransitRouter.swift).
@@ -171,12 +175,28 @@ struct TransitMap: Sendable, ScheduleSource {
         return infos.contains { $0.part == part && $0.validFrom <= day && day <= $0.validThrough }
     }
 
-    /// Each trip that arrives sooner with one more ride, fewest rides first. Empty when cancelled.
-    func itineraries(_ query: TransitQuery) -> [Itinerary] {
-        var search = TransitSearch(network: network, query: query)
+    /// Each trip that arrives sooner with one more ride, fewest rides first. With `arriving`, each that leaves later.
+    /// Empty when cancelled.
+    func itineraries(_ query: TransitQuery, live: LiveRuns? = nil) -> [Itinerary] {
+        var search = TransitSearch(network: network, query: query, live: live)
         guard search.run() else { return [] }
-        return search.winners.map(search.itinerary)
+        return search.winners.map { search.itinerary(search.legs($0)) }
     }
+
+    /// Those trips as a rider would take them: on the same runs, but boarding, changing and getting off where it is
+    /// easiest, and with the next best ways on other lines. When skating on for the door saves `hurry`, that way is there too.
+    func ways(_ query: TransitQuery, live: LiveRuns? = nil) -> [Itinerary] {
+        var search = TransitSearch(network: network, query: query, live: live)
+        guard search.run() else { return [] }
+        var kept: [[TransitSearch.Leg]] = []
+        for winner in search.winners + search.others {
+            let quickest = search.legs(winner), easiest = search.tidied(quickest)
+            if !kept.contains(easiest) { kept.append(easiest) }
+            if query.skating, !query.arriving, search.door(quickest) + Self.hurry <= search.door(easiest), !kept.contains(quickest) { kept.append(quickest) }
+        }
+        return kept.map(search.itinerary)
+    }
+    private static let hurry: Int32 = 120
 
     /// The best trip: the earliest at the door, counting 3 minutes for each ride and each extra fare.
     func find(_ query: TransitQuery) -> Itinerary? {

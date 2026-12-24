@@ -5,11 +5,13 @@ import XCTest
 /// UI and accessibility fixes: where rider messages go, the post-ride card, the rider's
 /// reserve on the Watch, complication age and ride export.
 final class UIFixesTests: XCTestCase {
-    /// Release 20 lifecycle L1: following a trip keeps location on, also in the background, so Garage's note names it.
-    func testGarageLocationNoteNamesTripFollowing() {
+    /// Release 20 lifecycle L1: following a trip keeps location on, also in the background, so the page Garage opens names it, with everyone who gets it.
+    func testLocationFactsNameEveryUseAndReceiver() {
+        let facts = Facts.location.map { $0.title + " " + $0.text }.joined(separator: " ")
         for use in ["plan trips", "give directions", "record ride speed", "screen is locked", "Apple Maps",
-                    "National Weather Service", "unless you share them", "Apple Watch"] {
-            XCTAssertTrue(Garage.locationNote.contains(use), use)
+                    "National Weather Service", "unless you share them", "Apple Watch", "your position and the route ahead",
+                    "exact location", "Google Maps"] {
+            XCTAssertTrue(facts.contains(use), use)
         }
     }
 
@@ -77,7 +79,7 @@ final class UIFixesTests: XCTestCase {
         let away = TransitStop(index: 0, id: "1", name: "Park", spot: Spot(lat: 39.74, lon: -104.99), accessible: true, bus: false)
         let unknown = TransitRide(route: "L", toward: "", from: away, to: away, path: [], scheduledWait: 3, scheduled: 6, wait: 3, minutes: 6)
         XCTAssertNil(TripGuideView.timesFooter([unknown], live: true))
-        XCTAssertEqual(LineColor.transit, UIColor(Color.quiet), "Transit ink is independent of agency")
+        XCTAssertEqual(LineColor.transit, UIColor(Color.ink), "Transit ink is independent of agency")
         XCTAssertEqual(TripGuideView.timesFooter([train], live: false), "Times are from the MTA timetable, not live.")
         XCTAssertEqual(TripGuideView.timesFooter([bus], live: true), "Bus times are MTA data passed on by Coastal’s server and can lag behind.")
         XCTAssertEqual(TripGuideView.timesFooter([train, bus], live: true), "Times are MTA data passed on by Coastal’s server and can lag behind.")
@@ -92,7 +94,7 @@ final class UIFixesTests: XCTestCase {
         session.beginRide()
         XCTAssertNil(session.active)
         XCTAssertNil(session.message, "A start that can't happen yet isn't an alert")
-        XCTAssertEqual(session.notice, "Waiting for battery and mileage readings. Try again.")
+        XCTAssertEqual(session.notice, "Readings not ready. Try again.")
     }
 
     @MainActor
@@ -264,9 +266,9 @@ final class RangeAndBeamsUITests: XCTestCase {
     func testRatedRangeHasItsUnit() {
         var prefs = Preferences()
         prefs.metric = false
-        XCTAssertEqual(BatteryView.rated(7.9, prefs: prefs), "Boosted’s figure for this charge 7.9 mi")
+        XCTAssertEqual(RangeDetails.rated(7.9, prefs: prefs), "Boosted’s figure for this charge 7.9 mi")
         prefs.metric = true
-        XCTAssertTrue(BatteryView.rated(7.9, prefs: prefs).hasSuffix(" km"))
+        XCTAssertTrue(RangeDetails.rated(7.9, prefs: prefs).hasSuffix(" km"))
     }
 
     /// N2: "Automatic" only for lights and startup. Any byte a toggle can't show is shown as reported.
@@ -372,7 +374,7 @@ final class Release20ScreenTests: XCTestCase {
     // MARK: H3, range kept, not battery health
 
     func testRangeKeptIsNotCalledBatteryHealth() {
-        XCTAssertEqual(BatteryView.keptTitle, "Range kept")
+        XCTAssertEqual(RangeDetails.keptTitle, "Range kept")
         XCTAssertEqual(BatteryLog.footer, "Coastal can’t read cell voltages. Enter them from another tool.")
         XCTAssertFalse(BatteryLog.footer.contains("health"))
     }
@@ -380,17 +382,23 @@ final class Release20ScreenTests: XCTestCase {
     // MARK: M4 and M5, range setup on Battery & range
 
     func testBatteryAndRangeCopy() {
-        XCTAssertEqual(BatteryView.footer(reserve: 15),
-                       "Coastal learns from your rides. Both estimates for this charge stop at your 15% reserve. Full charge shows the distance from 100% to empty.")
+        XCTAssertEqual(BatteryView.reserveNote, "Range left stops at your reserve.")
+        XCTAssertEqual(BatteryView.fullTitle, "Full charge to empty")
         let estimate = RangeEstimate(miles: 8, low: 7, high: 9, full: 12, rated: 12, ratedLeft: 8, rides: 4, trips: 11,
                                      confidence: .precise, learned: nil)
         XCTAssertEqual(BatteryView.learnedTitle, "Learned from")
         XCTAssertEqual(BatteryView.calibration(estimate), "4 rides, 11 trips · Precise")
         let none = RangeEstimate(miles: 8, low: 7, high: 9, full: 12, rated: 12, ratedLeft: 8, rides: 0, trips: 0,
                                  confidence: .learning, learned: nil)
-        XCTAssertEqual(BatteryView.calibration(none), "Not yet")
-        XCTAssertEqual(BatteryView.startingRange("12.5", unit: "mi", mode: "Expert", automatic: true), "≈12.5 mi in Expert (automatic)")
-        XCTAssertEqual(BatteryView.startingRange("11", unit: "mi", mode: "Pro", automatic: false), "11 mi in Pro")
+        XCTAssertEqual(BatteryView.calibration(none), "No rides yet")
+        var prefs = Preferences()
+        prefs.metric = false
+        XCTAssertEqual(BatteryView.band(estimate, prefs: prefs), "Likely 7.0 to 9.0 mi")
+        let spent = RangeEstimate(miles: 0, low: 0, high: 0, full: 12, rated: 12, ratedLeft: 0, rides: 4, trips: 11,
+                                  confidence: .precise, learned: nil)
+        XCTAssertNil(BatteryView.band(spent, prefs: prefs), "Nothing is likely once the reserve is reached")
+        XCTAssertEqual(RangeDetails.startingRange("12.5", unit: "mi", mode: "Expert", automatic: true), "≈12.5 mi in Expert")
+        XCTAssertEqual(RangeDetails.startingRange("11", unit: "mi", mode: "Pro", automatic: false), "11 mi in Pro")
         XCTAssertEqual(BatteryView.reserveTitle(15), "Reserve, 15%")
     }
 

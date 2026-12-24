@@ -2,9 +2,6 @@ import SwiftUI
 import os
 
 struct Garage: View {
-    /// Every time Coastal uses location, in the Info.plist purpose string's terms.
-    static let locationNote = "Coastal uses your location to plan trips, give directions and record ride speed, distance and routes, including while the screen is locked. Trip start and end points go to Apple Maps. An approximate location goes to the National Weather Service for rain checks. Saved routes stay on this iPhone unless you share them. While you follow a trip, your Apple Watch gets your position and the route ahead."
-
     @discardableResult
     static func deleteLocationHistory(routes: RouteStore = .shared, legacyFile: URL = LegacyTransitHistory.file) async -> Bool {
         let removed = routes.deleteAllRoutes()
@@ -22,30 +19,37 @@ struct Garage: View {
     static let notDeleted = "Some routes or trip history couldn’t be deleted. Unlock your iPhone and try again."
 
     @Bindable var session: BoardSession
-    @State private var deleteFailed = false
 
     let state: CoastalState
     let reset: () -> Void
     let openBoard: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var guide = false
-    @State private var widgets = false
 
     private var p: Preferences { session.prefs }
 
     var body: some View {
         List {
             if state.access.permits(.pairing) || session.demo { settings }
-            Section("Privacy & terms") {
-                NavigationLink { PrivacyView(state: state, shown: session, reset: reset) } label: {
-                    Label("Legal & privacy", systemImage: "hand.raised")
-                }.accessibilityIdentifier("privacy")
-                Button(state.access.allowed ? "Documents & agreement" : "Review terms") { state.access.reviewing = true }
-            }
-            Section("Help & advanced") {
-                Button("How to pair") { guide = true }.disabled(session.active != nil)
+            Section("Help & privacy") {
+                if !state.access.allowed {
+                    Button("Review terms") { state.access.reviewing = true }
+                }
+                Button("How to pair") { guide = true }.tint(Color.ink).disabled(session.active != nil)
                 if state.access.permits(.controls) {
-                    advanced
+                    NavigationLink("Remote") { ControllerView(session: session) }
+                    NavigationLink("Readings") { Diagnostics(session: session) }
+                    NavigationLink("Battery log") { BatteryLog(session: session) }
+                }
+                NavigationLink("Legal & privacy") { PrivacyView(state: state, shown: session, reset: reset) }
+                    .accessibilityIdentifier("privacy")
+            }
+            if state.access.permits(.controls), session.savedID != nil, !session.demo {
+                Section {
+                    ConfirmButton(title: "Forget board", question: "Forget \(p.profile.title)?", confirm: "Forget board",
+                                  detail: "Its photo, settings and learned range go. Your setups and rides stay. This can’t be undone.") {
+                        if session.canSwitchBoard { session.disconnect(forget: true) }
+                    }.disabled(!session.canSwitchBoard)
                 }
             }
         }
@@ -61,7 +65,6 @@ struct Garage: View {
             }
             .sessionAlerts(session)
         }
-        .alert(Self.notDeleted, isPresented: $deleteFailed) { Button("OK", role: .cancel) {} }
         .toolbar {
             if session.demo {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -83,50 +86,42 @@ struct Garage: View {
                         openBoard()
                     } label: { card(profile, selected: false) }
                     .disabled(!session.canSwitchBoard)
+                    .accessibilityHint("Switches to this board.")
                 } else if profile.restored {
                     card(profile, selected: false)
                 }
             }
             if !session.demo {
-                Button {
+                Button("Add board") {
                     guard session.canSwitchBoard else { return }
                     session.disconnect()
                     openBoard()
                     session.scan()
-                } label: { Label("Add board", systemImage: "plus") }
-                .disabled(!session.canSwitchBoard)
+                }.disabled(!session.canSwitchBoard)
                 TransferBoardButton(session: session)
                 if session.savedID != nil {
                     Toggle("Connect automatically", isOn: $session.autoConnect)
                     if session.connected {
-                        Button("Disconnect") { session.disconnect() }.disabled(!session.canSwitchBoard)
+                        Button("Disconnect") { session.disconnect() }.tint(Color.ink).disabled(!session.canSwitchBoard)
                     }
                 }
             }
         } header: { Text("Boards") } footer: {
             if session.active != nil { Text("Finish your ride to switch boards.") }
         }
-        Section {
-            NavigationLink { MileageView(session: session) } label: {
-                Label("Odometer & trip", systemImage: "gauge.with.dots.needle.67percent")
-            }
+        Section("Riding") {
+            NavigationLink("Odometer & trip") { MileageView(session: session) }
             Toggle("GPS speed", isOn: $session.prefs.useGPS)
                 .disabled(!session.canSwitchBoard || session.demo)
             Toggle("Save ride routes", isOn: $session.prefs.keepRoutes)
                 .disabled(session.active != nil || session.demo || !p.useGPS)
-            ConfirmButton(title: "Delete all routes", question: "Delete all saved routes?", confirm: "Delete all routes",
-                          detail: "Ride stats and heart rate stay.") {
-                guard session.active == nil else { return }
-                Task { deleteFailed = !(await Self.deleteLocationHistory()) }
-            }.disabled(session.active != nil || session.demo)
-        } header: { Text("Riding & location") } footer: { Text(Self.locationNote) }
+            LocationFactsLink()
+        }
         Section("Watch & widgets") {
-            NavigationLink {
+            NavigationLink("Apple Watch") {
                 WatchSettings(dashboard: $session.prefs.watchLayout, setup: p.activeSetup?.name ?? p.setup.watchLabel, preferences: p)
-            } label: { Label("Apple Watch", systemImage: "applewatch") }.disabled(session.demo)
-            DisclosureGroup("Home Screen widgets", isExpanded: $widgets) {
-                Text("Touch and hold the Home Screen. Choose Edit, then Add Widget and search for Coastal. Widgets show your selected board and its last readings.")
-            }
+            }.disabled(session.demo)
+            NavigationLink("Home Screen widgets") { FactsPage(title: "Home Screen widgets", facts: Facts.widgets) }
         }
         Section("Units & alerts") {
             Picker("Units", selection: $session.prefs.metric) {
@@ -134,18 +129,6 @@ struct Garage: View {
                 Text("Kilometers").tag(true)
             }.disabled(!session.canSwitchBoard)
             LowBatteryAlertToggle(session: session)
-        }
-    }
-
-    @ViewBuilder private var advanced: some View {
-        NavigationLink("Readings") { Diagnostics(session: session) }
-        NavigationLink("Remote") { ControllerView(session: session) }
-        NavigationLink("Battery log") { BatteryLog(session: session) }
-        if session.savedID != nil && !session.demo {
-            ConfirmButton(title: "Forget board", question: "Forget this board?", confirm: "Forget board",
-                          detail: "This removes the board’s photo and settings. Your setups and rides stay on this iPhone.") {
-                if session.canSwitchBoard { session.disconnect(forget: true) }
-            }.disabled(!session.canSwitchBoard)
         }
     }
 
@@ -157,19 +140,24 @@ struct Garage: View {
             BoardArtwork(setup: setup, underside: profile.underneath, look: profile.look, color: wheels?.color ?? .charcoal)
                 .frame(width: 88, height: 64)
             VStack(alignment: .leading, spacing: 4) {
-                Text(profile.title).font(.headline).foregroundStyle(Color.ink)
-                Text(wheels?.name ?? (profile.model == nil ? "Model unknown" : "Stock"))
-                    .font(.footnote).foregroundStyle(Color.quiet)
-                if selected {
-                    Label(session.demo ? "Demo" : (session.connected ? "Connected" : "Your board"), systemImage: "checkmark")
-                        .font(.footnote.weight(.medium)).foregroundStyle(Color.charge)
-                } else {
-                    Text(profile.restored ? "From backup · pair to connect" : "Switch board").font(.footnote).foregroundStyle(Color.ember)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(profile.title).font(.headline).foregroundStyle(Color.ink)
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill").font(.subheadline).foregroundStyle(Color.charge)
+                            .accessibilityLabel("Current board")
+                    }
                 }
-            }
+                Text(detail(profile, wheels: wheels, selected: selected)).font(.footnote).foregroundStyle(Color.quiet)
+            }.multilineTextAlignment(.leading)
         }.padding(.vertical, 4).accessibilityElement(children: .combine)
     }
 
+    /// The setup, then what a rider can't see from the mark: that it's connected, sample data or waiting to be paired.
+    private func detail(_ profile: BoardProfile, wheels: WheelSetup?, selected: Bool) -> String {
+        let setup = wheels?.name ?? (profile.model == nil ? "Model unknown" : "Stock")
+        if selected { return session.demo ? setup + " · Demo" : session.connected ? setup + " · Connected" : setup }
+        return profile.restored ? "From backup · Pair to connect" : setup
+    }
 }
 
 /// The model Coastal shows: detected by default, or the rider's pick when the controller reports another
@@ -226,7 +214,8 @@ struct BoardReview: View {
                     }.disabled(!session.canUseNewDetails)
                 }
             }
-        }.navigationTitle("Board changed").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(Color.road)
+        .navigationTitle("Board changed").navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
     }
 }
@@ -259,7 +248,7 @@ struct Diagnostics: View {
                     }
                     Button("Remove board details", role: .destructive) { remove = true }
                         .disabled(session.active != nil || session.pending != nil)
-                } footer: { Text("Saved on this iPhone only.") }
+                }
             }
             if !session.connected { Text("Connect to load readings.").foregroundStyle(Color.quiet) }
             ForEach(["Board", "Battery", "Beams", "Device"], id: \.self) { title in
@@ -300,11 +289,14 @@ struct Diagnostics: View {
                     ShareLink(item: report) { Label("Share report", systemImage: "square.and.arrow.up") }
                 }
             }
-        }.navigationTitle("Readings").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(Color.road)
+        .navigationTitle("Readings").navigationBarTitleDisplayMode(.inline)
         .onAppear { session.inspecting = true }
         .onDisappear { session.inspecting = false }
         .confirmationDialog("Remove board details?", isPresented: $remove, titleVisibility: .visible) {
             Button("Remove and disconnect", role: .destructive) { session.removeBaseline() }
+        } message: {
+            Text("Coastal disconnects and reads them again when you connect. This can’t be undone.")
         }
     }
 
@@ -318,7 +310,7 @@ struct Diagnostics: View {
                         .accessibilityIdentifier("beamsAccess-" + field.rawValue)
                 }
             } header: { Text("Beams access") } footer: {
-                Text("What this board offers for each setting. Coastal can change a setting only if the board allows it and that setting has been tested on this model and firmware. The change is confirmed once Coastal reads back the new value. Until then it was only sent.")
+                Text("Coastal changes only settings tested on this model and firmware.")
             }
         }
     }

@@ -803,6 +803,9 @@ final class WatchTests: XCTestCase {
         nav.transit = .init(line: long, board: long, exit: long, stops: 99, stopsLeft: 98, action: "Board", toward: long,
                             departs: at + 360, source: "live boarding", next: long)
         nav.transit?.arrives = at + 2400
+        nav.street = long
+        nav.thenSymbol = "arrow.turn.up.left"
+        nav.roundabout = true
         let data = try nav.encoded()
         XCTAssertLessThanOrEqual(data.count, WatchNav.maximumBytes)
         XCTAssertEqual(WatchNav.version, 1, "Still version 1: only optional fields were added")
@@ -821,6 +824,7 @@ final class WatchTests: XCTestCase {
         // A phone from before S21 sends none of the new fields.
         let older = try JSONEncoder().encode(old)
         XCTAssertFalse(String(decoding: older, as: UTF8.self).contains("action"))
+        XCTAssertFalse(String(decoding: older, as: UTF8.self).contains("thenSymbol"))
         let decoded = try JSONDecoder().decode(WatchNav.self, from: older)
         XCTAssertEqual(decoded.transit, WatchNav.Transit(line: long, board: long, exit: long, stops: 99, stopsLeft: 98))
     }
@@ -861,25 +865,233 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(old.rows(stopsLeft: 2), ["L", "Get off at 1 Av", "2 stops left"])
     }
 
-    /// The card as NavigationPage lays it out: beside the line's badge goes where it heads, "toward" its terminal or,
-    /// for a line the feed swapped in, "to" the stop to get off.
-    /// The time stays under it, and VoiceOver reads every row as words.
-    func testTheTransitCardSaysWhereTheLineGoes() {
+    /// Waiting for a train: the whole minutes left, never more than there are, with the source in words, and where to
+    /// board. VoiceOver reads the whole leg.
+    func testTheTrainPageCountsDownToTheDeparture() {
         let departs = Date(timeIntervalSince1970: 1_797_000_000)
         let time = departs.formatted(date: .omitted, time: .shortened)
         var transit = WatchNav.Transit(line: "L", board: "Bedford Av", exit: "14 St–Union Sq", stops: 3, stopsLeft: nil, action: "Board",
                                        toward: "8 Av", departs: departs, source: "scheduled")
-        XCTAssertEqual(transit.card(stopsLeft: nil),
-                       .init(action: "Board", beside: "toward 8 Av", details: ["\(time) · scheduled", "Get off at 14 St–Union Sq", "3 stops total"],
-                             spoken: "Board, L toward 8 Av, \(time), scheduled, Get off at 14 St–Union Sq, 3 stops total"))
+        let face = transit.face(stopsLeft: nil, fresh: true, at: departs - 400)
+        XCTAssertEqual(face.stage, .board)
+        XCTAssertEqual([face.lead, face.unit, face.time, face.beside, face.stop], ["6", "min", "Scheduled · \(time)", "to 8 Av", "At Bedford Av"])
+        XCTAssertEqual(face.spoken, "6 minutes, Board, L toward 8 Av, \(time), scheduled, Get off at 14 St–Union Sq, 3 stops total, from Bedford Av")
+        transit.source = "live boarding"
+        XCTAssertEqual(transit.face(stopsLeft: nil, fresh: true, at: departs - 360).lead, "5", "Down, never up")
+        XCTAssertEqual(transit.face(stopsLeft: nil, fresh: true, at: departs - 360).time, "Live · \(time)")
+        for left in [59.0, 0, -59] { XCTAssertEqual(transit.face(stopsLeft: nil, fresh: true, at: departs - left).lead, "Now") }
+        // An hour off, or gone by with no word from the phone: the clock time, not a count.
+        for left in [3700.0, -61] {
+            let clock = transit.face(stopsLeft: nil, fresh: true, at: departs - left)
+            XCTAssertTrue(time.hasPrefix(clock.lead), clock.lead)
+            XCTAssertNotEqual(clock.unit, "min")
+        }
         transit.toward = nil
         transit.to = "14 St–Union Sq"
-        XCTAssertEqual(transit.card(stopsLeft: nil).beside, "to 14 St–Union Sq")
-        XCTAssertEqual(transit.card(stopsLeft: nil).details.first, "\(time) · scheduled")
-        // A phone from before S21 names neither: the stop to get off goes beside the badge, as before.
+        XCTAssertEqual(transit.face(stopsLeft: nil, fresh: true, at: departs - 400).beside, "to 14 St–Union Sq")
+    }
+
+    /// The minutes count down by themselves, without a word from the phone.
+    func testTheTrainPageRedrawsEachMinuteBeforeTheDeparture() {
+        let sent = Date(timeIntervalSince1970: 1_797_000_000)
+        var nav = WatchNav(trip: UUID(), sequence: 1, sentAt: sent, validUntil: sent + 30, leg: .transit, title: "Take the L",
+                           symbol: "tram.fill", text: "Take the L", progress: 0)
+        nav.transit = .init(line: "L", board: "Bedford Av", exit: "1 Av", stops: 3, stopsLeft: nil, action: "Board", departs: sent + 200,
+                            source: "scheduled")
+        let dates = nav.redraws(from: sent)
+        XCTAssertEqual(dates.filter { $0 <= sent + 260 }, [sent, sent + 20, sent + 30, sent + 80, sent + 140, sent + 200, sent + 260])
+    }
+
+    /// Aboard: the stop to get off at leads, with stops left. The next stop to get off at is said as long as the phone
+    /// is heard from, and never after.
+    func testAboardTheStopToGetOffLeads() {
+        let arrives = Date(timeIntervalSince1970: 1_797_000_000)
+        let time = arrives.formatted(date: .omitted, time: .shortened)
+        var transit = WatchNav.Transit(line: "L", board: "Bedford Av", exit: "14 St–Union Sq", stops: 3, stopsLeft: 2, action: "Ride",
+                                       toward: "8 Av", source: "live", arrives: arrives)
+        let aboard = transit.face(stopsLeft: 2, fresh: true, at: arrives - 300)
+        XCTAssertEqual(aboard.stage, .aboard)
+        XCTAssertEqual([aboard.lead, aboard.beside, aboard.time], ["14 St–Union Sq", "2 stops left", "Arrive \(time) · Live"])
+        XCTAssertEqual(transit.face(stopsLeft: nil, fresh: false, at: arrives - 300).beside, "3 stops total", "An old count isn't shown")
+        transit.source = "live boarding"
+        XCTAssertEqual(transit.face(stopsLeft: 2, fresh: true, at: arrives - 300).time, "Arrive \(time) · Scheduled")
+        transit.action = "Exit"
+        let next = transit.face(stopsLeft: 1, fresh: true, at: arrives - 40)
+        XCTAssertEqual(next.stage, .getOff)
+        XCTAssertEqual([next.lead, next.stop], ["Get off next stop", "14 St–Union Sq"])
+        XCTAssertEqual(transit.face(stopsLeft: 0, fresh: true, at: arrives).lead, "Get off now")
+        XCTAssertEqual(transit.face(stopsLeft: nil, fresh: false, at: arrives + 60).lead, "Get off at", "Next stop may be behind by now")
+        // A phone from before S21 names no action: where to get off, without a time.
         let old = WatchNav.Transit(line: "L", board: "Bedford Av", exit: "1 Av", stops: 3, stopsLeft: 2)
-        XCTAssertEqual(old.card(stopsLeft: 2), .init(action: nil, beside: "Get off at 1 Av", details: ["2 stops left"],
-                                                     spoken: "L, Get off at 1 Av, 2 stops left"))
+        let plain = old.face(stopsLeft: 2, fresh: true, at: arrives)
+        XCTAssertEqual([plain.lead, plain.beside], ["1 Av", "2 stops left"])
+        XCTAssertNil(plain.time)
+    }
+
+    func testATripWithNothingListedSaysSo() {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        var nav = WatchNav(trip: UUID(), sequence: 1, sentAt: now, validUntil: now + 30, leg: .transit, title: "L from Bedford Av · no trains listed",
+                           symbol: "tram.fill", text: "L from Bedford Av · no trains listed", progress: 0)
+        nav.transit = .init(line: "L", board: "Bedford Av", exit: "1 Av", stops: 3, stopsLeft: nil)
+        guard case .notice(let notice) = nav.face(at: now) else { return XCTFail("No stop to get off at without a train") }
+        XCTAssertEqual([notice.title, notice.detail], ["No trains listed", "L from Bedford Av"])
+    }
+
+    // MARK: The turn page
+
+    private func turn(_ distance: String?, _ symbol: String = "arrow.turn.up.left", _ text: String = "Turn left onto Kent Ave",
+                      leg: WatchNav.Leg = .skate, status: String? = nil) -> WatchNav {
+        let now = Date(timeIntervalSince1970: 1_797_000_000)
+        return WatchNav(trip: UUID(), sequence: 1, sentAt: now, validUntil: now + 10, leg: leg, title: "Skate to Grand St", symbol: symbol,
+                        distance: distance, text: text, status: status, progress: 0.4)
+    }
+
+    /// Which way, how far, which street, and nothing said twice.
+    func testTheTurnPageShowsTheArrowTheDistanceAndTheStreet() throws {
+        var nav = turn("350 ft")
+        nav.thenSymbol = "arrow.up.right"
+        let shown = try XCTUnwrap(nav.nextTurn(at: nav.sentAt))
+        XCTAssertEqual(shown.maneuver, .init(.turn, left: true))
+        XCTAssertEqual([shown.amount, shown.unit, shown.place], ["350", "ft", "Kent Ave"])
+        XCTAssertEqual(shown.then, .init(.slight))
+        XCTAssertEqual(shown.spoken, "350 ft, Turn left onto Kent Ave, then slight right")
+        nav.street = "Kent Avenue"
+        XCTAssertEqual(nav.nextTurn(at: nav.sentAt)?.place, "Kent Avenue", "The phone's own word for the street")
+        XCTAssertNil(nav.nextTurn(at: nav.validUntil), "An old turn is no turn")
+        XCTAssertEqual(turn("60 ft", "mappin.and.ellipse", "Arrive at your destination").nextTurn(at: nav.sentAt)?.place, "Grand St")
+    }
+
+    /// Every turn the phone can name has an arrow here.
+    func testEveryPhoneTurnHasAnArrow() {
+        for turn in [RouteCue.Turn.straight, .slightLeft, .left, .sharpLeft, .slightRight, .right, .sharpRight, .uTurn, .arrive] {
+            XCTAssertEqual(WatchNav.Maneuver(symbol: turn.symbol)?.name, turn == .uTurn ? "U-turn" : turn.name.lowercased(), turn.rawValue)
+        }
+        XCTAssertNil(WatchNav.Maneuver(symbol: "skateboard.fill"))
+    }
+
+    func testTheStreetIsNamedAlone() {
+        let cases: [(String, String?)] = [
+            ("Turn left onto Kent Ave", "Kent Ave"),
+            ("Slight right onto the Hudson River Greenway toward Pier 84", "Hudson River Greenway"),
+            ("Continue on N 9th St.", "N 9th St"),
+            ("Stay on the path", "the path"),
+            ("Keep left toward Pier 84", "Toward Pier 84"),
+            ("At the roundabout, take the second exit onto Ocean Pkwy", "2nd exit, Ocean Pkwy"),
+            ("The destination is on your left", nil),
+            ("Turn left", nil),
+        ]
+        for (text, street) in cases { XCTAssertEqual(WatchNav.street(in: text), street, text) }
+        XCTAssertEqual(turn("350 ft", "arrow.turn.up.left", "Take the stairs").nextTurn(at: turn(nil).sentAt)?.place, "Take the stairs")
+    }
+
+    /// The bar and the change of color come from the phone's own distance words, in feet, miles, meters and kilometers.
+    func testANearTurnIsToldFromAFarOne() throws {
+        for (meters, metric) in [(12.0, false), (45, false), (250, false), (900, false), (45, true), (600, true), (2300, true)] {
+            let read = try XCTUnwrap(WatchNav.meters(TurnWords.distance(meters, metric: metric)))
+            XCTAssertEqual(read, meters, accuracy: max(16, meters * 0.08), "\(meters)")
+        }
+        XCTAssertNil(WatchNav.meters("soon"))
+        let at = turn(nil).sentAt
+        func shown(_ distance: String, _ leg: WatchNav.Leg = .skate) -> WatchNav.Turn? { turn(distance, leg: leg).nextTurn(at: at) }
+        XCTAssertEqual(shown("0.8 mi")?.approach, 0)
+        XCTAssertEqual(shown("0.8 mi")?.near, false)
+        XCTAssertEqual(shown("200 ft")?.near, false)
+        for distance in ["150 ft", "50 m", "20 ft"] {
+            XCTAssertEqual(shown(distance)?.near, true, distance)
+            XCTAssertEqual(shown(distance)?.approach, 1, distance)
+        }
+        XCTAssertEqual(shown("150 ft", .walk)?.near, false, "On foot that's a while yet")
+        XCTAssertEqual(shown("60 ft", .walk)?.near, true)
+        let bars = ["1000 ft", "600 ft", "300 ft"].compactMap { shown($0)?.approach }
+        XCTAssertEqual(bars, bars.sorted())
+        XCTAssertEqual(Set(bars).count, 3, "It fills on the way")
+    }
+
+    /// Without a turn: one title, at most one more line.
+    func testWhatStandsInForATurnIsShort() {
+        func notice(_ nav: WatchNav, after: TimeInterval = 0) -> WatchNav.Notice? {
+            if case .notice(let notice) = nav.face(at: nav.sentAt + after) { notice } else { nil }
+        }
+        let paused = notice(turn(nil, "location.slash", WatchNav.paused))
+        XCTAssertEqual([paused?.title, paused?.detail], ["Turns paused", "Stop safely"])
+        XCTAssertEqual(paused?.mood, .caution)
+        XCTAssertEqual(notice(turn("350 ft"), after: 11), paused, "An old turn")
+        let start = notice(turn(nil, "skateboard.fill", "Skate to Grand St", status: "Head to the route"))
+        XCTAssertEqual([start?.title, start?.detail], ["Grand St", "Head to the route"])
+        let away = notice(turn(nil, "exclamationmark.triangle.fill", "Off route"))
+        XCTAssertEqual(away?.title, "Off route")
+        XCTAssertNil(away?.detail)
+        XCTAssertEqual(notice(turn("350 ft").contextEntry)?.title, "Turns paused")
+        let at = turn(nil).sentAt
+        func end(_ text: String) -> WatchNav.Notice? {
+            notice(.end(trip: UUID(), sequence: 2, at: at, text: text, tap: nil, workout: nil, attempt: nil))
+        }
+        XCTAssertEqual(end("You’ve arrived")?.title, "Arrived")
+        XCTAssertEqual(end("You’ve arrived")?.mood, .arrived)
+        XCTAssertEqual([end("Trip ended · No movement")?.title, end("Trip ended · No movement")?.detail], ["Trip ended", "No movement"])
+    }
+
+    /// The end stays a minute, then the Watch goes back to its readings. No trip is followed meanwhile.
+    func testAnArrivalStaysAMinute() throws {
+        let trip = turn("350 ft"), at = trip.sentAt
+        var inbox = WatchNavInbox()
+        _ = inbox.receive(try trip.encoded(), now: at)
+        XCTAssertNil(inbox.farewell(at: at))
+        let end = WatchNav.end(trip: trip.trip, sequence: 2, at: at + 5, text: WatchNav.arrived, tap: nil, workout: nil, attempt: nil)
+        _ = inbox.receive(try end.encoded(), now: at + 5)
+        XCTAssertNil(inbox.showing(at: at + 6))
+        XCTAssertEqual(inbox.farewell(at: at + 6), end)
+        XCTAssertNil(inbox.farewell(at: at + 5 + WatchNav.farewellFor))
+        let next = WatchNav(trip: UUID(), sequence: 1, sentAt: at + 20, validUntil: at + 30, leg: .skate, title: trip.title,
+                            symbol: trip.symbol, distance: trip.distance, text: trip.text, progress: 0)
+        _ = inbox.receive(try next.encoded(), now: at + 20)
+        XCTAssertNil(inbox.farewell(at: at + 21), "A new trip takes its place")
+    }
+
+    /// Get ready, turn, get off, arrived and leaving the route each feel different, and each stop is felt once.
+    func testEachMomentHasItsOwnTap() {
+        var feels = WatchNavFeels()
+        var nav = turn("350 ft")
+        let at = nav.sentAt
+        nav.tap = .init(id: "3.2.approach", kind: .turn)
+        XCTAssertEqual(feels.feel(nav, tap: .turn, now: at), .ready)
+        nav.tap = .init(id: "3.2.now", kind: .turn)
+        XCTAssertEqual(feels.feel(nav, tap: .turn, now: at), .turn)
+        XCTAssertEqual(feels.feel(nav, tap: .alert, now: at), .alert)
+        XCTAssertNil(feels.feel(nav, tap: nil, now: at))
+        let end = { WatchNav.end(trip: nav.trip, sequence: 9, at: at, text: $0, tap: .init(id: "end", kind: .turn), workout: nil, attempt: nil) }
+        XCTAssertEqual(feels.feel(end("You’ve arrived"), tap: .turn, now: at), .arrived)
+        XCTAssertEqual(feels.feel(end("Trip ended"), tap: .turn, now: at), .ended)
+
+        nav.leg = .transit
+        nav.tap = nil
+        nav.transit = .init(line: "L", board: "Bedford Av", exit: "14 St–Union Sq", stops: 3, stopsLeft: 2, action: "Ride")
+        XCTAssertNil(feels.feel(nav, tap: nil, now: at))
+        nav.transit?.action = "Exit"
+        XCTAssertNil(feels.feel(nav, tap: nil, now: at + 5), "Late: the stop may have gone by")
+        XCTAssertEqual(feels.feel(nav, tap: nil, now: at), .getOff)
+        nav.transit?.action = "Ride"
+        XCTAssertNil(feels.feel(nav, tap: nil, now: at))
+        nav.transit?.action = "Exit"
+        XCTAssertNil(feels.feel(nav, tap: nil, now: at), "Once for each stop")
+    }
+
+    /// The map has the way ahead on top, and splits the line at the rider.
+    func testTheMapHeadsAlongTheRoute() throws {
+        var nav = turn("350 ft")
+        XCTAssertNil(nav.course, "No line, no map")
+        // North for about 550 m, then east.
+        nav.path = [(40.700, -73.95), (40.705, -73.95), (40.705, -73.94)].map { .init(lat: $0.0, lon: $0.1) }
+        nav.position = .init(lat: 40.702, lon: -73.9501)
+        let north = try XCTUnwrap(nav.course)
+        XCTAssertEqual(north.heading, 0, accuracy: 1)
+        XCTAssertEqual(north.ahead.count, 3)
+        XCTAssertEqual(north.passed.count, 2)
+        XCTAssertEqual(try XCTUnwrap(north.ahead.first).lon, -73.95, accuracy: 0.00001, "On the line, not beside it")
+        nav.position = .init(lat: 40.70505, lon: -73.945)
+        XCTAssertEqual(try XCTUnwrap(nav.course).heading, 90, accuracy: 1)
+        nav.position = .init(lat: 40.705, lon: -73.94)
+        XCTAssertEqual(try XCTUnwrap(nav.course).heading, 90, accuracy: 1, "At the end, the way it came")
     }
 
     /// An aged card aboard with no arrival shows no time at all, never the departure already past; before boarding it
@@ -969,8 +1181,11 @@ final class WatchTests: XCTestCase {
         transit.fetched = fetched
         let nav = WatchNav(trip: UUID(), sequence: 1, sentAt: sent, validUntil: sent + 30, leg: .transit, title: "Ride the L",
                            symbol: "tram.fill", text: "Ride the L", progress: 0.5, transit: transit)
-        XCTAssertEqual(try XCTUnwrap(nav.shownTransit(at: sent)).card(stopsLeft: nil).details.first,
-                       "Arrive about \(arrives.formatted(date: .omitted, time: .shortened)) · last seen 6 min ago")
+        let time = arrives.formatted(date: .omitted, time: .shortened)
+        XCTAssertTrue(try XCTUnwrap(nav.shownTransit(at: sent)).rows(stopsLeft: nil).contains("Arrive about \(time) · last seen 6 min ago"))
+        guard case .ride(let face) = nav.face(at: sent) else { return XCTFail("The train's page") }
+        XCTAssertTrue(face.old)
+        XCTAssertEqual(face.time, "≈\(time) · Last seen 6 min ago")
     }
 }
 

@@ -10,14 +10,14 @@ struct Instruments: View {
     @Environment(\.isLuminanceReduced) private var dimmed
     @Environment(\.scenePhase) private var phase
 
-    /// A followed trip's navigation leads the pager while it lasts.
-    enum Page: Hashable { case nav, board(WatchPage) }
+    /// A followed trip's navigation leads the pager while it lasts, with its map one turn of the crown below.
+    enum Page: Hashable { case nav, map, board(WatchPage) }
 
     init(packet: WatchPacket, bridge: WatchReceiver, ride: WatchRideController) {
         self.packet = packet
         self.bridge = bridge
         self.ride = ride
-        _page = State(initialValue: bridge.nav == nil ? .board(packet.dashboard.startPage) : .nav)
+        _page = State(initialValue: bridge.nav == nil ? .board(packet.dashboard.startPage) : Self.tripPage)
     }
 
     private var settings: WatchDashboard { packet.dashboard }
@@ -27,6 +27,19 @@ struct Instruments: View {
     private var resting: Bool { (dimmed || phase != .active) && !workout.running }
     /// Always On during a workout: a dimmed face that still updates about once a second.
     private var alwaysOn: Bool { dimmed && workout.running }
+    /// Streets only: a train's map would be a line under the ground.
+    private var showsMap: Bool { bridge.nav.map { !$0.ended && $0.leg != .transit } ?? false }
+
+    /// The page a trip opens on. Pictures can ask for another: `-watch-page map` or `board`. Simulator debug builds only.
+    private static var tripPage: Page {
+        #if DEBUG && targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-watch-page"), arguments.indices.contains(index + 1) {
+            return WatchPage(rawValue: arguments[index + 1]).map(Page.board) ?? .map
+        }
+        #endif
+        return .nav
+    }
 
     var body: some View {
         // Keep the pager and its focus stable while readings change. The navigation stack gives
@@ -34,9 +47,14 @@ struct Instruments: View {
         NavigationStack {
             TabView(selection: $page) {
                 if let nav = bridge.nav {
-                    NavigationPage(nav: nav, accent: accent, alwaysOn: alwaysOn)
+                    NavigationPage(nav: nav, accent: accent, dimmed: dimmed)
                         .tag(Page.nav)
                         .containerBackground(Color.black, for: .tabView)
+                    if showsMap {
+                        TripMapPage(nav: nav, accent: accent, dimmed: dimmed)
+                            .tag(Page.map)
+                            .containerBackground(Color.black, for: .tabView)
+                    }
                 }
                 ForEach(settings.pages, id: \.self) { page in
                     content(page)
@@ -47,22 +65,26 @@ struct Instruments: View {
             .tabViewStyle(.verticalPage)
         }
         .tint(accent)
-        .onChange(of: settings.openingPage) { _, _ in if page != .nav { page = .board(settings.startPage) } }
+        .onChange(of: settings.openingPage) { _, _ in if case .board = page { page = .board(settings.startPage) } }
         .onChange(of: settings.pages) { _, pages in
             if case .board(let shown) = page, !pages.contains(shown) { page = .board(settings.startPage) }
         }
         // A trip starting on the phone brings its navigation forward; its end goes back to the readings.
         .onChange(of: bridge.nav?.trip) { _, trip in
             guard trip != nil else {
-                if page == .nav { page = .board(settings.startPage) }
+                if page == .nav || page == .map { page = .board(settings.startPage) }
                 return
             }
             // The pager can ignore a page added in the same update, so select it once it is there.
             Task {
                 try? await Task.sleep(for: .milliseconds(100))
-                if bridge.nav?.trip == trip { page = .nav }
+                if bridge.nav?.trip == trip { page = Self.tripPage }
             }
         }
+        // The train, or the end, has no map to stay on.
+        .onChange(of: showsMap) { _, shows in if !shows, page == .map { page = .nav } }
+        // A tap on the wrist is a reason to look, so what it is about is already there. The map shows its turn itself.
+        .onChange(of: bridge.navTaps) { _, _ in if bridge.nav != nil, page != .map { page = Self.tripPage } }
         // Like the Workout app, move to the readings once a ride starts, unless a trip is being followed.
         .onChange(of: workout.running) { _, running in
             guard running, page == .board(.ride), let face = settings.pages.first(where: { $0 == .board || $0 == .gps })
@@ -75,7 +97,9 @@ struct Instruments: View {
     private func content(_ page: WatchPage) -> some View {
         switch page {
         case .board, .gps:
-            timed { time in SpeedFace(model: face(page, at: time), alwaysOn: alwaysOn) }
+            timed(also: bridge.nav.map { [$0.validUntil] } ?? []) { time in
+                SpeedFace(model: face(page, at: time), turn: resting ? nil : bridge.nav?.nextTurn(at: time), alwaysOn: alwaysOn)
+            }
         case .dashboard:
             timed { time in dashboard(at: time) }
         case .ride:
@@ -131,7 +155,7 @@ struct Instruments: View {
         let battery = shown(.battery, at: time, problem: problem)
         let trailing: SpeedFace.Detail?
         if workout.running, settings.showsHeartRate, let rate = workout.heartRate {
-            trailing = SpeedFace.Detail(value: "\(Int(rate.rounded()))", unit: "BPM", icon: "heart.fill", tint: .red,
+            trailing = SpeedFace.Detail(value: "\(Int(rate.rounded()))", unit: "", icon: "heart.fill", tint: .red,
                                         stale: false, label: "Heart rate")
         } else if gps, reading != .missing, let accuracy = packet.gpsAccuracy {
             trailing = SpeedFace.Detail(value: accuracy, unit: "", icon: "scope", tint: .secondary, stale: false,
@@ -143,7 +167,7 @@ struct Instruments: View {
                                  stale: range.stale, label: "Estimated range")
         }
         return SpeedFace.Model(
-            title: gps ? "GPS" : "BOARD",
+            title: gps ? "GPS" : "Board",
             label: gps ? "iPhone GPS speed" : "Board speed",
             value: reading == .missing ? nil : reading.value,
             unit: reading == .missing ? unit : reading.unit,
@@ -179,7 +203,7 @@ struct Instruments: View {
                     dashboardReadout(at: time, problem: problem, stale: stale, density: .regular)
                     dashboardReadout(at: time, problem: problem, stale: stale, density: .compact)
                     dashboardReadout(at: time, problem: problem, stale: stale, density: .tight)
-                    ScrollView { dashboardReadout(at: time, problem: problem, stale: stale, density: .regular) }
+                    ScrollView { dashboardReadout(at: time, problem: problem, stale: stale, density: .compact) }
                 }
             }
         }
@@ -217,6 +241,8 @@ struct Instruments: View {
             WatchReadout(dashboard: settings, setup: packet.setup, density: density) { metric in
                 shown(metric, at: time, problem: problem)
             }
+            // Said again, because the pager doesn't always pass it on to its pages.
+            .environment(\.isLuminanceReduced, dimmed)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
@@ -230,10 +256,12 @@ struct Instruments: View {
             } else if problem != nil {
                 Text(resting ? "Paused" : "No data")
             } else {
-                HStack(spacing: 4) {
-                    Circle().fill(packet.recording ? Color.red : Color.green).frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                    Text(packet.recording ? "Riding" : "Live")
+                // Live readings need no word. A ride being recorded does.
+                if packet.recording {
+                    HStack(spacing: 4) {
+                        Circle().fill(alwaysOn ? Color.secondary : Color.red).frame(width: 6, height: 6).accessibilityHidden(true)
+                        Text("Riding")
+                    }
                 }
             }
         }
@@ -301,8 +329,13 @@ struct SpeedFace: View {
     }
 
     let model: Model
+    /// The followed trip's next turn, in the corner opposite the clock.
+    let turn: WatchNav.Turn?
     let alwaysOn: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The words grow with the Watch's text size as far as the dial has room.
+    @ScaledMetric(relativeTo: .footnote) private var textScale: CGFloat = 1
+    private var words: CGFloat { min(1.1, max(1, textScale)) }
 
     var body: some View {
         // Laid out on the whole display. The paged view's safe area keeps a wide band at the top
@@ -322,6 +355,12 @@ struct SpeedFace: View {
             }
             .frame(width: size, height: size)
             .position(layout.center)
+            if let turn {
+                TurnCorner(turn: turn, scale: size / 158, color: alwaysOn ? Color(white: 0.75) : turn.near ? model.tint : .white)
+                    .padding(.leading, 12).frame(width: geometry.size.width * (1 - WatchFaceLayout.clockShare), alignment: .leading)
+                    // The clock's own height.
+                    .position(x: geometry.size.width * (1 - WatchFaceLayout.clockShare) / 2, y: geometry.size.height * 0.082)
+            }
         }
         .ignoresSafeArea()
         // Speed isn't private. A privacy-sensitive face would be redacted in Always On mid-ride.
@@ -339,9 +378,7 @@ struct SpeedFace: View {
                 .stroke(Color.white.opacity(alwaysOn ? 0.08 : 0.14), style: style)
             Circle().trim(from: 0, to: 0.75 * model.fraction)
                 .stroke(alwaysOn ? AnyShapeStyle(Color.white.opacity(0.55)) :
-                            AnyShapeStyle(AngularGradient(colors: [model.tint.opacity(0.55), model.tint],
-                                                          center: .center, startAngle: .zero,
-                                                          endAngle: .degrees(270))),
+                            AnyShapeStyle(model.tint),
                         style: style)
                 .animation(reduceMotion || alwaysOn ? nil : .easeOut(duration: 0.35), value: model.fraction)
         }
@@ -356,20 +393,20 @@ struct SpeedFace: View {
                     Circle().fill(alwaysOn ? Color.secondary : Color.red).frame(width: 6, height: 6)
                 }
                 Text(model.title)
-                    .font(.system(size: size * 0.072, weight: .bold, design: .rounded))
-                    .tracking(1.2)
-                    .foregroundStyle(alwaysOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(model.tint))
+                    .font(.system(size: size * 0.08 * words, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
             }
             if let value = model.value {
                 Text(value)
-                    .font(.system(size: size * 0.34, weight: alwaysOn ? .medium : .semibold, design: .rounded))
+                    .font(.system(size: size * 0.37, weight: alwaysOn ? .medium : .semibold, design: .rounded))
                     .monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.6)
                     .foregroundStyle(alwaysOn ? Color.white.opacity(0.75) : .white)
                     .contentTransition(reduceMotion ? .identity : .numericText())
-                Text(model.unit.uppercased())
-                    .font(.system(size: size * 0.072, weight: .semibold, design: .rounded))
-                    .tracking(1)
+                    // The font's own line is taller than its digits.
+                    .frame(height: size * 0.36)
+                Text(model.unit)
+                    .font(.system(size: size * 0.09 * words, weight: .semibold, design: .rounded))
                     .foregroundStyle(.secondary)
             } else {
                 // No number at all when speed isn't current: just say why.
@@ -382,19 +419,19 @@ struct SpeedFace: View {
                     .padding(.vertical, size * 0.03)
                 if let since = model.since {
                     AgeText(prefix: "As of ", date: since)
-                        .font(.system(size: size * 0.068, weight: .medium, design: .rounded))
+                        .font(.system(size: size * 0.08 * words, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
             }
             if let start = model.rideStart, model.value != nil {
                 Text(timerInterval: start...Date.distantFuture, countsDown: false)
-                    .font(.system(size: size * 0.07, weight: .semibold, design: .rounded))
+                    .font(.system(size: size * 0.09 * words, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(alwaysOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(model.tint))
+                    .foregroundStyle(alwaysOn ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             } else if model.value != nil, let status = model.status {
                 // A parked board on its charger still reports a speed.
                 Text(status)
-                    .font(.system(size: size * 0.08, weight: .semibold, design: .rounded))
+                    .font(.system(size: size * 0.09 * words, weight: .semibold, design: .rounded))
                     .foregroundStyle(Color.white.opacity(alwaysOn ? 0.5 : 0.8))
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: size * 0.66)
@@ -403,7 +440,7 @@ struct SpeedFace: View {
     }
 
     private func footer(_ size: CGFloat) -> some View {
-        let font = Font.system(size: size * 0.078, weight: .semibold, design: .rounded)
+        let font = Font.system(size: size * 0.085 * words, weight: .semibold, design: .rounded)
         return HStack(alignment: .center) {
             if let battery = model.battery {
                 HStack(spacing: 4) {
@@ -429,7 +466,7 @@ struct SpeedFace: View {
         .font(font)
         .monospacedDigit()
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .minimumScaleFactor(0.55)
     }
 
     private var accessibilityValue: String {
@@ -443,6 +480,7 @@ struct SpeedFace: View {
             let value = detail.value.replacingOccurrences(of: "≈", with: "")
             parts.append("\(detail.label) \(value) \(detail.unit)" + (detail.stale ? ", last known" : ""))
         }
+        if let turn { parts.append("Next turn: \(turn.spoken)") }
         return parts.joined(separator: ". ")
     }
 }
@@ -487,8 +525,8 @@ struct RidePage: View {
     let alwaysOn: Bool
     let time: Date
 
-    @ScaledMetric(relativeTo: .title) private var scaledTimer: CGFloat = 32
-    private var timerSize: CGFloat { min(scaledTimer, 44) }
+    @ScaledMetric(relativeTo: .title) private var scaledTimer: CGFloat = 42
+    private var timerSize: CGFloat { min(scaledTimer, 50) }
     private var workout: RideWorkout { ride.workout }
     private var settings: WatchDashboard { packet.dashboard }
 
@@ -515,19 +553,22 @@ struct RidePage: View {
             Text(timerInterval: start...Date.distantFuture, countsDown: false)
                 .font(.system(size: compact ? timerSize * 0.85 : timerSize, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(alwaysOn ? .white : accent)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .foregroundStyle(alwaysOn ? Color(white: 0.85) : .white)
                 .accessibilityLabel("Ride time")
             // Units go before the numbers do on a narrow watch; the icons still say which is which.
             ViewThatFits(in: .horizontal) {
                 stats(units: true, spacing: compact ? 10 : 18)
                 stats(units: false, spacing: 10)
             }
+            // Clear of the display's edge and of the page dots.
+            .padding(.horizontal, 8)
             if !alwaysOn {
                 RoundAction(title: "End", icon: "xmark", tint: .red, disabled: workout.phase == .ending, compact: true,
                             inline: compact, scale: 0.8) {
                     ride.endRide()
                 }
-                status(phoneLine)
+                if let phoneLine { status(phoneLine) }
             }
         }
     }
@@ -535,10 +576,10 @@ struct RidePage: View {
     private func stats(units: Bool, spacing: CGFloat) -> some View {
         HStack(spacing: spacing) {
             if settings.showsHeartRate {
-                Stat(value: workout.heartRate.map { "\(Int($0.rounded()))" }, unit: "BPM", icon: "heart.fill",
+                Stat(value: workout.heartRate.map { "\(Int($0.rounded()))" }, unit: "bpm", icon: "heart.fill",
                      tint: .red, label: "Heart rate", dimmed: alwaysOn, showsUnit: units)
             }
-            Stat(value: workout.energy.map { "\(Int($0.rounded()))" }, unit: "CAL", icon: "flame.fill",
+            Stat(value: workout.energy.map { "\(Int($0.rounded()))" }, unit: "cal", icon: "flame.fill",
                  tint: .orange, label: "Active energy", dimmed: alwaysOn, showsUnit: units)
         }
     }
@@ -546,7 +587,7 @@ struct RidePage: View {
     @ViewBuilder
     private func idle(compact: Bool) -> some View {
         let summary = workout.phase == .idle ? workout.summary : nil
-        if let summary { RideSummary(summary: summary, accent: accent) }
+        if let summary { RideSummary(summary: summary) }
         let actions = WatchRideAction.offered(phoneRecording: ride.phoneRideWaiting(at: time), healthAllowed: bridge.healthAllowed)
         if actions == [.end] {
             endButton("End Ride", scale: compact ? 0.8 : 1)
@@ -595,8 +636,9 @@ struct RidePage: View {
             .accessibilityHint("Starts a workout on your watch for the ride on iPhone.")
     }
 
-    private var phoneLine: String {
-        if bridge.standingRide(at: time) != nil { return "Riding on iPhone" }
+    /// Nil while iPhone records too, as it should. Only the exception needs words.
+    private var phoneLine: String? {
+        if bridge.standingRide(at: time) != nil { return nil }
         // "Starting" means the phone accepted the request; if no ride follows, say so.
         return (bridge.status.shown(at: time) ?? .idle).message
     }
@@ -628,6 +670,7 @@ private struct RoundAction: View {
             if inline {
                 Label(title, systemImage: icon)
                     .font(.headline)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                     .foregroundStyle(tint)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 40)
@@ -659,19 +702,18 @@ private struct RoundAction: View {
 /// The end-of-ride summary Apple's workout guidance calls for.
 private struct RideSummary: View {
     let summary: RideWorkout.Summary
-    let accent: Color
 
     var body: some View {
         VStack(spacing: 2) {
-            Text("LAST RIDE").font(.caption2.weight(.bold)).tracking(1).foregroundStyle(accent)
+            Text("Last ride").font(.footnote.weight(.medium)).foregroundStyle(.secondary)
             Text(Duration.seconds(summary.duration)
                 .formatted(.time(pattern: summary.duration >= 3600 ? .hourMinuteSecond : .minuteSecond)))
-                .font(.system(.title3, design: .rounded).weight(.semibold)).monospacedDigit()
-            Text([summary.energy.map { "\(Int($0.rounded())) CAL" },
+                .font(.system(.title, design: .rounded).weight(.semibold)).monospacedDigit()
+            Text([summary.energy.map { "\(Int($0.rounded())) cal" },
                   summary.savedToHealth ? "Saved to Health" : nil].compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, 4).padding(.horizontal, 8)
         .accessibilityElement(children: .combine)
     }
 }

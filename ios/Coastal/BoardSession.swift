@@ -340,9 +340,9 @@ final class BoardSession: NSObject {
     var historyUnavailable: Bool { !demo && garage.blocked }
 
     private static let historyAlert = SessionAlert(title: "Ride history unavailable",
-        text: "Coastal will try again when you unlock this iPhone or reopen the app.")
+        text: "Unlock this iPhone, then reopen Coastal.")
     private static let recoveryAlert = SessionAlert(title: "Couldn’t open all saved data",
-        text: "The original data was kept for recovery.")
+        text: "The original is kept for recovery.")
 
     private func openGarage() {
         let fallback = garage.settingsUnavailable ? prefs : nil
@@ -396,7 +396,7 @@ final class BoardSession: NSObject {
                 } else { archiveInterrupted(ride) }
             } catch {
                 logger.error("Ride recovery failed: \(error.localizedDescription)")
-                message = SessionAlert(title: "Couldn’t restore the last ride", text: "Its saved copy couldn’t be read.")
+                message = SessionAlert(title: "Last ride not restored", text: "Its saved copy couldn’t be read.")
             }
         }
     }
@@ -409,7 +409,7 @@ final class BoardSession: NSObject {
     /// Something of a deleted ride couldn't be removed at launch. Tried again when the rider comes back.
     @ObservationIgnored private var deletionUnfinished = false
     private static let deletionLeftAlert = SessionAlert(
-        title: "Some data from a deleted ride is still on this iPhone. Unlock it and reopen Coastal to try again.")
+        title: "Deleted ride data remains", text: "Some is still on this iPhone. Unlock it, then reopen Coastal.")
 
     /// Heart rate the Watch sent, once, while its file couldn't be written. Kept here until it can.
     @ObservationIgnored var heldHeartRate: [WatchHeartRate] = []
@@ -660,7 +660,7 @@ final class BoardSession: NSObject {
         if rideRequest == nil { endBackgroundTask() }
     }
 
-    /// The rider's Connect, Reconnect or Try Again.
+    /// The rider's Connect, Reconnect or Try again.
     func connect() {
         guard !demo, savedID != nil, hold != .pairing, active == nil else { return }
         guard boardSeen || rideNeedsLink else {
@@ -1171,9 +1171,9 @@ final class BoardSession: NSObject {
             if garage.blocked {
                 message = Self.historyAlert
             } else if archivePending || garage.historyPending {
-                message = SessionAlert(title: "Ride not saved", text: "Reopen Coastal to retry before starting another ride.")
+                message = SessionAlert(title: "Ride not saved", text: "Reopen Coastal before the next ride.")
             } else {
-                message = SessionAlert(title: "Changes not saved", text: "Couldn’t save your changes on this iPhone.")
+                message = SessionAlert(title: "Changes not saved", text: "Check iPhone storage, then try again.")
             }
             return false
         }
@@ -1305,7 +1305,7 @@ final class BoardSession: NSObject {
             return
         }
         guard demo || !archivePending else {
-            message = SessionAlert(title: "Last ride isn’t saved", text: "Check storage before starting another ride.")
+            message = SessionAlert(title: "Last ride not saved", text: "Check iPhone storage before the next ride.")
             rideNotStarted(nil, watch: "No ride. Check iPhone")
             return
         }
@@ -1315,9 +1315,9 @@ final class BoardSession: NSObject {
                 board.fresh(.odometer, at: now, seconds: 10)
         ), var ride = Ride(board: board, source: source, setup: prefs.setup, at: now) else {
             if board.isCharging == true {
-                rideNotStarted("Unplug the charger before starting.", watch: "No ride. Board is charging")
+                rideNotStarted("Unplug to start a ride", watch: "No ride. Board is charging")
             } else {
-                rideNotStarted("Waiting for battery and mileage readings. Try again.", watch: "No ride. Readings not ready")
+                rideNotStarted("Readings not ready. Try again.", watch: "No ride. Readings not ready")
             }
             return
         }
@@ -1396,7 +1396,7 @@ final class BoardSession: NSObject {
             routes.checkpoint(at: persisted)
         } catch {
             logger.error("Could not checkpoint ride: \(error.localizedDescription)")
-            message = SessionAlert(title: "Ride not backed up", text: "If Coastal closes, this ride may be lost.")
+            message = SessionAlert(title: "Ride not backed up", text: "Keep Coastal open or this ride may be lost.")
         }
     }
 
@@ -1566,7 +1566,7 @@ final class BoardSession: NSObject {
     func candidateHints(_ item: Nearby) -> [String] {
         var hints: [String] = []
         if prefs.profiles.contains(where: { $0.peripheral == item.id }) { hints.append("Saved") }
-        if item.match.pairingHint == true { hints.append("Pairing signal") }
+        if item.match.pairingHint == true { hints.append("Ready to pair") }
         return hints
     }
 
@@ -1757,7 +1757,7 @@ final class BoardSession: NSObject {
         forgetDeviceFirst = false
         if hold == .pairing || hold == .changed && id != savedID { hold = .none }
         if savedID != id || hasFlag(.pairingLost, for: id) {
-            notice = "Connected. You can turn on the remote."
+            notice = "Connected. Turn on the remote."
         }
         pairingRemoved = false
         setFlag(.pairingLost, for: id, false)
@@ -2017,7 +2017,7 @@ final class BoardSession: NSObject {
         do { try installGarage(moved) }
         catch {
             logger.error("Board transfer failed, code \((error as NSError).code)")
-            message = SessionAlert(title: "Couldn’t move this board", text: "Your boards are unchanged. Try again.")
+            message = SessionAlert(title: "Board not moved", text: "Nothing changed. Try again.")
             return false
         }
         linkRecord = nil
@@ -2160,7 +2160,7 @@ final class BoardSession: NSObject {
         if let boundary, boundary.deadline <= now { failBoundary() }
         guard mayRead || readingBack else { return }
         if let command, command.deadline <= now {
-            stopCommand(ControlRefusal(command.field, notice: "The board didn’t answer in time. Try again.", detail: "no reply within the deadline"))
+            stopCommand(ControlRefusal(command.field, notice: "The board didn’t answer. Try again.", detail: "no reply within the deadline"))
             return
         }
         if case .beams(var transaction)? = command?.work, transaction.recheckDue(at: now) {
@@ -2438,7 +2438,7 @@ final class BoardSession: NSObject {
         func refuse(_ notice: String, _ detail: String) -> ControlRefusal { ControlRefusal(field, notice: notice, detail: detail) }
         guard field.beams, let target = UInt8(exactly: value) else { return refuse("\(field.label) can’t be set to that.", "target \(value)") }
         guard link == linkID else { return refuse("The board reconnected. Try again.", "tap from an earlier link") }
-        if pending != nil { return refuse("Another change is still running.", "command pending") }
+        if pending != nil { return refuse("Wait for the last change to finish.", "command pending") }
         let now = clock()
         if let lock = controlLock(for: field, at: now), ![.checking, .charging, .moving, .unavailable].contains(lock) {
             return refuse(lock.text.hasSuffix(".") ? lock.text : lock.text + ".", "locked: \(lock)")
@@ -2675,7 +2675,7 @@ final class BoardSession: NSObject {
     private func replyRefusal(_ field: Field, _ command: BoardCommand, _ reply: Bool, _ valid: Bool) -> ControlRefusal? {
         guard command.field.beams else { return nil }
         if !reply {
-            return ControlRefusal(command.field, notice: "The board sent an update during the check. Try again.",
+            return ControlRefusal(command.field, notice: "Check interrupted. Try again.",
                                   detail: "\(field.label.lowercased()) notified instead of replying")
         }
         if !valid {

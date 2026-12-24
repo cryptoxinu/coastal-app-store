@@ -13,7 +13,7 @@ struct BoardFindings {
             Row(title: "Model", value: board.model?.name),
             Row(title: "Battery pack", value: pack),
             Row(title: "Ride modes", value: board.byte(.modeCount).map(String.init)),
-            Row(title: "Beams", value: discovered.contains(.lights) ? "Light controls" : nil),
+            Row(title: "Beams", value: discovered.contains(.lights) ? "Detected" : nil),
             Row(title: "Firmware", value: board.values[.firmware] == nil ? nil : board.display(.firmware))
         ]
     }
@@ -22,7 +22,7 @@ struct BoardFindings {
 extension Snapshot {
     var fewerModes: String? {
         guard let model, let count = byte(.modeCount), count < model.modeCount else { return nil }
-        return "This board usually has \(model.modeCount) modes but reports \(count). Coastal uses the \(count) it reports."
+        return "This model usually has \(model.modeCount) modes. Yours reports \(count)."
     }
 
     /// A capacity estimate cannot rule out the recall. Only omit the notice for an identified XR.
@@ -58,31 +58,30 @@ struct BatteryRecall: View {
             if let checked {
                 Button(action: checked) { Text("I checked my battery").tapArea() }.font(.headline)
             }
-        }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-struct BoardFindingsCard: View {
-    let board: Snapshot
-    let discovered: Set<Field>
-    @Environment(\.dynamicTypeSize) private var size
+/// What the board reported, and the model to use when it reports the wrong one.
+struct BoardDetails: View {
+    static let modelNote = "Change this only if the board reports the wrong model."
+    @Bindable var session: BoardSession
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("What Coastal found").font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-            ForEach(BoardFindings(board: board, discovered: discovered).rows, id: \.title) { row in
-                Divider()
-                let layout = size.isAccessibilitySize
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-                layout {
-                    Text(row.title).frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: size.isAccessibilitySize ? .leading : .trailing, spacing: 4) {
-                        if let value = row.value { Text(value).font(.headline).fixedSize(horizontal: false, vertical: true) }
-                        Text(row.value == nil ? "Not reported" : "Detected").font(.footnote).foregroundStyle(Color.quiet)
-                    }
-                }.accessibilityElement(children: .combine)
+        List {
+            Section {
+                ForEach(BoardFindings(board: session.board, discovered: session.discovered).rows, id: \.title) { row in
+                    LabeledContent(row.title, value: row.value ?? "Not reported")
+                }
+            } footer: {
+                if let note = session.board.fewerModes { Text(note) }
             }
-        }.panel()
+            Section {
+                BoardModelPicker(prefs: $session.prefs).disabled(!session.canSwitchBoard)
+            } header: { Text("Board model") } footer: { Text(Self.modelNote) }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.road)
+        .navigationTitle("Board details").navigationBarTitleDisplayMode(.inline)
     }
 }

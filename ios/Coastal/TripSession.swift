@@ -715,7 +715,7 @@ final class TripSession {
     private func open(_ handoff: DirectionsHandoff, opener: any MapsOpening, remembers: Bool, rest: Bool = false) async {
         problem = nil
         guard await opener.open(handoff) else {
-            problem = handoff.app == .google ? "Couldn’t open Google Maps. Stay in Coastal." : TripMaps.openFailure + " Stay in Coastal."
+            problem = handoff.app == .google ? "Couldn’t open Google Maps." : TripMaps.openFailure
             return
         }
         guard live else { return }
@@ -1395,13 +1395,13 @@ final class TripSession {
     var status: String? {
         if let problem { return problem }
         guard let guide, guide.state == .active else { return nil }
-        if navigator != .coast { return "Using \(navigator == .google ? "Google Maps" : "Maps") · Coastal turns paused" }
+        if navigator != .coast { return "Using \(navigator == .google ? "Google Maps" : "Maps") · turns paused" }
         switch location.state {
-        case .denied: return "Location off · Tap the button at each step."
-        case .approximate where follower != nil: return "Precise Location needed for turns."
+        case .denied: return "Location is off"
+        case .approximate where follower != nil: return "Precise Location is off"
         default: break
         }
-        if guide.leg.needsStreetRoute, routes[guide.leg.id] == nil { return "Street directions unavailable" }
+        if guide.leg.needsStreetRoute, routes[guide.leg.id] == nil { return "No street directions" }
         if let rerouteNote { return rerouteNote }
         switch follower?.phase {
         case .acquiring: return location.state == .on ? "Head to the route" : "Finding your location…"

@@ -12,91 +12,64 @@ struct BoardCheck: View {
     let session: BoardSession
     let done: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var guide = false
+    /// The model the rider picked, until they confirm what changes with it.
+    @State private var picked: BoardModel?
     private var p: Preferences { session.prefs }
     private var board: BoardProfile { p.profile }
     private var others: [BoardProfile] { p.profiles.filter { $0.peripheral != nil && $0.id != p.selected } }
 
-    private func connect(pairing: Bool) {
-        done()
-        session.boardChecked(pairing: pairing)
-    }
-
-    /// The largest text needs the whole screen, so the picture goes and the buttons scroll with the page.
+    /// The largest text needs the whole screen, so the picture goes.
     private var large: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if !large {
-                    BoardArtwork(setup: p.setup, underside: false, look: p.profile.look, color: p.activeSetup?.color ?? .charcoal)
-                        .frame(height: 180).frame(maxWidth: .infinity).accessibilityHidden(true)
-                }
-                Text("Check your board")
-                    .font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Text(kept)
-                model
-                Text(consequence).foregroundStyle(Color.quiet)
-                links
-                if large { buttons }
-            }.fixedSize(horizontal: false, vertical: true).padding(20)
-        }
-        .coversStatusBar()
-        .safeAreaInset(edge: .bottom) {
-            if !large { buttons.padding(.horizontal, 20).padding(.top, 10).background(Color.road) }
-        }
-        .background(Color.road.ignoresSafeArea())
-        .sheet(isPresented: $guide) {
-            PairingGuide(guide: session.pairingSteps) {
-                guide = false
-                connect(pairing: true)
+        ActionScreen {
+            if !large {
+                BoardStage(setup: p.setup, look: p.profile.look, color: p.activeSetup?.color ?? .charcoal)
+                    .containerRelativeFrame(.vertical) { height, _ in min(300, height * 0.5) }.frame(maxWidth: .infinity)
             }
-            .sessionAlerts(session)
-        }
-    }
-
-    private var links: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { guide = true } label: { Text("How to pair").tapArea() }
-            if !others.isEmpty {
-                Menu {
-                    ForEach(others) { other in
-                        Button(other.title) { if let id = other.peripheral { session.selectBoard(id) } }
-                    }
-                } label: { Text("Use another board").multilineTextAlignment(.leading).tapArea() }
-            }
-        }.font(.headline).foregroundStyle(Color.ember)
-    }
-
-    private var buttons: some View {
-        VStack(spacing: 0) {
-            Button { connect(pairing: false) } label: { Text("Connect").primaryAction() }
+            Text("Is this your board?")
+                .font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
+            model
+        } actions: {
+            Button {
+                done()
+                session.boardChecked()
+            } label: { Text("Connect").primaryAction() }
                 .buttonStyle(.plain).accessibilityIdentifier("checkConnect")
             Button {
                 done()
                 session.checkBoardLater()
-            } label: { Text("Not now").font(.headline).foregroundStyle(Color.quiet).frame(maxWidth: .infinity).tapArea() }
-                .accessibilityHint("Opens Coastal without connecting.")
+            } label: { Text("Not now").quietAction() }
+                .buttonStyle(.plain).accessibilityHint("Opens Coastal without connecting.")
+        }
+        .alert(picked.map { "Change to \($0.name)?" } ?? "", isPresented: Binding(get: { picked != nil }, set: { if !$0 { picked = nil } }),
+               presenting: picked) { model in
+            Button("Change model") { session.prefs.pick(model) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Distances can change and your trip count restarts. Saved rides stay the same.")
         }
     }
 
-    private var kept: String {
-        let boards = others.isEmpty ? "board" : "boards"
-        let rides = p.rides.isEmpty ? " and wheels" : ", wheels and \(p.rides.count) \(p.rides.count == 1 ? "ride" : "rides")"
-        return "Coastal was updated. Your \(boards)\(rides) are still here. Is this the one you ride? Turn it on, keep it close and tap Connect."
-    }
-
-    private var consequence: String {
-        let choice = "Not your board? Tap Change and pick yours. A swapped part can make a board report another model. Your saved rides stay the same."
-        // Stock parts follow the model, and a trip ends when the parts under it change.
-        return p.activeSetup == nil ? choice + " Changing the model can change distances and restarts your trip count." : choice
+    /// Stock parts follow the model, and a trip ends when the parts under it change. The rider's own wheels don't.
+    private func pick(_ model: BoardModel?) {
+        guard model != board.model else { return }
+        if p.activeSetup == nil { picked = model } else { session.prefs.pick(model) }
     }
 
     private var model: some View {
         let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         return Menu {
-            Picker("Model", selection: Binding(get: { board.model }, set: { session.prefs.pick($0) })) {
+            Picker("Model", selection: Binding(get: { board.model }, set: { pick($0) })) {
                 ForEach(BoardModel.allCases) { Text($0.name).tag(BoardModel?.some($0)) }
+            }
+            if !others.isEmpty {
+                Section("Use another board") {
+                    ForEach(others) { other in
+                        Button(other.title) { if let id = other.peripheral { session.selectBoard(id) } }
+                    }
+                }
             }
         } label: {
             layout {
@@ -104,11 +77,11 @@ struct BoardCheck: View {
                     Text(board.title).font(.headline).foregroundStyle(Color.ink)
                     Text(note).font(.subheadline).foregroundStyle(Color.quiet)
                 }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                Text("Change").font(.headline).foregroundStyle(Color.ember)
+                Text("Change").font(.headline).foregroundStyle(Color.ink)
             }.panel()
         }
         .accessibilityLabel("\(board.title). \(note)")
-        .accessibilityHint("Changes the model.")
+        .accessibilityHint(others.isEmpty ? "Changes the model." : "Changes the model or board.")
         .accessibilityIdentifier("checkModel")
     }
 

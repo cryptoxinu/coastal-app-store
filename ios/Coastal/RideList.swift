@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import UniformTypeIdentifiers
 
 extension BoardSession {
@@ -27,85 +26,23 @@ struct RideList: View {
     @State private var leftover: UUID?
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        List {
+        Group {
             if p.rides.isEmpty {
-                ContentUnavailableView("No rides yet", systemImage: "road.lanes",
-                    description: Text("Tap Start ride on the Board tab to record your first ride."))
+                ContentUnavailableView {
+                    Text("No rides yet")
+                } description: {
+                    Text("Tap Start ride on Board to record one.")
+                }
             } else {
-                Section {
-                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout())
-                    layout {
-                        Metric(title: "Distance", amount: p.number(p.rides.reduce(0) { $0 + $1.miles }), unit: p.unit)
-                        Metric(title: "Rides", amount: String(p.rides.count), unit: "")
-                        Metric(title: "Top speed", amount: p.number(p.rides.map(\.peak).max()), unit: p.speedUnit)
-                    }.padding(.vertical, 6)
-                    Chart(p.rides.prefix(14)) { ride in
-                        BarMark(x: .value("Day", ride.start, unit: .day), y: .value(p.unit, ride.miles * p.conversion))
-                            .foregroundStyle(Color.ember.gradient).cornerRadius(4)
-                            .accessibilityLabel(ride.start.formatted(date: .abbreviated, time: .shortened))
-                            .accessibilityValue("\(p.number(ride.miles, digits: 2)) \(p.unit)")
-                    }.frame(height: 110).chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
-                    NavigationLink { RideSummary(session: session) } label: {
-                        Label("All rides", systemImage: "map")
-                    }
-                    .accessibilityIdentifier("allRides")
-                } header: { Text(session.demo ? "Demo rides" : "All setups") }
-                Section("Ride history") {
-                    let trips = TripSummary.group(p.rides, trips: p.trips)
-                    ForEach(p.rides) { ride in
-                        NavigationLink { RideDetail(session: session, ride: ride) } label: {
-                            HStack(spacing: 12) {
-                                if !typeSize.isAccessibilitySize {
-                                    RouteThumbnail(ride: ride, demo: session.demo && ride.source == "demo").accessibilityHidden(true)
-                                }
-                                VStack(alignment: .leading, spacing: 6) {
-                                    let headline = typeSize.isAccessibilitySize
-                                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
-                                    headline {
-                                        Text("\(p.number(ride.miles, digits: 2)) \(p.unit)").font(.title3.bold())
-                                        Spacer()
-                                        Text(ride.start, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Text(summary(ride)).font(.caption.monospacedDigit()).foregroundStyle(Color.quiet)
-                                    if let trip = ride.tripID.flatMap({ trips[$0] }) {
-                                        // The newest leg carries the trip; the others say which leg they are.
-                                        let text = trip.rides.last?.id == ride.id ? trip.text(p) : trip.position(of: ride)
-                                        if let text {
-                                            Label(text, systemImage: "tram.fill").font(.caption).foregroundStyle(Color.quiet)
-                                                .accessibilityIdentifier("rideTrip")
-                                        }
-                                    }
-                                }
-                            }.padding(.vertical, 4)
-                        }
-                        .accessibilityIdentifier("rideRow")
-                        .swipeActions(allowsFullSwipe: false) {
-                            Button("Delete", role: .destructive) { deletion = ride.id }
-                        }
-                        // The same choice without a swipe.
-                        .contextMenu { Button("Delete", role: .destructive) { deletion = ride.id } }
-                    }
-                }
-                if session.calibrationSuggestion != nil
-                    || p.lastCalibrationChange != nil {
-                    Section("Calibration") { CalibrationCard(session: session) }
-                }
-                Section {
-                    Menu {
-                        ShareLink(item: RideDataFile(rides: p.rides, format: .csv), preview: SharePreview("Coastal rides.csv")) {
-                            Label("CSV", systemImage: "tablecells")
-                        }
-                        ShareLink(item: RideDataFile(rides: p.rides, format: .json), preview: SharePreview("Coastal rides.json")) {
-                            Label("JSON", systemImage: "curlybraces")
-                        }
-                    } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("exportRides")
-                }
+                list
             }
-        }.navigationTitle("Rides")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.road)
+        .navigationTitle("Rides")
+        .toolbar {
+            if !p.rides.isEmpty { ToolbarItem(placement: .primaryAction) { export } }
+        }
         .confirmationDialog("Delete this ride?", isPresented: Binding(
             get: { deletion != nil }, set: { if !$0 { deletion = nil } }
         ), titleVisibility: .visible, presenting: deletion) { id in
@@ -141,15 +78,122 @@ struct RideList: View {
         RideAnalysisCache.invalidate(id)
     }
 
-    private func summary(_ ride: Ride) -> String {
-        var parts = [Duration.seconds(ride.duration).formatted(.time(pattern: ride.duration >= 3600 ? .hourMinute : .minuteSecond))]
-        if ride.interrupted { parts.append("Partial") } else { parts.append("\(ride.spent)% used") }
-        if let wh = ride.energyWh, ride.miles >= 0.1 {
-            parts.append("\(p.efficiency(wh / ride.miles)) \(p.efficiencyUnit) Est.")
+    /// The latest ride leads with its route. The rest follow, smaller.
+    private var list: some View {
+        let trips = TripSummary.group(p.rides, trips: p.trips)
+        return List {
+            Section {
+                if let latest = p.rides.first { row(latest, lead: true, trips: trips).listRowInsets(EdgeInsets()) }
+            } header: {
+                if session.demo { Text("Demo rides") }
+            }
+            .listRowBackground(Color.surface)
+            Section {
+                NavigationLink { RideSummary(session: session) } label: {
+                    LabeledContent("All rides", value: "\(p.number(p.rides.reduce(0) { $0 + $1.miles })) \(p.unit)")
+                }
+                .accessibilityIdentifier("allRides")
+            }
+            .listRowBackground(Color.surface)
+            if session.calibrationSuggestion != nil {
+                Section { CalibrationCard(session: session) }.listRowBackground(Color.surface)
+            }
+            if p.rides.count > 1 {
+                Section("Earlier") {
+                    ForEach(p.rides.dropFirst()) { row($0, lead: false, trips: trips) }
+                }
+                .listRowBackground(Color.surface)
+            }
+            if session.calibrationSuggestion == nil, p.lastCalibrationChange != nil {
+                Section { CalibrationCard(session: session) }.listRowBackground(Color.surface)
+            }
         }
-        return parts.joined(separator: " · ")
+        .scrollContentBackground(.hidden)
     }
 
+    private func row(_ ride: Ride, lead: Bool, trips: [UUID: TripSummary]) -> some View {
+        let demo = session.demo && ride.source == "demo"
+        return NavigationLink { RideDetail(session: session, ride: ride) } label: {
+            if lead {
+                VStack(alignment: .leading, spacing: 0) {
+                    if demo || RouteStore.shared.exists(ride.id) {
+                        RouteThumbnail(ride: ride, demo: demo, wide: true)
+                    }
+                    facts(ride, lead: true, trips: trips).padding(16)
+                }
+            } else {
+                HStack(spacing: 12) {
+                    if !typeSize.isAccessibilitySize { RouteThumbnail(ride: ride, demo: demo) }
+                    facts(ride, lead: false, trips: trips)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .navigationLinkIndicatorVisibility(lead ? .hidden : .automatic)
+        .accessibilityIdentifier("rideRow")
+        .swipeActions(allowsFullSwipe: false) {
+            Button("Delete", role: .destructive) { deletion = ride.id }
+        }
+        // The same choice without a swipe.
+        .contextMenu { Button("Delete", role: .destructive) { deletion = ride.id } }
+    }
+
+    private func facts(_ ride: Ride, lead: Bool, trips: [UUID: TripSummary]) -> some View {
+        let large = typeSize.isAccessibilitySize
+        let headline = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        return VStack(alignment: .leading, spacing: 4) {
+            headline {
+                Text("\(p.rideDistance(ride.miles)) \(p.unit)")
+                    .font(.system(lead ? .title : .title3, design: .rounded).weight(.bold)).monospacedDigit()
+                if !large { Spacer() }
+                Text(ride.timeText).font(.subheadline).foregroundStyle(Color.quiet)
+            }
+            Text(ride.startText()).font(.subheadline).foregroundStyle(Color.quiet)
+            if ride.interrupted { Text("Partial ride").font(.subheadline).foregroundStyle(Color.caution) }
+            if let trip = ride.tripID.flatMap({ trips[$0] }),
+               // The newest leg carries the trip; the others say which leg they are.
+               let text = trip.rides.last?.id == ride.id ? trip.text(p) : trip.position(of: ride) {
+                Text(text).font(.subheadline).foregroundStyle(Color.quiet).accessibilityIdentifier("rideTrip")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var export: some View {
+        Menu {
+            ShareLink(item: RideDataFile(rides: p.rides, format: .csv), preview: SharePreview("Coastal rides.csv")) {
+                Label("CSV", systemImage: "tablecells")
+            }
+            ShareLink(item: RideDataFile(rides: p.rides, format: .json), preview: SharePreview("Coastal rides.json")) {
+                Label("JSON", systemImage: "curlybraces")
+            }
+        } label: {
+            Label("Export", systemImage: "square.and.arrow.up")
+        }
+        .accessibilityIdentifier("exportRides")
+    }
+}
+
+extension Preferences {
+    /// A ride's distance without its unit. One that barely moved says so instead of reading 0.00.
+    func rideDistance(_ miles: Double) -> String {
+        guard miles > 0 else { return "0" }
+        return miles * conversion < 0.01 ? "<" + number(0.01 / conversion, digits: 2) : number(miles, digits: 2)
+    }
+}
+
+extension Ride {
+    /// "22 min", or "5 sec" for a ride under a minute.
+    var timeText: String {
+        Duration.seconds(duration < 60 ? duration.rounded(.down) : (duration / 60).rounded() * 60)
+            .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2))
+    }
+
+    /// "Wed, Dec 23 at 5:15 PM", with the year once it isn't this one.
+    func startText(now: Date = .now) -> String {
+        let style = Date.FormatStyle.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()
+        return start.formatted(Calendar.current.isDate(start, equalTo: now, toGranularity: .year) ? style : style.year())
+    }
 }
 
 /// Ride statistics for sharing. Built only when the rider picks a format, so nothing is prepared in advance.
@@ -198,23 +242,15 @@ struct RideCalibration: View {
 
     var body: some View {
         Form {
-            Section(ride.start.formatted(date: .abbreviated, time: .shortened)) {
+            Section(ride.startText()) {
                 LabeledContent("Setup", value: ride.setupTitle)
                 LabeledContent("Distance", value: "\(p.number(ride.miles, digits: 2)) \(p.unit)")
-                LabeledContent("Duration", value: Duration.seconds(ride.duration).formatted(.time(pattern: .hourMinuteSecond)))
-                LabeledContent("Average", value: "\(p.number(ride.miles * 3600 / max(1, ride.duration))) \(p.speedUnit)")
-                LabeledContent("Top speed", value: "\(p.number(ride.peak)) \(p.speedUnit)")
-                LabeledContent("Battery", value: "\(ride.initial)% → \(ride.remaining)%")
-                    .accessibilityValue("\(ride.initial)% to \(ride.remaining)%")
-                if ride.interrupted {
-                    Label("Partial ride. The connection ended early.", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Color.caution)
-                }
                 if let miles = ride.gpsMiles {
                     LabeledContent("GPS distance", value: "\(p.number(miles, digits: 2)) \(p.unit)")
-                    if !ride.gpsReliable { Text("GPS had gaps.").font(.caption) }
+                    if !ride.gpsReliable { Text("GPS had gaps.").font(.footnote).foregroundStyle(Color.quiet) }
                 }
             }
+            .listRowBackground(Color.surface)
             if Self.available(ride, session: session) {
                 Section {
                     TextField("Measured route in \(p.unit)", text: $reference).keyboardType(.decimalPad)
@@ -231,8 +267,10 @@ struct RideCalibration: View {
                 } header: { Text("Measured distance") } footer: {
                     Text("Applies to future rides.")
                 }
+                .listRowBackground(Color.surface)
             }
         }
+        .scrollContentBackground(.hidden).background(Color.road)
         .navigationTitle("Calibrate distance").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Adjust distance for this setup?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Apply") {

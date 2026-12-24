@@ -24,7 +24,7 @@ struct RideActivityWidget: Widget {
                     RideFacts(ride: context.attributes, state: state, stale: context.isStale).padding(.top, 4)
                 }
             } compactLeading: {
-                Image(systemName: "figure.skateboarding").foregroundStyle(Color.ember)
+                Image(systemName: "figure.skateboarding").foregroundStyle(Color.ink)
             } compactTrailing: {
                 CompactSpeed(ride: context.attributes, state: state, stale: context.isStale)
             } minimal: {
@@ -99,9 +99,9 @@ struct RideCharge: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(.white.opacity(0.16), lineWidth: 5)
+            Circle().stroke(Color.raised, lineWidth: 5)
             Circle().trim(from: 0, to: state.battery.map { max(0.01, Double($0) / 100) } ?? 0)
-                .stroke(state.belowReserve ? Color.red : .ember, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .stroke(state.belowReserve ? Color.caution : .charge, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(state.battery.map { String($0) } ?? "—").font(.system(size: 16, weight: .bold, design: .rounded)).monospacedDigit()

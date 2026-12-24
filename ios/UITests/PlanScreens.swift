@@ -82,4 +82,29 @@ extension ReviewScreens {
             capture(app, large ? "Plan-details-largest-text" : "Plan-Berlin-details")
         }
     }
+
+    /// Leave at and Arrive by, from the button above the ways, and back to now from the button that replaces Start.
+    @MainActor
+    func testPlanForLater() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80", "-skip-first-run"]
+        app.launch()
+        let when = app.buttons["planWhen"], start = app.buttons["startTrip"]
+        XCTAssertTrue(when.waitForExistence(timeout: 60))
+        XCTAssertTrue(start.exists)
+        when.tap()
+        XCTAssertTrue(app.buttons["Arrive by"].waitForExistence(timeout: 20))
+        capture(app, "Plan-when")
+        app.buttons["Arrive by"].tap()
+        XCTAssertTrue(app.pickerWheels.firstMatch.waitForExistence(timeout: 20))
+        capture(app, "Plan-when-arrive")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["leaveNow"].waitForExistence(timeout: 60), "Directions wait until it is time")
+        XCTAssertFalse(start.exists)
+        XCTAssertTrue(when.label.hasPrefix("Arrive by "), when.label)
+        capture(app, "Plan-arrive-by")
+        app.buttons["leaveNow"].tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 60))
+        XCTAssertTrue(when.label.hasPrefix("Leave now"), when.label)
+    }
 }

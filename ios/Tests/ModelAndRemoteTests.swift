@@ -40,6 +40,7 @@ final class ModelAndRemoteTests: XCTestCase {
         XCTAssertFalse(RemoteScanner.pairingSignal(services: ["180F"], manufacturer: frame))
         XCTAssertFalse(RemoteScanner.pairingSignal(services: [service], manufacturer: [0] + frame.dropFirst()))
         XCTAssertFalse(RemoteScanner.pairingSignal(services: [service], manufacturer: []))
+        XCTAssertEqual(RemoteCheck.Light.allCases.map(\.state), ["Charged", "Getting low", "Charge now"])
         let light = try JSONDecoder().decode(RemoteCheck.Light.self, from: Data(#""Amber""#.utf8))
         XCTAssertEqual(light.title, "Orange or steady red")
         XCTAssertEqual(try JSONEncoder().encode(light), Data(#""Amber""#.utf8))

@@ -58,11 +58,14 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | Location trouble never hides a good plan or hangs | Every request ends within 12 seconds |
 | ✅ | Regions as data | A rider in Denver or Berlin sees nothing about New York |
 | 🔨 | Plan as a list of ways | Several ways by train and bus show with their next departures, even when skating is quicker, and Start goes straight into directions. Checked by a rider on a phone |
+| 🔨 | Trip search judged on fixed trips | 46 real trips, checked against a plain search that knows no shortcuts: no street leg across a river, no going back past a stop, no way another beats, late trains counted in the search. Run Checks with `trips=linux` |
+| 🔨 | Leave at and Arrive by | One button above the list sets either. Far-off trips go by the timetable and say so. Checked by a rider on a real trip |
 | ✅ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance. Trains, alerts and buses are live. Each address has its own limit for buses |
 | ⏳ | Bundle fresh New York schedules | Buses covered past January 2, 2027. The MTA hadn't published them on December 23; the daily refresh picks them up |
 | ✅ | San Francisco Bay Area train schedules | Added as data plus one region entry |
 | 🔨 | Live BART times | The relay answers and test builds use it. Checked on a real trip |
 | 🔒 | Muni | The agency's data license is reviewed and accepted first |
+| 🔨 | Turn by turn on a full-screen map | The turn, street and distance read at a glance, and at a stop the time to board leads. Checked by a rider on a phone |
 | 🔨 | Spoken directions and Watch guidance | Turns are timed by speed, said early, on approach and at the corner, and expire on the phone and wrist when the rider passes the turn or loses position. Made-up rides are replayed in the tests; real streets between tall buildings still need checking |
 
 The trip planner that exists today stays. Swapping it out would cost months and gain riders nothing.
@@ -72,6 +75,7 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 | | Step | Done when |
 | --- | --- | --- |
 | ✅ | Board, setups, looks, rides and demo, reading only | Installs from an APK, and its numbers match the iPhone's |
+| 🔨 | Connecting is drawn around the board, and a ride shows its speed as large as the screen allows | Checked with a real board and phone, and with TalkBack |
 | 🔨 | Signed releases | A new APK installs over the old one and keeps rides. The signing key is never in a job that runs Gradle |
 | 🔒 | First connections to real boards | Tested on Android 8 to 11 and 12 or later, on phones from two makers |
 | 💤 | Plan, with open maps and no billing key | |

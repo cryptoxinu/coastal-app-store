@@ -59,10 +59,9 @@ final class AccessibilityScreens: XCTestCase {
     @MainActor
     func testMainScreensHaveNamesForEveryControl() throws {
         var app = open(["-uitest"])
-        let demo = app.buttons["Try the demo"]
-        XCTAssertTrue(demo.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["How to pair"].waitForExistence(timeout: 60))
         try audit(app, "Board, no board")
-        demo.tap()
+        app.startDemo()
         XCTAssertTrue(app.buttons["Start ride"].waitForExistence(timeout: 15))
         try audit(app, "Board")
         app.tabBars.buttons["Rides"].tap()
@@ -97,14 +96,11 @@ final class AccessibilityScreens: XCTestCase {
         var app = XCUIApplication()
         app.launchArguments = ["-first-run"]
         app.launch()
-        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Get started"].waitForExistence(timeout: 60))
         try audit(app, "Welcome")
-        app.buttons["Continue"].tap()
-        XCTAssertTrue(app.buttons["Read agreements"].waitForExistence(timeout: 15))
-        try audit(app, "Before you ride")
-        app.buttons["Read agreements"].tap()
+        app.buttons["Get started"].tap()
         XCTAssertTrue(app.buttons["I agree"].waitForExistence(timeout: 15))
-        try audit(app, "Terms & safety")
+        try audit(app, "Before you ride")
         app.terminate()
 
         app = open(["-expired-board"])

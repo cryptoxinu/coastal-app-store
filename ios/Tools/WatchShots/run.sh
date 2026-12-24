@@ -31,12 +31,35 @@ shot() {
   xcrun simctl io "$watch" screenshot --type=png "$out/$file.png" 2>/dev/null
 }
 
+# The trip pages, in every state they have.
+trips() {
+  local state
+  for state in riding far near pair roundabout destination metric long old lost away start arrived ended; do
+    shot "nav-$state" -watch-sample nav -watch-state "$state" -watch-riding
+  done
+  for state in riding due metric aboard underground exit long old; do
+    shot "nav-transit-$state" -watch-sample nav-transit -watch-state "$state" -watch-riding
+  done
+  for state in riding near; do
+    WAIT=14 shot "nav-map-$state" -watch-sample nav -watch-state "$state" -watch-page map -watch-riding
+    shot "nav-corner-$state" -watch-sample nav -watch-state "$state" -watch-page board -watch-riding
+    shot "nav-$state-dimmed" -watch-sample nav -watch-state "$state" -watch-riding -watch-dimmed
+  done
+  for state in riding exit; do
+    shot "nav-transit-$state-dimmed" -watch-sample nav-transit -watch-state "$state" -watch-riding -watch-dimmed
+  done
+}
+
 if [ "$set" = store ]; then
   shot 1-speed -watch-sample board -watch-riding
-  WAIT=9 shot 2-turn -watch-sample nav -watch-riding
+  shot 2-turn -watch-sample nav -watch-riding
   shot 3-train -watch-sample nav-transit -watch-riding
   shot 4-dashboard -watch-sample dashboard
   shot 5-ride -watch-sample ride -watch-riding
+  WAIT=14 shot 6-map -watch-sample nav -watch-page map -watch-riding
+  # The trip pages on the largest Watch, for review and not for the store.
+  mkdir -p "$out/../49mm" && out=$(cd "$out/../49mm" && pwd)
+  trips
   exit 0
 fi
 
@@ -48,12 +71,9 @@ done
 for page in board gps dashboard; do shot "$page-metric" -watch-sample "$page" -watch-state metric; done
 for page in board dashboard; do shot "$page-low" -watch-sample "$page" -watch-state low; done
 shot ride-finished -watch-sample ride -watch-state parked -watch-finished
-for page in nav nav-transit; do
-  WAIT=8 shot "$page" -watch-sample "$page" -watch-riding
-  for state in long old; do shot "$page-$state" -watch-sample "$page" -watch-state "$state"; done
-done
+trips
 shot not-set-up -watch-sample board -watch-state silent
-for page in board dashboard ride nav; do shot "$page-dimmed" -watch-sample "$page" -watch-riding -watch-dimmed; done
+for page in board dashboard ride; do shot "$page-dimmed" -watch-sample "$page" -watch-riding -watch-dimmed; done
 for page in board dashboard; do shot "$page-resting" -watch-sample "$page" -watch-dimmed; done
 
 if [ "$set" = review ]; then
@@ -61,6 +81,7 @@ if [ "$set" = review ]; then
   trap 'rm -rf "$scratch"' EXIT
   xcrun --sdk watchsimulator swiftc -swift-version 6 -sdk "$(xcrun --sdk watchsimulator --show-sdk-path)" \
     -target "$(uname -m)-apple-watchos10.0-simulator" -module-cache-path "$scratch/modules" -module-name WatchShots -o "$scratch/shots" \
-    WatchComplications/BoardComplicationView.swift Coastal/{WatchPacket,WatchSettings,WatchComplication}.swift Tools/WatchShots/main.swift
+    WatchComplications/BoardComplicationView.swift Watch/TurnArrow.swift \
+    Coastal/{WatchPacket,WatchSettings,WatchComplication,WatchNav,RegionClock}.swift Tools/WatchShots/main.swift
   xcrun simctl spawn "$watch" "$scratch/shots" "$out"
 fi

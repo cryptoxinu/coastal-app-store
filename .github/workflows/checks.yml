@@ -4,13 +4,20 @@ on:
   push: { branches: ['**'] }
   pull_request:
   workflow_dispatch:
+    inputs:
+      trips:
+        description: Measure the trip search instead, on linux (quick) or mac (for speed). Never runs by itself.
+        type: choice
+        options: ['', linux, mac]
+        default: ''
 permissions: { contents: read }
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.ref }}-${{ inputs.trips }}
   cancel-in-progress: true
 jobs:
   public-safety:
     name: Public safety
+    if: "!inputs.trips"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -30,6 +37,7 @@ jobs:
           ./gitleaks git "$GITHUB_WORKSPACE" --config "$GITHUB_WORKSPACE/.gitleaks.toml" --redact --no-banner
   tools:
     name: Schedule tools and relay
+    if: "!inputs.trips"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -41,3 +49,12 @@ jobs:
       - run: python3 tools/timetable/test_compile.py
       - run: python3 tools/plandata/test_build.py
       - run: node --test server/relay/worker.test.mjs
+  trips:
+    name: Trip search
+    if: inputs.trips
+    runs-on: ${{ inputs.trips == 'mac' && 'macos-26' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: bash ios/Tools/TransitBench/run.sh
