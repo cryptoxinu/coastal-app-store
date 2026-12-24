@@ -139,11 +139,22 @@ final class RideEnergyTests: XCTestCase {
         XCTAssertEqual(analysis.segments.map { $0.coordinates.count }, [2, 2])
         XCTAssertEqual(analysis.segments.map(\.seconds), [5, 5])
         XCTAssertEqual(analysis.segments.reduce(0) { $0 + $1.meters }, 80, accuracy: 1)
-        XCTAssertEqual(try XCTUnwrap(analysis.gpsMiles) * RideAnalysis.metersPerMile, 80, accuracy: 1)
+        XCTAssertNil(analysis.gpsMiles, "A route with a gap is shorter than the ride")
         XCTAssertEqual(analysis.elevationGain, 0)
         XCTAssertNil(analysis.coordinate(at: ride.start + 50))
         let gapOnly = RideAnalysis(ride: ride, route: route(Array(points[1...2]), ride: ride))
         XCTAssertFalse(gapOnly.hasRoute)
+    }
+
+    /// A ride saves no GPS distance when GPS joined late. The route's own length mustn't take its place.
+    func testARouteThatStartsLateGivesNoGPSDistance() throws {
+        let ride = F.ride(seconds: 400, initial: 80, remaining: 70, miles: 0)
+        for (late, whole) in [(0.0, true), (45, true), (120, false)] {
+            let points = (0...20).map { F.point(Double($0) * 50, at: late + Double($0) * 10, battery: 80 - $0 / 3) }
+            let analysis = RideAnalysis(ride: ride, route: route(points, ride: ride))
+            XCTAssertEqual(analysis.gpsMiles != nil, whole, "\(late)")
+            XCTAssertEqual(analysis.whPerMile != nil, whole, "\(late)")
+        }
     }
 
     func testBoardGapSegmentsGetNoEnergy() throws {

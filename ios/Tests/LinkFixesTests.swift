@@ -344,7 +344,10 @@ extension LinkFixesTests {
         for (age, late) in [(5.0, false), (600, true)] {
             let gps = RideGPS { GPSProbe() }
             gps.start(at: .now - age, foreground: false)
-            gps.resume(rideStart: .now - age)
+            XCTAssertFalse(gps.partial, "No fix yet")
+            gps.borrow([CLLocation(coordinate: .init(latitude: 39.74, longitude: -104.99), altitude: 0, horizontalAccuracy: 5,
+                                   verticalAccuracy: 5, timestamp: .now)])
+            XCTAssertTrue(gps.hasFix)
             XCTAssertEqual(gps.partial, late)
             gps.stop()
             XCTAssertFalse(gps.partial, "The next ride starts afresh")

@@ -475,32 +475,15 @@ final class HeartRateTests: XCTestCase {
         session.migrateHeartRate(store: store, defaults: defaults)
         XCTAssertEqual(HeartRateInbox(store: store).pending, [waiting])
         XCTAssertNil(defaults.data(forKey: HeartRateInbox.legacyKey))
-        // With heart rate off, the old inbox is dropped and nothing is written.
+        // With heart rate off they still move. "Not now" isn't a request to delete them.
         let other = temporaryStore()
         defaults.set(try JSONEncoder().encode([waiting]), forKey: HeartRateInbox.legacyKey)
         var layout = WatchDashboard()
         layout.showsHeartRate = false
         session.prefs.watchLayout = layout
         session.migrateHeartRate(store: other, defaults: defaults)
-        XCTAssertTrue(files(in: other).isEmpty)
+        XCTAssertEqual(HeartRateInbox(store: other).pending, [waiting])
         XCTAssertNil(defaults.data(forKey: HeartRateInbox.legacyKey))
-    }
-
-    @MainActor
-    func testMigrationWithHeartRateTurnedOffStripsTheReadingsWithoutWritingAFile() throws {
-        let (defaults, suite) = try defaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = temporaryStore()
-        let session = BoardSession(defaults: defaults)
-        let old = try legacyRide(F.ride(start: start, seconds: 900), trace: trace(from: start, seconds: 900))
-        session.prefs.rides = [old]
-        var layout = WatchDashboard()
-        layout.showsHeartRate = false
-        session.prefs.watchLayout = layout
-        session.migrateHeartRate(store: store, defaults: defaults)
-        XCTAssertNil(session.prefs.rides[0].heartRate)
-        XCTAssertNil(session.prefs.rides[0].heartSummary)
-        XCTAssertTrue(files(in: store).isEmpty)
     }
 
     /// Rides go into iPhone backups. Heart rate must not, even when the rider never turned it on in this version.
@@ -512,6 +495,8 @@ final class HeartRateTests: XCTestCase {
             let store = temporaryStore()
             let session = BoardSession(defaults: defaults)
             session.prefs.rides = [try legacyRide(F.ride(start: start, seconds: 900), trace: trace(from: start, seconds: 900))]
+            // "Not now" turns this off too, and mustn't cost the rider any readings.
+            session.prefs.watchLayout.showsHeartRate = enabled
             session.settleHeartRate(enabled: enabled, deletionDue: false, store: store, defaults: defaults)
             XCTAssertNil(session.prefs.rides[0].heartRate)
             XCTAssertNotNil(session.prefs.rides[0].heartSummary)

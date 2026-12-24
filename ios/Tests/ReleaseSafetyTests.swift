@@ -134,6 +134,27 @@ extension ReleaseSafetyTests {
         XCTAssertEqual(session.trust, .recorded)
         XCTAssertTrue(session.writable.isEmpty)
     }
+
+    /// Another motor starts its own distance. With the old record gone, only this moment can tell them apart.
+    @MainActor
+    func testRemovingTheRecordOfAnotherMotorAlsoEndsItsMileage() throws {
+        for swapped in [false, true] {
+            let suite = UUID().uuidString
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let session = BoardSession(defaults: defaults)
+            let id = UUID()
+            var board = Snapshot.demo
+            board.ingest(.motorID, [1, 2, 3, 4])
+            session.simulateConnection(board: board, id: id)
+            session.disconnect()
+            XCTAssertNotNil(session.lastMileage)
+            board.ingest(swapped ? .motorID : .motorFirmware, swapped ? [5, 6, 7, 8] : [2, 7, 1, 9])
+            session.simulateConnection(board: board, id: id)
+            session.removeBaseline()
+            XCTAssertEqual(session.lastMileage == nil, swapped, "\(swapped)")
+        }
+    }
 }
 #endif
 

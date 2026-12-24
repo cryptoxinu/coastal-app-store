@@ -203,6 +203,35 @@ final class BackupTests: XCTestCase {
         for ride in prefs.rides { XCTAssertEqual(try target.loadLog(ride.id), try source.loadLog(ride.id)) }
     }
 
+    /// Two imports of one file share its rides' files, so the one that lost used to delete them.
+    func testASecondImportWaitsForTheFirstAndLeavesItsFilesAlone() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = RouteStore(directory: root.appending(path: "Source"), thumbnails: root.appending(path: "SourceThumbs"))
+        var prefs = Preferences()
+        prefs.profile = BoardProfile(id: prefs.selected, reported: .miniX, name: "Day")
+        prefs.rides = try (0..<20).map { index in
+            let ride = try XCTUnwrap(Ride(board: .demo, source: prefs.profile.historyKey, setup: prefs.setup,
+                                          at: Date(timeIntervalSince1970: 1_800_000_000 - Double(index) * 3600)))
+            try source.save(RideLog(rideID: ride.id, start: ride.start,
+                                    board: (0..<100).map { BoardSample(time: ride.start.addingTimeInterval(Double($0)), battery: 82) }))
+            return ride
+        }
+        let backup = try BackupImport(data: RiderArchive.data(prefs: prefs, recent: [], routes: source).data)
+        let target = RouteStore(directory: root.appending(path: "Target"), thumbnails: root.appending(path: "TargetThumbs"))
+        let phone = try session("Phone", in: root), preview = backup.preview(in: phone.prefs)
+        let first = Task { try await phone.restore(backup, preview: preview, store: target) }
+        let second = Task { try await phone.restore(backup, preview: preview, store: target) }
+        var added = 0
+        for attempt in [first, second] {
+            if case .success = await attempt.result { added += 1 }
+        }
+        XCTAssertEqual(added, 1)
+        XCTAssertEqual(phone.prefs.rides.count, prefs.rides.count)
+        for ride in prefs.rides { XCTAssertEqual(try target.loadLog(ride.id), try source.loadLog(ride.id)) }
+    }
+
     /// A part can be filled to the byte, and the selected board's id is part of it.
     func testNoPartIsOverTheLimitWhereverItFalls() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)

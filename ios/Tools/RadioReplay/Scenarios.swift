@@ -821,6 +821,25 @@ extension BoardSession {
             r.s.connect()
             precondition(r.connects == attempts + 1 && r.peer.state == .connecting && r.s.nearby.isEmpty)
         }
+        for ended in [false, true] {
+            run("leaving while choosing a board brings back a new list, not the saved board, scan ended: \(ended)") { r in
+                r.firstLink()
+                r.s.disconnect()
+                r.closed()
+                r.s.scan()
+                r.advertise(CBPeripheral())
+                if ended { r.advance(46) }
+                let attempts = r.connects
+                r.rest()
+                precondition(r.s.nearby.isEmpty && !r.central.isScanning)
+                r.open()
+                precondition(r.connects == attempts && r.central.isScanning && r.s.state == .scanning)
+                r.advertise(r.peer)
+                precondition(r.connects == attempts && r.s.status == .choosing)
+                r.s.connect()
+                precondition(r.connects == attempts + 1)
+            }
+        }
         run("a long pending connection shows help and is cancelled when parked in the background") { r in
             r.firstLink()
             r.s.disconnect()
@@ -1825,7 +1844,7 @@ extension BoardSession {
                 var board = Snapshot.demo
                 let pack: [UInt8] = [7, 3, 1, 5]
                 board.ingest(.packID, pack, at: r.now)
-                let start = r.now - (event == "old" ? 601 : (event == "late proof" ? 595 : 10))
+                let start = r.now - (["old": 601, "late proof": 595, "background": 90][event] ?? 10)
                 let ride = Ride(board: board, source: id.uuidString + "/" + board.trainingPackID,
                                 setup: r.s.prefs.setup, at: start)!
                 r.defaults.set(try! JSONEncoder().encode(ride), forKey: "inProgress")
