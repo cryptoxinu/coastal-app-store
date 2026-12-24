@@ -1929,6 +1929,93 @@ final class TripGuideTests: XCTestCase {
         XCTAssertNotNil(trip.missed(now: now + 600), "A fresh list without the 9-minute bus")
     }
 
+    /// Two buses 40 s apart count as one choice, so the list drops the second. Both run 5 min late: the rider aimed at
+    /// the second is not told it left while Bus Time still has it coming.
+    func testALateBusCloseBehindAnotherHasNotLeft() async {
+        let bus = TransitRide(route: "B62", toward: "LIC", from: stop("301", "Bedford", bedford, bus: true), to: stop("302", "X", union, bus: true),
+                              path: [bedford, union], scheduledWait: 6, scheduled: 12, wait: 6, minutes: 12)
+        func pair(_ first: Date, fetched: Date) -> LiveTransit {
+            var live = LiveTransit()
+            live.set([("BT1", first), ("BT2", first + 40)].map {
+                LiveBus(line: "B62", to: "LIC", at: $0.1.timeIntervalSince1970, trip: $0.0, onward: [.init(stop: "302")])
+            }, stop: "301", fetched: fetched)
+            return live
+        }
+        let option = mixed(ride: bus)
+        // The first leaves just before the rider can be there, the second just after.
+        let first = guide(option, rides: FakeRides()).reaching(1, now: now) + LiveTransit.margin - 20
+        var time = now
+        let later = first + 100
+        let trip = TripGuide(option: option, alternatives: [], destination: "Bryant Park", live: pair(first, fetched: now), control: FakeRides(),
+                             source: FixedLive(live: pair(first + 300, fetched: later - 5)), clock: { time })
+        trip.begin()
+        XCTAssertEqual(trip.aim?.trip, "BT2")
+        time = later
+        await trip.refresh()
+        trip.ingest(TripFix(spot: approaching, accuracy: 10, time: later))
+        XCTAssertNil(trip.missed(now: later), "Due 4 min from now")
+        XCTAssertNil(trip.noteMissed(now: later))
+    }
+
+    /// The 08:06 B46 runs early, due 08:03, and is off the stop's next list. Past 08:03 it has left: the rider hears so
+    /// and gets the 08:26, and a rider at the stop, perhaps aboard, keeps it. Gone well before, it may only have
+    /// lost its tracking, so nothing says it left.
+    func testABusThatLeftEarlyIsMissedAndOneThatLostTrackingIsNot() async throws {
+        typealias F = TransitFixtures
+        let day: Int32 = 20261218
+        let start = F.at(day, "08:00"), due = F.at(day, "08:03"), next = F.at(day, "08:26")
+        let map = try F.map([F.b46()], at: start)
+        var query = TransitQuery(from: F.utica, to: F.kingsPlaza, date: F.at(day, "07:55"), skating: false, hops: false, mph: 3, reach: 0.2)
+        query.maxRides = 1
+        let ride = try XCTUnwrap(map.find(query)?.rides.first)
+        // Kings Plaza is south, so the rider comes from the north.
+        let home = Spot(lat: ride.from.spot.lat + 0.0045, lon: ride.from.spot.lon), near = Spot(lat: ride.from.spot.lat + 0.0036, lon: ride.from.spot.lon)
+        let walk = TransitMove(from: home, to: ride.from.spot, toward: "Utica Av", miles: 0.3, minutes: 1, walking: true)
+        let option = TripOption(id: "walk/B46", kind: .transit, draft: Itinerary(steps: [.move(walk), .ride(ride)], extraFares: 0))
+        func list(_ trips: [(String, Date)], fetched: Date) -> LiveTransit {
+            var live = LiveTransit(schedule: map)
+            live.set(trips.map { LiveBus(line: "B46", to: "KINGS PLAZA", at: $0.1.timeIntervalSince1970, trip: $0.0) }, stop: ride.from.id, fetched: fetched)
+            return live
+        }
+        var time = start
+        /// Aimed at the 08:06, `boards` it at 08:02 or not, then `later` is the list at `at`.
+        func trip(_ later: [(String, Date)], at: Date, boards: Bool = false) async -> TripGuide {
+            time = start
+            let trip = TripGuide(option: option, alternatives: [], destination: "Kings Plaza", live: list([("KP-0806", due)], fetched: start),
+                                 control: FakeRides(), source: FixedLive(live: list(later, fetched: at)), clock: { time })
+            trip.begin()
+            XCTAssertEqual(trip.aim?.departs, due)
+            XCTAssertEqual(trip.aim?.trip, "KP-0806")
+            if boards {
+                time = start + 120
+                trip.next()
+            }
+            time = at
+            await trip.refresh()
+            return trip
+        }
+
+        let left = await trip([("KP-0826", next)], at: due + 30)
+        left.ingest(TripFix(spot: near, accuracy: 10, time: time))
+        let notice = try XCTUnwrap(left.noteMissed(now: time))
+        XCTAssertTrue(notice.text.hasPrefix("The \(newYorkTime(due)) B46 has left · Next B46 \(newYorkTime(next))"), notice.text)
+        XCTAssertEqual(left.board(for: 1, now: time)?.departures.first?.departs, next)
+
+        let waiting = await trip([("KP-0826", next)], at: due + 30, boards: true)
+        XCTAssertEqual(waiting.leg.kind, .ride)
+        XCTAssertEqual(waiting.boardedRun?.departs, due, "The bus may have the rider on it")
+
+        // Tracking dropped: the timetable's 08:06, or the next bus that is tracked, as Plan would.
+        for (later, aimed, source) in [([], F.at(day, "08:06"), TimeSource.scheduled), ([("KP-0826", next)], next, .liveBoarding)] as [([(String, Date)], Date, TimeSource)] {
+            let dropped = await trip(later, at: due - 90)
+            XCTAssertEqual(dropped.aim?.departs, aimed)
+            XCTAssertEqual(dropped.aim?.source, source)
+            time = due + 30
+            dropped.ingest(TripFix(spot: near, accuracy: 10, time: time))
+            XCTAssertNil(dropped.noteMissed(now: time), "Nothing says it left")
+        }
+    }
+
     /// A scheduled L from Bedford Av to Union Sq at `minutes` past `now`, calling at `via` on the way.
     private func scheduledL(_ minutes: Double, ride: Double = 9, via: [String] = ["L06", "L05"], match: UInt64? = nil) -> RideDeparture {
         let stops = ["L08"] + via + ["L03"]
