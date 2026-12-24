@@ -108,8 +108,13 @@ actor AppleTransitLimit {
 
     /// Claims the turn for Apple's transit time from `from` to `to`, each rounded to a cell about 150 m across. Plan's
     /// pair and a trip's re-check before boarding both claim here, so together they ask at most once per 2 minutes
-    /// for the same places.
-    func claim(from: Spot, to: Spot, at now: Date) -> Bool { claim(Self.places(from, to), at: now) }
+    /// for the same places. A trip for later is another question, so each ten minutes of leave times has a turn of its own.
+    func claim(from: Spot, to: Spot, leaving: Date? = nil, at now: Date) -> Bool {
+        let later = leaving.flatMap { $0.timeIntervalSince(now) < Self.later ? nil : Int($0.timeIntervalSince1970 / 600) }
+        return claim(Self.places(from, to) + (later.map { "@\($0)" } ?? ""), at: now)
+    }
+    /// A leave time sooner than this is as good as now.
+    private static let later: TimeInterval = 300
 
     static let cellMeters = 150.0
 
@@ -134,7 +139,7 @@ struct AppleTransitCheck: Sendable {
 
     func arrival(from: Spot, to: Spot, leaving: Date, now: Date) async -> AppleTransitAnswer {
         guard maps.allows(at: now) else { return .skipped }
-        guard await limit.claim(from: from, to: to, at: now) else { return .skipped }
+        guard await limit.claim(from: from, to: to, leaving: leaving, at: now) else { return .skipped }
         do {
             return .arrives(try await routes.transitArrival(from: from, to: to, leaving: leaving))
         } catch {

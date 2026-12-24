@@ -45,6 +45,10 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// guess, so nothing shows it as the arrival battery.
     private(set) var guessedBattery: ModePlan?
     private(set) var minutes = 0.0
+    /// When `minutes` count from: when the rider sets off, or could. Nil before it is timed.
+    private(set) var start: Date?
+    /// Minutes to spare before the time to be there by. Below zero, it gets there too late. Nil when none was asked.
+    private(set) var spare: Double?
     private(set) var running = true
     private(set) var alert: ServiceAlert?
     /// One per subway ride with an alert that changes it.
@@ -80,6 +84,18 @@ struct TripOption: Identifiable, Equatable, Sendable {
     var unverifiedSkate: Bool { draft.moves.contains { $0.unverified && !$0.walking } }
 
     var rides: [TransitRide] { itinerary.rides }
+    /// When it gets there.
+    var arrives: Date? { start.map { $0 + minutes * 60 } }
+    /// False only when it was to be there by a time and isn't.
+    var inTime: Bool { spare.map { $0 >= 0 } ?? true }
+    /// Minutes the trip takes out of the rider's day: to be there by a time, being early costs as much as being on the way.
+    var span: Double { minutes + max(0, spare ?? 0) }
+    /// This way, as timed, against the time to be there by.
+    func due(_ deadline: Date) -> TripOption {
+        var copy = self
+        copy.spare = arrives.map { deadline.timeIntervalSince($0) / 60 }
+        return copy
+    }
     /// The clocks where it starts.
     var zone: TimeZone {
         switch draft.steps.first {
@@ -161,6 +177,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// Needs no network, so previews are instant.
     func timed(_ rider: PlanRider, mode: Int?, live: LiveTransit, at now: Date) -> TripOption {
         var result = self
+        (result.start, result.spare) = (now, nil)
         func plans(_ conditions: TripConditions) -> [ModePlan] {
             guard skateMiles > 0, let charge = rider.charge, let energy = rider.energy else { return [] }
             return ModePlan.all(energy, miles: skateMiles, conditions: conditions, charge: charge.percent, reserve: rider.reserve, modes: rider.modes)
@@ -353,7 +370,7 @@ enum TripScore {
     /// Fastest, and its time never feeds a score (S21 §3.7.1 item 3).
     static func judge(_ option: TripOption, _ context: TripContext) -> Verdict {
         guard option.running, option.kind != .apple else { return Verdict() }
-        var verdict = Verdict(cost: option.minutes)
+        var verdict = Verdict(cost: option.span)
         let skating = option.skateMinutes
         if option.skateMiles > 0 {
             if context.weather?.road == .ice { return Verdict(blocker: .ice) }
@@ -429,9 +446,9 @@ enum TripScore {
         guard b.running else { return true }
         func waits(_ option: TripOption) -> Double { option.rides.first?.wait ?? 0 }
         let slack = 0.05
-        return a.minutes <= b.minutes + 0.01 && waits(a) >= waits(b) - 1 && a.rides.count <= b.rides.count
+        return a.span <= b.span + 0.01 && waits(a) >= waits(b) - 1 && a.rides.count <= b.rides.count
             && a.draft.extraFares <= b.draft.extraFares && a.skateMiles <= b.skateMiles + slack && a.walkMiles <= b.walkMiles + slack
-            && (a.minutes <= b.minutes - 3 || a.rides.count < b.rides.count || a.skateMiles + a.walkMiles <= b.skateMiles + b.walkMiles - 0.25)
+            && (a.span <= b.span - 3 || a.rides.count < b.rides.count || a.skateMiles + a.walkMiles <= b.skateMiles + b.walkMiles - 0.25)
     }
 
     /// Whether two ways take the very same trains and buses and ask about the same of the rider, so only the stops at the
@@ -447,17 +464,20 @@ enum TripScore {
     /// Skating all the way arrives about as soon, and this way skates half of it anyway.
     static func pointless(_ option: TripOption, beside skate: TripOption?) -> Bool {
         guard let skate, option.kind == .transit else { return false }
-        return option.skateMiles >= skate.skateMiles / 2 && skate.minutes <= option.minutes + 2
+        return option.skateMiles >= skate.skateMiles / 2 && skate.span <= option.span + 2
     }
 
-    /// The transit ways worth a row, in rank order: none another beats, none twice. The first always stays.
+    /// The transit ways worth a row, in rank order: none another beats, none twice, none that only adds a bus to a skate.
+    /// One always stays.
     private static func worthwhile(_ ranked: [TripOption], keeping pinned: Set<String> = []) -> [TripOption] {
-        let transit = ranked.filter { $0.kind == .transit }, skate = ranked.first { $0.kind == .skate }
+        let skate = ranked.first { $0.kind == .skate }, every = ranked.filter { $0.kind == .transit }
+        let useful = every.filter { pinned.contains($0.id) || !pointless($0, beside: skate) }
+        let transit = useful.isEmpty ? Array(every.prefix(1)) : useful
         var kept: [TripOption] = []
         for (index, option) in transit.enumerated() {
             let better = transit[..<index]
             if index > 0, !pinned.contains(option.id),
-               better.contains(where: { beats($0, option) }) || kept.contains(where: { repeats($0, option) }) || pointless(option, beside: skate) { continue }
+               better.contains(where: { beats($0, option) }) || kept.contains(where: { repeats($0, option) }) { continue }
             kept.append(option)
         }
         return kept
@@ -583,7 +603,7 @@ enum TripScore {
         }
         // The tag says Fastest, so the line gives only the cause.
         if fastest { return verdict.worse(than: winner).map { sentence(phrase($0, option, now: now)) } }
-        let faster = Int(best.minutes.rounded()) - Int(option.minutes.rounded())
+        let faster = Int(best.span.rounded()) - Int(option.span.rounded())
         if faster > 0 {
             let lead = "\(faster) min faster"
             return verdict.worse(than: winner).map { "\(lead), but \(phrase($0, option, now: now))." } ?? "\(lead)."
@@ -620,7 +640,7 @@ enum TripScore {
     /// Why the recommended option beats the fastest one. Nil when nothing but time separates them.
     static func headline(_ best: TripOption, _ winner: Verdict, fastest: TripOption, _ verdict: Verdict, now: Date) -> String? {
         guard let cause = verdict.worse(than: winner) else { return nil }
-        let extra = Int(best.minutes.rounded()) - Int(fastest.minutes.rounded())
+        let extra = Int(best.span.rounded()) - Int(fastest.span.rounded())
         let recommended = "\(mode(best)) recommended."
         switch cause {
         case .rain(let date): return "Rain \(RideWeather.when(date, now: now, in: best.zone)). " + recommended

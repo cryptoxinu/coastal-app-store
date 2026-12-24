@@ -108,6 +108,27 @@ for late in [false, true] {
 }
 print("(judged in \(Int(milliseconds(quality) / 1000)) s)")
 
+// MARK: Arrive by
+
+// Each open trip again, to be there 75 minutes on (or twice the way there, if that is longer).
+var arrivals: [Double] = [], lateWays = 0, noWay: [String] = [], early: [String] = []
+for trip in benchTrips where !trip.closed {
+    let map = trip.city == .newYork ? newYork : sanFrancisco, scheduled = LiveTransit(schedule: map)
+    for skating in [true, false] {
+        let planned = Planned(map: map, trip: trip, skating: skating), name = "\(trip.name) · \(skating ? "skating" : "on foot")"
+        guard let soonest = planned.shown(scheduled).ways.filter({ $0.kind == .transit && $0.running }).map(\.minutes).min() else { continue }
+        let deadline = trip.date + max(75, soonest * 2) * 60
+        let shown = planned.shown(scheduled, when: .arrive(deadline))
+        arrivals.append(shown.milliseconds)
+        lateWays += shown.ways.count { !$0.inTime || ($0.arrives ?? deadline) > deadline }
+        guard let way = shown.ways.first(where: { $0.kind == .transit && $0.running && $0.inTime }) else { noWay.append(name); continue }
+        let spare = planned.spare(way, deadline: deadline, live: scheduled)
+        if spare >= 8 { early.append("\(name): \(Review.lines(way)) could leave \(Int(spare)) min later") }
+    }
+}
+print("\n== Arrive by: \(arrivals.count) plans, \(lateWays) ways shown that get there late, \(noWay.count) plans with no way, \(early.count) that set off 8 min or more too early")
+(noWay.map { "   no way: \($0)" } + early.map { "   \($0)" }).forEach { print($0) }
+
 // MARK: Speed
 
 /// A fixed sequence, so every run measures the same cases.
@@ -141,6 +162,8 @@ let whole = cases.map { item in milliseconds(clock.measure { plan(item) }) }
 print("\n== Speed: \(found) of \(cases.count) plans found a way")
 _ = summary("One search", one, budget: 20)
 passed = summary("A plan's whole search", whole, budget: 150) && passed
+passed = summary("An arrive-by plan's search and timing", arrivals, budget: 150) && passed
+passed = lateWays == 0 && noWay.isEmpty && passed
 
 #if canImport(Darwin)
 func footprint() -> (now: Double, peak: Double) {

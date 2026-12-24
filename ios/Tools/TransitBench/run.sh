@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/src"
-cp Coastal/{Timetable,TimetableAPI,TransitRouter,TransitSearch,PlanTransit,PlanStreets,PlanLive,PlanEngine,PlanWater}.swift Tools/TransitBench/*.swift "$scratch/src/"
+cp Coastal/{Timetable,TimetableAPI,TransitRouter,TransitSearch,PlanTransit,PlanStreets,PlanLive,PlanEngine,PlanWater,PlanWhen}.swift Tools/TransitBench/*.swift "$scratch/src/"
 flags=(-O -swift-version 6 -module-name CoastalBench)
 if [ "$(uname)" = Linux ]; then
     mkdir "$scratch/zlib"

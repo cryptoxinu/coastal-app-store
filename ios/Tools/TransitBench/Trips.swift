@@ -8,7 +8,7 @@ struct BenchTrip: Sendable {
     let to: Spot
     /// yyyymmdd and hours from that service day's start: 26.5 is 2:30 the next morning.
     let day: Int32
-    let hour: Double
+    var hour: Double
     /// At least one of these must be among the ways shown, as lines joined by "+". A line alone also matches a longer
     /// way that uses it. Empty: nothing is asked beyond the general rules.
     var wants: [String] = []
@@ -20,6 +20,12 @@ struct BenchTrip: Sendable {
 
     var calendar: Calendar { city == .newYork ? RegionPack.bundled.calendar : RegionPack.sanFrancisco.calendar }
     var date: Date { ServiceDay(value: day).origin(in: calendar) + hour * 3600 }
+    /// The same trip, setting off at `start`.
+    func leaving(_ start: Date) -> BenchTrip {
+        var trip = self
+        trip.hour += start.timeIntervalSince(date) / 3600
+        return trip
+    }
 }
 
 private let friday: Int32 = 20261218, saturday: Int32 = 20261219, sunday: Int32 = 20261220

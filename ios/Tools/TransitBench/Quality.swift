@@ -14,39 +14,54 @@ struct Planned {
     static let mph = 12.0
     static let rider = PlanRider(mode: 2)
 
-    func shown(_ live: LiveTransit) -> Shown {
+    /// `when` is the trip's own time unless it says otherwise. To be there by a time, the clock stands at the trip's time.
+    func shown(_ live: LiveTransit, when: TripWhen = .now) -> Shown {
         var options: [TripOption] = [], timed: [TripOption] = []
-        let clock = ContinuousClock()
-        let time = clock.measure {
-            let found = TransitOptions.search(map, from: trip.from, to: trip.to, at: trip.date, skateMPH: Self.mph, skating: skating)
-            options = found.options
-            timed = options.map { $0.timed(Self.rider, mode: nil, live: live, at: trip.date) }
-            let runs = live.runs(at: trip.date)
+        let clock = ContinuousClock(), arriving = when.deadline != nil, date = when.deadline ?? trip.date
+        func time(_ option: TripOption) -> TripOption { option.timed(Self.rider, mode: nil, live: live, when: when, now: trip.date) }
+        func add(_ found: [TripOption]) {
+            let extra = found.filter { option in !options.contains { $0.id == option.id } }
+            options += extra
+            timed += extra.map(time)
+        }
+        let spent = clock.measure {
+            let found = TransitOptions.search(map, from: trip.from, to: trip.to, at: date, skateMPH: Self.mph, skating: skating, arriving: arriving)
+            add(found.options)
+            let runs = arriving ? nil : live.runs(at: date)
             if let runs {
-                let extra = TransitOptions.search(map, from: trip.from, to: trip.to, at: trip.date, skateMPH: Self.mph, skating: skating, live: runs, others: false)
-                    .options.filter { option in !options.contains { $0.id == option.id } }
-                options += extra
-                timed += extra.map { $0.timed(Self.rider, mode: nil, live: live, at: trip.date) }
+                add(TransitOptions.search(map, from: trip.from, to: trip.to, at: date, skateMPH: Self.mph, skating: skating, live: runs, others: false).options)
             }
             if let lines = TransitOptions.extraBan(timed, after: found.bans) {
-                let extra = TransitOptions.banning(lines, map, from: trip.from, to: trip.to, at: trip.date, skateMPH: Self.mph, skating: skating, live: runs)
-                    .filter { option in !options.contains { $0.id == option.id } }
-                options += extra
-                timed += extra.map { $0.timed(Self.rider, mode: nil, live: live, at: trip.date) }
+                add(TransitOptions.banning(lines, map, from: trip.from, to: trip.to, at: date, skateMPH: Self.mph, skating: skating, arriving: arriving, live: runs))
             }
         }
-        let leading = TripScore.ranked(timed, TripContext())
+        let leading = TripScore.ranked(TripOption.making(timed), TripContext())
         var chosen = TripScore.shortlist(leading, count: TripScore.transitWays)
         if let walk = leading.first(where: { $0.walkMiles > 0 }), !chosen.contains(where: { $0.id == walk.id }) { chosen.append(walk) }
         // Skating all the way sits beside them in the app.
         if skating, let miles = WaterMap.bundled.miles(from: trip.from, to: trip.to), miles <= 25 {
             let move = TransitMove(from: trip.from, to: trip.to, toward: "", miles: miles, minutes: 0)
-            chosen.append(TripOption(id: "skate", kind: .skate, draft: Itinerary(steps: [.move(move)], extraFares: 0)).timed(Self.rider, mode: nil, live: live, at: trip.date))
+            chosen.append(time(TripOption(id: "skate", kind: .skate, draft: Itinerary(steps: [.move(move)], extraFares: 0))))
         }
-        let ranked = TripScore.ranked(chosen, TripContext())
+        let ranked = TripScore.ranked(TripOption.making(chosen), TripContext())
         var pinned = Set([ranked.first?.id].compactMap { $0 })
-        if let best = ranked.first, let quick = ranked.min(by: { $0.minutes < $1.minutes }), best.minutes - quick.minutes >= 2 { pinned.insert(quick.id) }
-        return Shown(ways: TripScore.distinct(ranked, keeping: pinned), searched: options.count, milliseconds: milliseconds(time))
+        if let best = ranked.first, let quick = ranked.min(by: { $0.span < $1.span }), best.span - quick.span >= 2 { pinned.insert(quick.id) }
+        return Shown(ways: TripScore.distinct(ranked, keeping: pinned), searched: options.count, milliseconds: milliseconds(spent))
+    }
+
+    /// Minutes later the rider could have set off and still been there by `deadline`, on a way as easy as `way`. It tries
+    /// plans that leave later one after another, so it doesn't rest on the search that works back from the deadline.
+    func spare(_ way: TripOption, deadline: Date, live: LiveTransit) -> Double {
+        guard let start = way.start else { return 0 }
+        var latest = 0.0
+        for minutes in stride(from: 4.0, through: 40, by: 4) where start + minutes * 60 < deadline {
+            let later = Planned(map: map, trip: trip.leaving(start + minutes * 60), skating: skating).shown(live)
+            if later.ways.contains(where: { other in
+                other.kind == .transit && other.running && other.minutes * 60 <= deadline.timeIntervalSince(start) - minutes * 60
+                    && RiderCost.of(other) - other.minutes <= RiderCost.of(way) - way.minutes + 0.5
+            }) { latest = minutes }
+        }
+        return latest
     }
 }
 
