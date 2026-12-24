@@ -112,14 +112,14 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Distance"].firstMatch.waitForExistence(timeout: 30))
         app.tabBars.buttons["Rides"].tap()
 
-        let rides = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", " mi", "% used"))
-        let ride = rides.firstMatch
+        let ride = app.buttons.matching(identifier: "rideRow").firstMatch
         XCTAssertTrue(app.staticTexts["Rides"].firstMatch.waitForExistence(timeout: 20))
         // The rows load as they scroll into view.
         app.bringIntoView(ride)
         XCTAssertTrue(ride.exists && ride.isHittable)
         shot(app, "rides")
         let name = ride.label
+        XCTAssertTrue(name.contains(" mi"), name)
         ride.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 10), "Deleting doesn't need a swipe")
         shot(app, "ride-menu")

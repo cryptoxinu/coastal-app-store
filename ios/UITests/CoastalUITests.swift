@@ -22,11 +22,9 @@ final class CoastalUITests: XCTestCase {
         app.buttons["dismissFinishedRide"].tap()
         XCTAssertFalse(card.waitForExistence(timeout: 1))
         app.tabBars.buttons["Rides"].tap()
-        XCTAssertTrue(app.staticTexts["Ride history"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["allRides"].waitForExistence(timeout: 20))
         // One Export menu with both formats. Nothing is prepared before the rider picks one.
         let export = app.buttons["exportRides"]
-        // On a slow machine one swipe can move the list only a little.
-        for _ in 0..<6 where !export.exists || !export.isHittable { app.swipeUp() }
         XCTAssertTrue(export.waitForExistence(timeout: 20))
         XCTAssertFalse(app.buttons["Prepare JSON export"].exists)
         export.tap()
@@ -1288,31 +1286,37 @@ extension CoastalUITests {
         let map = app.descendants(matching: .any)["rideMap"].firstMatch
         XCTAssertTrue(map.waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["Energy"].exists)
-        // Six readings show; the rest wait under More.
+        // The main numbers show; the technical ones wait under More.
         let energyTile = app.descendants(matching: .any)["Energy, estimated"].firstMatch
         XCTAssertFalse(energyTile.exists)
         XCTAssertTrue(app.descendants(matching: .any)["Top speed"].firstMatch.exists)
-        let more = app.buttons["More"].firstMatch
-        for _ in 0..<3 where !more.isHittable { app.swipeUp() }
-        more.tap()
-        XCTAssertTrue(energyTile.waitForExistence(timeout: 20))
-        for _ in 0..<4 where !app.buttons["Speed"].isHittable { app.swipeDown() }
-        app.buttons["Speed"].tap()
+        // One chart at a time, the one the layer names.
         XCTAssertTrue(app.buttons["Speed"].isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["speedChart"].firstMatch.exists)
+        app.buttons["Energy"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["batteryChart"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.descendants(matching: .any)["speedChart"].firstMatch.exists)
         app.buttons["Elevation"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["elevationChart"].firstMatch.waitForExistence(timeout: 20))
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Ride detail"
         capture.lifetime = .keepAlways
         add(capture)
-        let speedChart = app.descendants(matching: .any)["speedChart"].firstMatch
-        for _ in 0..<4 where !speedChart.isHittable { app.swipeUp() }
-        XCTAssertTrue(speedChart.exists)
-        let summary = app.staticTexts["behaviorSummary"]
-        for _ in 0..<4 where !summary.isHittable { app.swipeUp() }
-        XCTAssertTrue(summary.label.contains("hard brake"), summary.label)
+        let events = app.buttons["rideEvents"]
+        app.bringIntoView(events)
+        XCTAssertTrue((events.value as? String ?? "").contains("hard brake"), "\(events.value ?? "")")
+        events.tap()
+        XCTAssertTrue(app.switches["Show on map"].firstMatch.waitForExistence(timeout: 20))
+        let more = app.buttons["More"].firstMatch
+        app.bringIntoView(more)
+        more.tap()
+        XCTAssertTrue(energyTile.waitForExistence(timeout: 20))
+        app.buttons["routeOptions"].tap()
         let export = app.buttons["Export GPX"]
-        for _ in 0..<4 where !export.isHittable { app.swipeUp() }
-        XCTAssertTrue(export.exists)
+        XCTAssertTrue(export.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Delete route"].exists, "Demo routes aren't saved")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)).tap()
+        XCTAssertTrue(export.waitForNonExistence(timeout: 20))
         // One calibration path: the GPS suggestion card. The manual form lives under Wheels.
         XCTAssertFalse(app.buttons["Calibrate distance"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -1402,8 +1406,8 @@ extension CoastalUITests {
         layer.tap()
         XCTAssertTrue(layer.isSelected)
         XCTAssertTrue(map.value.map { "\($0)" }?.contains("Colored by heart rate") == true, "\(map.value ?? "")")
-        XCTAssertTrue(app.descendants(matching: .any)["Avg heart rate"].firstMatch.exists)
-        XCTAssertTrue(app.descendants(matching: .any)["Max heart rate"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Average heart rate"].firstMatch.exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Highest heart rate"].firstMatch.exists)
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "Heart rate map"
         capture.lifetime = .keepAlways

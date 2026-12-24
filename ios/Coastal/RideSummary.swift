@@ -2,13 +2,20 @@ import Charts
 import MapKit
 import SwiftUI
 
-/// Totals across all rides and an overview map of recent routes.
+/// Every ride together: recent routes on one map, then the totals.
 struct RideSummary: View {
     let session: BoardSession
     @State private var routes: [[CLLocationCoordinate2D]]?
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var trend = Trend.distance
+    @ScaledMetric(relativeTo: .largeTitle) private var leadSize: CGFloat = 62
+    @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 130
     private var p: Preferences { session.prefs }
     static let recentRoutes = 20
+
+    private enum Trend: String, CaseIterable, Identifiable {
+        case distance = "Distance", efficiency = "Efficiency"
+        var id: String { rawValue }
+    }
 
     private struct Totals {
         var miles = 0.0, seconds = 0.0, energy = 0.0, energyMiles = 0.0
@@ -27,20 +34,36 @@ struct RideSummary: View {
 
     var body: some View {
         let t = totals
-        let columns = typeSize.isAccessibilitySize ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 104), spacing: 10)]
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                    StatTile(title: "Distance", value: p.number(t.miles), unit: p.unit)
-                    StatTile(title: "Rides", value: String(p.rides.count), unit: "")
-                    StatTile(title: "Time", value: Duration.seconds(t.seconds).formatted(.units(allowed: [.hours, .minutes], width: .narrow)), unit: "")
-                    StatTile(title: "Energy", value: t.energyMiles > 0 ? t.energy.formatted(.number.precision(.fractionLength(0))) : "—", unit: "Wh", estimate: true)
-                    StatTile(title: "Efficiency", value: p.efficiency(t.efficiency), unit: p.efficiencyUnit, estimate: true)
-                }
+            VStack(alignment: .leading, spacing: 20) {
                 overview
-                trend
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(p.number(t.miles)).font(.system(size: leadSize, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text(p.unit).font(.title3.weight(.medium)).foregroundStyle(Color.quiet)
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Distance").accessibilityValue("\(p.number(t.miles)) \(p.unit)")
+                    charts
+                    VStack(spacing: 0) {
+                        RideRow(title: "Rides", value: String(p.rides.count))
+                        RideRow(title: "Time", value: Duration.seconds(t.seconds)
+                            .formatted(.units(allowed: [.hours, .minutes], width: .abbreviated)))
+                        if let top = p.rides.map(\.peak).max(), top > 0 {
+                            RideRow(title: "Top speed", value: "\(p.number(top)) \(p.speedUnit)")
+                        }
+                        if t.energyMiles > 0 {
+                            RideRow(title: "Energy", value: "\(t.energy.formatted(.number.precision(.fractionLength(0)))) Wh", estimate: true)
+                        }
+                        if let efficiency = t.efficiency {
+                            RideRow(title: "Efficiency", value: "\(p.efficiency(efficiency)) \(p.efficiencyUnit)", estimate: true)
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
             }
-            .padding(16)
+            .padding(.bottom, 24)
         }
         .background(Color.road)
         .navigationTitle("All rides").navigationBarTitleDisplayMode(.inline)
@@ -49,44 +72,63 @@ struct RideSummary: View {
     }
 
     @ViewBuilder private var overview: some View {
-        if let routes, !routes.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Recent routes").eyebrow()
-                Map {
-                    ForEach(routes.indices, id: \.self) { index in
-                        // Overlapping routes add up to a brighter line.
-                        MapPolyline(coordinates: routes[index])
-                            .stroke(Color.ember.opacity(0.4), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+        if routes?.isEmpty != true {
+            Group {
+                if let routes {
+                    Map {
+                        ForEach(routes.indices, id: \.self) { index in
+                            // Overlapping routes add up to a brighter line.
+                            MapPolyline(coordinates: routes[index])
+                                .stroke(Color.ember.opacity(0.4), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                        }
                     }
+                    .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
+                    .accessibilityLabel("Map of \(routes.count) recent routes")
+                } else {
+                    Color.surface.overlay { ProgressView() }
                 }
-                .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
-                .frame(height: 280)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .accessibilityLabel("Map of \(routes.count) recent routes")
             }
-            .panel()
-        } else if routes == nil {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+            .containerRelativeFrame(.vertical) { height, _ in max(260, height * 0.5) }
+            if p.rides.count > Self.recentRoutes {
+                Text("The map shows your last \(Self.recentRoutes) rides.")
+                    .font(.footnote).foregroundStyle(Color.quiet).padding(.horizontal, 20)
+            }
         }
     }
 
-    @ViewBuilder private var trend: some View {
-        let rides = p.rides.filter { $0.energyWh != nil && $0.miles >= 0.5 }.prefix(20)
-        if rides.count >= 2 {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Efficiency · \(p.efficiencyUnit)").eyebrow()
-                Chart(Array(rides)) { ride in
-                    if let wh = ride.energyWh {
-                        PointMark(x: .value("Date", ride.start), y: .value(p.efficiencyUnit, wh / ride.miles / p.conversion))
-                            .foregroundStyle(Color.ember)
-                            .accessibilityLabel(ride.start.formatted(date: .abbreviated, time: .shortened))
-                            .accessibilityValue("\(p.efficiency(wh / ride.miles)) \(p.efficiencyUnit)")
-                    }
-                }
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
-                .frame(height: 140)
+    /// One chart at a time. Efficiency needs two rides long enough to measure.
+    private var charts: some View {
+        let measured = Array(p.rides.filter { $0.energyWh != nil && $0.miles >= 0.5 }.prefix(20))
+        return VStack(alignment: .leading, spacing: 12) {
+            if measured.count >= 2 {
+                Picker("Chart", selection: $trend) { ForEach(Trend.allCases) { Text($0.rawValue).tag($0) } }
+                    .pickerStyle(.segmented)
             }
-            .panel()
+            Group {
+                if trend == .efficiency, measured.count >= 2 {
+                    Text("\(p.efficiencyUnit), estimated").font(.footnote).foregroundStyle(Color.quiet)
+                    Chart(measured) { ride in
+                        if let wh = ride.energyWh {
+                            PointMark(x: .value("Date", ride.start), y: .value(p.efficiencyUnit, wh / ride.miles / p.conversion))
+                                .foregroundStyle(Color.ember)
+                                .accessibilityLabel(ride.start.formatted(date: .abbreviated, time: .shortened))
+                                .accessibilityValue("\(p.efficiency(wh / ride.miles)) \(p.efficiencyUnit)")
+                        }
+                    }
+                    .frame(height: chartHeight)
+                } else {
+                    Text(p.unit).font(.footnote).foregroundStyle(Color.quiet)
+                    Chart(p.rides.prefix(14)) { ride in
+                        BarMark(x: .value("Day", ride.start, unit: .day), y: .value(p.unit, ride.miles * p.conversion))
+                            .foregroundStyle(Color.ember).cornerRadius(4)
+                            .accessibilityLabel(ride.start.formatted(date: .abbreviated, time: .shortened))
+                            .accessibilityValue("\(p.number(ride.miles, digits: 2)) \(p.unit)")
+                    }
+                    .frame(height: chartHeight)
+                }
+            }
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.month().day()) } }
+            .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
         }
     }
 

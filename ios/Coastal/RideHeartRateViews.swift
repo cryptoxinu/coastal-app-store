@@ -2,19 +2,17 @@ import Accessibility
 import Charts
 import SwiftUI
 
-/// Heart rate over the ride, with speed underneath on the same time axis, so a spike can be
+/// Heart rate over the ride. Dragging reads any moment, with the speed at that moment, so a spike can be
 /// read against what the board was doing. Shown only for rides with Watch heart rate.
-struct HeartRatePanel: View {
+struct HeartRateChart: View {
     let heart: RideHeartRate
     let prefs: Preferences
+    /// The map's colors. Nil without a route to color.
+    let scale: RouteScale?
     @State private var selection: Double?
-    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 110
+    @ScaledMetric(relativeTo: .body) private var height: CGFloat = 130
 
     private static let heartColor = Color(red: 1, green: 0.33, blue: 0.38)
-
-    private var speeds: [(Double, Double)] {
-        heart.points.compactMap { point in point.mph.map { (point.minutes, $0 * prefs.conversion) } }
-    }
 
     private var domain: ClosedRange<Double> {
         let minutes = heart.points.map(\.minutes)
@@ -24,31 +22,7 @@ struct HeartRatePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Heart rate").eyebrow()
-                Spacer()
-                if let point = selected { Text(readout(point)).font(.caption.monospacedDigit()) }
-            }
-            .accessibilityElement(children: .combine)
-            Label(heart.insight(prefs), systemImage: "heart.fill")
-                .font(.subheadline.weight(.semibold))
-                .labelStyle(InsightLabelStyle(tint: Self.heartColor))
-                .fixedSize(horizontal: false, vertical: true)
-                // One element: iOS 26 otherwise reads the heart icon by itself, as "Love".
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(heart.insight(prefs))
-                .accessibilityIdentifier("heartRateInsight")
-            heartChart
-            if speeds.count >= 2 { speedChart }
-        }
-        .panel()
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("heartRatePanel")
-    }
-
-    private var heartChart: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Heart rate · bpm").font(.caption.weight(.semibold)).foregroundStyle(Color.quiet)
+            ChartHeader(title: scale == nil ? "Heart rate, bpm" : nil, readout: selected.map(readout), scale: scale, prefs: prefs)
             Chart {
                 ForEach(heart.points) { point in
                     LineMark(x: .value("Minutes", point.minutes), y: .value("Heart rate", point.bpm))
@@ -57,7 +31,7 @@ struct HeartRatePanel: View {
                         .lineStyle(StrokeStyle(lineWidth: 2))
                 }
                 RuleMark(y: .value("Average", heart.average))
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(Color.ink.opacity(0.35))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                     .annotation(position: .top, alignment: .leading) {
                         Text("Avg \(heart.average)").font(.caption2).foregroundStyle(Color.quiet)
@@ -65,51 +39,28 @@ struct HeartRatePanel: View {
                 ForEach(Array(heart.peaks.enumerated()), id: \.offset) { _, peak in
                     PointMark(x: .value("Minutes", peak.minutes), y: .value("Heart rate", peak.bpm))
                         .symbol(.diamond)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Color.ink)
                         .annotation(position: .top) {
                             Text("\(peak.bpm)").font(.caption2.bold()).monospacedDigit()
                         }
                 }
-                if let selection { RuleMark(x: .value("Minutes", selection)).foregroundStyle(.white.opacity(0.6)) }
+                if let selection { RuleMark(x: .value("Minutes", selection)).foregroundStyle(Color.ink.opacity(0.6)) }
             }
             .chartXScale(domain: domain)
             .chartYScale(domain: max(0, heart.minimum - 8)...(heart.maximum + 12))
             .chartXSelection(value: $selection)
-            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
-            .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
-            .frame(height: height)
-            .accessibilityChartDescriptor(HeartRateDescriptor(heart: heart, prefs: prefs))
-            .accessibilityIdentifier("heartRateChart")
-        }
-    }
-
-    private var speedChart: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Speed · \(prefs.speedUnit)").font(.caption.weight(.semibold)).foregroundStyle(Color.quiet)
-            Chart {
-                ForEach(Array(speeds.enumerated()), id: \.offset) { _, value in
-                    AreaMark(x: .value("Minutes", value.0), y: .value("Speed", value.1))
-                        .interpolationMethod(.monotone)
-                        .foregroundStyle(Color.ember.opacity(0.35))
-                    LineMark(x: .value("Minutes", value.0), y: .value("Speed", value.1))
-                        .interpolationMethod(.monotone)
-                        .foregroundStyle(Color.ember)
-                }
-                if let selection { RuleMark(x: .value("Minutes", selection)).foregroundStyle(.white.opacity(0.6)) }
-            }
-            .chartXScale(domain: domain)
-            .chartXSelection(value: $selection)
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { value in
-                    AxisGridLine()
                     AxisValueLabel { if let minutes = value.as(Double.self) { Text("\(Int(minutes)) min").fixedSize() } }
                 }
             }
             .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
-            .frame(height: height * 0.7)
-            .accessibilityChartDescriptor(TraceDescriptor(title: "Speed", unit: prefs.speedUnit,
-                                                          xTitle: "Minutes", values: speeds))
-            .accessibilityIdentifier("heartRateSpeedChart")
+            .frame(height: height)
+            .accessibilityChartDescriptor(HeartRateDescriptor(heart: heart, prefs: prefs))
+            .accessibilityIdentifier("heartRateChart")
+            Text(heart.insight(prefs)).font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("heartRateInsight")
         }
     }
 
@@ -125,18 +76,7 @@ struct HeartRatePanel: View {
     }
 }
 
-private struct InsightLabelStyle: LabelStyle {
-    let tint: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            configuration.icon.foregroundStyle(tint).accessibilityHidden(true)
-            configuration.title
-        }
-    }
-}
-
-/// Audio graph and VoiceOver summary for heart rate against time. The speed chart below has its own.
+/// Audio graph and VoiceOver summary for heart rate against time.
 struct HeartRateDescriptor: AXChartDescriptorRepresentable {
     let heart: RideHeartRate
     let prefs: Preferences

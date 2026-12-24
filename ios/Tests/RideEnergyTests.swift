@@ -273,4 +273,23 @@ final class RideEnergyTests: XCTestCase {
             XCTAssertFalse(a.segments.compactMap(metric.value).isEmpty, metric.rawValue)
         }
     }
+
+    func testAShortRideReadsSensibly() {
+        var prefs = Preferences()
+        prefs.metric = false
+        XCTAssertEqual(prefs.rideDistance(0), "0")
+        XCTAssertEqual(prefs.rideDistance(0.002), "<0.01")
+        XCTAssertEqual(prefs.rideDistance(2.314), "2.31")
+        let short = RouteFixture.ride(seconds: 5, initial: 82, remaining: 82, miles: 0)
+        XCTAssertEqual(short.timeText, "5 sec")
+        XCTAssertEqual(RouteFixture.ride(seconds: 1316, initial: 82, remaining: 44, miles: 2).timeText, "22 min")
+        XCTAssertEqual(RouteMetric.layers(RideAnalysis(ride: short, route: nil)), [])
+    }
+
+    func testARideFromAnotherYearSaysWhich() throws {
+        let ride = RouteFixture.ride(seconds: 600, initial: 82, remaining: 70, miles: 1)
+        let year = String(Calendar.current.component(.year, from: ride.start))
+        XCTAssertFalse(ride.startText(now: ride.start).contains(year))
+        XCTAssertTrue(ride.startText(now: ride.start.addingTimeInterval(400 * 86_400)).contains(year))
+    }
 }
