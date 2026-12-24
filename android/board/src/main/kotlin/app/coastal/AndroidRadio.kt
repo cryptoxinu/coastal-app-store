@@ -28,7 +28,7 @@ fun Context.needsLocationSwitch(): Boolean = when {
     else -> Settings.Secure.getInt(contentResolver, Settings.Secure.LOCATION_MODE, 0) == 0
 }
 
-data class Nearby(val address: String, val hint: Advertisement, val unsupported: String? = null)
+data class Nearby(val address: String, val hint: Advertisement, val unsupported: String? = null, val rssi: Int? = null)
 
 /// The scan has no filter, so most records come from other people's devices. Those are dropped by name and service alone.
 fun ScanRecord.nearby(address: String, connectable: Boolean): Nearby? {
@@ -72,7 +72,7 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 if (scan !== this || !session.foreground) return
                 val record = result.scanRecord ?: return
-                record.nearby(result.device.address, result.isConnectable)?.let(found)
+                record.nearby(result.device.address, result.isConnectable)?.let { found(it.copy(rssi = result.rssi)) }
             }
             override fun onScanFailed(errorCode: Int) {
                 if (scan !== this) return
@@ -93,7 +93,7 @@ class AndroidRadio(private val context: Context, publish: (BoardState) -> Unit) 
             finished(when {
                 !scanPermissions.all(context::allowed) -> if (Build.VERSION.SDK_INT >= 31) "Allow Bluetooth access to search."
                     else "Allow Location access to search for nearby boards."
-                power() == Power.Off -> "Turn on Bluetooth"
+                power() == Power.Off -> BLUETOOTH_OFF
                 else -> "Can’t search. Try again."
             })
         } else main.postDelayed({

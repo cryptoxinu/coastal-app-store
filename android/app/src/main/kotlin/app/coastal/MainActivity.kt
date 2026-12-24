@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.Saver
 import kotlinx.serialization.json.Json
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -70,12 +71,14 @@ internal fun Context.ridePermissions(routes: Boolean): List<String> = buildList 
 /// A known board only needs a connection. Without an address, Coastal has to search.
 private fun permissions(address: String?) = if (address == null) scanPermissions else connectPermissions
 
-enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail, Agreement, Privacy, Location, Help }
+enum class Screen { Board, Rides, Garage, Find, Customize, Setup, Detail, Agreement, Privacy, Location, Help, Remote, Mode }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Boolean = false, content: @Composable () -> Unit) {
     val tabs = listOf(Screen.Board, Screen.Rides, Screen.Garage)
+    // Connecting happens on Board, so nothing around it moves.
+    val home = if (tab == Screen.Find) Screen.Board else tab
     val icons = listOf(R.drawable.deck, R.drawable.route, R.drawable.garage)
     val caption = when (tab) {
         Screen.Board, Screen.Rides, Screen.Garage -> tab.name
@@ -87,10 +90,12 @@ fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Bo
         Screen.Customize -> "Your board"
         Screen.Find -> "Connect"
         Screen.Help -> "How to pair"
+        Screen.Remote -> "New remote"
+        Screen.Mode -> "Ride mode"
     }
     // The pane's title is what TalkBack says when one screen replaces another.
     Column(Modifier.fillMaxSize().semantics { paneTitle = caption }.background(road).safeDrawingPadding().imePadding()) {
-        if (tab !in tabs) {
+        if (home !in tabs) {
             TopAppBar(title = { Heading(caption, style = if (largeText || windowWidth < 350.dp) heading else title) },
                 navigationIcon = {
                     IconButton(onClick = back) { Icon(painterResource(R.drawable.back), "Back") }
@@ -98,10 +103,10 @@ fun Frame(tab: Screen, navigate: (Screen) -> Unit, back: () -> Unit, editing: Bo
                 windowInsets = WindowInsets(0))
         }
         Box(Modifier.weight(1f)) { content() }
-        if (tab in tabs) {
+        if (home in tabs) {
             NavigationBar(containerColor = surface, windowInsets = WindowInsets(0)) {
                 tabs.forEachIndexed { i, screen ->
-                    NavigationBarItem(selected = tab == screen, onClick = { navigate(screen) },
+                    NavigationBarItem(selected = home == screen, onClick = { navigate(screen) },
                         icon = { Icon(painterResource(icons[i]), null) },
                         label = { Text(screen.name, style = label) },
                         colors = NavigationBarItemDefaults.colors(selectedIconColor = ember, selectedTextColor = ember,
@@ -191,18 +196,23 @@ private fun Home(app: Coastal) {
             tab = Screen.Location
         } else bluetooth.launch(permissions(address))
     }
+    /// A board that has just connected stays connected.
+    fun leaveSearch() {
+        if (tab == Screen.Find && live.phase != Phase.Live) app.cancelSearch()
+    }
     fun back() {
-        if (tab == Screen.Find) app.cancelSearch()
+        leaveSearch()
         if (tab == Screen.Customize) {
             app.discardDraftPhoto(draft?.photo)
             draft = null
         }
         tab = when (tab) {
             Screen.Location, Screen.Help -> returnTo
+            Screen.Remote, Screen.Mode -> Screen.Help
             Screen.Privacy -> Screen.Garage
             Screen.Agreement -> {
                 app.review.value = false
-                Screen.Board
+                if (app.policies.allowed(Entry.Connect, app.garage.value?.agreement)) Screen.Privacy else Screen.Board
             }
             Screen.Detail -> Screen.Rides
             Screen.Setup -> Screen.Customize
@@ -251,7 +261,21 @@ private fun Home(app: Coastal) {
         }
     }
     LaunchedEffect(live.phase, tab) {
-        if (tab == Screen.Find && live.phase in setOf(Phase.Live, Phase.Changed) && !search.scanning) tab = Screen.Board
+        if (tab != Screen.Find || live.phase !in setOf(Phase.Live, Phase.Changed) || search.scanning) return@LaunchedEffect
+        // Long enough to see the board light up and its charge arrive.
+        if (live.phase == Phase.Live) delay(1300)
+        tab = Screen.Board
+    }
+    // Each link that opens while its rider is looking gets one short welcome. Returning to Board later doesn't.
+    var greeted by rememberSaveable { mutableLongStateOf(-1L) }
+    LaunchedEffect(live.phase, live.generation, active != null, tab) {
+        if (live.phase == Phase.Live && (active != null || tab != Screen.Board && tab != Screen.Find)) greeted = live.generation
+    }
+    // The link on which the rider last tapped Pair.
+    var asked by rememberSaveable { mutableLongStateOf(-1L) }
+    fun pair() {
+        asked = live.generation
+        app.pair()
     }
     if (error != null) AlertDialog(onDismissRequest = { app.storage.error.value = null },
         text = { Text(error.orEmpty()) }, confirmButton = {
@@ -294,13 +318,30 @@ private fun Home(app: Coastal) {
         return points
     }
 
-    Frame(tab, { tab = it }, ::back, original != null) {
+    Frame(tab, { leaveSearch(); tab = it }, ::back, original != null) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             alpha = 1f - 0.35f * progress
             if (ValueAnimator.areAnimatorsEnabled()) translationX = 32.dp.toPx() * progress
         }) {
-            when (tab) {
-                Screen.Agreement -> AgreementScreen(app.policies, ::decide)
+            if (tab == Screen.Find || tab == Screen.Board && profile == null) {
+                val finding = tab == Screen.Find
+                val seeking = if (finding) search else Search()
+                val link = if (finding) live else BoardState()
+                // Before any board, it is the one from the welcome screen.
+                val board = garage.boards.find { it.id == link.address && it.shownModel != null }
+                ConnectScene(connectStep(finding || app.permits(Entry.Connect), seeking, link, asked == link.generation, board?.name),
+                    board ?: demoBoard, garage.kits.find { it.id == board?.kit }, seeking.scanning, garage.boards,
+                    { greeted = live.generation }, app::connect) { next ->
+                    when (next) {
+                        Next.Pair -> pair()
+                        Next.Reconnect -> live.address?.let(app::connect)
+                        Next.Cancel -> back()
+                        Next.Help -> help()
+                        else -> if (finding) access(null) else find()
+                    }
+                }
+            } else when (tab) {
+                Screen.Agreement -> AgreementScreen(app.policies, app.policies.allowed(Entry.Connect, garage.agreement), ::back, ::decide)
                 Screen.Privacy -> PrivacyScreen(app.policies, garage, active != null, { tab = Screen.Agreement },
                     { export.launch("Coastal.json") }, {
                         app.erase(it)
@@ -319,10 +360,12 @@ private fun Home(app: Coastal) {
                         else location.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
                     }
                 }, ::back)
-                Screen.Help -> PairingHelp()
-                Screen.Board -> if (profile == null) NoBoard(app.permits(Entry.Connect), ::find, ::help)
-                else Dashboard(garage, live, rides, active, paused, ::edit, ::find,
-                    { access(live.address ?: profile.id) }, app::pair, {
+                Screen.Help -> PairingHelp({ tab = Screen.Remote }) { tab = Screen.Mode }
+                Screen.Remote -> Steps(remoteSteps)
+                Screen.Mode -> Steps(modeSteps)
+                Screen.Find -> Unit
+                Screen.Board -> if (profile != null) Dashboard(garage, live, rides, active, paused, ::edit, ::find,
+                    { access(live.address ?: profile.id) }, ::pair, {
                         // "Only this time" ends with the app, so a rider with routes on is asked again.
                         val missing = app.ridePermissions(garage.routes)
                         when {
@@ -336,8 +379,9 @@ private fun Home(app: Coastal) {
                         tab = Screen.Board
                     }, deferChange = app::deferChange, acknowledgeRecall = app::acknowledgeRecall, dismissBattery = {
                         app.save(garage.save(profile.copy(seenNotices = profile.seenNotices + fullBatteryNotice.id)))
-                    }, step = step, keepCheckpoint = app::keepCheckpoint)
-                Screen.Find -> Finder(search, live, { access(null) }, app::connect, app::pair, garage.boards, ::help)
+                    }, step = step, keepCheckpoint = app::keepCheckpoint, asked = asked == live.generation,
+                    arriving = live.phase == Phase.Live && live.generation != greeted && active == null,
+                    arrived = { greeted = live.generation })
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },
                     { detail = it.id; tab = Screen.Detail }, { tab = Screen.Board })
                 Screen.Detail -> rides.find { it.id == detail }?.let { item ->

@@ -87,13 +87,14 @@ private fun Consent(before: String, name: String, after: String, checked: Boolea
 }
 
 @Composable
-fun AgreementScreen(policies: Policies, decide: (Boolean, Boolean) -> Unit) {
+fun AgreementScreen(policies: Policies, agreed: Boolean = false, close: () -> Unit = {}, decide: (Boolean, Boolean) -> Unit) {
     var terms by rememberSaveable { mutableStateOf(false) }
     var risks by rememberSaveable { mutableStateOf(false) }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val actions = @Composable {
-        Action("Agree and continue", primary = true, enabled = terms && risks) { decide(terms, risks) }
-        Quiet("Not now") { decide(false, false) }
+        Action("I agree", primary = true, enabled = terms && risks) { decide(terms, risks) }
+        // Only a rider who hasn't agreed can decline. For anyone else this is a second look, and leaving changes nothing.
+        if (agreed) Quiet("Close", click = close) else Quiet("Not now") { decide(false, false) }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             for ((id, name) in listOf("privacy" to "Privacy", "health-data" to "Health data", "notices" to "Data sources"))
                 TextButton({ open = id }, Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {

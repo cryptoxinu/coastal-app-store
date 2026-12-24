@@ -94,7 +94,7 @@ class DemoTest {
     @Test fun noConsentIsAssumedAndNotNowKeepsPrivacyAndDemo() {
         await("Get started")
         compose.onNodeWithText("Get started").performClick()
-        val agree = compose.onNodeWithText("Agree and continue")
+        val agree = compose.onNodeWithText("I agree")
         agree.assertIsNotEnabled()
         compose.onNodeWithText("I’m 18", substring = true).performSemanticsAction(SemanticsActions.OnClick)
         agree.assertIsNotEnabled()

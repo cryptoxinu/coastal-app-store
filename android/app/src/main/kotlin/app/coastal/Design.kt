@@ -87,9 +87,9 @@ fun CoastalTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun Page(content: @Composable ColumnScope.() -> Unit) {
+fun Page(align: Alignment.Horizontal = Alignment.Start, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
+        horizontalAlignment = align, verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
 }
 
 @Composable
@@ -131,9 +131,9 @@ fun Action(text: String, primary: Boolean = false, enabled: Boolean = true, dang
 
 /// The way out beside a main action. Words only, so it never competes with one.
 @Composable
-fun Quiet(text: String, danger: Boolean = false, click: () -> Unit) {
-    TextButton(click, Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(18.dp)) {
-        Text(text, style = heading, color = if (danger) stopText else ink)
+fun Quiet(text: String, danger: Boolean = false, enabled: Boolean = true, click: () -> Unit) {
+    TextButton(click, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = enabled, shape = RoundedCornerShape(18.dp)) {
+        Text(text, style = heading, color = when { !enabled -> quiet; danger -> stopText; else -> ink })
     }
 }
 
@@ -208,9 +208,10 @@ fun MoreButton(name: String, enabled: Boolean = true, click: () -> Unit) =
 fun CheckMark() = Icon(painterResource(R.drawable.check), null, tint = ember)
 
 @Composable
-fun Footer(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().background(road).padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+fun Footer(modifier: Modifier = Modifier, arrange: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
+           content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().background(road).padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalArrangement = arrange, content = content)
 }
 
 @Composable

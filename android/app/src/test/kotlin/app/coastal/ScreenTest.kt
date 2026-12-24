@@ -12,11 +12,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.coastal.board.*
 import app.coastal.core.*
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,25 +38,32 @@ class ScreenTest {
     @Test fun twinsRemainDistinctUntilTheRiderChooses() {
         val ad = Advertisement("Mini X", true, null)
         val search = Search(results = listOf(Nearby("one", ad), Nearby("two", ad)))
-        compose.setContent { CoastalTheme { Finder(search, BoardState(), {}, { error("Unexpected connection") }, {}) } }
+        compose.setContent { CoastalTheme { ConnectScene(connectStep(true, search, BoardState()), connect = { error("Unexpected connection") }) {} } }
         compose.onNodeWithText("Mini X · 1").assertExists()
         compose.onNodeWithText("Mini X · 2").assertExists()
-        compose.onAllNodesWithText("Pairing signal").assertCountEquals(2)
-        compose.onNodeWithText("Not sure? Move away from other boards and search again.").assertExists()
+        compose.onNodeWithText("Not sure? Move away from other boards.").assertExists()
     }
 
     @Test fun phone() = record("phone", 1f)
     @Test fun accessible() = record("large", 2f)
     @Test @Config(qualifiers = "w320dp-h640dp-xhdpi")
     fun narrow() = record("small", 1f)
+    @Test @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun narrowAndAccessible() = record("small-large", 2f, listOf("first", "accept", "connect", "looking", "found", "not-found", "connected",
+        "riding", "fast", "gap", "help", "disconnected"))
+    @Test @Config(qualifiers = "w892dp-h412dp-land-xhdpi")
+    fun landscape() = record("landscape", 1f, listOf("first", "connect", "looking", "found", "pairing", "connected", "riding", "fast", "gap", "help"))
+    @Test @Config(qualifiers = "w892dp-h412dp-land-xhdpi")
+    fun landscapeAndAccessible() = record("landscape-large", 2f, listOf("connect", "looking", "riding", "fast"))
 
     private val scenes = listOf("first", "demo", "disconnected", "unknown", "riding", "stock",
-        "camo", "custom", "setup", "empty", "full", "garage", "detail", "find",
+        "camo", "custom", "setup", "empty", "full", "garage", "detail", "looking",
         "camo-kit", "setup-color", "last", "changed", "long", "agreement", "accept", "declined",
         "privacy", "contact", "settings", "delete", "location", "legacy", "full-battery", "charging", "remote", "document", "recall", "recall-link", "model", "unsaved",
-        "connect", "found", "pairing", "limited")
+        "connect", "found", "pairing", "limited", "review", "help", "mode", "not-found", "not-supported", "bluetooth-off", "connecting",
+        "asked", "pairing-lost", "connected", "waiting", "fast", "gap")
 
-    private fun record(size: String, scale: Float) {
+    private fun record(size: String, scale: Float, scenes: List<String> = this.scenes) {
         RuntimeEnvironment.setFontScale(scale)
         val app = RuntimeEnvironment.getApplication()
         // Exercise the private photo path with a bundled image instead of a rider's photo.
@@ -65,7 +74,7 @@ class ScreenTest {
         try {
             var scene by mutableStateOf(scenes.first())
             compose.setContent {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), LocalStill provides true) {
                     CoastalTheme { key(scene) { Example(scene, photo.name) } }
                 }
             }
@@ -85,7 +94,7 @@ class ScreenTest {
                             compose.onAllNodes(isToggleable())[box].performSemanticsAction(SemanticsActions.OnClick)
                         // At the largest text the buttons follow the words instead of staying put.
                         if (scale > 1.35f) compose.onNodeWithText("Data sources").performScrollTo()
-                        compose.onNodeWithText("Agree and continue").assertIsDisplayed().assertIsEnabled()
+                        compose.onNodeWithText("I agree").assertIsDisplayed().assertIsEnabled()
                     }
                     "contact" -> compose.onNodeWithText("Message us on Reddit").performScrollTo().assertIsDisplayed()
                     "settings" -> {
@@ -108,13 +117,20 @@ class ScreenTest {
                     }
                     "riding" -> {
                         compose.onNodeWithText("Trip").assertDoesNotExist()
-                        compose.onNodeWithText("Ride mode").assertIsDisplayed()
+                        compose.onNodeWithText("Expert mode").assertExists()
+                        for (shown in listOf(compose.onNodeWithContentDescription("Speed"), compose.onNodeWithText("Finish ride")))
+                            shown.assertIsDisplayed()
                     }
                     "unsaved" -> for (choice in listOf("Save ride", "Keep only what’s saved"))
                         compose.onNodeWithText(choice).assertIsDisplayed().assertIsEnabled()
+                    "fast" -> {
+                        val laid = mutableListOf<TextLayoutResult>()
+                        compose.onNodeWithText("100.6", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(laid) }
+                        assertFalse("$size cuts off three digits", laid.single().hasVisualOverflow)
+                    }
                     "full" -> compose.onNodeWithText("Start").assertDoesNotExist()
                     "changed" -> compose.onNodeWithText("Keep using it").assertIsDisplayed()
-                    "remote" -> compose.onNodeWithText("Stop completely.").assertExists()
+                    "mode" -> compose.onNodeWithText("Stop completely").assertExists()
                     "document" -> compose.onNodeWithContentDescription(policies.documents.first { it.id == "terms" }.title)
                         .performScrollTo().performClick()
                 }
@@ -144,6 +160,14 @@ class ScreenTest {
         assertTrue("$screen has no heading", compose.onAllNodes(isHeading()).fetchSemanticsNodes().isNotEmpty())
     }
 
+    private val links = mapOf(
+        "bluetooth-off" to BoardState(Phase.Waiting, message = BLUETOOTH_OFF, address = "one"),
+        "connecting" to BoardState(Phase.Connecting, address = "one"),
+        "pairing" to BoardState(Phase.Pairing, address = "one"),
+        "asked" to BoardState(Phase.Pairing, address = "one"),
+        "pairing-lost" to BoardState(Phase.Pairing, address = "one", forgetPairing = true),
+        "connected" to BoardState(Phase.Live, Snapshot().ingest(Field.Battery, byteArrayOf(82), 0), address = "one"))
+
     private val policies by lazy { Policies.load(RuntimeEnvironment.getApplication()) }
 
     @Composable
@@ -161,12 +185,12 @@ class ScreenTest {
             "custom" -> demoBoard.copy(finish = Finish.Photo, photo = photo)
             "disconnected" -> demoBoard.copy(id = "deck")
             "long" -> demoBoard.copy(id = "deck", name = "The board for the long way home.")
-            "riding", "unsaved", "charging", "full-battery", "limited" -> demoBoard.copy(id = "deck")
+            "riding", "unsaved", "charging", "full-battery", "limited", "waiting", "gap" -> demoBoard.copy(id = "deck")
             else -> demoBoard
         }
         val garage = Garage(metric = false).save(Profile("second", "Sunset", BoardModel.Stealth)).save(board)
             .let { if (scene == "camo-kit") it.save(kit) else it }
-        val riding = scene == "riding" || scene == "unsaved"
+        val riding = scene in setOf("riding", "unsaved", "gap")
         val snapshot = Snapshot().ingest(Field.Model, byteArrayOf(6), 0)
             .ingest(Field.Count, byteArrayOf(3), 0).ingest(Field.Mode, byteArrayOf(2), 0)
             .ingest(Field.Speed, if (riding) byteArrayOf(0, 17) else byteArrayOf(0, 0), 0)
@@ -174,6 +198,7 @@ class ScreenTest {
             .ingest(Field.Battery, byteArrayOf(82), 0).ingest(Field.Odometer, byteArrayOf(0, 64, -100, 0), 0)
         val state = when (scene) {
             "disconnected", "unknown", "last", "long" -> BoardState()
+            "waiting", "gap" -> BoardState(Phase.Waiting, message = LOOKING, address = board.id)
             "recall", "recall-link" -> BoardState(Phase.Live, snapshot.ingest(Field.Model, byteArrayOf(2), 0)
                 .ingest(Field.PackModel, "B2SR".toByteArray(), 0), address = board.id, ready = true)
             "full-battery", "charging" -> BoardState(Phase.Live, snapshot.ingest(Field.Battery, byteArrayOf(98), 0)
@@ -194,12 +219,14 @@ class ScreenTest {
             "setup", "setup-color" -> Screen.Setup
             "empty", "full" -> Screen.Rides
             "garage" -> Screen.Garage
-            "remote" -> Screen.Help
-            "agreement", "accept", "document" -> Screen.Agreement
+            "help" -> Screen.Help
+            "remote" -> Screen.Remote
+            "mode" -> Screen.Mode
+            "agreement", "accept", "document", "review" -> Screen.Agreement
             "privacy", "contact", "settings", "delete" -> Screen.Privacy
             "location", "legacy" -> Screen.Location
             "detail" -> Screen.Detail
-            "find", "found", "pairing" -> Screen.Find
+            in links.keys, "looking", "found", "not-found", "not-supported" -> Screen.Find
             else -> Screen.Board
         }
         if (scene == "first") {
@@ -210,7 +237,7 @@ class ScreenTest {
         }
         Frame(tab, {}, {}) {
             when (tab) {
-                Screen.Agreement -> AgreementScreen(policies) { _, _ -> }
+                Screen.Agreement -> AgreementScreen(policies, agreed = scene == "review") { _, _ -> }
                 Screen.Privacy -> {
                     PrivacyScreen(policies, garage.copy(agreement = policies.record(1700000000000L, true, true)), false, {}, {}, {},
                         if (scene == "contact") PublisherInfo("u/example", "https://www.reddit.com/user/example")
@@ -218,8 +245,15 @@ class ScreenTest {
                     if (scene == "delete") DeleteDialog(true, {}, {})
                 }
                 Screen.Location -> LocationScreen(scene == "legacy", {}, {})
-                Screen.Help -> PairingHelp()
-                Screen.Board -> if (scene == "connect" || scene == "declined") NoBoard(scene == "connect", {}, {}) else Dashboard(garage, state, emptyList(), ride.takeIf { riding }, false, {}, {}, {}, {}, {}, {},
+                Screen.Help -> PairingHelp({}, {})
+                Screen.Remote -> Steps(remoteSteps)
+                Screen.Mode -> Steps(modeSteps)
+                Screen.Board -> if (scene == "connect" || scene == "declined")
+                    ConnectScene(connectStep(scene == "connect", Search(), BoardState()), connect = {}) {}
+                else if (scene == "fast") RideView("Mini X", "Connected", charge, 62.51, ride, true, 2, "On", 82, 15, null) {
+                    Action("Finish ride", primary = true) {}
+                }
+                else Dashboard(garage, state, emptyList(), ride.takeIf { riding }, scene == "gap", {}, {}, {}, {}, {}, {},
                     step = RideStep.Unsaved.takeIf { scene == "unsaved" })
                 Screen.Customize -> YourBoard(garage, board, {}, {}, {}, {})
                 Screen.Setup -> SetupEditor(board, null) {}
@@ -227,14 +261,14 @@ class ScreenTest {
                     false, { points }, {}, {})
                 Screen.Detail -> RideDetail(ride, false, points, {}, {})
                 Screen.Garage -> GarageScreen(garage, false, {}, {}, {}, {}, {})
-                Screen.Find -> Finder(when (scene) {
-                    "found" -> Search(results = listOf(Nearby("one", Advertisement("Mini X", true, null)),
-                        Nearby("two", Advertisement("Mini X", true, null)),
-                        Nearby("rev", Advertisement("Boosted Rev", null, null), "Rev scooters aren’t supported.")))
-                    "find" -> Search(note = "No boards found. Try again.")
+                Screen.Find -> ConnectScene(connectStep(true, when (scene) {
+                    "looking" -> Search(scanning = true)
+                    "found" -> Search(results = listOf(Nearby("one", Advertisement("Mini X", true, null), rssi = -50),
+                        Nearby("second", Advertisement("The long way home longboard", true, null), rssi = -88)))
+                    "not-supported" -> Search(results = listOf(Nearby("rev", Advertisement("Boosted Rev", null, null), "Rev scooters aren’t supported.")))
+                    "not-found" -> Search(note = "Board not found. Turn it on and move closer.")
                     else -> Search()
-                }, if (scene == "pairing") BoardState(Phase.Pairing, address = "one", message = "Pair in Android to read this board.")
-                    else BoardState(), {}, {}, {})
+                }, links[scene] ?: BoardState(), asked = scene == "asked"), saved = garage.boards, connect = {}) {}
             }
         }
     }

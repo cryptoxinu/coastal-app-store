@@ -325,7 +325,7 @@ class Coastal : Application(), RideHost {
         if (riding || !foreground) return
         session.select(null, elapsedRealtime())
         if (needsLocationSwitch()) {
-            search.value = Search(note = "Turn on Location to search", locationOff = true)
+            search.value = Search(note = "Location is off. Turn it on to search.", locationOff = true)
             return
         }
         search.value = Search(true)
@@ -336,11 +336,12 @@ class Coastal : Application(), RideHost {
                 when {
                     index < 0 -> prior.copy(results = found + result)
                     result.unsupported != null -> prior.copy(results = found.map { if (it.address == result.address) result else it })
-                    else -> prior
+                    // Only how near it is changes while the search runs.
+                    else -> prior.copy(results = found.map { if (it.address == result.address) it.copy(rssi = result.rssi) else it })
                 }
             }
         }, { note ->
-            search.update { it.copy(scanning = false, note = note ?: if (it.results.isEmpty()) "No boards found. Try again." else null) }
+            search.update { it.copy(scanning = false, note = note ?: if (it.results.isEmpty()) "Board not found. Turn it on and move closer." else null) }
         })
     }
 
@@ -374,8 +375,8 @@ class Coastal : Application(), RideHost {
     fun pair() {
         if (!permits(Entry.Pair, true)) return
         val id = session.address ?: return
-        if (radio.pair(id)) problem("Accept pairing in Android, then tap Reconnect.")
-        else problem("Pairing didn’t start. Check Bluetooth settings.")
+        // The screen already says what to do when Android asks.
+        if (!radio.pair(id)) problem("Pairing didn’t start. Check Bluetooth settings.")
     }
 
     internal fun received(state: BoardState) {
