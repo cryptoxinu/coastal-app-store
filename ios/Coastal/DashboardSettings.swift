@@ -16,9 +16,11 @@ struct DashboardSettings: View {
             }
             PhotosPicker(selection: $pick, matching: .images) {
                 HStack {
-                    Label(p.profile.look.photoID == nil ? "Choose a photo" : "Replace photo", systemImage: "photo")
-                    if loading { Spacer(); ProgressView() }
-                }
+                    Text(p.profile.look.photoID == nil ? "Choose a photo" : "Replace photo").foregroundStyle(Color.ink)
+                    Spacer()
+                    if loading { ProgressView() }
+                    else if p.profile.look.photoID != nil { Image(systemName: "checkmark").foregroundStyle(Color.ember) }
+                }.frame(minHeight: 44).contentShape(Rectangle())
             }
             .accessibilityIdentifier("boardPhoto")
             if photoFailed { Text("Couldn’t open the photo. Try another one.").foregroundStyle(Color.caution) }

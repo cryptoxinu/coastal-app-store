@@ -25,13 +25,14 @@ struct WheelSettings: View {
                 Section("Name") {
                     TextField("Name", text: Binding(get: { p.profile.name }, set: {
                         session.prefs.profile.name = String($0.prefix(32))
-                    })).autocorrectionDisabled().submitLabel(.done)
+                    }), prompt: Text(session.boardName)).autocorrectionDisabled().submitLabel(.done).frame(minHeight: 44)
                 }
                 Section {
                     BoardModelPicker(prefs: $session.prefs).disabled(!session.canSwitchBoard)
-                } header: { Text("Board model") } footer: {
-                    Text("Choose a model if the board reports the wrong one. Only stock parts and estimates change.")
-                }
+                    if session.connected, session.discoveryComplete {
+                        NavigationLink("Board details") { BoardDetails(session: session) }
+                    }
+                } header: { Text("Board model") } footer: { Text(BoardDetails.modelNote) }
                 Section {
                     NavigationLink("Battery & range") { BatteryView(session: session) }
                     if p.shownModel != nil { calibration.disabled(!session.canSwitchBoard) }
@@ -92,7 +93,7 @@ struct WheelSettings: View {
                 }
             }
         } footer: {
-            if !p.setups.isEmpty { Text("Touch and hold a setup to edit, duplicate or delete it.") }
+            if !p.setups.isEmpty { Text("Touch and hold a setup to edit it.") }
         }
     }
 
@@ -126,7 +127,7 @@ struct WheelSettings: View {
 
     private var calibration: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LabeledContent("Distance adjustment", value: (current.calibration - 1).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always())))
+            LabeledContent("Distance adjustment", value: current.calibration == 1 ? "None" : (current.calibration - 1).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always())))
             if current.calibration != 1 {
                 // Its own style, or a tap anywhere in this row would press it.
                 Button("Reset") { session.prefs.setup.calibration = 1 }.buttonStyle(.borderless)
@@ -136,7 +137,7 @@ struct WheelSettings: View {
             // The manual form for a measured course. GPS suggestions above are the everyday path.
             if let ride = p.rides.first(where: { RideCalibration.available($0, session: session) }) {
                 NavigationLink { RideCalibration(session: session, ride: ride) } label: {
-                    Text("Calibrate with a measured ride").frame(minHeight: 44)
+                    Text("Use a measured ride").frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("measuredCalibration")
             }

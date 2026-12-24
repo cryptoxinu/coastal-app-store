@@ -81,7 +81,7 @@ final class SpokenTasks: XCTestCase {
         XCTAssertFalse(value.contains("≈"), value)
         tap(charge, in: app)
         XCTAssertTrue(app.navigationBars["Battery & range"].waitForExistence(timeout: 20))
-        XCTAssertTrue(named("On a full charge", in: app).exists || named("Left now", in: app).exists)
+        XCTAssertTrue(named("Full charge to empty", in: app).exists && named("Left now", in: app).exists)
         shot(app, "battery")
     }
 
@@ -126,9 +126,9 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(board.waitForExistence(timeout: 60))
         board.tap()
         tap(app.buttons["New setup"], in: app)
-        XCTAssertTrue(app.staticTexts["Name this setup to save it"].waitForExistence(timeout: 20))
-        XCTAssertFalse(app.buttons["Save"].isEnabled)
         let name = app.textFields["Setup name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
         tap(name, in: app)
         name.typeText("Weekend\n")
         tap(app.buttons["Orange"], in: app)

@@ -250,11 +250,18 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(dismiss.waitForExistence(timeout: 15))
         capture(app, "Full-battery-" + size)
         dismiss.tap()
-        let findings = app.staticTexts["What Coastal found"]
-        for _ in 0..<10 where !findings.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(findings.isHittable)
+        let details = app.buttons["boardDetails"]
+        // Clear of the pinned bar: a row half under it counts as hittable, and the tap starts a ride.
+        let bar = app.buttons["Start ride"].frame.minY - 10
+        for _ in 0..<14 where !details.isHittable || details.frame.maxY > bar { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(details.isHittable)
+        capture(app, "Board-first-connection-" + size)
+        details.tap()
+        XCTAssertTrue(app.navigationBars["Board details"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Boosted Dual+")).firstMatch.exists)
         capture(app, "Board-findings-" + size)
-        // The recall comes first on Board, above what Coastal found.
+        app.navigationBars.buttons.firstMatch.tap()
+        // The recall comes first on Board, above the charge.
         let recall = app.buttons["I checked my battery"].firstMatch
         for _ in 0..<20 where !recall.isHittable { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(recall.isHittable)

@@ -241,13 +241,13 @@ final class PassiveCalibrationTests: XCTestCase {
         let thinMonth = try [ride(range: 6, daysAgo: 90)] + (0..<9).map { try ride(range: 6, daysAgo: Double(20 - $0 * 2)) }
         XCTAssertNil(model(rides: thinMonth).health, "One first-month ride still leans on the prior")
         XCTAssertNil(model(rides: try (0..<10).map { try ride(range: 6, daysAgo: Double($0)) }).health, "Less than a month")
-        XCTAssertEqual(BatteryView.health(model(rides: early + late)), "\(Int((health * 100).rounded()))% of first month")
+        XCTAssertEqual(RangeDetails.health(model(rides: early + late)), "\(Int((health * 100).rounded()))% of first month")
     }
 
     func testConfidenceWordsAndCounts() throws {
         let estimate = { (rides: [Ride], trips: [CalibrationTrip]) in try XCTUnwrap(self.model(rides: rides, trips: trips).range(mode: 2, charge: 80, reserve: 15)) }
         let none = try estimate([], [])
-        XCTAssertEqual(BatteryView.calibration(none), "Not yet")
+        XCTAssertEqual(BatteryView.calibration(none), "No rides yet")
         XCTAssertEqual(none.confidence, .learning)
         let one = try estimate([try ride(range: 6)], [])
         XCTAssertEqual(BatteryView.calibration(one), "1 ride · Learning")
@@ -263,9 +263,6 @@ final class PassiveCalibrationTests: XCTestCase {
         // Passive trips carry more doubt, so three of them are still learning.
         let trips = try estimate([], (1...3).map { trip(range: 6, spent: 25, daysAgo: Double($0)) })
         XCTAssertEqual(BatteryView.calibration(trips), "3 trips · Learning")
-        // Screens M4 and M5: the counts lead under "Learned from", and the footer is one plain line.
-        XCTAssertEqual(BatteryView.footer(reserve: 15),
-                       "Coastal learns from your rides. Both estimates for this charge stop at your 15% reserve. Full charge shows the distance from 100% to empty.")
     }
 
     func testBuildingFromFiveHundredSamplesIsFast() throws {

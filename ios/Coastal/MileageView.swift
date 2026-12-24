@@ -12,22 +12,16 @@ struct MileageView: View {
         List {
             if let reading {
                 Section {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(live == nil ? "Last reading" : "Stock odometer").font(.subheadline.bold()).foregroundStyle(Color.quiet)
-                        Text("\(p.number(reading.total, digits: 2)) \(p.unit)")
-                            .font(.system(.largeTitle, design: .rounded).bold()).monospacedDigit()
-                            .minimumScaleFactor(0.65).lineLimit(1)
-                            .accessibilityIdentifier("controllerTotal")
-                        if live == nil {
-                            Text(reading.date, format: .relative(presentation: .named)).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }.padding(.vertical, 8)
-                    if reading.discontinuity {
-                        Label("Odometer changed. Restart the trip.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.yellow)
-                    }
-                } footer: { Text("Based on stock wheels.") }
+                    LeadFigure(title: live == nil ? "Stock odometer, last reading" : "Stock odometer",
+                               amount: p.number(reading.total, digits: 2), unit: p.unit,
+                               note: live == nil ? reading.date.formatted(.relative(presentation: .named)) : nil,
+                               identifier: "controllerTotal")
+                }
                 Section {
+                    if reading.discontinuity {
+                        Label("Odometer changed. Reset the trip.", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(Color.caution)
+                    }
                     if let trip = reading.shownTrip(on: p.setup) {
                         LabeledContent(trip.stock ? "Trip, stock wheels" : "Trip", value: "\(p.number(trip.miles, digits: 2)) \(p.unit)")
                     } else if reading.trip != nil {
@@ -45,6 +39,8 @@ struct MileageView: View {
                     description: Text("Connect your board to see mileage."))
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.road)
         .navigationTitle("Odometer & trip").navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(starting ? "Start trip?" : "Start the trip from zero?", isPresented: $confirm, titleVisibility: .visible) {
             Button(starting ? "Start" : "Reset") {

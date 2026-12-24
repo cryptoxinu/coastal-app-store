@@ -200,42 +200,130 @@ struct BeamsView: View {
     }
 }
 
+/// How far now, how far on a full charge, the reserve the rider keeps, and how sure Coastal is.
 struct BatteryView: View {
     @Bindable var session: BoardSession
     private var p: Preferences { session.prefs }
 
-    /// The board doesn't report range. Rated is the original Boosted app's formula; Coastal's figure learns from rides.
-    static func footer(reserve: Int) -> String {
-        "Coastal learns from your rides. Both estimates for this charge stop at your \(reserve)% reserve. Full charge shows the distance from 100% to empty."
+    static let leftTitle = "Left now"
+    static let fullTitle = "Full charge to empty"
+    static let learnedTitle = "Learned from"
+    /// The number at the top is miles to the reserve, not to empty.
+    static let reserveNote = "Range left stops at your reserve."
+
+    /// "Likely 3.6 to 5.1 mi", the range eight trips in ten should fall in. Nil once the reserve is reached.
+    static func band(_ estimate: RangeEstimate, prefs: Preferences) -> String? {
+        guard estimate.miles > 0 else { return nil }
+        return "Likely \(prefs.number(estimate.low)) to \(prefs.number(estimate.high)) \(prefs.unit)"
     }
 
-    static let ratedTitle = "Boosted’s figure for this charge"
-
-    static func rated(_ miles: Double, prefs: Preferences) -> String { "\(ratedTitle) \(prefs.number(miles)) \(prefs.unit)" }
-
-    static let learnedTitle = "Learned from"
-
-    /// "4 rides, 11 trips · Precise", or "Not yet" before any ride or trip counts.
+    /// "4 rides, 11 trips · Precise", or "No rides yet" before any ride or trip counts.
     static func calibration(_ estimate: RangeEstimate) -> String {
         let counts = [(estimate.rides, "ride"), (estimate.trips, "trip")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)\($0.0 == 1 ? "" : "s")" }
-        return counts.isEmpty ? "Not yet" : counts.joined(separator: ", ") + " · " + estimate.confidence.rawValue
-    }
-
-    /// The full-charge range Coastal starts from: "≈12.5 mi in Expert (automatic)", or the owner's own "11 mi in Pro".
-    static func startingRange(_ miles: String, unit: String, mode: String, automatic: Bool) -> String {
-        automatic ? "≈\(miles) \(unit) in \(mode) (automatic)" : "\(miles) \(unit) in \(mode)"
+        return counts.isEmpty ? "No rides yet" : counts.joined(separator: ", ") + " · " + estimate.confidence.rawValue
     }
 
     /// The same word as "below reserve" on the Plan.
     static func reserveTitle(_ reserve: Int) -> String { "Reserve, \(reserve)%" }
+
+    private var missing: String {
+        if p.shownModel == nil { return "Connect or choose a model to see range." }
+        return session.connected ? "Range unavailable" : "Connect your board to see range."
+    }
+
+    var body: some View {
+        let shown = session.shownRange
+        let charging = session.board.isCharging == true ? ", charging" : ""
+        Form {
+            if session.board.needsRecallCheck { Section { BatteryRecall() } }
+            Section {
+                if let shown {
+                    LeadFigure(title: shown.live ? Self.leftTitle : "Left at last reading",
+                               amount: "≈" + p.number(shown.estimate.miles), unit: p.unit, note: Self.band(shown.estimate, prefs: p))
+                } else {
+                    Text(missing).foregroundStyle(Color.quiet).listRowBackground(Color.clear)
+                }
+            }
+            Section {
+                LabeledContent("Battery", value: session.board.display(.battery) + charging)
+                if let estimate = shown?.estimate {
+                    let full = "≈\(p.number(estimate.full)) \(p.unit)"
+                    LabeledContent(Self.fullTitle) { Text(full).accessibilityLabel(full.spokenFigure) }
+                }
+                Stepper(value: $session.prefs.reserve, in: 0...50, step: 5) {
+                    LabeledContent("Reserve", value: "\(p.reserve)%")
+                        .accessibilityElement(children: .ignore).accessibilityLabel(Self.reserveTitle(p.reserve))
+                }
+            } footer: { Text(Self.reserveNote) }
+            if p.shownModel != nil {
+                Section {
+                    NavigationLink { RangeDetails(session: session) } label: {
+                        LabeledContent(Self.learnedTitle, value: shown.map { Self.calibration($0.estimate) } ?? "")
+                    }.accessibilityIdentifier("rangeDetails")
+                }
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.road)
+        .navigationTitle("Battery & range").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Where the estimate comes from. One tap below Battery & range, for riders who want to check it.
+struct RangeDetails: View {
+    @Bindable var session: BoardSession
+    private var p: Preferences { session.prefs }
+
+    /// The board doesn't report range. This is the original Boosted app's formula, at this charge and reserve.
+    static let ratedTitle = "Boosted’s figure for this charge"
+
+    static func rated(_ miles: Double, prefs: Preferences) -> String { "\(ratedTitle) \(prefs.number(miles)) \(prefs.unit)" }
+
+    /// The range Coastal's own fit has kept, not a pack health reading: Coastal can't read the cells.
+    static let keptTitle = "Range kept"
+
+    /// "97% of first month". Nil until the model has a month of history to compare with.
+    static func health(_ model: RangeModel) -> String? {
+        model.health.map { "\(Int(($0 * 100).rounded()))% of first month" }
+    }
+
+    /// The full-charge range Coastal starts from: "≈12.5 mi in Expert", or the rider's own "11 mi in Pro".
+    static func startingRange(_ miles: String, unit: String, mode: String, automatic: Bool) -> String {
+        (automatic ? "≈" : "") + "\(miles) \(unit) in \(mode)"
+    }
+
+    var body: some View {
+        let estimate = session.shownRange?.estimate
+        let health = Self.health(session.rangeModel)
+        Form {
+            if estimate?.ratedLeft != nil || estimate?.learned != nil || health != nil {
+                Section {
+                    if let rated = estimate?.ratedLeft {
+                        LabeledContent(Self.ratedTitle, value: "\(p.number(rated)) \(p.unit)").accessibilityLabel(Self.rated(rated, prefs: p))
+                    }
+                    if let learned = estimate?.learned {
+                        LabeledContent("Last learned", value: learned.formatted(.relative(presentation: .named)))
+                    }
+                    if let health { LabeledContent(Self.keptTitle, value: health) }
+                }
+            }
+            if session.rangeModel.learned == nil {
+                Section { startingRange } footer: { Text("Used until Coastal learns from your rides.") }
+            }
+            connection
+            trend
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.road)
+        .navigationTitle("Range estimate").navigationBarTitleDisplayMode(.inline)
+    }
 
     /// A full-charge range the owner sets by hand, kept with the mode it describes. Automatic shows what the model uses.
     @ViewBuilder private var startingRange: some View {
         if let chosen = p.chosenRange {
             Stepper(value: Binding(get: { chosen.miles }, set: { session.prefs.choose(ChosenRange(miles: $0, mode: chosen.mode)) }),
                     in: Preferences.chosenMiles, step: 0.5) {
-                LabeledContent("Starting range", value: Self.startingRange(p.number(chosen.miles), unit: p.unit,
-                                                                           mode: Snapshot.modes[chosen.mode], automatic: false))
+                startingLabel(Self.startingRange(p.number(chosen.miles), unit: p.unit, mode: Snapshot.modes[chosen.mode], automatic: false))
             }
             Button("Reset to automatic") { session.prefs.choose(nil) }
         } else {
@@ -245,87 +333,60 @@ struct BatteryView: View {
             Stepper(value: Binding(get: { (automatic.miles * 2).rounded() / 2 },
                                    set: { session.prefs.choose(ChosenRange(miles: $0, mode: automatic.mode)) }),
                     in: Preferences.chosenMiles, step: 0.5) {
-                let value = Self.startingRange(p.number(automatic.miles), unit: p.unit, mode: Snapshot.modes[automatic.mode], automatic: true)
-                LabeledContent("Starting range", value: value).accessibilityValue(value.spokenFigure)
+                startingLabel(Self.startingRange(p.number(automatic.miles), unit: p.unit, mode: Snapshot.modes[automatic.mode], automatic: true))
             }
         }
     }
 
-    /// The range Coastal's own fit has kept, not a pack health reading: Coastal can't read the cells.
-    static let keptTitle = "Range kept"
-
-    /// "97% of first month". Nil until the model has a month of history to compare with.
-    static func health(_ model: RangeModel) -> String? {
-        model.health.map { "\(Int(($0 * 100).rounded()))% of first month" }
+    /// Stacked, so the value never wraps beside the stepper.
+    private func startingLabel(_ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Starting range")
+            Text(value).font(.subheadline).foregroundStyle(Color.quiet)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Starting range, " + value.spokenFigure)
     }
-    var body: some View {
-        let estimate = session.shownRange?.estimate
+
+    @ViewBuilder private var connection: some View {
+        if let first = session.chargeHistory.points.first, let last = session.chargeHistory.points.last {
+            Section("This connection") {
+                let change = "\(first.percent)% → \(last.percent)%"
+                LabeledContent("Charge", value: change).accessibilityValue(change.spokenFigure)
+                if first.date != last.date {
+                    Chart(session.chargeHistory.points) { point in
+                        LineMark(x: .value("Time", point.date), y: .value("Charge", point.percent))
+                            .interpolationMethod(.stepEnd).foregroundStyle(Color.charge)
+                    }.frame(height: 104).chartYScale(domain: 0...100)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var trend: some View {
         let trend = session.rangeTrend
-        Form {
-            Section {
-                if session.board.needsRecallCheck { BatteryRecall() }
-                LabeledContent("Battery", value: session.board.display(.battery))
-                LabeledContent("Charging", value: session.board.display(.charging))
-                if let estimate {
-                    LabeledContent("Left now", value: "\(p.number(estimate.miles)) \(p.unit)")
-                    if let rated = estimate.ratedLeft {
-                        LabeledContent(Self.ratedTitle, value: "\(p.number(rated)) \(p.unit)").accessibilityLabel(Self.rated(rated, prefs: p))
-                    }
-                    LabeledContent("On a full charge", value: "\(p.number(estimate.full)) \(p.unit)")
-                    LabeledContent(Self.learnedTitle, value: Self.calibration(estimate))
-                    if let learned = estimate.learned {
-                        LabeledContent("Last learned", value: learned.formatted(.relative(presentation: .named)))
-                    }
-                    if let health = Self.health(session.rangeModel) { LabeledContent(Self.keptTitle, value: health) }
+        if let latest = trend.last {
+            Section("\(p.metric ? "Kilometers" : "Miles") per 10%") {
+                LabeledContent("Latest ride", value: "\(p.number(latest.milesPerTenPercent, digits: 2)) \(p.unit)")
+                Chart(trend) { ride in
+                    BarMark(x: .value("Ride", ride.id.uuidString), y: .value("Distance", ride.milesPerTenPercent * p.conversion),
+                            width: .ratio(0.6))
+                        .foregroundStyle(Color.charge)
+                        .cornerRadius(4)
+                        .accessibilityLabel(ride.start.formatted(date: .abbreviated, time: .shortened))
+                        .accessibilityValue("\(p.number(ride.milesPerTenPercent, digits: 2)) \(p.unit) per 10 percent")
                 }
-            } footer: {
-                if let estimate {
-                    Text(Self.footer(reserve: p.reserve))
+                .chartXAxis(.hidden)
+                .frame(height: 108)
+                if let first = trend.first, trend.count > 1 {
+                    HStack {
+                        Text(first.start, format: .dateTime.month().day())
+                        Spacer()
+                        Text(latest.start, format: .dateTime.month().day())
+                    }.font(.footnote).foregroundStyle(Color.quiet)
                 }
             }
-            if p.shownModel == nil {
-                Section { Text("Connect or choose a model to see range.") }
-            } else if session.rangeModel.learned == nil {
-                Section { startingRange } footer: { Text("Used until Coastal learns from your rides.") }
-            }
-            if let first = session.chargeHistory.points.first, let last = session.chargeHistory.points.last {
-                Section {
-                    let change = "\(first.percent)% → \(last.percent)%"
-                    LabeledContent("Observed charge", value: change).accessibilityValue(change.spokenFigure)
-                    if first.date != last.date {
-                        Chart(session.chargeHistory.points) { point in
-                            LineMark(x: .value("Time", point.date), y: .value("Charge", point.percent))
-                                .interpolationMethod(.stepEnd).foregroundStyle(Color.ember)
-                        }.frame(height: 105).chartYScale(domain: 0...100)
-                    }
-                } header: { Text("This connection") }
-            }
-            if let latest = trend.last {
-                Section {
-                    LabeledContent("Latest ride", value: "\(p.number(latest.milesPerTenPercent, digits: 2)) \(p.unit) per 10%")
-                    Chart(trend) { ride in
-                        BarMark(x: .value("Ride", ride.id.uuidString), y: .value("Distance", ride.milesPerTenPercent * p.conversion),
-                                width: .ratio(0.6))
-                            .foregroundStyle(Color.ember.gradient)
-                            .cornerRadius(4)
-                            .accessibilityLabel(ride.start.formatted(date: .abbreviated, time: .shortened))
-                            .accessibilityValue("\(p.number(ride.milesPerTenPercent, digits: 2)) \(p.unit) per 10 percent")
-                    }
-                    .chartXAxis(.hidden)
-                    .frame(height: 108)
-                    if let first = trend.first, trend.count > 1 {
-                        HStack {
-                            Text(first.start, format: .dateTime.month().day().hour().minute())
-                            Spacer()
-                            Text(latest.start, format: .dateTime.month().day().hour().minute())
-                        }.font(.caption).foregroundStyle(.secondary)
-                    }
-                } header: { Text("\(p.metric ? "Kilometers" : "Miles") per 10%") }
-            }
-            Section {
-                Stepper(Self.reserveTitle(p.reserve), value: $session.prefs.reserve, in: 0...50, step: 5)
-            }
-        }.navigationTitle("Battery & range").navigationBarTitleDisplayMode(.inline)
+        }
     }
 }
 
@@ -388,7 +449,10 @@ struct BatteryLog: View {
                         .swipeActions(allowsFullSwipe: false) { Button("Delete", role: .destructive) { session.prefs.balanceNotes.removeAll { $0.id == item.id } } }
                 }
             } footer: { Text(Self.footer) }
-        }.navigationTitle("Battery log").navigationBarTitleDisplayMode(.inline)
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.road)
+        .navigationTitle("Battery log").navigationBarTitleDisplayMode(.inline)
     }
 }
 
