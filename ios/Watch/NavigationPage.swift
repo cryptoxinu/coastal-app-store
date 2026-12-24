@@ -12,7 +12,7 @@ struct NavigationPage: View {
     @ScaledMetric(relativeTo: .title) private var scaledArrow: CGFloat = 34
     @ScaledMetric(relativeTo: .title) private var scaledDistance: CGFloat = 30
     private var arrowSize: CGFloat { min(scaledArrow, 46) }
-    private var distanceSize: CGFloat { min(scaledDistance, 42) }
+    private var distanceSize: CGFloat { min(scaledDistance, 38) }
 
     var body: some View {
         // Redrawn when the turn's distance ages, when the train's times expire and as they age.

@@ -62,11 +62,10 @@ struct WatchReadout: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The full title, or the short one where that would be cut off.
+    /// The longest title that fits.
     private func name(_ metric: WatchMetric) -> some View {
         ViewThatFits(in: .horizontal) {
-            Text(metric.title.uppercased())
-            Text(metric.shortTitle.uppercased())
+            ForEach(metric.titles, id: \.self) { Text($0.uppercased()) }
         }
         .tracking(0.6).foregroundStyle(.secondary)
     }

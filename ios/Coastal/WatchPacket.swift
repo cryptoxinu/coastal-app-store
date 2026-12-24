@@ -13,12 +13,12 @@ enum WatchMetric: String, Codable, CaseIterable, Sendable {
         }
     }
 
-    /// For a row on a small watch where the full title doesn't fit.
-    var shortTitle: String {
+    /// The title and shorter forms, longest first, for a row on a small watch.
+    var titles: [String] {
         switch self {
-        case .speed: "Speed"
-        case .odometer: "Odometer"
-        default: title
+        case .speed: [title, "Speed"]
+        case .odometer: [title, "Odometer", "Odo"]
+        default: [title]
         }
     }
 

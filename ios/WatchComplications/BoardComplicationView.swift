@@ -27,6 +27,7 @@ struct BoardComplicationView: View {
     /// Set only when drawn outside a watch face, for a picture.
     var drawn: WidgetFamily?
     @Environment(\.widgetFamily) private var current
+    @Environment(\.dynamicTypeSize) private var textSize
     private var family: WidgetFamily { drawn ?? current }
 
     private var tint: Color {
@@ -107,27 +108,22 @@ struct BoardComplicationView: View {
         }
     }
 
-    /// Three lines where they fit. At large text sizes the app's name goes first, never a reading or its age.
+    /// Three lines fit the 40 mm rectangle at the default size. At large text sizes the app's name gives way, never a
+    /// reading or its age.
     private func rectangular(_ summary: WatchComplication?) -> some View {
-        ViewThatFits(in: .vertical) {
-            lines(summary, named: true)
-            lines(summary, named: summary == nil)
-        }
-    }
-
-    private func lines(_ summary: WatchComplication?, named: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if named {
+            if summary == nil || textSize < .xxxLarge {
                 HStack(spacing: 4) {
                     Image(systemName: "skateboard").imageScale(.small)
                     Text(summary?.riding == true && !entry.stale ? "Coastal · Riding" : "Coastal")
                 }
-                .font(.headline)
+                .font(.footnote.weight(.semibold))
                 .foregroundStyle(tint)
             }
             if let summary {
                 Text(summary.mainText)
                     .font(.body.bold()).monospacedDigit()
+                    .foregroundStyle(summary.isLow && !entry.stale ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
                 Group {
                     if entry.stale {
                         Text(summary.lastRead(at: entry.date))

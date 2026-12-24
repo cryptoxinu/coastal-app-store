@@ -53,7 +53,15 @@ struct Instruments: View {
         }
         // A trip starting on the phone brings its navigation forward; its end goes back to the readings.
         .onChange(of: bridge.nav?.trip) { _, trip in
-            if trip != nil { page = .nav } else if page == .nav { page = .board(settings.startPage) }
+            guard trip != nil else {
+                if page == .nav { page = .board(settings.startPage) }
+                return
+            }
+            // The pager can ignore a page added in the same update, so select it once it is there.
+            Task {
+                try? await Task.sleep(for: .milliseconds(100))
+                if bridge.nav?.trip == trip { page = .nav }
+            }
         }
         // Like the Workout app, move to the readings once a ride starts, unless a trip is being followed.
         .onChange(of: workout.running) { _, running in
@@ -490,7 +498,7 @@ struct RidePage: View {
         ViewThatFits(in: .vertical) {
             page(compact: false)
             page(compact: true)
-            ScrollView { page(compact: false) }
+            ScrollView { page(compact: true) }
         }
     }
 
@@ -561,14 +569,11 @@ struct RidePage: View {
         let charging = bridge.setupComplete && !ride.phoneRideWaiting(at: time) && packet.isCharging(at: time)
         let disabled = !bridge.setupComplete || charging || workout.phase == .starting
         if ends {
-            let scale: CGFloat = compact ? 0.65 : 0.8
-            let join = RoundAction(title: "Join", icon: "figure.skateboarding", tint: accent, disabled: disabled,
-                                   prominent: true, scale: scale) { ride.startRide() }
-                .accessibilityHint("Starts a workout on your watch for the ride on iPhone.")
-            // One above the other at large text sizes.
+            // Clear of the page dots; smaller, then one above the other, at large text sizes.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 14) { join; endButton("End", scale: scale) }
-                VStack(spacing: 8) { join; endButton("End", scale: scale) }
+                if !compact { HStack(spacing: 14) { join(0.8, disabled: disabled); endButton("End", scale: 0.8) }.padding(.horizontal, 8) }
+                HStack(spacing: 14) { join(0.65, disabled: disabled); endButton("End", scale: 0.65) }.padding(.horizontal, 8)
+                VStack(spacing: 8) { join(0.65, disabled: disabled); endButton("End", scale: 0.65) }
             }
         } else {
             RoundAction(title: "Start Ride", icon: "figure.skateboarding", tint: accent, disabled: disabled,
@@ -582,6 +587,12 @@ struct RidePage: View {
         else if let reply = bridge.status.shown(at: time) { status(reply.message) }
         else if ride.phoneRideWaiting(at: time) { status("Riding on iPhone") }
         else if let line = packet.chargingStatus(at: time, last: bridge.readings) { status(line) }
+    }
+
+    private func join(_ scale: CGFloat, disabled: Bool) -> some View {
+        RoundAction(title: "Join", icon: "figure.skateboarding", tint: accent, disabled: disabled,
+                    prominent: true, scale: scale) { ride.startRide() }
+            .accessibilityHint("Starts a workout on your watch for the ride on iPhone.")
     }
 
     private var phoneLine: String {
