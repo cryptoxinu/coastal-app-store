@@ -125,7 +125,7 @@ struct PrivacyView: View {
             Text("For weather, Coastal sends a location rounded to two decimal places to the US National Weather Service.")
             Text("Schedule updates request regional files from GitHub Pages. If a live service is configured, Coastal requests subway feeds, bus stop IDs and alerts from that relay. Internet services also see your IP address.")
             Text("Your Watch receives board readings, ride status, settings and trip directions, including your position and the route ahead. It can send ride heart rate back. Widgets use a local copy of readings and board artwork.")
-            Text("Your iPhone backup can include ride history, estimated trips and charges, board settings and the names of places you followed trips to. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
+            Text("Your iPhone backup can include ride history, estimated trips and charges, board settings, the names of places you followed trips to, and the IDs your board, its motor and its battery report. Coastal leaves saved routes, heart rate readings and board photos out of that backup. Sharing a file makes a separate copy you control.")
         }
     }
 

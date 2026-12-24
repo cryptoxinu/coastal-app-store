@@ -103,6 +103,7 @@ final class ReadyTests: XCTestCase {
             "notices@draft-3": "9c4fa82929d93ae22f1758d8934ba050f039bb5a0e25a3661055999df5109f78",
             "notices@draft-4": "89105ca282e0b94032e72c5a2d3356329b90017116647dd91bf0f18ecc66adf0",
             "privacy@draft-4": "164e8cfbd6da70f9259b3c65d315225f7e02c712a1615569a3d9e238382e1697",
+            "privacy@draft-5": "fba611f6f83918454b93e1638ff914db7e7eb0ded97bc1cd17dae7e9f911ed78",
             "health-data@draft-4": "c303f62d025034eec81c44edef984c940219609e2b40970abd678649cff304e2",
         ]
         for doc in legal.documents {

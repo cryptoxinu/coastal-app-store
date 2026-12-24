@@ -40,7 +40,7 @@ These services see your IP address, and their own privacy policies apply. We don
 
 ## Backups
 
-An iPhone backup can include ride history, riding and charging you didn't record, board settings and the names of places you followed a trip to. It can also show that a ride has heart rate. Coastal leaves saved routes, heart rate readings and board photos out of it. You and your backup provider control the backup. On Android, Coastal turns system backup off.
+An iPhone backup can include ride history, riding and charging you didn't record, board settings, the names of places you followed a trip to, and the IDs your board, its motor and its battery report. It can also show that a ride has heart rate. Coastal leaves saved routes, heart rate readings and board photos out of it. You and your backup provider control the backup. On Android, Coastal turns system backup off.
 
 ## What we never do
 

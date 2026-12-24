@@ -21,11 +21,11 @@
     {
       "id": "privacy",
       "title": "Privacy Policy",
-      "version": "draft-4",
+      "version": "draft-5",
       "effectiveDate": "2026-12-23",
-      "sha256": "164e8cfbd6da70f9259b3c65d315225f7e02c712a1615569a3d9e238382e1697",
+      "sha256": "fba611f6f83918454b93e1638ff914db7e7eb0ded97bc1cd17dae7e9f911ed78",
       "requiresAgreement": false,
-      "changes": "Clearer about backups, importing, deleting data, and what happens on your Watch."
+      "changes": "Says that an iPhone backup also holds the IDs your board, motor and battery report."
     },
     {
       "id": "health-data",
