@@ -85,6 +85,7 @@ final class FakeTripHost: TripActivityHost {
     private(set) var started: [TripAttributes.ContentState] = []
     private(set) var updates: [TripAttributes.ContentState] = []
     private(set) var alerts: [String] = []
+    private(set) var alertBodies: [String] = []
     private(set) var ended: [TripAttributes.ContentState?] = []
     /// When each started or updated content shows as "Check Coastal".
     private(set) var staleDates: [Date?] = []
@@ -97,7 +98,10 @@ final class FakeTripHost: TripActivityHost {
     func update(_ content: ActivityContent<TripAttributes.ContentState>, alert: AlertConfiguration?) {
         updates.append(content.state)
         staleDates.append(content.staleDate)
-        if alert != nil { alerts.append(content.state.text) }
+        if let alert {
+            alerts.append(content.state.text)
+            alertBodies.append(String(localized: alert.body))
+        }
     }
 
     func end(_ content: ActivityContent<TripAttributes.ContentState>?, dismissAt: Date?) { ended.append(content?.state) }
