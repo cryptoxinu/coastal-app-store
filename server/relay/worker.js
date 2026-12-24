@@ -7,6 +7,8 @@ const BUS = 'https://bustime-classic.mta.info/api/siri/stop-monitoring.json'
 
 const MINUTE = 60000
 const MAX_AGE = 300
+// Any 4 to 7 digit number could be a bus stop, so made-up ones may cost only this many calls a minute in all.
+const MOST_BUS_CALLS = 120
 const MAX_FEED_BYTES = 7 << 20 // Leave room for metadata in one SQLite-backed value.
 const fail = status => new Response(null, { status })
 const text = (value) => (value?.translation ?? []).find((t) => t.language === 'en')?.text ?? value?.translation?.[0]?.text ?? ''
@@ -119,6 +121,7 @@ export class TransitFeeds {
     this.storage = state.storage
     this.env = env
     this.pending = new Map()
+    this.buses = { since: 0, calls: 0 }
   }
 
   async fetch(request) {
@@ -139,6 +142,12 @@ export class TransitFeeds {
     const last = await this.storage.get(path)
     const now = Date.now()
     if (last && now - last.attempt < MINUTE) return last.good
+    if (path.startsWith('/v1/bus/')) {
+      if (now - this.buses.since >= MINUTE) this.buses = { since: now, calls: 0 }
+      if (this.buses.calls >= MOST_BUS_CALLS) return last?.good
+      this.buses.calls += 1
+      if (!await this.storage.getAlarm()) await this.storage.setAlarm(now + MAX_AGE * 1000)
+    }
     await this.storage.put(path, { attempt: now, good: last?.good })
     let response
     try {
@@ -151,6 +160,15 @@ export class TransitFeeds {
     const good = { ...response, at: now }
     await this.storage.put(path, { attempt: now, good })
     return good
+  }
+
+  // Bus stops nobody asked about for five minutes go, so the storage stays small. Trains and alerts are ten fixed rows.
+  async alarm() {
+    const stops = await this.storage.list({ prefix: '/v1/bus/' })
+    const old = [...stops].filter(([, row]) => Date.now() - row.attempt >= MAX_AGE * 1000).map(([path]) => path)
+    // One delete takes at most 128 keys.
+    for (let i = 0; i < old.length; i += 128) await this.storage.delete(old.slice(i, i + 128))
+    if (old.length < stops.size) await this.storage.setAlarm(Date.now() + MAX_AGE * 1000)
   }
 }
 

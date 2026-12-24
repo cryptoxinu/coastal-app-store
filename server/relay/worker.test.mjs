@@ -139,12 +139,15 @@ test('alerts carry until', async (t) => {
 // Different edge caches still reach the same coordinator. Replacing its instance simulates eviction.
 function cluster() {
   const rows = new Map()
-  const state = { storage: { get: async key => rows.get(key), put: async (key, value) => rows.set(key, value) } }
+  const state = { storage: { get: async key => rows.get(key), put: async (key, value) => rows.set(key, value),
+    list: async ({ prefix }) => new Map([...rows].filter(([key]) => key.startsWith(prefix))),
+    delete: async keys => keys.forEach(key => rows.delete(key)),
+    getAlarm: async () => state.alarm ?? null, setAlarm: async at => { state.alarm = at } } }
   let object
   const env = { FEEDS: { idFromName: name => name, get: () => object } }
   const restart = () => { object = new TransitFeeds(state, env) }
   restart()
-  return { env, restart }
+  return { env, restart, rows, state }
 }
 
 function edge() {
@@ -265,4 +268,37 @@ test('asks for feeds in a way Cloudflare accepts and never uses a redirect', asy
   assert.equal((await ask('subway/gtfs-l')).status, 200)
   assert.equal((await ask('bart')).status, 502)
   assert.equal(calls.mock.callCount(), 2)
+})
+
+test('made-up bus stops cannot flood the MTA or fill the storage', async t => {
+  let calls = 0
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 })
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1
+    return Response.json({ Siri: { ServiceDelivery: { StopMonitoringDelivery: [{ MonitoredStopVisit: [] }] } } })
+  })
+  const { rows, state } = cluster()
+  const feeds = new TransitFeeds(state, { BUS_KEY: 'test' })
+  const get = path => feeds.fetch(new Request('https://relay.example' + path))
+  for (let stop = 0; stop < 500; stop++) await get('/v1/bus/' + (300000 + stop))
+  assert.equal(calls, 120)
+  assert.equal(rows.size, 120, 'A refused stop leaves nothing behind')
+  assert.equal((await get('/v1/bus/300000')).status, 200, 'Stops already known still answer')
+  assert.equal((await get('/v1/alerts')).status, 502, 'Trains and alerts have no such limit')
+  assert.equal(calls, 121)
+
+  t.mock.timers.tick(60_000)
+  assert.equal((await get('/v1/bus/300400')).status, 200, 'The next minute starts afresh')
+
+  assert.ok(state.alarm > Date.now())
+  t.mock.timers.tick(299_000)
+  state.alarm = undefined
+  await feeds.alarm()
+  assert.deepEqual([...rows.keys()].filter(key => key.startsWith('/v1/bus/')), ['/v1/bus/300400'], 'Old stops go')
+  assert.ok(state.alarm, 'And the rest are looked at again')
+  t.mock.timers.tick(300_000)
+  state.alarm = undefined
+  await feeds.alarm()
+  assert.equal([...rows.keys()].filter(key => key.startsWith('/v1/bus/')).length, 0)
+  assert.equal(state.alarm, undefined, 'Nothing left to look at')
 })

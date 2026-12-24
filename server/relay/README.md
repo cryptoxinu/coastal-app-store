@@ -18,6 +18,8 @@ Each response has `X-Transit-Age` in seconds since the upstream request and `X-T
 
 The cache holds public transit responses, attempt times and feed identifiers, including public stop IDs. No rider identifier, coordinates, query string or inbound headers go to the coordinator or the agencies. The rate limiter uses the connecting IP at the edge. Application request logs, traces and Logpush are disabled. Keep them off and avoid live request tailing.
 
+A stop ID is only a number, so anyone could ask for made-up ones. All stops together share 120 upstream calls a minute, and a stop nobody asked about for five minutes is deleted. A refused stop answers 502 and the app shows scheduled times.
+
 ## Free plan
 
 [Workers Free](https://developers.cloudflare.com/workers/platform/limits/) allows 100,000 incoming requests per UTC day across the account. Every poll counts, including cache hits, errors and rate-limited calls. Plan and the guide poll separately in time, every 60 seconds, with failure backoff up to five minutes. A plan without transit makes zero live calls. A BART poll costs one request. A New York poll costs one request per distinct train feed (up to 8), up to 4 bus stops, plus alerts.
