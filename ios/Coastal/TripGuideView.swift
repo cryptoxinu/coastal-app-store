@@ -540,7 +540,7 @@ struct TripGuideView: View {
     }
 
     /// As Plan's card says it.
-    static let notRunning = "Not running now"
+    nonisolated static let notRunning = "Not running now"
     /// "The L isn’t running now. Next L Thu 5:12 AM · scheduled."
     static func stoppedText(_ ride: TransitRide, next: RideDeparture?, now: Date, phone: TimeZone = .current) -> String {
         "The \(ride.line) isn’t running now." + (next.map { " Next \(ride.line) \(TripTiming.line($0, now: now, in: ride.zone, phone: phone))." } ?? "")

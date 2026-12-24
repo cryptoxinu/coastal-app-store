@@ -72,14 +72,14 @@ struct Dashboard: View {
                 if let notice = session.notice, !sheetShowsNotice {
                     Text(notice).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
                         .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity)
-                        .background(.ultraThinMaterial)
+                        .background(Color.surface)
                         .accessibilityIdentifier("notice")
                 }
                 if let warning = ScheduleStatus.shared.warning, scheduleWarningHidden != Self.today {
                     Button { scheduleWarningHidden = Self.today } label: {
                         Label(warning.text, systemImage: "tram.fill").font(.footnote.weight(.medium))
                             .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 44)
-                            .background(.ultraThinMaterial)
+                            .background(Color.surface)
                     }
                     .accessibilityHint("Hides this until tomorrow.")
                     .accessibilityIdentifier("scheduleWarning")
@@ -249,7 +249,7 @@ struct Dashboard: View {
             }
             .disabled(session.awaitingMileage || unavailable)
             .opacity(unavailable ? 0.55 : 1)
-            .padding(.horizontal, 20).padding(.vertical, 10).background(.ultraThinMaterial)
+            .padding(.horizontal, 20).padding(.vertical, 10).background(Color.road)
             .buttonStyle(.plain)
             .sensoryFeedback(.start, trigger: recording) { old, new in !old && new }
             .sensoryFeedback(.stop, trigger: recording) { old, new in old && !new }

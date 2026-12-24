@@ -594,7 +594,8 @@ extension CoastalUITests {
         app.launch()
         let rows = app.buttons.matching(identifier: "rideRow")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60))
-        XCTAssertEqual(rows.count, 3)
+        // Rows off the screen don't count, so the newest ride itself shows what happened.
+        let newest = rows.firstMatch.label
         rows.firstMatch.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
         let confirm = app.buttons["Delete ride"]
@@ -607,15 +608,13 @@ extension CoastalUITests {
         }
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: confirm)
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 4), .completed)
-        XCTAssertEqual(rows.count, 3)
+        XCTAssertEqual(rows.firstMatch.label, newest)
         rows.firstMatch.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 20))
         confirm.tap()
-        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"),
-                                              object: rows.element(boundBy: 2))
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", newest), object: rows.firstMatch)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 4), .completed)
-        XCTAssertEqual(rows.count, 2)
     }
 }
 

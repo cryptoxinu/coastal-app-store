@@ -203,6 +203,8 @@ struct PlanView: View {
         .font(.body).buttonStyle(.plain)
         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 4)
         .background(Color.surface, in: .rect(cornerRadius: 22))
+        // Past this size long names shrink to fit, each to its own size, and the card hides the map.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 20).padding(.vertical, 8)
         .onChange(of: focused) { _, field in
             if let field { editing = field }
@@ -559,7 +561,7 @@ struct PlanView: View {
 
     /// Coastal's own ways: the recommended one, then whichever arrives first, or to be there by a time, whichever leaves
     /// last. Ways with no train now come last.
-    static func listed(_ plan: TripPlan) -> [TripOption] {
+    nonisolated static func listed(_ plan: TripPlan) -> [TripOption] {
         let ways = plan.options.filter { $0.kind != .apple }
         func group(_ way: TripOption) -> Int { way.id == plan.best ? 0 : way.running ? 1 : 2 }
         func order(_ way: TripOption) -> Double {
