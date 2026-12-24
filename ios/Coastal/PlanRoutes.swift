@@ -21,9 +21,14 @@ struct RouteTimes: Equatable {
             return
         }
         let age = TripTiming.age(next, now: now), shown = TripTiming.shownSource(next, now: now)
-        first = (age == nil ? "" : "About ") + TripTiming.laterTime(next, now: now, in: ride.zone) + " from \(ride.from.name)"
+        /// The list says the zone once when the phone's differs, so each time here is bare.
+        func clock(_ run: RideDeparture) -> String {
+            let time = RegionClock.time(run.departs, in: ride.zone, now: now, phone: ride.zone)
+            return (TripTiming.shownSource(run, now: now)?.advisory).map { $0 + " " + time } ?? time
+        }
+        first = (age == nil ? "" : "About ") + clock(next) + " from \(ride.from.name)"
         source = age.map { "Last seen \($0) min ago" } ?? (shown == .scheduled ? "Scheduled" : shown?.advisory == nil ? "Live" : nil)
-        let rest = runs.dropFirst().map { TripTiming.laterTime($0, now: now, in: ride.zone) }
+        let rest = runs.dropFirst().map(clock)
         later = rest.isEmpty ? nil : "then " + rest.joined(separator: ", ")
         live = source == "Live"
     }
@@ -45,6 +50,8 @@ struct RouteRow: View {
     let distance: (Double) -> String
     var tag: Tag?
     var skateName = "Skate"
+    /// Why this is the way to take, on the recommended row only.
+    var note: String?
     var clock: @Sendable () -> Date = { .now }
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -54,11 +61,18 @@ struct RouteRow: View {
         (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))) {
             VStack(alignment: .leading, spacing: 5) {
                 if tag != nil || option.impact != nil { badges }
+                // Stacked, the minutes come before the wrapped times, where they are seen first.
+                if stacked { total }
                 RouteStrip(option: option, skateName: skateName)
                 if option.kind == .transit { times } else { street }
+                if let note, !note.isEmpty {
+                    Text(note).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if !stacked { Spacer(minLength: 0) }
-            total
+            if !stacked {
+                Spacer(minLength: 0)
+                total
+            }
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,7 +117,7 @@ struct RouteRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(distance(option.kind == .walk ? option.walkMiles : option.skateMiles)).font(.subheadline.weight(.semibold))
             if let battery = option.battery { arrival(battery) }
-            if let traffic = option.traffic { Text(traffic).font(.footnote).foregroundStyle(Color.quiet) }
+            if let streets = option.roads?.brief, option.skateMiles > 0 { Text(streets).font(.footnote).foregroundStyle(Color.quiet) }
         }.fixedSize(horizontal: false, vertical: true)
     }
 
@@ -120,7 +134,7 @@ struct RouteRow: View {
                     .contentTransition(.numericText(value: option.minutes))
                 Text("min").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet)
             }
-            if let arrive = PlanView.arrival(option, at: updated) {
+            if let arrive = PlanView.arrival(option, at: updated, phone: option.zone) {
                 Text(stacked ? arrive : arrive.replacingOccurrences(of: "Arrive ", with: "")).font(.footnote).monospacedDigit()
                     .foregroundStyle(Color.quiet).accessibilityLabel(arrive)
             }
@@ -175,9 +189,11 @@ struct RouteStrip: View {
 /// The chosen way, step by step: get to the station, which train to take and when, where to get off.
 struct RouteSteps: View {
     let option: TripOption
+    let live: LiveTransit
     let updated: Date
     let distance: (Double) -> String
     let destination: String
+    var clock: @Sendable () -> Date = { .now }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -190,12 +206,18 @@ struct RouteSteps: View {
                     }.accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         if case .ride(let ride) = step {
-                            // The time and its source age together: an old live time turns into its timetable time or
-                            // an estimate on screen, not only at the next plan.
-                            TimelineView(.periodic(from: .now, by: 30)) { context in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(PlanStep.board(ride, now: max(updated, context.date))).font(.subheadline.weight(.semibold))
-                                    Text(rideDetail(ride, now: context.date)).font(.footnote).foregroundStyle(Color.quiet)
+                            if option.itinerary.rides.first == ride {
+                                // The row above already says when it leaves and from where.
+                                Text("Take the \(ride.line) \(ride.way)").font(.subheadline.weight(.semibold))
+                                Text(ridden(ride)).font(.footnote).foregroundStyle(Color.quiet)
+                            } else {
+                                // The time and its source age together: an old live time turns into its timetable time or
+                                // an estimate on screen, not only at the next plan.
+                                TimelineView(.periodic(from: .now, by: 30)) { context in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(PlanStep.board(ride, now: max(updated, context.date))).font(.subheadline.weight(.semibold))
+                                        Text(rideDetail(ride, now: context.date)).font(.footnote).foregroundStyle(Color.quiet)
+                                    }
                                 }
                             }
                             Text(PlanStep.getOff(ride)).font(.subheadline.weight(.semibold))
@@ -208,7 +230,14 @@ struct RouteSteps: View {
                                let exit = TripLeg.exitWords(move.entrance, station: ride.to.spot) {
                                 Text(exit).font(.footnote).foregroundStyle(Color.quiet)
                             }
-                            Text(detail(move)).font(.footnote).foregroundStyle(Color.quiet)
+                            if index == 0 {
+                                TimelineView(.periodic(from: .now, by: 15)) { _ in
+                                    Text([Self.leave(option, live: live, now: clock()), detail(move)].compactMap { $0 }.joined(separator: " · "))
+                                        .font(.footnote).foregroundStyle(Color.quiet)
+                                }
+                            } else {
+                                Text(detail(move)).font(.footnote).foregroundStyle(Color.quiet)
+                            }
                         }
                     }.padding(.top, 3).padding(.bottom, isLast ? 0 : 12).fixedSize(horizontal: false, vertical: true)
                 }.accessibilityElement(children: .combine)
@@ -237,9 +266,17 @@ struct RouteSteps: View {
         move.inStation ? "Change at \(move.toward)"
             : "\(move.walking ? "Walk" : "Skate") to \(isLast || move.toward.isEmpty ? destination : move.toward)"
     }
+    /// "Leave now" or "Leave by 1:38 AM", for the first departure in the row above. Nil when no run is known.
+    static func leave(_ option: TripOption, live: LiveTransit, now: Date) -> String? {
+        guard let first = TripTiming.plan(option, live: live, now: now), let leave = first.leaveBy, let run = first.board.departures.first else { return nil }
+        guard leave.timeIntervalSince(now) >= 60 else { return "Leave now" }
+        let about = TripTiming.age(run, now: now) == nil ? "" : "about "
+        return "Leave by \(about)\(RegionClock.time(leave, in: first.ride.zone, now: now, phone: first.ride.zone))"
+    }
+    private func ridden(_ ride: TransitRide) -> String { "\(Int(ride.minutes.rounded())) min ride" }
     /// "Scheduled · 12 min ride", "Live · 2 min ago · 12 min ride", or the usual gap when no run is known.
     private func rideDetail(_ ride: TransitRide, now: Date) -> String {
-        let ridden = "\(Int(ride.minutes.rounded())) min ride"
+        let ridden = self.ridden(ride)
         // No run to name: the time is an estimate, and no frequency is made up from one wait.
         guard let source = PlanStep.source(ride, now: now) else { return "Estimated · \(ridden)" }
         return "\(source) · \(ridden)"
@@ -248,7 +285,7 @@ struct RouteSteps: View {
         let total = max(1, Int((move.minutes + move.station).rounded()))
         if move.inStation { return "\(total) min" }
         // A straight-line guess says so: its time is an estimate and the trip has no turns for it (delta audit R1).
-        return "\(distance(move.miles)), \(total) min" + PlanStep.stationDetail(move) + (move.straightGuess ? ", estimated, no turns" : "")
+        return "\(distance(move.miles)), \(total) min" + (move.straightGuess ? ", estimated, no turns" : "")
     }
 }
 
@@ -260,6 +297,8 @@ struct RoadDetails: View {
     var smoothest = false
     /// Another way there exists, so rough pavement can point to it.
     var transit = false
+    /// What the traffic is like and how much of the route that covers.
+    var traffic: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -276,13 +315,14 @@ struct RoadDetails: View {
                 }
             }
             StreetMixLegend(quality: quality, coverage: road.coverage)
+            if let traffic { Text(traffic).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true) }
             if let advice {
                 Label(advice, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))
                     .foregroundStyle(road.grade == .rough ? Reach.short.color : Color.caution).fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([road.spoken(quality), smoothest ? "Smoothest." : nil, advice].compactMap { $0 }.joined(separator: " "))
+        .accessibilityLabel([road.spoken(quality), traffic, smoothest ? "Smoothest." : nil, advice].compactMap { $0 }.joined(separator: " "))
         .accessibilityIdentifier("roadQuality")
     }
 }
