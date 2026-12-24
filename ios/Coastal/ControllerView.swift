@@ -64,10 +64,10 @@ struct ControllerView: View {
         }
     }
 
-    /// The light the rider saw is saved with its time. A second tap takes it back.
+    /// The light the rider saw is saved with its time, and shown with its day. A second tap takes it back.
     private func lamp(_ light: RemoteCheck.Light) -> some View {
         let saved = session.prefs.remoteCheck.flatMap { $0.light == light ? $0.date : nil }
-        let detail = light.state + (saved.map { " · Saved " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
+        let detail = light.state + (saved.map { " · Saved " + $0.formatted(.dateTime.month(.abbreviated).day()) } ?? "")
         return Button {
             session.prefs.remoteCheck = saved == nil ? RemoteCheck(light: light, date: .now) : nil
         } label: {
