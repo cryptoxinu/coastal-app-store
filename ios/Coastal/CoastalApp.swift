@@ -375,6 +375,14 @@ private struct CoastalRoot: View {
             session.preview(model: model)
         } else if args.contains("-demo") { session.preview() }
         if session.demo, args.contains("-fresh-demo") { session.prefs.rides = [] }
+        if session.demo, args.contains("-calibrated") { session.prefs.setup.calibration = 1.05 }
+        if args.contains("-save-alert") {
+            // A full phone, after whatever covers Board has opened.
+            Task {
+                do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                session.message = SessionAlert(title: "Ride not saved", text: "Reopen Coastal to retry before starting another ride.")
+            }
+        }
         if session.demo, args.contains("-long-board-name") {
             session.prefs.profile.name = "The early morning waterfront run"
         }

@@ -108,4 +108,32 @@ final class BoardTransferTests: XCTestCase {
         XCTAssertTrue(session.transferBoard(old, on: session.linkID))
         XCTAssertTrue(session.writable.isEmpty)
     }
+
+    /// Plan learns the rider's pace and keeps the last charge per board. Both belong to the board, not its Bluetooth address.
+    func testAMovedBoardTakesPlansPaceAndChecksWithIt() throws {
+        let (defaults, url) = try storage()
+        let old = UUID(), new = UUID()
+        let session = BoardSession(defaults: defaults, ridesURL: url)
+        session.simulateConnection(board: board, id: old)
+        let profile = session.prefs.selected
+        session.disconnect()
+        session.simulateConnection(board: board, id: new)
+        func check(_ actual: Double) -> TimingCheck {
+            TimingCheck(base: 600, exposure: 60, actual: actual, predicted: 660, date: Date(timeIntervalSince1970: 1_800_000_000 + actual),
+                        setup: Setup(model: .miniX))
+        }
+        defaults.set(try JSONEncoder().encode([check(700), check(710)]), forKey: "plan.timing." + old.uuidString)
+        defaults.set(try JSONEncoder().encode([check(720)]), forKey: "plan.timing." + new.uuidString)
+        defaults.set(try JSONEncoder().encode(ChargeReading(percent: 80, date: .now)), forKey: "plan.charge." + old.uuidString)
+        _ = TripCheckStore.add(TripCheck(expected: 10, used: 12), board: old.uuidString, in: defaults)
+        let plan = PlanModel(planner: .forArguments(["-plan-sample"]), defaults: defaults)
+        session.forgetsPlanLearning(in: plan)
+        XCTAssertTrue(session.transferBoard(profile, on: session.linkID))
+        XCTAssertEqual(plan.timing(for: new.uuidString).map(\.actual), [700, 710, 720])
+        XCTAssertEqual(plan.checks.map(\.board), [new.uuidString])
+        XCTAssertTrue(plan.timing(for: old.uuidString).isEmpty)
+        // The old address stays nowhere.
+        XCTAssertNil(defaults.data(forKey: "plan.timing." + old.uuidString))
+        XCTAssertNil(defaults.data(forKey: "plan.charge." + old.uuidString))
+    }
 }

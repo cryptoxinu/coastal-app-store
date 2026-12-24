@@ -12,6 +12,8 @@ final class RemoteScanner: NSObject {
     private(set) var state = State.idle
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var timeout: Task<Void, Never>?
+    /// The 15 second limit is still running.
+    var waiting: Bool { timeout != nil }
 
     func start() {
         guard UIApplication.shared.applicationState == .active, central == nil else { return }

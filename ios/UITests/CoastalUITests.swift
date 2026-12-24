@@ -114,8 +114,10 @@ extension CoastalUITests {
         lights.tap()
         XCTAssertTrue(shows(lights, "Off"))
         app.buttons["beamsSettings"].tap()
-        let power = app.switches["Beams"].firstMatch
+        // The dashboard's own Beams button is a switch too, and stays behind the sheet.
+        let power = app.switches.matching(NSPredicate(format: "label == %@ AND identifier != %@", "Beams", "beamsToggle")).firstMatch
         XCTAssertTrue(power.waitForExistence(timeout: 20))
+        settle(power)
         XCTAssertEqual(power.value as? String, "0")
         XCTAssertTrue(power.isEnabled)
         // SwiftUI exposes the full form row as the switch. Hit its trailing thumb.
@@ -145,6 +147,17 @@ extension CoastalUITests {
         XCTAssertTrue(side(deck, "Top"))
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 20))
+    }
+
+    /// Waits for a sheet to stop sliding. A tap while it moves lands beside the control.
+    @MainActor
+    private func settle(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0..<20 {
+            if element.isHittable, element.frame == last { return }
+            last = element.frame
+            RunLoop.current.run(until: .now + 0.25)
+        }
     }
 
     @MainActor
@@ -1408,5 +1421,62 @@ extension CoastalUITests {
         chart.name = "Heart rate chart"
         chart.lifetime = .keepAlways
         add(chart)
+    }
+}
+
+extension CoastalUITests {
+    /// A tap beside "Reset" used to reset the distance adjustment.
+    @MainActor
+    func testOnlyResetClearsTheDistanceAdjustment() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-calibrated", "-skip-first-run"]
+        app.launch()
+        let title = app.buttons["boardTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 60))
+        title.tap()
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 20))
+        let adjustment = app.staticTexts["Distance adjustment"].firstMatch
+        for _ in 0..<10 where !adjustment.exists || !adjustment.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(adjustment.isHittable)
+        let reset = app.buttons["Reset distance adjustment"]
+        XCTAssertTrue(reset.exists)
+        adjustment.tap()
+        // The row also holds a link to a measured course.
+        let measured = app.navigationBars["Calibrate distance"]
+        if measured.waitForExistence(timeout: 3) { measured.buttons.firstMatch.tap() }
+        XCTAssertFalse(reset.waitForNonExistence(timeout: 4), "Only Reset may reset it")
+        for _ in 0..<4 where !reset.isHittable { app.swipeUp(velocity: .slow) }
+        reset.tap()
+        XCTAssertTrue(reset.waitForNonExistence(timeout: 10))
+    }
+
+    /// A trip covers every tab, and "Ride not saved" used to wait under it.
+    @MainActor
+    func testRideNotSavedShowsOverATrip() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-trip-sample", "-trip-replay", "-save-alert", "-skip-first-run"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["turnBanner"].firstMatch.waitForExistence(timeout: 60))
+        let alert = app.alerts["Ride not saved"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 20))
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["turnBanner"].firstMatch.exists)
+    }
+
+    /// The same alert over a sheet on Board.
+    @MainActor
+    func testRideNotSavedShowsOverASheet() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-save-alert", "-skip-first-run"]
+        app.launch()
+        let edit = app.buttons["editBoard"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 60))
+        edit.tap()
+        let alert = app.alerts["Ride not saved"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 20))
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 10))
+        XCTAssertFalse(edit.isHittable, "The sheet stays open")
     }
 }

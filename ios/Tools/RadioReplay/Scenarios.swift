@@ -1,4 +1,5 @@
 import CoreBluetooth
+import CoreLocation
 import Foundation
 
 /// One phone and one simulated board, with time under the test's control.
@@ -54,6 +55,22 @@ import Foundation
     }
 
     func set(_ field: Field, _ bytes: [UInt8]) { handle(field).value = Data(bytes) }
+
+    /// Gives the board a reading the demo board doesn't have.
+    func add(_ field: Field, _ bytes: [UInt8]) {
+        let service: CBService
+        if let known = peer.services!.first(where: { $0.uuid == CBUUID(string: field.service) }) {
+            service = known
+        } else {
+            service = CBService(field.service)
+            service.peripheral = peer
+            peer.services!.append(service)
+        }
+        let c = CBCharacteristic(field, bytes)
+        c.properties = [.read]
+        c.service = service
+        service.characteristics!.append(c)
+    }
 
     func discover() {
         precondition(peer.state == .connecting, "Nothing asked for this connection")
@@ -609,6 +626,18 @@ extension BoardSession {
                 precondition(r.peer.state == (disconnect ? .disconnected : .connecting))
             }
         }
+        run("a remote ready to pair stays ready") { _ in
+            let scanner = RemoteScanner()
+            scanner.start()
+            let radio = CBCentralManager.remote!
+            scanner.centralManagerDidUpdateState(radio)
+            scanner.centralManager(radio, didDiscover: CBPeripheral(), advertisementData: [
+                CBAdvertisementDataServiceUUIDsKey: [CBUUID(string: BoardAdvertisement.handheld)],
+                CBAdvertisementDataManufacturerDataKey: Data([2, 0, 3, 3, 2, 255, 255, 255])
+            ], rssi: -55)
+            // A time limit left running would replace the result with "No remote found".
+            precondition(scanner.state == .pairing && !radio.isScanning && !scanner.waiting)
+        }
         run("the remote turns on mid-session") { r in
             r.parked()
             let n = r.connects
@@ -770,6 +799,27 @@ extension BoardSession {
             precondition(r.s.candidateHints(r.s.nearby[0]) == ["Saved", "Pairing signal"])
             r.s.cancelConnection()
             precondition(r.s.nearby.isEmpty && r.s.state == .offline && r.connects == attempts)
+        }
+        run("coming back to a list of boards never picks the saved one for the rider") { r in
+            r.firstLink()
+            r.drop()
+            r.advance(1)
+            precondition(r.peer.state == .connecting)
+            r.s.scan()
+            r.closed()
+            let other = CBPeripheral()
+            r.advertise(other)
+            r.advance(46)
+            precondition(r.s.status == .choosing && r.s.nearby.map(\.id) == [other.identifier])
+            let attempts = r.connects
+            r.s.resignedActive()
+            r.advance(3)
+            r.open()
+            r.advance(3)
+            precondition(r.connects == attempts && r.s.status == .choosing)
+            // Connect still reaches the saved board, and the list goes.
+            r.s.connect()
+            precondition(r.connects == attempts + 1 && r.peer.state == .connecting && r.s.nearby.isEmpty)
         }
         run("a long pending connection shows help and is cancelled when parked in the background") { r in
             r.firstLink()
@@ -1064,6 +1114,25 @@ extension BoardSession {
             r.respond()
             r.s.useNewDetails(on: r.s.linkID)
             precondition(r.s.baseline != old && r.s.trust == .recorded && r.s.writable.isEmpty)
+        }
+        for swapped in [true, false] {
+            run("accepting new board details \(swapped ? "starts a new trip after a controller swap" : "keeps the trip after an update")") { r in
+                r.add(.motorID, [1, 2, 3, 4])
+                r.firstLink()
+                r.s.requestBoundary(.restartTrip)
+                r.respond()
+                precondition(r.s.lastMileage?.origin != nil)
+                r.drop()
+                if swapped { r.set(.motorID, [5, 6, 7, 8]) } else { r.set(.firmware, Array("v2.7.1".utf8)) }
+                r.set(.odometer, [0x00, 0x80, 0x9c, 0])
+                r.advance(1)
+                r.discover()
+                r.respond()
+                precondition(r.s.hold == .changed)
+                r.s.useNewDetails(on: r.s.linkID)
+                r.advance(12)
+                precondition(r.s.lastMileage != nil && (r.s.lastMileage?.origin == nil) == swapped)
+            }
         }
         run("parked traffic stays low") { r in
             r.verified()
@@ -1392,6 +1461,24 @@ extension BoardSession {
             r.now += 8
             r.notify(.speed, [0x28, 0x0a])
             precondition(!r.peer.reads.isEmpty, "A notification should lead to the next background read")
+        }
+        run("locking the phone while a ride waits to try again still asks iOS for the board") { r in
+            r.riding()
+            r.drop()
+            r.advance(1)
+            r.failToConnect(.connectionFailed)
+            r.advance(2)
+            r.failToConnect(.connectionFailed)
+            precondition(r.peer.state == .disconnected)
+            let n = r.connects
+            r.leave()
+            precondition(!UIApplication.shared.expirations.isEmpty, "Nothing would ask again after iOS suspends Coastal")
+            for expire in UIApplication.shared.expirations.values { expire() }
+            precondition(r.connects == n + 1 && r.peer.state == .connecting && UIApplication.shared.expirations.isEmpty)
+            r.now += 60
+            r.discover()
+            r.respond()
+            precondition(r.s.active != nil && r.s.rideGap == nil)
         }
         run("Review S5: an open Beams sheet never reads settings during a background reconnect") { r in
             r.verified()
@@ -1755,6 +1842,7 @@ extension BoardSession {
                 if event == "background" { UIApplication.shared.applicationState = .inactive }
                 let s = BoardSession(defaults: r.defaults, routes: r.s.routes, restoresRides: true, ridesURL: r.history)
                 defer { UIApplication.shared.applicationState = .active }
+                if event == "background" { s.prefs.useGPS = true }
                 s.runsClock = false
                 s.clock = { [unowned r] in r.now }
                 defer { s.disconnect() }
@@ -1798,6 +1886,16 @@ extension BoardSession {
                 if event == "match" || event == "background" {
                     precondition(s.active?.id == ride.id && s.active?.clean == false && s.trust == .inspection)
                     precondition(s.prefs.rides.isEmpty && s.routes.recording && s.prefs.controllerRecords.count == 1)
+                    if event == "background" {
+                        // GPS missed the start of this ride, so its distance is only part of it.
+                        let fix = CLLocation(coordinate: CLLocationCoordinate2D(latitude: 39.74, longitude: -104.99),
+                                             altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5, course: 0,
+                                             courseAccuracy: 1, speed: 4, speedAccuracy: 0.5, timestamp: Date.now)
+                        s.gps.borrow([fix])
+                        precondition(s.gps.hasFix)
+                        s.endRide()
+                        precondition(s.prefs.rides.first?.id == ride.id && s.prefs.rides.first?.gpsMiles == nil)
+                    }
                 } else {
                     if event == "no pack" { r.now += 31; s.tick() }
                     precondition(s.active == nil && !s.gps.tracking && s.prefs.rides.first?.id == ride.id)
