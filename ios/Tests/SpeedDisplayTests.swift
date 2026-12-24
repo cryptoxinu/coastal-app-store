@@ -35,7 +35,8 @@ final class SpeedDisplayTests: XCTestCase {
             let packet = WatchPacket(sentAt: now, connected: online, recording: active,
                                      dashboard: WatchDashboard(), setup: "", readings: [:],
                                      gpsSpeed: WatchReading(value: "8", unit: "mph", validUntil: now.addingTimeInterval(3)))
-            XCTAssertEqual(packet.liveGPS(at: now.addingTimeInterval(-1)), .missing)
+            // Further ahead than the few seconds two clocks may differ.
+            XCTAssertEqual(packet.liveGPS(at: now.addingTimeInterval(-6)), .missing)
             XCTAssertEqual(packet.liveGPS(at: now) != .missing, online && active)
         }
     }
