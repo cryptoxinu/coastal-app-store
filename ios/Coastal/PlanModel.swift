@@ -615,14 +615,16 @@ struct TripPlan: Sendable {
     /// the best of each family, then the best on each set of lines, then the next best. A repeat is the same family on
     /// the same lines between the same stops: a change at another station is another way.
     private static func distinct(_ ranked: [TripOption], keeping pinned: Set<String>) -> [TripOption] {
-        let transit = ranked.filter { $0.kind == .transit }
-        var kept = pinned.intersection(transit.map(\.id)), families: Set<String> = [], stops: Set<String> = []
+        func stops(_ option: TripOption) -> String { option.rides.map { "\($0.line)@\($0.from.id)>\($0.to.id)" }.joined(separator: "/") }
+        let skated = Dictionary(ranked.filter { $0.kind == .transit && $0.skateMiles > 0 }.map { (stops($0), $0.minutes) }, uniquingKeysWith: min)
+        // Walking to the very trains that skating reaches as soon is the same line on screen twice.
+        let transit = ranked.filter { $0.kind == .transit && ($0.skateMiles > 0 || pinned.contains($0.id) || $0.minutes < skated[stops($0)] ?? .infinity) }
+        var kept = pinned.intersection(transit.map(\.id)), families: Set<String> = [], seen: Set<String> = []
         for option in transit where families.insert(TripScore.family(option)).inserted { kept.insert(option.id) }
         // Far slower than the quickest, a way only pads the list.
         let longest = transit.filter(\.running).map(\.minutes).min().map { $0 * 1.6 + 10 } ?? .infinity
         let unique = transit.filter { option in
-            let key = TripScore.family(option) + option.rides.map { "\($0.line)@\($0.from.id)>\($0.to.id)" }.joined(separator: "/")
-            return (stops.insert(key).inserted && option.minutes <= longest) || kept.contains(option.id)
+            return (seen.insert(TripScore.family(option) + stops(option)).inserted && option.minutes <= longest) || kept.contains(option.id)
         }
         func lines(_ option: TripOption) -> [String] { option.rides.map(\.line) }
         var shown = unique.filter { kept.contains($0.id) }

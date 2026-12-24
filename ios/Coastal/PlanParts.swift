@@ -365,14 +365,9 @@ final class PlanHandoff {
     }
 }
 
-/// A ride's step on a Plan card, in the guide's words (§3.7.1 item 6): "Take the L toward 8 Av from Bedford Av · 1:45 AM",
+/// A ride's step in Plan, in the guide's words (§3.7.1 item 6): "Take the L toward 8 Av from Bedford Av · 1:45 AM",
 /// its time's source as a word, then "Get off at 14 St-Union Sq · 3 stops".
 enum PlanStep {
-    static func stationDetail(_ move: TransitMove) -> String {
-        guard move.station > 0 else { return "" }
-        return move.entrance?.kind == .stairs ? " with stairs" : " including station time"
-    }
-
     /// The run's time: live when a current feed gives it, else the timetable run the re-timed trip still catches. Once
     /// the live time is over 5 minutes old, the same run's own timetable time when it has one.
     static func time(_ ride: TransitRide, now: Date) -> Date? {
@@ -392,7 +387,8 @@ enum PlanStep {
         let text = "Take the \(ride.line) \(ride.way) from \(ride.from.name)"
         guard let time = time(ride, now: now) else { return text }
         let estimate = aged(ride, now: now) != nil && ride.scheduledDeparts == nil
-        return text + " · " + (estimate ? "about " : "") + RegionClock.time(time, in: ride.zone, now: now)
+        // The list says the zone once when the phone's differs.
+        return text + " · " + (estimate ? "about " : "") + RegionClock.time(time, in: ride.zone, now: now, phone: ride.zone)
     }
 
     static func getOff(_ ride: TransitRide) -> String {

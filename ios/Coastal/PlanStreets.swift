@@ -243,18 +243,22 @@ extension RoadSafety {
     /// Under this coverage Coastal makes no claim about the whole route.
     static let minimumCoverage = 0.5
 
-    /// Shares here are of the whole route, including the parts we couldn't match.
+    /// "Mostly protected lanes", for a row in Plan. Shares here are of the whole route, including the parts we
+    /// couldn't match. Nil when too little of it is known.
+    var brief: String? {
+        guard coverage >= Self.minimumCoverage else { return nil }
+        if busyNoLane * coverage >= 0.5 { return "Mostly busy roads without bike lanes" }
+        if separated * coverage >= 0.5 { return "Mostly protected lanes" }
+        if busyLane * coverage >= 0.5 { return "Mostly busy roads with bike lanes" }
+        if busyNoLane * coverage >= 0.25 { return "Some busy roads without bike lanes" }
+        if busy > 0 { return "Some busy roads" }
+        return separated > 0 ? "Some protected lanes" : nil
+    }
+
+    /// The same with how much of the route the data covers, for the details.
     var description: String {
         guard coverage > 0 else { return "Traffic unknown." }
-        let summary: String
-        if coverage < Self.minimumCoverage { summary = "Traffic unknown." }
-        else if busyNoLane * coverage >= 0.5 { summary = "Traffic: mostly busy roads without bike lanes." }
-        else if separated * coverage >= 0.5 { summary = "Traffic: mostly protected lanes." }
-        else if busyLane * coverage >= 0.5 { summary = "Traffic: mostly busy roads with bike lanes." }
-        else if busyNoLane * coverage >= 0.25 { summary = "Traffic: some busy roads without bike lanes." }
-        else if busy > 0 { summary = "Traffic: some busy roads." }
-        else if separated > 0 { summary = "Traffic: some protected lanes." }
-        else { summary = "Traffic unknown." }
+        let summary = brief.map { "Traffic: \($0.prefix(1).lowercased() + $0.dropFirst())." } ?? "Traffic unknown."
         guard coverage < 0.99999 else { return summary }
         let percent = min(99, max(1, Int((coverage * 100).rounded())))
         return summary + " Traffic data covers \(percent)% of the route."
