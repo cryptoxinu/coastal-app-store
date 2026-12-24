@@ -39,6 +39,10 @@ struct TripMonitor: Codable, Equatable, Sendable {
     static let worstAccuracy = 50.0
     /// Arrived within max(40 m, accuracy) of the destination, never wider than 75 m.
     static let arriveMeters = 40.0
+    /// With a street route followed, the end is known better: this far along it, or 3 s at the rider's speed, up to
+    /// `arriveMeters`. On foot 40 m is half a minute early.
+    static let doorMeters = 15.0
+    static let doorSeconds = 3.0
     static let arriveCap = 75.0
     /// Or on the final stretch and slower than walking for 20 s. A walk is about 1.4 m/s; a rider looking for the door is
     /// slower, so a walk up the block still counts as on the way.
@@ -110,7 +114,8 @@ struct TripMonitor: Codable, Equatable, Sendable {
     // MARK: Questions
 
     /// A new fix. Arrival and heading away need one; the clock rules are checked too.
-    mutating func ingest(_ fix: TripFix, _ moment: Moment, canArrive: Bool) -> Reason? {
+    /// `remaining` is what is left along the followed route, when the fix matched it.
+    mutating func ingest(_ fix: TripFix, _ moment: Moment, canArrive: Bool, remaining: Double? = nil) -> Reason? {
         guard fix.time > (last?.time ?? .distantPast) else { return check(moment) }
         let accurate = (0...Self.worstAccuracy).contains(fix.accuracy)
         let eligible = canArrive && accurate && moment.rideArrival == nil
@@ -124,7 +129,10 @@ struct TripMonitor: Codable, Equatable, Sendable {
             : last.map { sample.spot.meters(to: $0.spot) / max(1, sample.time.timeIntervalSince($0.time)) } ?? .infinity
         record(sample)
         if eligible {
-            if sample.distance <= min(Self.arriveCap, max(Self.arriveMeters, fix.accuracy)) {
+            let inside = remaining.map { left in
+                left <= max(Self.doorMeters, min(Self.arriveMeters, speed * Self.doorSeconds)) && sample.distance <= Self.arriveCap
+            } ?? (sample.distance <= min(Self.arriveCap, max(Self.arriveMeters, fix.accuracy)))
+            if inside {
                 if insideSince != nil { return .arrived }
                 insideSince = sample.time
             } else {
@@ -230,6 +238,9 @@ struct RerouteGate: Codable, Equatable, Sendable {
     static let rejoinSlack = 30.0
     static let spacing = 20.0
     static let cap = 12
+    /// After this many new routes in a row the rider never joined, each next one waits twice as long, up to
+    /// `longestBackoff`, so a rider with their own way in mind doesn't use up the trip's twelve in four minutes.
+    static let patience = 2
     /// Offline or timed out: 20 s, doubling, up to this.
     static let longestBackoff = 160.0
 
@@ -237,12 +248,15 @@ struct RerouteGate: Codable, Equatable, Sendable {
     private var last: Date?
     private var failures = 0
     private var retryAt: Date?
+    /// New routes landed since the rider last joined one. Nil in older files.
+    private var unjoined: Int?
 
     var capped: Bool { asked >= Self.cap }
 
     func decide(now: Date) -> Decision {
         guard !capped else { return .pointer }
-        if let last, now.timeIntervalSince(last) < Self.spacing { return .pointer }
+        let wait = min(Self.longestBackoff, Self.spacing * pow(2, Double(max(0, (unjoined ?? 0) - Self.patience))))
+        if let last, now.timeIntervalSince(last) < wait { return .pointer }
         if let retryAt, now < retryAt { return .pointer }
         return .reroute
     }
@@ -255,7 +269,11 @@ struct RerouteGate: Codable, Equatable, Sendable {
     mutating func landed() {
         failures = 0
         retryAt = nil
+        unjoined = (unjoined ?? 0) + 1
     }
+
+    /// The rider is on a route.
+    mutating func joined() { unjoined = nil }
 
     /// A throttled request starts or extends `maps`, and the trip waits as long as it says, saved with the trip.
     mutating func failed(_ failure: PlanFailure, at now: Date, maps: MapsPause) {

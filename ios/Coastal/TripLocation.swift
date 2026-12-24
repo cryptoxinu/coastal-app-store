@@ -17,7 +17,9 @@ protocol TripLocating: AnyObject {
 @MainActor @Observable
 final class TripLocation: NSObject, TripLocating, @preconcurrency CLLocationManagerDelegate {
     enum State: Equatable, Sendable { case off, finding, on, denied, approximate }
-    enum Precision: Equatable, Sendable { case street, coarse }
+    /// `cruise` is for a long straight stretch that fits well, and for standing well short of a turn: good enough for
+    /// the street, at less power than the best the phone has.
+    enum Precision: Equatable, Sendable { case street, cruise, coarse }
 
     private(set) var state = State.off
     @ObservationIgnored var onFixes: (([TripFix]) -> Void)?
@@ -26,6 +28,9 @@ final class TripLocation: NSObject, TripLocating, @preconcurrency CLLocationMana
     @ObservationIgnored private let makeManager: () -> CLLocationManager
     /// A recording ride that can't start its own updates from the background.
     @ObservationIgnored private var lent: (([CLLocation]) -> Void)?
+    /// A ride is recording with this trip's fixes, which need the best accuracy.
+    @ObservationIgnored private var borrowed: () -> Bool = { false }
+    @ObservationIgnored private var saving = false
     /// Told when background updates start or stop, which keeps Coastal running or lets iOS suspend it.
     @ObservationIgnored var onRunning: ((Bool) -> Void)?
     @ObservationIgnored private var running = false
@@ -64,7 +69,10 @@ final class TripLocation: NSObject, TripLocating, @preconcurrency CLLocationMana
     /// Apple counts an app running background updates with the location indicator as in use, but a ride started
     /// with the phone locked still can't start its own updates. It records with these fixes until Coastal is opened
     /// (Lifecycle M2). Read-only, like the ride's GPS: never used for board controls.
-    func lend(to gps: RideGPS) { lent = { [weak gps] in gps?.borrow($0) } }
+    func lend(to gps: RideGPS) {
+        lent = { [weak gps] in gps?.borrow($0) }
+        borrowed = { [weak gps] in gps?.waitingForForeground == true }
+    }
 
     func stop() {
         guard let manager else { return }
@@ -78,9 +86,10 @@ final class TripLocation: NSObject, TripLocating, @preconcurrency CLLocationMana
 
     /// Apple keeps BestForNavigation for a plugged-in phone. Best is the most a pocket can afford.
     private func configure(_ manager: CLLocationManager) {
+        saving = precision == .cruise && !borrowed()
         switch precision {
-        case .street:
-            manager.desiredAccuracy = kCLLocationAccuracyBest
+        case .street, .cruise:
+            manager.desiredAccuracy = saving ? kCLLocationAccuracyNearestTenMeters : kCLLocationAccuracyBest
             manager.distanceFilter = kCLDistanceFilterNone
         case .coarse:
             manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
@@ -111,7 +120,8 @@ final class TripLocation: NSObject, TripLocating, @preconcurrency CLLocationMana
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard manager === self.manager else { return }
-        if precision == .street, manager.accuracyAuthorization != .fullAccuracy {
+        if saving, borrowed() { configure(manager) }
+        if precision != .coarse, manager.accuracyAuthorization != .fullAccuracy {
             manager.stopUpdatingLocation()
             state = .approximate
             report()

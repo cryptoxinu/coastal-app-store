@@ -155,6 +155,8 @@ enum TripProgress {
     static let arriveMeters = 80.0
     /// Out of the train near the stop to get off at. Wider, because exits can be a block away.
     static let exitMeters = 250.0
+    /// Meters per second. Above this near the stop, the rider is still on board.
+    static let aboardSpeed = 7.0
     /// Fixes worse than this say nothing about which corner the rider is on.
     static let worstAccuracy = 100.0
     /// Fixes older than this are ignored. A queued fix can arrive late after the app was suspended.
@@ -175,7 +177,8 @@ enum TripProgress {
             guard index < legs.count - 1, fix.spot.meters(to: leg.end) <= arriveMeters + slack else { return .stay }
             return .advance
         case .ride:
-            guard let ride = leg.ride, fix.spot.meters(to: ride.to.spot) <= exitMeters + slack,
+            // Still moving faster than anyone leaves a station: the train or bus hasn't stopped yet.
+            guard let ride = leg.ride, fix.speed <= aboardSpeed, fix.spot.meters(to: ride.to.spot) <= exitMeters + slack,
                   fix.spot.meters(to: ride.from.spot) > exitMeters + slack else { return .stay }
             return .advance
         }
@@ -588,7 +591,8 @@ final class TripGuide: Identifiable {
     }
 
     /// What moved the trip on. Only a tap starts a ride; the station radius doesn't end one unseen.
-    private enum Cause { case tap, follower, radius }
+    /// Nor does a station reached underground, which is inferred.
+    private enum Cause { case tap, follower, radius, underground }
 
     /// Next step by hand, for when location is off or underground.
     func next() { advance(.tap) }
@@ -596,6 +600,13 @@ final class TripGuide: Identifiable {
     /// The route follower's arrival at a station: fixes on the routed end. It may end a skate leg's ride. The
     /// destination is the trip monitor's (`reachedDestination`).
     func reached() { advance(.follower) }
+
+    /// The signal went at the station's entrance and stayed gone. The rider is most likely on the stairs, but nothing
+    /// saw them arrive, so a recording is left to them.
+    func reachedUnderground() {
+        guard state == .active, !isLast else { return }
+        advance(.underground)
+    }
 
     /// Picks the trip up at the leg it was on when Coastal was closed. Call before `begin()`. `legStarted` is when that leg
     /// began, so a ride's times stay where they were; older files have none and the leg starts now. `platform` is when
@@ -810,7 +821,7 @@ final class TripGuide: Identifiable {
     private func advance(_ cause: Cause) {
         guard state == .active else { return }
         guard !isLast else { arrive(finishing: cause == .tap); return }
-        let finishing = cause != .radius || foreground
+        let finishing = cause == .tap || cause == .follower || (cause == .radius && foreground)
         let leaving = leg
         let now = clock()
         // When the rider is on the next ride's platform, as its countdown counted it: the stairs still ahead and any
