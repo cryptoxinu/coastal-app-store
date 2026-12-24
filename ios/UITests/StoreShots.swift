@@ -73,9 +73,6 @@ final class StoreShots: XCTestCase {
         settle(8)
         shot(app, "3-plan")
         start.tap()
-        let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 20))
-        coast.tap()
         XCTAssertTrue(app.descendants(matching: .any)["turnBanner"].firstMatch.waitForExistence(timeout: 60), "Apple Maps gave no street route")
         settle(20)
         shot(app, "4-follow")

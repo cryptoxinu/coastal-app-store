@@ -281,6 +281,12 @@ struct TripStart: Identifiable {
     var onStart: (() -> Void)?
     var id: UUID { guide.id }
 
+    /// Start: the promise, then the trip in Coastal. The app picked for other trips' Maps button stays as it was.
+    @MainActor func begin(in trips: TripSession) {
+        onStart?()
+        trips.start(guide, routes: routes, navigator: .coast, remembers: false)
+    }
+
     /// After the pick: the promise, then the trip, which may claim or start the first skate leg's ride.
     @MainActor func begin(in trips: TripSession, choosing navigator: Navigator, opener: any MapsOpening) async {
         onStart?()
@@ -289,7 +295,7 @@ struct TripStart: Identifiable {
 }
 
 extension View {
-    /// Start shows the chooser. The trip opens once the sheet has gone, so its full-screen cover can show.
+    /// Shows who can navigate. The trip opens once the sheet has gone, so its full-screen cover can show.
     func tripChooser(_ start: Binding<TripStart?>, session: BoardSession) -> some View {
         modifier(TripChooser(start: start, session: session))
     }

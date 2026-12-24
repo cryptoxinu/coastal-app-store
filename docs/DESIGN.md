@@ -72,6 +72,11 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 **Rides.** The latest ride leads. Each ride's map comes before its numbers.
 
 **Plan.** From and To are always there and always editable. Works with no board and no location permission.
+- *The answer is a list.* Every way there is one row: the way in icons, when it leaves with the next departures, minutes and arrival. Several by train and bus always show, even when skating is quicker. Live and scheduled are said in words.
+- *One way opens at a time.* It shows its steps in place. Battery, ride modes, hills, streets and weather wait under one button.
+- *Start directions* is pinned under the list and goes straight into turn by turn. Another maps app is a small button beside it.
+- *Apple's transit* is a link after Coastal's own ways. Apple gives apps a time but no steps.
+- *The local rule* is one line of small print by Start that never leaves the screen. A tap shows all of it. At the largest text sizes it comes first in the list instead.
 
 **Garage.** Boards first, then riding, devices, units and alerts, and help last.
 

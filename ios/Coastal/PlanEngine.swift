@@ -398,9 +398,10 @@ enum TripScore {
 
     static func ranked(_ options: [TripOption], _ context: TripContext) -> [TripOption] { ranked(options) { _ in context } }
 
-    /// The kind of transit way: with skating, all bus, all subway, or both.
+    /// The kind of transit way: all bus, all subway, or both, each with or without skating.
     static func family(_ option: TripOption) -> String {
-        option.skateMiles > 0 ? "mixed" : option.rides.allSatisfy(\.bus) ? "bus" : option.rides.allSatisfy { !$0.bus } ? "subway" : "transit"
+        let vehicles = option.rides.allSatisfy(\.bus) ? "bus" : option.rides.allSatisfy { !$0.bus } ? "subway" : "transit"
+        return option.skateMiles > 0 ? "skate+" + vehicles : vehicles
     }
 
     /// The first `count` of `ranked`, keeping the best of each family of transit way first, in rank order.

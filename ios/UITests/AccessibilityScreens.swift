@@ -144,8 +144,8 @@ final class AccessibilityScreens: XCTestCase {
         app.terminate()
 
         app = open(["-plan", "-plan-sample", "-plan-offline", "-plan-clock", "13:00", "-trip-no-location"])
-        XCTAssertTrue(app.buttons["Start trip"].waitForExistence(timeout: 60))
-        app.buttons["Start trip"].tap()
+        XCTAssertTrue(app.buttons["chooseMaps"].waitForExistence(timeout: 60))
+        app.buttons["chooseMaps"].tap()
         XCTAssertTrue(app.buttons["followInCoastal"].waitForExistence(timeout: 20))
         try audit(app, "Navigate with")
         app.buttons["followInCoastal"].tap()

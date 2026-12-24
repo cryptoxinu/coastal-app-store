@@ -169,47 +169,33 @@ final class AppleTransitCardTests: XCTestCase {
     func testAppleNeverRecommendedButCanBeFaster() throws {
         let plan = pair(coast: 30, apple: 20)
         XCTAssertEqual(plan.best, "skate/L")
-        let pair = try XCTUnwrap(plan.pair)
-        let apple = try XCTUnwrap(plan.options.first { $0.kind == .apple })
-        XCTAssertEqual(PlanPair.badge(apple, pair), "Faster")
-        XCTAssertEqual(PlanPair.badge(try XCTUnwrap(plan.recommended), pair), "10 min slower")
+        XCTAssertEqual(plan.pair?.lead, .apple(10))
         XCTAssertEqual(plan.options.first?.kind, .apple, "Faster goes on top")
     }
 
     // MARK: The pair
 
     func testFasterBadgeFollowsThreeMinuteRule() throws {
-        func row(_ plan: TripPlan, _ kind: TripOption.Kind) throws -> String? {
-            PlanPair.badge(try XCTUnwrap(plan.options.first { $0.kind == kind }), try XCTUnwrap(plan.pair))
-        }
         let three = pair(coast: 30, apple: 27)
         XCTAssertEqual(three.pair?.lead, .apple(3))
         XCTAssertEqual(three.options.map(\.kind), [.apple, .transit], "Apple 3 min earlier goes on top")
-        XCTAssertEqual(try row(three, .apple), "Faster")
-        XCTAssertEqual(try row(three, .transit), "3 min slower")
 
         let two = pair(coast: 30, apple: 28)
         XCTAssertEqual(two.pair?.lead, .same)
         XCTAssertEqual(two.options.map(\.kind), [.transit, .apple], "Coastal's row stays first")
-        XCTAssertEqual(try row(two, .apple), "About the same")
-        XCTAssertEqual(try row(two, .transit), "About the same")
 
         let coast = pair(coast: 30, apple: 34)
         XCTAssertEqual(coast.pair?.lead, .coast(4))
         XCTAssertEqual(coast.options.map(\.kind), [.transit, .apple])
-        XCTAssertEqual(try row(coast, .transit), "Faster")
-        XCTAssertEqual(try row(coast, .apple), "4 min slower")
 
         let checking = pair(coast: 30, apple: nil)
         XCTAssertNil(checking.pair?.lead)
-        XCTAssertNil(try row(checking, .apple), "No badge until Apple's time is known")
 
         // Coastal's time with no timetable run is an estimate: no verdict either way.
         let estimated = pair(coast: 30, apple: 20, estimated: true)
         XCTAssertTrue(try XCTUnwrap(estimated.options.first { $0.kind == .transit }).estimated)
         XCTAssertNotNil(estimated.pair, "Still side by side")
         XCTAssertNil(estimated.pair?.lead)
-        XCTAssertNil(try row(estimated, .apple))
 
         // The pre-boarding prompt asks with 5 minutes.
         XCTAssertEqual(AppleTransitCheck.faster(coast: 30, apple: 24, by: 5), 6)
@@ -219,9 +205,6 @@ final class AppleTransitCardTests: XCTestCase {
     /// Faster only from the same leave time: Apple's answer within a minute of Coastal's times, and
     /// both times real and positive. Otherwise both rows show their times with no verdict, and Coastal's row stays first.
     func testNoVerdictUnlessBothTimesLeaveTogether() throws {
-        func row(_ plan: TripPlan, _ kind: TripOption.Kind) throws -> String? {
-            PlanPair.badge(try XCTUnwrap(plan.options.first { $0.kind == kind }), try XCTUnwrap(plan.pair))
-        }
         XCTAssertEqual(pair(coast: 30, apple: 20, asked: noon - 150).pair?.lead, .apple(13),
                        "150 s apart still compares, by arrival: Coastal's 12:30 against Apple's 12:17:30")
         for asked in [noon - 151, noon + 151, noon - 600] {
@@ -229,9 +212,7 @@ final class AppleTransitCardTests: XCTestCase {
             XCTAssertNotNil(apart.pair, "Still side by side")
             XCTAssertNil(apart.pair?.lead, "Asked at \(asked.timeIntervalSince(noon)) s")
             XCTAssertEqual(apart.options.map(\.kind), [.transit, .apple], "Coastal's row stays first")
-            XCTAssertNil(try row(apart, .apple))
-            XCTAssertNil(try row(apart, .transit))
-        }
+                }
         let zero = pair(coast: 30, apple: 0)
         XCTAssertNil(zero.pair?.lead, "An arrival no later than the leave time is no Apple time")
         var unasked = pair(coast: 30, apple: 20)
@@ -320,11 +301,9 @@ final class AppleTransitCardTests: XCTestCase {
         XCTAssertNil(pair.lead, "No verdict while the old answer stands")
         let coast = try XCTUnwrap(plan.options.first { $0.id == pair.coast })
         let appleRow = try XCTUnwrap(plan.options.first { $0.kind == .apple })
-        XCTAssertNil(PlanPair.badge(coast, pair))
-        XCTAssertNil(PlanPair.badge(appleRow, pair))
         func clockTime(_ date: Date) -> String { newYorkTime(date) }
-        XCTAssertEqual(PlanPair.arrival(appleRow, from: plan.updated), "Arrive \(clockTime(noon + 25 * 60))", "Apple's from when it was asked")
-        XCTAssertEqual(PlanPair.arrival(coast, from: plan.updated), "Arrive \(clockTime(noon + 300 + coast.minutes * 60))")
+        XCTAssertEqual(PlanView.arrival(appleRow, at: plan.updated), "Arrive \(clockTime(noon + 25 * 60))", "Apple's from when it was asked")
+        XCTAssertEqual(PlanView.arrival(coast, at: plan.updated), "Arrive \(clockTime(noon + 300 + coast.minutes * 60))")
         XCTAssertNil(plan.comparison(appleRow), "An old arrival is not a current comparison")
     }
 
@@ -389,15 +368,10 @@ final class AppleTransitCardTests: XCTestCase {
         XCTAssertEqual(plan.options[coastAt].kind, .transit)
         XCTAssertEqual(pair.coast, plan.options.first { $0.kind == .transit }?.id, "Coastal's best transit way")
         for option in [plan.options[coastAt], plan.options[appleAt]] {
-            let arrive = try XCTUnwrap(PlanPair.arrival(option, from: plan.updated), option.id)
+            let arrive = try XCTUnwrap(PlanView.arrival(option, at: plan.updated), option.id)
             let expected = newYorkTime(plan.updated.addingTimeInterval(option.minutes * 60))
             XCTAssertEqual(arrive, "Arrive \(expected)")
-            let line = PlanPair.line(option, from: plan.updated)
-            XCTAssertTrue(line.contains("\(Int(option.minutes.rounded())) min"), line)
-            XCTAssertTrue(line.contains("arrive \(expected)"), line)
         }
-        XCTAssertTrue(PlanPair.line(plan.options[appleAt], from: plan.updated).hasPrefix("Apple Maps · 25 min"))
-        XCTAssertTrue(PlanPair.line(plan.options[coastAt], from: plan.updated).hasPrefix("Coastal · "))
     }
 
     // MARK: Apple's time
@@ -513,7 +487,7 @@ final class AppleTransitCardTests: XCTestCase {
         XCTAssertEqual(model.phase, .ready)
         let row = try XCTUnwrap(model.plan?.options.first { $0.kind == .apple })
         XCTAssertFalse(row.timeKnown)
-        XCTAssertEqual(PlanMaps.name(row), "Transit in Apple Maps", "Still one tap to Maps")
+        XCTAssertEqual(PlanMaps.label(row), "Open Apple Maps, transit", "Still one tap to Maps")
         XCTAssertNotNil(model.plan?.best, "Coastal's own ways stay")
 
         // A time already shown stays when a later ask fails.

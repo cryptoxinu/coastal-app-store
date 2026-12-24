@@ -17,6 +17,7 @@ struct PlanView: View {
     @State private var showLegend = false
     @State private var searchProblem: String?
     @State private var expanded = false
+    @State private var moreDetails = false
     @State private var headerHeight: CGFloat = 116
     @State private var visible = false
     @State private var recenter = 0
@@ -53,8 +54,6 @@ struct PlanView: View {
     /// Plan fetches live times only while it is on screen with a plan, the app is in front, and no trip runs: a trip
     /// refreshes its own (S23).
     static func refreshes(visible: Bool, active: Bool, plan: Bool, guiding: Bool) -> Bool { visible && active && plan && !guiding }
-    /// A Coastal transit card's Maps button, door to door like Apple's card.
-    static let transitHint = PlanMaps.footnote(TripOption(id: "apple", kind: .apple))
 
     var body: some View {
         GeometryReader { space in
@@ -351,7 +350,7 @@ struct PlanView: View {
     private func restingHeight(_ height: CGFloat) -> CGFloat {
         // Leave room for both map controls when the two place rows grow with Dynamic Type.
         let available = max(0, height - headerHeight - 108)
-        return min(available, model.plan == nil ? 190 : min(height * 0.6, 470))
+        return min(available, model.plan == nil ? 190 : min(height * 0.68, 560))
     }
 
     private func panel(_ height: CGFloat, inset: CGFloat) -> some View {
@@ -376,19 +375,16 @@ struct PlanView: View {
             }
             ScrollViewReader { scroll in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) { content }
+                    VStack(alignment: .leading, spacing: 14) { content }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).id("top")
                 }
                 .contentMargins(.bottom, 16, for: .scrollContent)
                 .scrollIndicators(.hidden)
                 .onChange(of: expanded) { _, open in if !open { withAnimation(motion) { scroll.scrollTo("top", anchor: .top) } } }
             }
-            // Keep the action in reach even when the notices take the whole screen at large text sizes.
+            // Start stays on screen while the routes scroll.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if stacked, let plan = model.plan, let option = model.option, session.active == nil {
-                    actions(option, blocked: plan.isBlocked(option))
-                        .padding(.horizontal, 20).padding(.vertical, 6).background(Color.road)
-                }
+                if let plan = model.plan, let option = model.option, !followingRide { startBar(plan, option) }
             }
             // Scroll content otherwise extends through the safe area behind the floating tabs.
             .clipped()
@@ -406,13 +402,16 @@ struct PlanView: View {
         .animation(motion, value: model.plan == nil)
     }
 
+    /// The plan's own ride is recording, so the panel shows its progress instead of the routes.
+    private var followingRide: Bool { session.active.map { model.promise?.ride == $0.id } ?? false }
+
     @ViewBuilder private var content: some View {
         if let ride = session.active, let promise = model.promise, promise.ride == ride.id {
             riding(ride, promise)
-            if let plan = model.plan, let option = model.option {
-                OptionCard(option: option, selected: true, updated: plan.updated, distance: distance,
-                           riding: true, progress: model.arrival(option, riding: ride), clock: model.clock,
-                           destination: model.destination?.name ?? "your destination")
+            if let option = model.option {
+                RouteStrip(option: option)
+                if option.kind == .transit { steps(option) }
+                if let road = option.road, let quality = option.quality { RoadDetails(road: road, quality: quality, distance: distance) }
             }
         } else if case .needsStart(let text) = model.phase {
             Text(text).font(.headline)
@@ -487,6 +486,8 @@ struct PlanView: View {
 
     // MARK: Results
 
+    /// What to do in one line, then every way to get there. The chosen way opens in place; its battery, hills and
+    /// streets wait under one button.
     @ViewBuilder private func results(_ plan: TripPlan, _ option: TripOption) -> some View {
         if let warning = plan.banner(for: option) {
             WeatherBanner(text: warning, icy: plan.context(for: option).weather?.road == .ice)
@@ -495,86 +496,146 @@ struct PlanView: View {
             Text(problem).font(.headline).fixedSize(horizontal: false, vertical: true)
             Button("Retry") { model.retry() }.buttonStyle(.bordered).disabled(model.phase == .planning)
                 .accessibilityIdentifier("retryStreetRoutes")
+        } else {
+            let lead = lead(plan, option)
+            if !lead.isEmpty {
+                Text(lead).font(.headline).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+                    .accessibilityAddTraits(.isHeader)
+            }
         }
-        // The whole notice would push Start off the panel, so its headline comes first and the rest follows the plan.
-        if let headline = plan.placeHeadline(for: option) {
-            Label(headline, systemImage: "exclamationmark.triangle.fill")
-                .font(.headline).foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
-        } else if !stacked, plan.placeHeadline == nil { ridingNotice(plan) }
+        // Larger text needs the room beside Start, so there the notice comes first instead.
+        if stacked { ridingCaption(plan) }
         if let title = option.fullBatteryNotice(at: model.clock(), charge: model.rider.charge) {
             TripBatteryNotice(title: title)
         }
-        hero(plan, option)
-        if stacked || plan.placeHeadline != nil { ridingNotice(plan) }
-        if option.kind == .transit { TripDepartureLine(option: option, live: plan.live, clock: model.clock) }
-        if !option.modes.isEmpty { modePicker(option) }
-        if let text = conditions(plan, option) {
-            Label(text.0, systemImage: text.1).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
-                .accessibilityLabel(text.0).accessibilityIdentifier("planConditions")
+        if model.rider.charge == nil, option.skateMiles > 0 { batteryButton }
+        let ways = plan.options.filter { $0.kind != .apple }
+        VStack(spacing: 8) {
+            ForEach(ways) { way in route(way, plan, chosen: way.id == option.id) }
+            if let apple = plan.options.first(where: { $0.kind == .apple }) { appleRow(apple, plan) }
         }
-        if model.data?.terrain == nil {
-            Label("Range is an estimate on flat ground.", systemImage: "mountain.2")
-                .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("flatRange")
-        } else if option.skateMiles > 0 {
-            let hills = Self.hills(option.conditions, prefs: prefs)
-            Label(hills.text, systemImage: "mountain.2.fill").font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
-                .accessibilityElement(children: .ignore).accessibilityLabel(hills.spoken).accessibilityIdentifier("planHills")
-        }
-        if option.skateMinutes > 0.5, let later = plan.context(for: option).weather?.later {
-            Label(Self.wayBack(RideWeather.when(later, now: plan.updated, in: option.zone)), systemImage: "cloud.sun.rain.fill")
-                .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("laterRain")
-        }
-        let smoothest = plan.smoothest
-        let transit = plan.options.contains { $0.kind != .skate && $0.running }
-        VStack(spacing: 10) {
-            ForEach(plan.options) { item in
-                let paired = plan.pair != nil && (item.kind == .apple || item.id == plan.pair?.coast)
-                ZStack(alignment: .bottomTrailing) {
-                    Button { withAnimation(motion) { model.selected = item.id } } label: {
-                        // The hero already says why for the selected option.
-                        OptionCard(option: item, selected: item.id == option.id, updated: plan.updated,
-                                   distance: distance,
-                                   smoothest: item.id == smoothest, transit: transit,
-                                   tag: item.id == plan.best ? .recommended : item.id == plan.fastest ? .fastest : nil,
-                                   note: item.id == option.id || item.id == plan.best ? nil : plan.cardReason(item),
-                                   clock: model.clock, pair: paired ? plan.pair : nil, checking: item.kind == .apple && plan.apple == .checking,
-                                   destination: model.destination?.name ?? "your destination", skateName: plan.skateName(item),
-                                   comparison: plan.comparison(item), hasAction: true)
-                    }
-                    .buttonStyle(PressStyle()).accessibilityAddTraits(item.id == option.id ? .isSelected : [])
-                    .accessibilityIdentifier("option-" + item.id)
-                    quickStart(item, blocker: plan.verdicts[item.id]?.blocker, now: plan.updated)
-                        .padding(.trailing, 12).padding(.bottom, 10)
-                }
-            }
-        }
+        if option.kind != .apple { details(plan, option) }
         footnotes(plan)
     }
 
-    @ViewBuilder private func ridingNotice(_ plan: TripPlan) -> some View {
-        if plan.placeNotice != nil || plan.riskNotice != nil {
-            VStack(alignment: .leading, spacing: 8) {
-                if let place = plan.placeNotice {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.caution).accessibilityHidden(true)
-                        Text(place).font(.subheadline.weight(.semibold))
-                    }
-                }
-                if let risk = plan.riskNotice { Text(risk).font(.footnote).accessibilityIdentifier("planRidingNotice") }
+    private func route(_ way: TripOption, _ plan: TripPlan, chosen: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { withAnimation(motion) { model.selected = way.id } } label: {
+                RouteRow(option: way, live: plan.live, updated: plan.updated, distance: distance,
+                         tag: way.id == plan.best ? .recommended : way.id == plan.fastest ? .fastest : nil,
+                         skateName: plan.skateName(way), clock: model.clock)
             }
-            .foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(plan.placeNotice == nil ? 0 : 14)
-            .background {
-                if plan.placeNotice != nil {
-                    RoundedRectangle(cornerRadius: 16).fill(Color.caution.opacity(0.12))
-                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.caution.opacity(0.5)))
+            .buttonStyle(PressStyle()).accessibilityAddTraits(chosen ? .isSelected : [])
+            .accessibilityIdentifier("option-" + way.id)
+            if chosen { opened(way, plan).transition(.opacity) }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(chosen ? Color.raised : Color.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(chosen ? Color.ember : .white.opacity(0.08), lineWidth: chosen ? 1.5 : 1))
+    }
+
+    /// What the chosen way adds under its row: when to leave, each step, and anything wrong with it.
+    @ViewBuilder private func opened(_ way: TripOption, _ plan: TripPlan) -> some View {
+        if way.id != plan.best, let note = plan.cardReason(way) ?? plan.comparison(way) {
+            Text(note).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+        }
+        if way.kind != .skate, let note = way.routeNote {
+            Label(note, systemImage: "arrow.triangle.branch").font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+        }
+        if let alert = way.alert {
+            Label(alert.header, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.caution)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if way.kind == .transit {
+            Divider()
+            TripDepartureLine(option: way, live: plan.live, clock: model.clock)
+            steps(way)
+        }
+        if !way.notices.isEmpty { Text(way.notices.joined(separator: " · ")).font(.footnote).foregroundStyle(Color.quiet) }
+    }
+
+    private func steps(_ way: TripOption) -> some View {
+        RouteSteps(option: way, updated: model.plan?.updated ?? .now, distance: distance, destination: model.destination?.name ?? "your destination")
+    }
+
+    /// Apple gives apps a time but no steps, so its transit is a link after Coastal's own ways.
+    private func appleRow(_ apple: TripOption, _ plan: TripPlan) -> some View {
+        Button { openMaps(apple) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Image(systemName: Self.actionIcon(maps: true)).foregroundStyle(Color.quiet).accessibilityHidden(true)
+                    Text("Transit in Apple Maps").fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    if apple.timeKnown { Text("\(Int(apple.minutes.rounded())) min").monospacedDigit().foregroundStyle(Color.quiet).fixedSize() }
+                    Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).accessibilityHidden(true)
                 }
+                if let note = plan.notes[apple.id] {
+                    Text(note).font(.footnote).foregroundStyle(Color.quiet).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.subheadline.weight(.medium)).padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle()).accessibilityLabel(PlanMaps.label(apple)).accessibilityHint(PlanMaps.hint(apple))
+        .accessibilityIdentifier("option-apple")
+    }
+
+    @ViewBuilder private func details(_ plan: TripPlan, _ option: TripOption) -> some View {
+        Button { withAnimation(motion) { moreDetails.toggle() } } label: {
+            HStack {
+                Text(option.skateMiles > 0 ? "Battery and route details" : "Route details").font(.subheadline.weight(.semibold))
+                Spacer()
+                Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Color.quiet).rotationEffect(.degrees(moreDetails ? 180 : 0))
+            }.frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityValue(moreDetails ? "Shown" : "Hidden").accessibilityIdentifier("planDetails")
+        if moreDetails {
+            if stacked, access.permits(.guidance) { sideActions(option, blocked: plan.isBlocked(option)) }
+            battery(option)
+            if !option.modes.isEmpty { modePicker(option) }
+            if let road = option.road, let quality = option.quality {
+                RoadDetails(road: road, quality: quality, distance: distance, smoothest: option.id == plan.smoothest,
+                            transit: option.kind == .skate && plan.options.contains { $0.kind != .skate && $0.running })
+            } else if option.skateMiles > 0 {
+                Text("Pavement unknown").font(.footnote).foregroundStyle(Color.quiet)
+            }
+            if let text = conditions(plan, option) {
+                Label(text.0, systemImage: text.1).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
+                    .accessibilityLabel(text.0).accessibilityIdentifier("planConditions")
+            }
+            if model.data?.terrain == nil {
+                Label("Range is an estimate on flat ground.", systemImage: "mountain.2")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("flatRange")
+            } else if option.skateMiles > 0 {
+                let hills = Self.hills(option.conditions, prefs: prefs)
+                Label(hills.text, systemImage: "mountain.2.fill").font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(hills.spoken).accessibilityIdentifier("planHills")
+            }
+            if option.skateMinutes > 0.5, let later = plan.context(for: option).weather?.later {
+                Label(Self.wayBack(RideWeather.when(later, now: plan.updated, in: option.zone)), systemImage: "cloud.sun.rain.fill")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet).accessibilityIdentifier("laterRain")
             }
         }
     }
 
-    /// The hero's arrival line. Apple's comes from when it was asked; Coastal's ways are timed at `updated`, and a way
+    @ViewBuilder private func battery(_ option: TripOption) -> some View {
+        if let charge = model.rider.charge, let battery = option.battery {
+            BatteryTrail(charge: charge.percent, arrival: battery.oneWay, reserve: model.rider.reserve)
+            // At accessibility sizes the rows stack, so a narrow column can't stretch the text into a tower.
+            (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())) {
+                Text(battery.roundTrip.reach == .short ? "Not enough to skate back" : battery.roundTrip.reach == .tight ? "Skating back is tight" : "\(battery.roundTrip.middle)% after skating back")
+                    .font(.footnote).foregroundStyle(Color.quiet)
+                if !stacked { Spacer() }
+                batteryButton
+            }.padding(.vertical, stacked ? 0 : -8)
+        }
+    }
+
+    @ViewBuilder private func ridingCaption(_ plan: TripPlan) -> some View {
+        if let short = plan.ridingCaption, let full = plan.ridingNotice { RidingCaption(short: short, full: full) }
+    }
+
+    /// When a way arrives. Apple's comes from when it was asked; Coastal's ways are timed at `updated`, and a way
     /// whose timetable run is missed or unknown claims none.
     nonisolated static func arrival(_ option: TripOption, at updated: Date) -> String? {
         guard option.kind != .apple else { return PlanMaps.arrival(option, from: updated) }
@@ -584,74 +645,6 @@ struct PlanView: View {
         // stretch makes it one too.
         if option.unverified || option.rides.first?.source.advisory != nil || (option.isLive && !option.liveArrival) { return "Arrive about \(arrives)" }
         return "Arrive \(arrives)"
-    }
-
-    private func hero(_ plan: TripPlan, _ option: TripOption) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-            layout {
-                if option.timeKnown {
-                    VStack(alignment: .leading, spacing: 2) {
-                        bigNumber(Int(option.minutes.rounded()), unit: "min")
-                        if !stacked, let arrival = Self.arrival(option, at: plan.updated) {
-                            Text(arrival).font(.subheadline).foregroundStyle(Color.quiet)
-                        }
-                    }.accessibilityElement(children: .combine)
-                } else {
-                    Text(PlanMaps.name(option)).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                if let battery = option.battery {
-                    VStack(alignment: .trailing, spacing: 2) {
-                        bigNumber(battery.oneWay.middle, unit: "%", color: battery.oneWay.reach.color)
-                        if !stacked {
-                            Text("\(battery.oneWay.caption), \(battery.name)")
-                                .font(.subheadline).foregroundStyle(Color.quiet)
-                        }
-                    }.accessibilityElement(children: .combine)
-                }
-            }
-            if stacked {
-                if session.active != nil { actions(option, blocked: plan.isBlocked(option)) }
-                if let arrival = Self.arrival(option, at: plan.updated) {
-                    Text(arrival).font(.subheadline).foregroundStyle(Color.quiet)
-                }
-                if let battery = option.battery {
-                    Text(battery.arrivalLabel).font(.subheadline).foregroundStyle(battery.oneWay.reach.color)
-                }
-            }
-            if let charge = model.rider.charge, let battery = option.battery {
-                BatteryTrail(charge: charge.percent, arrival: battery.oneWay, reserve: model.rider.reserve)
-                // At accessibility sizes the rows stack, so a narrow column can't stretch the text into a tower.
-                let roundTrip = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
-                roundTrip {
-                    Text(battery.roundTrip.reach == .short ? "Not enough to skate back" : battery.roundTrip.reach == .tight ? "Skating back is tight" : "\(battery.roundTrip.middle)% after skating back")
-                        .font(.footnote).foregroundStyle(Color.quiet)
-                    if !stacked { Spacer() }
-                    batteryButton
-                }.padding(.vertical, stacked ? 0 : -10)
-            } else if option.skateMiles > 0 { batteryButton }
-            let reasonRow = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
-            let reason = why(plan, option)
-            reasonRow {
-                // A card whose own lines say it all has no line here.
-                if !reason.isEmpty {
-                    Text(reason).font(.headline).fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
-                }
-                if !stacked {
-                    Spacer(minLength: 0)
-                    actions(option, blocked: plan.isBlocked(option))
-                }
-            }
-            if let problem = handoff.problem, problem == option.id {
-                Label(PlanMaps.failure, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))
-                    .foregroundStyle(.yellow).fixedSize(horizontal: false, vertical: true)
-                    .accessibilityElement(children: .ignore).accessibilityLabel(PlanMaps.failure).accessibilityIdentifier("mapsProblem")
-            }
-            if PlanMaps.opens(option, blocked: plan.isBlocked(option)) {
-                Text(PlanMaps.footnote(option)).font(.footnote).foregroundStyle(Color.quiet)
-            }
-        }
     }
 
     private var stacked: Bool { typeSize.isAccessibilitySize }
@@ -850,72 +843,91 @@ struct PlanView: View {
         }.animation(motion, value: arrival)
     }
 
-    /// A blocked option keeps its main action, toned down, so nothing is hidden, but it doesn't offer to start a ride:
-    /// a blocked skate opens Maps, as Apple's transit option does. Every other way starts the trip, which asks who
-    /// navigates.
-    @ViewBuilder private func actions(_ option: TripOption, blocked: Bool) -> some View {
-        if !access.permits(.guidance) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Trip guidance and ride recording are off until you agree to the terms.")
+    /// Pinned under the routes: one action for the chosen way, with the local rule in small print under it.
+    private func startBar(_ plan: TripPlan, _ option: TripOption) -> some View {
+        let blocked = plan.isBlocked(option)
+        return VStack(spacing: 4) {
+            if handoff.problem != nil {
+                Label(PlanMaps.failure, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .ignore).accessibilityLabel(PlanMaps.failure).accessibilityIdentifier("mapsProblem")
+            }
+            if access.permits(.guidance) {
+                HStack(spacing: 10) {
+                    if !stacked { sideActions(option, blocked: blocked) }
+                    mainAction(option, blocked: blocked)
+                }
+            } else {
+                Text("Trip guidance and ride recording are off until you agree to the terms.").font(.footnote).fixedSize(horizontal: false, vertical: true)
                 Button { access.reviewing = true } label: { Text("Review terms").tapArea() }
             }
-        } else {
-            availableActions(option, blocked: blocked)
+            if !stacked { ridingCaption(plan) }
+        }
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 4)
+        .background(Color.road)
+        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.08)).frame(height: 1) }
+    }
+
+    /// Coastal's own directions for every way it can guide. A ruled-out skate and Apple's transit open Maps, toned
+    /// down, so neither starts a ride.
+    private func mainAction(_ option: TripOption, blocked: Bool) -> some View {
+        let maps = PlanMaps.opens(option, blocked: blocked)
+        return Button { if maps { openMaps(option) } else { startTrip(option) } } label: {
+            Label(maps ? PlanMaps.button : Self.startTitle, systemImage: Self.actionIcon(maps: maps)).font(.headline)
+                .foregroundStyle(blocked ? Color.ink : Color.onEmber)
+                .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 56)
+                .background(blocked ? Color.surface : Color.ember, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityLabel(maps ? PlanMaps.label(option) : Self.startTitle)
+        .accessibilityValue(maps ? "" : Self.way(option))
+        .accessibilityHint(maps ? PlanMaps.hint(option) : Self.startHint(option, recording: session.connected || session.active != nil))
+        .accessibilityIdentifier(maps ? "openMaps" : "startTrip")
+    }
+
+    /// Record without directions, and directions in another app. Beside Start, or in the details at large text sizes.
+    @ViewBuilder private func sideActions(_ option: TripOption, blocked: Bool) -> some View {
+        if option.kind == .skate, session.connected, session.active == nil, !blocked {
+            sideButton(session.awaitingMileage ? "hourglass" : "record.circle", session.awaitingMileage ? "Starting…" : "Start ride") {
+                guard access.permits(.recording) else { access.reviewing = true; return }
+                model.expectRide()
+                session.requestBoundary(.start)
+            }
+            .disabled(session.awaitingMileage || session.limited)
+        }
+        if !PlanMaps.opens(option, blocked: blocked) {
+            sideButton(Self.actionIcon(maps: true), "Use another maps app") { startTrip(option, asking: true) }
+                .accessibilityIdentifier("chooseMaps")
         }
     }
 
-    private func availableActions(_ option: TripOption, blocked: Bool) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            if option.kind == .transit {
-                // Apple Maps has the full transit directions; Coastal guides the whole trip and records the skating.
-                Button {
-                    guard let origin = model.origin, let destination = model.destination else { return }
-                    handoff.openTransit(option, from: origin, to: destination)
-                } label: {
-                    Image(systemName: Self.actionIcon(maps: true)).font(.title3.weight(.semibold))
-                        .dynamicTypeSize(...Self.chromeGlyphs).frame(width: 48, height: 48).background(Color.surface, in: Circle())
-                }.buttonStyle(PressStyle()).accessibilityLabel("Open Apple Maps")
-                .accessibilityHint(Self.transitHint)
-            } else if option.kind != .apple, session.connected, session.active == nil, option.skateMiles > 0, !blocked {
-                Button {
-                    guard access.permits(.recording) else { access.reviewing = true; return }
-                    model.expectRide()
-                    session.requestBoundary(.start)
-                } label: {
-                    Image(systemName: session.awaitingMileage ? "hourglass" : "record.circle").font(.title3.weight(.semibold))
-                        .dynamicTypeSize(...Self.chromeGlyphs).frame(width: 48, height: 48).background(Color.surface, in: Circle())
+    private func sideButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Group {
+                if stacked {
+                    Label(label, systemImage: icon).font(.headline).padding(.horizontal, 16).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                } else {
+                    Image(systemName: icon).font(.title3.weight(.semibold)).frame(width: 56, height: 56)
                 }
-                .buttonStyle(PressStyle()).accessibilityLabel(session.awaitingMileage ? "Starting…" : "Start ride")
-                .disabled(session.awaitingMileage || session.limited)
             }
-            if PlanMaps.opens(option, blocked: blocked) {
-                Button { openMaps(option) } label: {
-                    Label(PlanMaps.button, systemImage: Self.actionIcon(maps: true)).font(.headline).foregroundStyle(blocked ? Color.ink : Color.onEmber)
-                        .padding(.horizontal, 20).frame(maxWidth: stacked ? .infinity : nil, minHeight: stacked ? 56 : 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
-                }.buttonStyle(PressStyle()).accessibilityLabel(PlanMaps.label(option)).accessibilityIdentifier("openMaps")
-            } else {
-                Button { startTrip(option) } label: {
-                    Label("Start", systemImage: Self.actionIcon(maps: false)).font(.headline).foregroundStyle(blocked ? Color.ink : Color.onEmber)
-                        .padding(.horizontal, 20).frame(maxWidth: stacked ? .infinity : nil, minHeight: stacked ? 56 : 48).background(blocked ? Color.surface : Color.ember, in: Capsule())
-                }
-                .buttonStyle(PressStyle()).accessibilityLabel("Start trip").accessibilityIdentifier("startTrip")
-                .accessibilityHint(Self.startHint(option, recording: session.connected || session.active != nil))
-            }
-        }.fixedSize(horizontal: !stacked, vertical: true)
+            .foregroundStyle(Color.ink).background(Color.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(PressStyle()).accessibilityLabel(label).accessibilityShowsLargeContentViewer()
     }
+
+    static let startTitle = "Start directions"
 
     /// One symbol per meaning: every Coastal trip starts with the arrow, every handoff to Apple Maps shows the map.
     static func actionIcon(maps: Bool) -> String { maps ? "map.fill" : "location.north.fill" }
 
-    /// "Start trip, Skating 21 min" or "Start trip, Subway L then M from Bedford Av, 34 min". Transit cards name their lines and first station,
-    /// because the timetable often finds two ways of the same length and VoiceOver must tell them apart.
-    static func startLabel(_ option: TripOption) -> String {
+    /// "Skating, 21 min" or "Subway L then M from Bedford Av, 34 min": what Start begins, for VoiceOver.
+    static func way(_ option: TripOption) -> String {
         var way = TripScore.mode(option)
         if option.kind == .transit, let first = option.rides.first {
-            way += " " + option.rides.map(\.route).joined(separator: " then ") + " from " + first.from.name + ","
+            way += " " + option.rides.map(\.route).joined(separator: " then ") + " from " + first.from.name
         }
-        return "Start trip, \(way) \(Int(option.minutes.rounded())) min"
+        return "\(way), \(Int(option.minutes.rounded())) min"
     }
 
     /// Promises turns only when every street stretch has a route, and recording only when the board can record. A
@@ -930,42 +942,21 @@ struct PlanView: View {
         return hint
     }
 
-    /// The hero's line for the selected option. When the weather banner already names the recommended way, it says why.
-    private func why(_ plan: TripPlan, _ option: TripOption) -> String {
-        guard plan.best != nil else { return plan.reason }
-        guard option.id == plan.best else { return plan.cardReason(option) ?? plan.comparison(option) ?? "" }
-        if let banner = plan.banner(for: option), banner == plan.headline || plan.headline.hasPrefix("Rain ") { return plan.reason }
-        return plan.headline
+    /// What to do and why, above the routes. When the weather banner already names the recommended way, it says why.
+    private func lead(_ plan: TripPlan, _ option: TripOption) -> String {
+        if plan.best != nil, let banner = plan.banner(for: option), banner == plan.headline || plan.headline.hasPrefix("Rain ") { return plan.reason }
+        return plan.best == nil ? plan.reason : plan.headline
     }
 
-    /// One tap from any card: the trip, which starts a skate leg's ride the usual way, or Apple Maps for Apple's
-    /// own option. Named like the hero's actions, with the way and its minutes, so VoiceOver tells cards apart.
-    private func quickStart(_ option: TripOption, blocker: TripScore.Cause?, now: Date) -> some View {
-        let blocked = blocker != nil
-        let maps = PlanMaps.opens(option, blocked: blocked)
-        return Button {
-            guard access.permits(.guidance) else { access.reviewing = true; return }
-            model.selected = option.id
-            if maps { openMaps(option) } else { startTrip(option) }
-        } label: {
-            Image(systemName: Self.actionIcon(maps: maps))
-                .font(.body.weight(.semibold)).foregroundStyle(Color.ink).dynamicTypeSize(...Self.chromeGlyphs)
-                .frame(width: 44, height: 44).background(Color.raised, in: Circle())
-        }
-        .buttonStyle(PressStyle()).accessibilityShowsLargeContentViewer()
-        .accessibilityLabel(maps ? PlanMaps.label(option) : Self.startLabel(option))
-        .accessibilityValue(blocker.map { TripScore.phrase($0, option, now: now) } ?? "")
-        .accessibilityHint(maps ? PlanMaps.hint(option) : Self.startHint(option, recording: session.connected || session.active != nil))
-        .accessibilityIdentifier("quick-" + option.id)
-    }
-
-    /// Asks who navigates, then opens the step-by-step trip. A skate leg first starts a ride through the usual ride boundary.
-    private func startTrip(_ option: TripOption) {
+    /// Opens Coastal's step-by-step trip, or with `asking` lets the rider pick another maps app for it. A skate leg first
+    /// starts a ride through the usual ride boundary.
+    private func startTrip(_ option: TripOption, asking: Bool = false) {
         guard access.permits(.guidance) else { access.reviewing = true; return }
         guard trips.guide == nil else { return }
-        // Go asks Apple again, within its 2 minute limit, so the pair is current for the trip's own check.
+        // Start asks Apple again, within its 2 minute limit, so its time is current for the trip's own check.
         model.checkApple()
-        starting = Self.tripStart(option, model: model, control: session, board: checkBoard)
+        let start = Self.tripStart(option, model: model, control: session, board: checkBoard)
+        if asking { starting = start } else { start?.begin(in: trips) }
     }
 
     /// The trip for `option`, waiting for the chooser. Its promise is made, from the option as it was at Start, just

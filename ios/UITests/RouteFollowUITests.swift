@@ -1,6 +1,6 @@
 import XCTest
 
-/// The navigator chooser at Start and the follow screen, from fixtures: offline sample plans, a fake location
+/// Start, the navigator chooser and the follow screen, from fixtures: offline sample plans, a fake location
 /// stream that skates the sample route, and silent speech. Nothing here needs a board or real GPS.
 final class RouteFollowUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
@@ -16,22 +16,22 @@ final class RouteFollowUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// Start goes straight into Coastal's directions. Another maps app is one button away.
     @MainActor
-    func testStartAsksWhoNavigatesWithCoastalFirst() {
+    func testStartOpensDirectionsAndMapsIsBesideIt() {
         let app = XCUIApplication()
         app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "13:00", "-plan-battery", "100", "-trip-no-location"]
         app.launchArguments.append("-skip-first-run")
         app.launch()
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
-        start.tap()
+        XCTAssertEqual(start.label, "Start directions")
+        app.buttons["chooseMaps"].tap()
 
         let coast = app.buttons["followInCoastal"]
         XCTAssertTrue(coast.waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Navigate with"].exists)
-        XCTAssertTrue(coast.isSelected, "Follow in Coastal is the default")
         XCTAssertTrue(label(app, "Keeps this exact route.").exists)
-        XCTAssertTrue(app.buttons["openInMaps"].exists)
         XCTAssertTrue(app.buttons["openInMaps"].label.contains("Open in Maps"))
 
         // Dismissed without a pick: no trip.
@@ -42,13 +42,12 @@ final class RouteFollowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["tripNext"].exists)
 
         start.tap()
-        XCTAssertTrue(coast.waitForExistence(timeout: 20))
-        coast.tap()
         XCTAssertTrue(app.buttons["tripNext"].waitForExistence(timeout: 20))
+        XCTAssertFalse(coast.exists, "Start asks nothing")
         XCTAssertTrue(app.buttons["openInMaps"].exists, "One tap to hand the leg to Maps")
     }
 
-    /// A real Plan trip: the skate card's one-tap start asks who navigates, then Coastal follows the turns of the route
+    /// A real Plan trip: with the skate chosen, Coastal follows the turns of the route
     /// the plan picked, with no second route request. The fake stream skates that route.
     @MainActor
     func testAPlanTripFollowsThePickedRouteWithItsTurns() {
@@ -60,10 +59,12 @@ final class RouteFollowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 60))
         let details = app.buttons["Show details"]
         if details.waitForExistence(timeout: 5) { details.tap() }
-        let skate = app.buttons["quick-skate"]
+        let skate = app.buttons["option-skate"]
         for _ in 0..<6 where !(skate.exists && skate.isHittable) { app.swipeUp() }
-        XCTAssertTrue(skate.label.hasPrefix("Start trip, Skating "), skate.label)
         skate.tap()
+        let start = app.buttons["startTrip"]
+        XCTAssertTrue((start.value as? String ?? "").hasPrefix("Skating, "), "\(start.value ?? "")")
+        app.buttons["chooseMaps"].tap()
         let coast = app.buttons["followInCoastal"]
         XCTAssertTrue(coast.waitForExistence(timeout: 20))
         XCTAssertTrue(label(app, "Keeps this exact route.").exists)
@@ -78,22 +79,6 @@ final class RouteFollowUITests: XCTestCase {
         XCTAssertFalse(label(app, "Street directions unavailable").exists)
         XCTAssertTrue(app.descendants(matching: .any)["Map of your route"].firstMatch.exists)
         shot(app, "Plan trip follow screen")
-    }
-
-    /// Too little battery rules the skate out. Its one-tap action opens Maps, so it never starts a ride.
-    @MainActor
-    func testARuledOutSkateOpensMapsRatherThanStartingARide() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "5"]
-        app.launchArguments.append("-skip-first-run")
-        app.launch()
-        XCTAssertTrue(app.buttons["startTrip"].waitForExistence(timeout: 60) || app.buttons["openMaps"].exists)
-        let details = app.buttons["Show details"]
-        if details.waitForExistence(timeout: 5) { details.tap() }
-        let skate = app.buttons["quick-skate"]
-        for _ in 0..<6 where !(skate.exists && skate.isHittable) { app.swipeUp() }
-        XCTAssertTrue(skate.label.hasPrefix("Open Apple Maps, cycling "), skate.label)
-        XCTAssertFalse((skate.value as? String ?? "").isEmpty, "VoiceOver hears why it's ruled out")
     }
 
     @MainActor

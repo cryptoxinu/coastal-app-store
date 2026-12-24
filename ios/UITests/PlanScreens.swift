@@ -63,16 +63,23 @@ extension ReviewScreens {
             app.launchArguments.append("-skip-first-run")
             app.launch()
             XCTAssertTrue(skate.waitForExistence(timeout: 60))
-            XCTAssertTrue(app.descendants(matching: .any)["flatRange"].firstMatch.exists)
+            capture(app, large ? "Plan-largest-text" : "Plan-Berlin")
+            XCTAssertTrue(app.buttons["option-apple"].exists)
+            XCTAssertTrue(app.buttons["option-walk"].exists)
+            app.buttons["Show details"].tap()
+            let details = app.buttons["planDetails"]
+            for _ in 0..<12 where !(details.exists && details.isHittable) { app.swipeUp() }
+            details.tap()
+            let flat = app.descendants(matching: .any)["flatRange"].firstMatch
+            for _ in 0..<6 where !flat.exists { app.swipeUp() }
+            XCTAssertTrue(flat.exists)
             // The sample clock is in the timetable zone. Berlin gets midday and midnight in every season.
             let conditions = app.descendants(matching: .any)["planConditions"].firstMatch
             if large { XCTAssertFalse(conditions.exists) }
             else { XCTAssertEqual(conditions.label, "Dark, use Beams") }
             XCTAssertFalse(app.descendants(matching: .any)["scheduleWarning"].firstMatch.exists)
             XCTAssertFalse(app.buttons["Street colors"].exists)
-            XCTAssertTrue(app.buttons["option-apple"].exists)
-            XCTAssertTrue(app.buttons["option-walk"].exists)
-            capture(app, large ? "Plan-largest-text" : "Plan-Berlin")
+            capture(app, large ? "Plan-details-largest-text" : "Plan-Berlin-details")
         }
     }
 }

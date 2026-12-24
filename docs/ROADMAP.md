@@ -57,6 +57,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | From and To in either order, swap, and no location needed | A rider who refuses location can still plan |
 | ✅ | Location trouble never hides a good plan or hangs | Every request ends within 12 seconds |
 | ✅ | Regions as data | A rider in Denver or Berlin sees nothing about New York |
+| 🔨 | Plan as a list of ways | Several ways by train and bus show with their next departures, even when skating is quicker, and Start goes straight into directions. Checked by a rider on a phone |
 | ✅ | One request a minute for live times, through the relay | Riders on one line share one request, inside the free allowance. Trains, alerts and buses are live. Each address has its own limit for buses |
 | ⏳ | Bundle fresh New York schedules | Buses covered past January 2, 2027. The MTA hadn't published them on December 23; the daily refresh picks them up |
 | ✅ | San Francisco Bay Area train schedules | Added as data plus one region entry |

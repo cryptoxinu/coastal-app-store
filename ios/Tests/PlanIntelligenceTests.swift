@@ -183,7 +183,7 @@ final class PlanIntelligenceTests: XCTestCase {
         planner.skatingRule = { _, _ in .init(allowed: false, notice: city.skating.notice, headline: city.skating.headline) }
         let result = try await planner.plan(from: bedford, to: unionSquare, rider: rider(90), data: loaded, at: now)
         XCTAssertEqual(result.placeNotice, city.skating.notice)
-        XCTAssertEqual(result.placeHeadline, "Not legal to ride in New York City. You decide.")
+        XCTAssertEqual(result.placeHeadline, "Not legal to ride in NYC. You decide.")
         XCTAssertNil(result.riskNotice)
         XCTAssertTrue(result.options.contains { $0.kind == .walk })
         XCTAssertTrue(result.options.contains { $0.kind == .transit })
@@ -193,15 +193,14 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertTrue(allowed.options.contains { $0.kind == .skate })
         XCTAssertTrue(allowed.placeNotice == city.skating.notice)
         XCTAssertTrue(allowed.riskNotice == TripPlan.ridingRisk)
-        // The headline is about skating. Nothing here can be skated in the first plan, so there it says why.
-        let walk = try XCTUnwrap(result.options.first { $0.kind == .walk })
-        XCTAssertEqual(result.placeHeadline(for: walk), city.skating.headline)
-        let skate = try XCTUnwrap(allowed.options.first { $0.kind == .skate })
-        XCTAssertEqual(allowed.placeHeadline(for: skate), city.skating.headline)
-        XCTAssertNil(allowed.placeHeadline(for: TripOption(id: "walk", kind: .walk)), "A walk has nothing to warn a skater about")
+        // One line stays beside Start, and a tap shows every word of the notice.
+        XCTAssertEqual(allowed.ridingCaption, "For information only. Not legal to ride in NYC. You decide.")
+        XCTAssertEqual(allowed.ridingNotice, city.skating.notice + "\n\n" + TripPlan.ridingRisk)
+        XCTAssertEqual(result.ridingNotice, city.skating.notice)
         let away = try await plan(from: Spot(lat: 52.52, lon: 13.41), to: Spot(lat: 52.54, lon: 13.41), data: .outside)
         XCTAssertNil(away.placeNotice)
         XCTAssertEqual(away.riskNotice, TripPlan.ridingRisk)
+        XCTAssertEqual(away.ridingCaption, "For information only. You decide where to ride.")
     }
 
     func testPlanDescribesWhatWasMeasuredWithoutPromisingSafety() throws {
@@ -671,7 +670,8 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(plan.notes["skate"], "1 min faster, but mostly busy roads without bike lanes.")
     }
 
-    func testExtraTransitMustLoseOnTimeAndCostBeforeItDisappears() throws {
+    /// Trains and buses stay on the list when skating is quicker, so the rider can still take them.
+    func testTransitStaysWhenSkatingIsQuicker() throws {
         let now = try date(16, 12)
         var rider = self.rider(100)
         rider.mode = 1
@@ -682,27 +682,15 @@ final class PlanIntelligenceTests: XCTestCase {
         let board = skate("skate", miles: 1, safety: RoadSafety(busyNoLane: 1))
         let timed = board.timed(rider, mode: nil, live: LiveTransit(), at: now)
         XCTAssertEqual(timed.battery?.oneWay.reach, .ok)
+        XCTAssertLessThan(timed.minutes, 25)
         let first = transit("L", 25), second = transit("G", 30), apple = TripOption(id: "apple", kind: .apple)
         var result = plan([board, first, second, apple], rider: rider, at: now)
-        XCTAssertEqual(result.options.filter { $0.kind == .transit }.map(\.id), ["L"])
+        XCTAssertEqual(result.options.filter { $0.kind == .transit }.map(\.id), ["L", "G"])
         XCTAssertEqual(result.pair?.coast, "L")
-        XCTAssertEqual(Set(result.rides.map(\.route)), ["L", "G"], "Both routes can still receive live departures")
         for percent in [nil, 5] as [Int?] {
             result.update(self.rider(percent), mode: nil, live: LiveTransit(), at: now)
             XCTAssertEqual(Set(result.options.filter { $0.kind == .transit }.map(\.id)), ["L", "G"])
         }
-        let faster = transit("F", timed.minutes - 1)
-        let tied = transit("T", timed.minutes)
-        let close = plan([board, faster, tied, second], rider: rider, at: now)
-        XCTAssertEqual(Set(close.options.filter { $0.kind == .transit }.map(\.id)), ["F", "T"])
-        // On busy roads, even a longer trip can have a lower overall cost.
-        let long = skate("skate", miles: 2, safety: RoadSafety(busyNoLane: 1))
-        let slow = long.timed(rider, mode: nil, live: LiveTransit(), at: now)
-        let cheaper = transit("C", slow.minutes + 0.25)
-        let traffic = plan([long, faster, cheaper], rider: rider, at: now)
-        XCTAssertEqual(slow.battery?.oneWay.reach, .ok)
-        XCTAssertLessThan(try XCTUnwrap(traffic.verdicts["C"]?.cost), try XCTUnwrap(traffic.verdicts["skate"]?.cost))
-        XCTAssertTrue(traffic.options.contains { $0.id == "C" })
     }
 
     func testTheFastestWayIsShownEvenWhenItRanksLast() throws {
@@ -1031,16 +1019,16 @@ final class PlanIntelligenceTests: XCTestCase {
 
     // MARK: Release 20 M5: Apple Maps budget and pause
 
-    /// Apple routes for one plan: the skate, then street routes for at most eight legs, leading options first.
-    func testAPlanAsksAppleForAtMostEightLegRoutes() async throws {
+    /// Apple routes for one plan: the skate, then street routes for at most twelve legs, leading options first.
+    func testAPlanAsksAppleForAtMostTwelveLegRoutes() async throws {
         let counted = CountedRoutes()
         var planner = TripPlanner(routes: counted, forecast: Forecast(change: { _ in }), live: NoLiveTimes())
         planner.maps = MapsPause()
-        // Union Square to Bushwick: five ways with walks and skates at both ends, twelve leg routes without the budget.
+        // Union Square to Bushwick: ways with walks and skates at both ends, more legs than the budget.
         let bushwick = Spot(lat: 40.6944, lon: -73.9213)
         let plan = try await planner.plan(from: unionSquare, to: bushwick, rider: rider(95), data: try await bundled(), at: try date(16, 12))
-        XCTAssertEqual(TripPlanner.legRoutes, 8)
-        XCTAssertLessThanOrEqual(counted.requests.count, 1 + 8, "The skate and eight legs")
+        XCTAssertEqual(TripPlanner.legRoutes, 12)
+        XCTAssertLessThanOrEqual(counted.requests.count, 1 + 12, "The skate and twelve legs")
         XCTAssertGreaterThan(counted.requests.count, 1)
         let before = counted.requests.count
         planner.legBudget = 0

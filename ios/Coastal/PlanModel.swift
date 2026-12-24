@@ -408,11 +408,15 @@ struct TripPlan: Sendable {
         skating?.allowed == false || options.contains { $0.skateMiles > 0 } ? skating?.notice : nil
     }
     var placeHeadline: String? { placeNotice == nil ? nil : skating?.headline }
-    /// A walk with no skating in it doesn't need the headline while another option can be skated. The full notice stays.
-    func placeHeadline(for option: TripOption) -> String? {
-        option.skateMiles == 0 && options.contains { $0.skateMiles > 0 } ? nil : placeHeadline
-    }
     var riskNotice: String? { skating?.allowed != false && options.contains { $0.skateMiles > 0 } ? Self.ridingRisk : nil }
+    /// One line that stays on screen beside Start. `ridingNotice` has all of it.
+    var ridingCaption: String? {
+        ridingNotice == nil ? nil : "For information only. " + (placeHeadline ?? "You decide where to ride.")
+    }
+    var ridingNotice: String? {
+        let parts = [placeNotice, riskNotice].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
 
     var skateFailure: PlanFailure?
     /// A failed street request must not disappear behind an otherwise empty handoff to Maps.
@@ -441,7 +445,7 @@ struct TripPlan: Sendable {
     /// The quickest option the rider could take, when it isn't `best` and saves at least 2 minutes.
     private(set) var fastest: String?
     private(set) var reason = ""
-    /// What the hero says about `best`.
+    /// What to do, above the routes.
     private(set) var headline = ""
     /// One line for every other shown option.
     private(set) var notes: [String: String] = [:]
@@ -520,17 +524,6 @@ struct TripPlan: Sendable {
            !walk.unverified {
             ranked.removeAll { $0.id == walk.id }
             ranked.insert(walk, at: 0)
-        }
-        // Keep the top transit choice. Retain every draft so a change in charge or times can bring a card back.
-        if let transit = ranked.first(where: { $0.kind == .transit }) {
-            let skates = ranked.filter { $0.kind == .skate && $0.battery?.oneWay.reach == .ok }
-            ranked.removeAll { option in
-                guard option.kind == .transit, option.id != transit.id, let cost = verdicts[option.id]?.cost else { return false }
-                return skates.contains { skate in
-                    guard let skateCost = verdicts[skate.id]?.cost else { return false }
-                    return skate.minutes < option.minutes && skateCost < cost
-                }
-            }
         }
         let winner = ranked.first { $0.kind != .walk || $0.walkMiles <= 2 }
         fastest = Self.fastest(timed, best: winner, verdicts: verdicts)
@@ -614,25 +607,29 @@ struct TripPlan: Sendable {
         return quickest.id
     }
 
+    /// Transit ways shown at once.
+    static let transitWays = 6
+
     /// Live times can turn two options into the same trains. Show the better one. Every skate, walk and Apple option
-    /// stays, with up to four transit ways: the recommended and fastest ones, the best of skate and transit, subway
-    /// and bus, then the next best. The best of each family is kept before repeats are dropped, and a repeat is the
-    /// same family on the same lines between the same stops: a change at another station is another way.
+    /// stays, with up to `transitWays` by train and bus, even when skating is quicker: the recommended and fastest ones,
+    /// the best of each family, then the best on each set of lines, then the next best. A repeat is the same family on
+    /// the same lines between the same stops: a change at another station is another way.
     private static func distinct(_ ranked: [TripOption], keeping pinned: Set<String>) -> [TripOption] {
-        var kept = pinned, families: Set<String> = []
-        for option in ranked where option.kind == .transit && families.insert(TripScore.family(option)).inserted { kept.insert(option.id) }
-        var seen: Set<String> = []
-        let unique = ranked.filter { option in
-            guard option.kind == .transit else { return true }
+        let transit = ranked.filter { $0.kind == .transit }
+        var kept = pinned.intersection(transit.map(\.id)), families: Set<String> = [], stops: Set<String> = []
+        for option in transit where families.insert(TripScore.family(option)).inserted { kept.insert(option.id) }
+        // Far slower than the quickest, a way only pads the list.
+        let longest = transit.filter(\.running).map(\.minutes).min().map { $0 * 1.6 + 10 } ?? .infinity
+        let unique = transit.filter { option in
             let key = TripScore.family(option) + option.rides.map { "\($0.line)@\($0.from.id)>\($0.to.id)" }.joined(separator: "/")
-            return seen.insert(key).inserted || kept.contains(option.id)
+            return (stops.insert(key).inserted && option.minutes <= longest) || kept.contains(option.id)
         }
-        var room = 4 - unique.filter { $0.kind == .transit && kept.contains($0.id) }.count
-        return unique.filter { option in
-            guard option.kind == .transit, !kept.contains(option.id) else { return true }
-            room -= 1
-            return room >= 0
-        }
+        func lines(_ option: TripOption) -> [String] { option.rides.map(\.line) }
+        var shown = unique.filter { kept.contains($0.id) }
+        for option in unique where shown.count < transitWays && !shown.contains(where: { lines($0) == lines(option) }) { shown.append(option) }
+        for option in unique where shown.count < transitWays && !shown.contains(where: { $0.id == option.id }) { shown.append(option) }
+        let ids = Set(shown.map(\.id))
+        return ranked.filter { $0.kind != .transit || ids.contains($0.id) }
     }
 }
 
@@ -688,7 +685,7 @@ struct TripPlanner: Sendable {
     var appleCheck: AppleTransitCheck { AppleTransitCheck(routes: routes, maps: maps, limit: appleLimit) }
     /// Street routes for transit legs in one plan, leading options first. Apple throttles apps that ask too often;
     /// a leg past the budget keeps its straight-line guess.
-    static let legRoutes = 8
+    static let legRoutes = 12
     var legBudget = Self.legRoutes
     static let farthestSkate = 25.0
     /// Straight-line miles. Farther than this, walking the whole way isn't worth offering.
@@ -737,7 +734,7 @@ struct TripPlanner: Sendable {
         // Real streets for the leading options only.
         let leading = TripScore.ranked(drafts.map { $0.timed(rider, mode: mode, live: times, at: now) }, context)
         // One of each family first, so a kind of way isn't lost before its streets are asked for.
-        var chosen = TripScore.shortlist(leading, count: 4)
+        var chosen = TripScore.shortlist(leading, count: TripPlan.transitWays)
         if let walk = leading.first(where: { $0.walkMiles > 0 }), !chosen.contains(where: { $0.id == walk.id }) { chosen.append(walk) }
         // The leg budget goes to the leading options first.
         var left = min(Self.legRoutes, max(0, legBudget))

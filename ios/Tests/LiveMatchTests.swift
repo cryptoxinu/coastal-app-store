@@ -772,10 +772,8 @@ final class LiveMatchTests: XCTestCase {
         XCTAssertEqual(loopRuns(nil, ride, loopVisit("08:17", onward: [("L4", "08:02"), ("L1", "08:17")]), now: now), [])
     }
 
-    /// The card's badge says what is live: the trip when every ride's times are, its departure when only boarding
-    /// is or a later ride is from the timetable, and nothing once its reading is older than a feed may be. The
-    /// arrival says "about" when it is inferred (delta audit R1).
-    func testTheLiveBadgeSaysWhatIsLiveAndGoesWithItsReading() throws {
+    /// The arrival says "about" when only the boarding is live or a later ride is from the timetable (delta audit R1).
+    func testAnInferredArrivalSaysAbout() throws {
         let ride = loopRide(to: "L4", name: "End St", scheduled: 5), now = F.at(20261218, "08:10")
         func time(_ date: Date) -> String { newYorkTime(date) }
         func option(_ visit: LiveBus, then later: TransitStep? = nil) -> TripOption {
@@ -785,20 +783,16 @@ final class LiveMatchTests: XCTestCase {
                 .timed(PlanRider(mode: 2), mode: nil, live: live, at: now)
         }
         let full = option(loopVisit("08:17", onward: [("L4", "08:24")]))
-        XCTAssertEqual(OptionCard.liveMark(full, at: now), "Live")
         XCTAssertEqual(PlanView.arrival(full, at: now), "Arrive \(time(F.at(20261218, "08:24")))")
-        XCTAssertNil(OptionCard.liveMark(full, at: now + LiveTransit.staleAfter + 1), "The badge goes with its reading")
 
         let untimed = LiveBus(line: "Q1", to: "END ST", at: F.at(20261218, "08:17").timeIntervalSince1970, trip: "Q1-0800",
                               onward: [.init(stop: "L4", at: nil)])
         let boarding = option(untimed)
-        XCTAssertEqual(OptionCard.liveMark(boarding, at: now), "Live departure")
         XCTAssertEqual(PlanView.arrival(boarding, at: now), "Arrive about \(time(F.at(20261218, "08:22")))")
 
         let onward = loopRide(to: "L5", name: "Far St", scheduled: 4)
         let mixed = option(loopVisit("08:17", onward: [("L4", "08:24")]), then: .ride(onward))
-        XCTAssertEqual(OptionCard.liveMark(mixed, at: now), "Live departure", "A timetable ride after it isn't live")
-        XCTAssertNil(OptionCard.liveMark(option(loopVisit("08:17")), at: now), "No vouched-for exit, no badge")
+        XCTAssertFalse(PlanView.arrival(mixed, at: now)?.hasPrefix("Arrive \(time(F.at(20261218, "08:28")))") ?? false, "A timetable ride after it isn't live")
     }
 
     /// Only a later trip is tracked. Plan takes that live bus, so the guide's list starts there too, not with the

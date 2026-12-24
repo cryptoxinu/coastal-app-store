@@ -32,12 +32,7 @@ final class TripGuideUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 60))
         XCTAssertTrue(app.descendants(matching: .any)["tripDepartures"].firstMatch.exists)
         XCTAssertTrue(label(app, "Scheduled").exists, "No relay, so times are marked scheduled")
-        XCTAssertEqual(app.buttons["Open Apple Maps"].label, "Open Apple Maps", "The transit part opens in Maps, named like every handoff")
         start.tap()
-        let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 20), "Start asks who navigates")
-        XCTAssertTrue(label(app, "No street directions for ").exists, "Offline, the chooser names the legs without turns")
-        coast.tap()
 
         let next = app.buttons["tripNext"]
         XCTAssertTrue(next.waitForExistence(timeout: 20))
@@ -68,9 +63,6 @@ final class TripGuideUITests: XCTestCase {
         XCTAssertTrue(label(app, "Leave").waitForExistence(timeout: 20), "Live times give a leave-by")
         shot(app, "trip-1-plan")
         start.tap()
-        let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 20), "Start asks who navigates")
-        coast.tap()
         let next = app.buttons["tripNext"]
         XCTAssertTrue(next.waitForExistence(timeout: 20))
         XCTAssertTrue(label(app, "Recording this leg").waitForExistence(timeout: 20))
@@ -234,9 +226,6 @@ final class TripGuideUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 60))
         reveal(start, in: app)
         start.tap()
-        let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 20))
-        coast.tap()
         XCTAssertTrue(app.buttons["tripNext"].waitForExistence(timeout: 20))
         let ways = app.buttons.matching(identifier: "tripOtherWay")
         let way = ways.firstMatch
@@ -282,10 +271,6 @@ final class TripGuideUITests: XCTestCase {
 
         reveal(start, in: app)
         start.tap()
-        let coast = app.buttons["followInCoastal"]
-        XCTAssertTrue(coast.waitForExistence(timeout: 20))
-        XCTAssertTrue(coast.isSelected, "Coastal guides its own trains by default")
-        coast.tap()
         let next = app.buttons["tripNext"]
         XCTAssertTrue(next.waitForExistence(timeout: 20))
         let countdown = app.descendants(matching: .any)["tripCountdown"].firstMatch

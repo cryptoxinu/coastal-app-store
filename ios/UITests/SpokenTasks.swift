@@ -148,12 +148,9 @@ final class SpokenTasks: XCTestCase {
 
     @MainActor func testPlanAndFollowATrip() {
         let app = open(["-demo", "-plan", "-plan-sample", "-plan-offline", "-plan-clock", "13:00", "-trip-no-location", "-skip-first-run"])
-        XCTAssertTrue(app.buttons["Start trip"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["Start directions"].waitForExistence(timeout: 60))
         shot(app, "plan")
-        tap(app.buttons["Start trip"], in: app)
-        XCTAssertTrue(button("Follow in Coastal", in: app).waitForExistence(timeout: 20))
-        shot(app, "navigate-with")
-        tap(button("Follow in Coastal", in: app), in: app)
+        tap(app.buttons["Start directions"], in: app)
         XCTAssertTrue(named("Step 1 of", in: app).waitForExistence(timeout: 20))
         shot(app, "trip")
         for step in ["I’m at the station", "I’m off the train", "I’ve arrived"] {
@@ -163,7 +160,7 @@ final class SpokenTasks: XCTestCase {
         XCTAssertTrue(named("You’ve arrived", in: app).waitForExistence(timeout: 20))
         shot(app, "arrived")
         tap(app.buttons["Done"].firstMatch, in: app)
-        XCTAssertTrue(app.buttons["Start trip"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Start directions"].waitForExistence(timeout: 20))
     }
 
     @MainActor func testExportAndDeleteData() {

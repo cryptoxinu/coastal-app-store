@@ -315,12 +315,9 @@ final class Release20ScreenTests: XCTestCase {
 
     func testAppleCardCopySaysWhatTheTapDoes() {
         let card = apple(32)
-        XCTAssertEqual(PlanMaps.footnote(card), "Opens Apple Maps with transit directions.")
-        XCTAssertEqual(PlanMaps.summary, "Opens in Apple Maps")
         XCTAssertEqual(PlanMaps.label(card), "Open Apple Maps, transit 32 min")
         XCTAssertEqual(PlanMaps.hint(card), "Opens Apple Maps with transit directions.")
         let blocked = skate(38)
-        XCTAssertEqual(PlanMaps.footnote(blocked), "Opens Apple Maps with cycling directions.")
         XCTAssertEqual(PlanMaps.label(blocked), "Open Apple Maps, cycling \(Int(blocked.minutes.rounded())) min")
         XCTAssertEqual(PlanMaps.hint(blocked), "Opens Apple Maps with cycling directions.")
         XCTAssertEqual(PlanMaps.failure, "Couldn’t open Apple Maps. Check that Maps is installed.")
@@ -360,7 +357,6 @@ final class Release20ScreenTests: XCTestCase {
     func testAppleCardWithoutATimeIsStillNamedAndTappable() {
         let unknown = apple(0)
         XCTAssertFalse(unknown.timeKnown)
-        XCTAssertEqual(PlanMaps.name(unknown), "Transit in Apple Maps")
         XCTAssertEqual(PlanMaps.label(unknown), "Open Apple Maps, transit")
         XCTAssertNil(PlanMaps.arrival(unknown, from: .now))
         XCTAssertTrue(PlanMaps.opens(unknown, blocked: false))
@@ -369,7 +365,6 @@ final class Release20ScreenTests: XCTestCase {
         var known = apple(32)
         known.fixedAt = now
         XCTAssertTrue(known.timeKnown)
-        XCTAssertEqual(PlanMaps.name(known), "Transit")
         XCTAssertEqual(PlanMaps.arrival(known, from: now),
                        "Arrive \(now.addingTimeInterval(32 * 60).formatted(date: .omitted, time: .shortened))")
     }
@@ -447,25 +442,6 @@ final class Release20ScreenTests: XCTestCase {
                        "Your last 3 planned trips usually arrived within 2% battery of the estimate.")
         XCTAssertEqual(PlanView.tripAccuracy(Array(repeating: check(11), count: 14)),
                        "Your last 10 planned trips usually arrived within 1% battery of the estimate.")
-    }
-
-    /// A Coastal transit card's Maps button opens the same
-    /// door-to-door transit handoff as Apple's card, with no chooser. It replaces F2's station-to-station part, which
-    /// left the rider to find their own way to the first station in Maps.
-    func testTheTransitButtonOpensDoorToDoor() throws {
-        let bedford = TransitStop(index: 0, id: "L08", name: "Bedford Av", spot: typed.spot, accessible: true, bus: false)
-        let union = TransitStop(index: 1, id: "L03", name: "14 St-Union Sq", spot: park.spot, accessible: true, bus: false)
-        let ride = TransitRide(route: "L", toward: "8 Av", from: bedford, to: union, path: [typed.spot, park.spot],
-                               scheduledWait: 3, scheduled: 9, wait: 3, minutes: 9)
-        let option = TripOption(id: "L", kind: .transit, draft: Itinerary(steps: [.ride(ride)], extraFares: 0))
-        let maps = FakePlanMaps(), handoff = PlanHandoff(opener: maps)
-        handoff.openTransit(option, from: here, to: park)
-        handoff.openTransit(option, from: typed, to: park)
-        XCTAssertEqual(maps.opened, [PlanMapsRequest(from: nil, to: park, mode: .transit), PlanMapsRequest(from: typed, to: park, mode: .transit)])
-        maps.succeeds = false
-        handoff.openTransit(option, from: here, to: park)
-        XCTAssertEqual(handoff.problem, "L", "Said on the card that asked")
-        XCTAssertEqual(PlanView.transitHint, PlanMaps.footnote(TripOption(id: "apple", kind: .apple)))
     }
 }
 
