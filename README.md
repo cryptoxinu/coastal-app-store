@@ -2,6 +2,15 @@
 
 Coastal is a free app for people who still ride a Boosted skateboard. It connects to the board over Bluetooth, shows its charge and about how far it can take you, and keeps a record of your rides. There is a version for iPhone and Apple Watch, and one for Android.
 
+<p>
+  <img src="docs/pictures/board.jpg" width="24%" alt="The Board screen: a sample board at 82 percent, about 4.3 miles left, and a Start ride button">
+  <img src="docs/pictures/trip.jpg" width="24%" alt="A trip in Oakland with the next turn on a map and the next train below it">
+  <img src="docs/pictures/ride.jpg" width="24%" alt="A finished ride: its route colored by speed, with distance, time and battery used">
+  <img src="docs/pictures/wheels.jpg" width="24%" alt="Your board in orange camo, with saved wheel and pulley setups">
+</p>
+
+These pictures show the iPhone app's demo, with a sample board and sample rides.
+
 Boosted closed, and its boards are no longer supported. Coastal is an independent project. It isn't made or endorsed by Boosted or the owners of the Boosted marks.
 
 ## Get it
