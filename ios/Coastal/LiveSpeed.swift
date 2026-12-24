@@ -8,7 +8,7 @@ struct LiveSpeed: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
     @State private var gpsPage = false
-    @ScaledMetric(relativeTo: .largeTitle) private var height: CGFloat = 210
+    @ScaledMetric(relativeTo: .largeTitle) private var height: CGFloat = 200
 
     var body: some View {
         NavigationStack {
@@ -28,16 +28,6 @@ struct LiveSpeed: View {
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                     .frame(height: typeSize.isAccessibilitySize ? max(height, 450) : height)
-                    .background {
-                        RoundedRectangle(cornerRadius: 30, style: .continuous)
-                            .fill(LinearGradient(colors: [(gpsPage ? Color.mint : .ember).opacity(0.19), .white.opacity(0.035)],
-                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-                    }
-                    if session.demo {
-                        Label("Demo · sample speed", systemImage: "play.circle")
-                            .fixedSize(horizontal: false, vertical: true)
-                            .font(.subheadline.bold())
-                    }
                     if let active = session.active {
                         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout()) : AnyLayout(HStackLayout())
                         layout {
@@ -61,14 +51,12 @@ struct LiveSpeed: View {
     private func dial(gps: Bool, at now: Date) -> some View {
         let p = session.prefs
         let sample = session.gps.liveSpeed(at: now)
-        let speed = gps ? (session.demo ? 12.1 : sample?.mph) : session.correctedSpeed(at: now)
-        let title = gps ? "iPhone GPS" : "Board speed"
-        let detail = gps ? (session.demo ? "Demo" : sample.map(p.uncertainty) ?? session.gpsHint)
-                         : (speed == nil ? "Waiting for board" : session.ridingSetup.watchLabel)
-        let accent: Color = gps ? .mint : .ember
-        return VStack(spacing: 9) {
-            Label(title, systemImage: gps ? "location.fill" : "speedometer")
-                .font(.headline).foregroundStyle(accent)
+        let board = session.correctedSpeed(at: now)
+        let speed = gps ? (session.demo ? board.map { $0 * 1.03 } : sample?.mph) : board
+        let detail = session.demo ? "Sample speed" : gps ? sample.map(p.uncertainty) ?? session.gpsHint
+            : speed == nil ? "Waiting for board" : session.ridingSetup.watchLabel
+        // The switch above says whose speed this is.
+        return VStack(spacing: 8) {
             let placement = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(spacing: 4))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
@@ -94,11 +82,9 @@ struct LiveSpeed: View {
     @ViewBuilder private var instructions: some View {
         let editable = session.active == nil && !session.demo
         let gpsOff = !session.demo && !session.gps.tracking
-        if !gpsPage || editable || gpsOff || session.gps.needsSettings {
+        if gpsPage, editable || gpsOff || session.gps.needsSettings {
             VStack(alignment: .leading, spacing: 12) {
-                if !gpsPage {
-                    Label(session.ridingSetup.title, systemImage: "gearshape.2").font(.headline).foregroundStyle(.primary)
-                } else if editable {
+                if editable {
                     Toggle("GPS speed", isOn: $session.prefs.useGPS)
                         .disabled(session.awaitingMileage)
                     Text("Uses location only during a ride.")

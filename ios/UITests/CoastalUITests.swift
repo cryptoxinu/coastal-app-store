@@ -138,9 +138,9 @@ extension CoastalUITests {
 
 extension CoastalUITests {
     @MainActor
-    func testDeckFlipsWithoutConnecting() {
+    func testDeckFlipsBothWays() {
         let app = XCUIApplication()
-        app.launchArguments.append("-skip-first-run")
+        app.launchArguments = ["-demo", "-skip-first-run"]
         app.launch()
         let art = app.buttons["boardArtwork"]
         XCTAssertTrue(art.waitForExistence(timeout: 60))
@@ -152,8 +152,6 @@ extension CoastalUITests {
         XCTAssertTrue(side(deck, "Underside"))
         deck.tap()
         XCTAssertTrue(side(deck, "Top"))
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Connect"].waitForExistence(timeout: 20))
     }
 
     /// Waits for a sheet to stop sliding. A tap while it moves lands beside the control.

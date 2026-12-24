@@ -612,7 +612,8 @@ final class TripAutoTests: XCTestCase {
         trips.start(trip, routes: [0: straight], navigator: .coast)
         feed(line(from: (0, 0), to: (100, 0), t: 0, steps: 10))
         var here = Grid.spot(100, 0), t = 11.0
-        for _ in 0..<15 {
+        // The rider never takes a new route up, so the waits between them grow to 160 s: about 25 min in all.
+        for _ in 0..<70 {
             // Joins the new route, which starts where Coastal asked and heads south, then leaves it northeast for 25 s.
             if trips.follower?.phase == .acquiring, let from = reroutes.requests.last {
                 here = moved(from, east: 0, north: -20)
@@ -623,7 +624,7 @@ final class TripAutoTests: XCTestCase {
             }
             let start = here
             feed((1...25).map { i in
-                here = moved(start, east: 20 * Double(i), north: 10 * Double(i))
+                here = moved(start, east: 8 * Double(i), north: 4 * Double(i))
                 return TripFix(spot: here, accuracy: 5, time: Grid.start + t + Double(i - 1))
             })
             t += 25

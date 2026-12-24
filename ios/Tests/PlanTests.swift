@@ -1351,7 +1351,8 @@ final class PlanScheduleTests: XCTestCase {
         XCTAssertFalse(row.live)
         XCTAssertEqual(row.source, "Scheduled")
         XCTAssertTrue(row.first.hasSuffix(" from Bedford Av"), row.first)
-        XCTAssertEqual(row.later, "then 1:57 AM", "The timetable's other train that night")
+        // The time formatter puts a narrow space before AM.
+        XCTAssertEqual(row.later?.replacingOccurrences(of: "\u{202F}", with: " "), "then 1:57 AM", "The timetable's other train that night")
         XCTAssertEqual(PlanStep.source(ride, now: now), "Scheduled")
 
         // An alert on a scheduled ride is never "running live".

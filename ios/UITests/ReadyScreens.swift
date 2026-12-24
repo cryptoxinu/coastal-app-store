@@ -203,7 +203,10 @@ extension ReviewScreens {
         reveal("privacy").tap()
         XCTAssertTrue(app.navigationBars["Legal & privacy"].waitForExistence(timeout: 15))
         shot("privacy")
-        reveal("Delete all Coastal data").tap()
+        // A swipe goes past it on the smallest phone.
+        let everything = app.buttons["Delete all Coastal data"].firstMatch
+        app.bringIntoView(everything)
+        everything.tap()
         shotOfQuestion(app, "Boards, photos, settings", name: "Ready-delete" + (small ? "-small" : "") + (large ? "-largest" : ""))
         let export = app.buttons["exportData"]
         // A row under the navigation bar still counts as hittable, but the bar takes the tap.

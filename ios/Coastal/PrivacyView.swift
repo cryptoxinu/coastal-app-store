@@ -211,11 +211,15 @@ enum SavedCounts {
     static func lines(_ prefs: Preferences, places: Int) -> [String] {
         // A draft is the empty profile a new rider starts with, not a saved board.
         let boards = prefs.profiles.filter { !$0.isDraft }.count
-        return [count(boards, "board") + " · " + count(prefs.setups.count, "setup"),
-                count(prefs.rides.count, "ride") + " · " + count(places, "recent place")]
+        let lines = [[count(boards, "board"), count(prefs.setups.count, "setup")], [count(prefs.rides.count, "ride"), count(places, "recent place")]]
+            .map { $0.compactMap(\.self).joined(separator: " · ") }.filter { !$0.isEmpty }
+        return lines.isEmpty ? ["Nothing saved yet"] : lines
     }
 
-    private static func count(_ number: Int, _ name: String) -> String { "\(number) \(name)" + (number == 1 ? "" : "s") }
+    /// Nil for none, which needs no words.
+    private static func count(_ number: Int, _ name: String) -> String? {
+        number == 0 ? nil : "\(number) \(name)" + (number == 1 ? "" : "s")
+    }
 }
 
 private struct ExportFiles: Identifiable {

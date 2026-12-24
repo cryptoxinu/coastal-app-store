@@ -240,10 +240,18 @@ final class TripWhenTests: XCTestCase {
     }
 
     /// To be there by a time, the list runs from the way that lets the rider leave last.
-    func testTheListForAnArrivalTimeRunsByWhenToLeave() async throws {
-        let plan = try await plan(.arrive(F.at(friday, "08:45")), now: F.at(friday, "07:00"))
+    func testTheListForAnArrivalTimeRunsByWhenToLeave() throws {
+        let now = F.at(friday, "07:00")
+        func skating(_ id: String, _ miles: Double) -> TripOption {
+            let street = TransitMove(from: F.franklin, to: F.kingsPlaza, toward: "", miles: miles, minutes: 0)
+            return TripOption(id: id, kind: .skate, draft: Itinerary(steps: [.move(street)], extraFares: 0))
+        }
+        var plan = TripPlan(detailed: [skating("skate", 2), skating("long", 6), skating("longer", 9), skating("middle", 4)], compared: [],
+                            window: TripWindow(hours: [], start: F.franklin, end: F.kingsPlaza, estimate: 600), credit: nil, created: now,
+                            subwayExpired: false, busExpired: false, when: .arrive(F.at(friday, "08:45")))
+        plan.update(PlanRider(mode: 2), mode: nil, live: LiveTransit(), at: now)
         let rest = PlanView.listed(plan).filter { $0.id != plan.best }
-        XCTAssertGreaterThan(rest.count, 1)
+        XCTAssertEqual(rest.count, 3)
         let starts = try rest.map { (try XCTUnwrap($0.start).timeIntervalSinceReferenceDate / 60).rounded() }
         XCTAssertEqual(starts, starts.sorted(by: >))
     }

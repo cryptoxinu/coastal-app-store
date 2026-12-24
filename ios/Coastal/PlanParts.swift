@@ -73,9 +73,7 @@ struct BatteryTrail: View {
                 Capsule().fill(.white.opacity(0.08))
                 // What the trip uses
                 Capsule().fill(tint.opacity(0.22)).frame(width: max(14, width * Double(charge) / 100))
-                Capsule().fill(LinearGradient(colors: [tint.opacity(0.75), tint], startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(14, width * Double(left) / 100))
-                    .shadow(color: tint.opacity(0.35), radius: 8)
+                Capsule().fill(tint).frame(width: max(14, width * Double(left) / 100))
                 RoundedRectangle(cornerRadius: 1).fill(left > reserve ? Color.black.opacity(0.45) : .white.opacity(0.5)).frame(width: 2, height: 14)
                     .offset(x: width * Double(reserve) / 100)
             }

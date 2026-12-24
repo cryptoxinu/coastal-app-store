@@ -15,6 +15,11 @@ final class TripGuideUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// Said on screen, or by the bar under the map, which reads its lines out as one value.
+    private func said(_ app: XCUIApplication, _ text: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
+    }
+
     /// The planner's clock is pinned, because scheduled waits and darkness change with the hour. Day and night both.
     @MainActor
     func testStartTripFromASampleMixedTrip() { startTripFromTheSample(at: "13:00") }
@@ -71,23 +76,23 @@ final class TripGuideUITests: XCTestCase {
         app.launch()
         let start = app.buttons["startTrip"]
         XCTAssertTrue(start.waitForExistence(timeout: 60))
-        XCTAssertTrue(label(app, "Leave").waitForExistence(timeout: 20), "Live times give a leave-by")
+        XCTAssertTrue(label(app, "Live · ").waitForExistence(timeout: 20), "The way says its times are live")
         shot(app, "trip-1-plan")
         start.tap()
         let next = app.buttons["tripNext"]
         XCTAssertTrue(next.waitForExistence(timeout: 20))
-        XCTAssertTrue(label(app, "Recording").waitForExistence(timeout: 20))
-        XCTAssertTrue(label(app, "live, in").exists, "The countdown names its source")
+        XCTAssertTrue(said(app, "Recording").waitForExistence(timeout: 20))
+        XCTAssertTrue(said(app, "live time").exists, "The next train names its source")
         shot(app, "trip-2-skate-to-station")
         next.tap()
         XCTAssertTrue(app.descendants(matching: .any)["tripBoarding"].firstMatch.waitForExistence(timeout: 20))
         shot(app, "trip-3-at-the-station")
         next.tap()
         XCTAssertTrue(app.descendants(matching: .any)["tripOnBoard"].firstMatch.waitForExistence(timeout: 20))
-        XCTAssertFalse(label(app, "Recording").exists, "Boarding finished the ride")
+        XCTAssertFalse(said(app, "Recording").exists, "Boarding finished the ride")
         shot(app, "trip-3-on-the-train")
         next.tap()
-        XCTAssertTrue(label(app, "Recording").waitForExistence(timeout: 20), "Getting off starts the next ride")
+        XCTAssertTrue(said(app, "Recording").waitForExistence(timeout: 20), "Getting off starts the next ride")
         shot(app, "trip-4-skate-to-destination")
         next.tap()
         XCTAssertTrue(label(app, "You’ve arrived").waitForExistence(timeout: 20))

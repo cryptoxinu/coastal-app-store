@@ -26,12 +26,12 @@ final class ScreenTextTests: XCTestCase {
     @MainActor
     func testSavedCountsReadNaturallyAndLeaveOutTheEmptyBoard() {
         var prefs = Preferences()
-        XCTAssertEqual(SavedCounts.lines(prefs, places: 0), ["0 boards · 0 setups", "0 rides · 0 recent places"])
+        XCTAssertEqual(SavedCounts.lines(prefs, places: 0), ["Nothing saved yet"])
         // Naming a board before pairing one makes a draft.
         prefs.profile.name = "Draft"
-        XCTAssertEqual(SavedCounts.lines(prefs, places: 1), ["0 boards · 0 setups", "0 rides · 1 recent place"])
+        XCTAssertEqual(SavedCounts.lines(prefs, places: 1), ["1 recent place"])
         GarageStore.scope(&prefs, to: UUID())
         prefs.saveSetup(WheelSetup(name: "City", mm: 90, teeth: 66, color: .orange))
-        XCTAssertEqual(SavedCounts.lines(prefs, places: 2), ["1 board · 1 setup", "0 rides · 2 recent places"])
+        XCTAssertEqual(SavedCounts.lines(prefs, places: 2), ["1 board · 1 setup", "2 recent places"])
     }
 }
