@@ -129,7 +129,7 @@ def deck_paint(spec):
     elif kind == 'maple':
         base = paint.veneer(*size, '#E0CBA6', '#A78557')
     elif kind == 'pine':
-        base = paint.veneer(*size, '#3F6152', '#1D332B')
+        base = paint.veneer(*size, '#456353', '#20342C')
     elif kind == 'slate':
         base = paint.veneer(*size, '#647888', '#3B4A58')
     else:
@@ -150,7 +150,8 @@ def deck_materials(spec):
     ramp = ply.add('ShaderNodeValToRGB', {'Fac': height})
     ramp.color_ramp.interpolation = 'CONSTANT'
     a, b, c = (tuple(paint.rgb(v)) + (1,) for v in spec['ply'])
-    stops = [(0, a), (.22, b), (.33, a), (.5, b), (.6, c), (.76, b), (.84, c)]
+    core = tuple(paint.rgb(spec.get('ply_core', spec['ply'][1]))) + (1,)
+    stops = [(0, a), (.22, b), (.33, a), (.48, core), (.6, c), (.76, b), (.84, c)]
     elements = ramp.color_ramp.elements
     elements[0].color, elements[1].position, elements[1].color = stops[0][1], stops[1][0], stops[1][1]
     for at, color in stops[2:]:
@@ -263,14 +264,20 @@ class Model:
         return self.bake(item, 180)
 
     def carve(self, item, cutters):
-        for part in cutters:
-            tool = self.put(part, 'plastic', 'tools', name='tool')
-            cut = item.modifiers.new('cut', 'BOOLEAN')
-            cut.object, cut.operation, cut.solver = tool, 'DIFFERENCE', 'EXACT'
-        before = np.array(item.dimensions)
-        self.bake(item, 34)
-        if not np.allclose(before, item.dimensions, atol=.02):
-            raise SystemExit(f'{item.name} lost its shape when it was cut')
+        """Cuts shapes out of a part. The solvers sometimes lose the whole part, so check and try the other one."""
+        tools = [self.put(part, 'plastic', 'tools', name='tool') for part in cutters]
+        whole, faces = item.data, len(item.data.polygons)
+        for solver in ('EXACT', 'MANIFOLD'):
+            for tool in tools:
+                cut = item.modifiers.new('cut', 'BOOLEAN')
+                cut.object, cut.operation, cut.solver = tool, 'DIFFERENCE', solver
+            self.bake(item, 34)
+            if len(item.data.polygons) > faces * .8:
+                break
+            print(f'{solver} left {len(item.data.polygons)} of {faces} faces of the {item.name}')
+            item.data = whole
+        else:
+            raise SystemExit(f'Could not cut the {item.name}')
         for tool in self.layers.pop('tools', []):
             bpy.data.objects.remove(tool)
         return item
@@ -554,7 +561,7 @@ def add_case(m, case):
     control, battery = case.get('control'), case.get('battery')
     if control:
         middle, run = (control[0] + control[1]) / 2, (control[1] - control[0]) * .52
-        for k in range(-5, 6):  # Cooling slots, along the airflow.
+        for k in range(-4, 5):  # Cooling slots, along the airflow.
             v, f = slab(run - abs(k) * 2.4, 4.2, 2.1, 14, .2, (middle, k * 8.4, high - 4.5), 40)
             cutters.append((settle(v), f))
     if battery:
@@ -777,7 +784,10 @@ def shoot_parts(model, camera, view, out):
             show(model, *seen, hold=hold)
             shoot(out / f'wheel-{view}-{where}-{name}.png')
     if view == 'under':
+        # Bright and a little matte, so a tint still reads as that color.
+        bare = solid('bare', '#F4F5F6', .5, metallic=.55, bevel=.4)
         for item in objects('pulleys', near):
+            item.data.materials[0] = bare
             show(model, item)
         close_up(place(rear, near * PULLEY_AT), sides['pulley'])
         shoot(out / 'pulley.png')

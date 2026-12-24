@@ -33,6 +33,6 @@ BOARDS = {
     'stealth': board(LONG, grip='#2B2C2F', under='black', cut=[('along', 6, 5), ('along', -6, 5)], cut_color='#0C0C0D',
                      ply=['#1A1A1B', '#3A3A3C', '#1A1A1B'], tire='#2C2D30', hub='#5A5C60', stripe='#050506', wheel=85,
                      stripes=[('along', 8, 9), ('along', -8, 9)]),
-    'camo': board(SHORT, grip='#303134', under='camo', cut=[], cut_color='#101112', ply=['#141415', '#2A2A2C', '#141415'],
+    'camo': board(SHORT, grip='#303134', under='camo', cut=[], cut_color='#101112', ply=['#141415', '#2A2A2C', '#141415'], ply_core='#FF6A0A',
                   tire='#8A8C90', hub='#A39C8E', stripe='#000000', stripes=[], wheel=105, wide=56, metal=True, bushing='#7A6A96'),
 }

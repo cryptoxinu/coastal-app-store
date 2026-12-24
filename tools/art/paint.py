@@ -82,7 +82,7 @@ def camouflage(length, width, seed=21):
     jy = ((noise((h, w), 16, 13, seed + 51) - .5) * 22 * SCALE).astype(int)
     row, col = np.mgrid[0:h, 0:w]
     row, col = (row + jy) % h, (col + jx) % w
-    for i, (color, share) in enumerate((('#F1F1EE', .30), ('#FF5500', .40), ('#131416', .22), ('#FF5500', .07))):
+    for i, (color, share) in enumerate((('#F1F1EE', .30), ('#FF6A0A', .40), ('#131416', .22), ('#FF6A0A', .07))):
         field = noise((h, w), 38, 23, seed + i)[row, col] * .82 + noise((h, w), 14, 10, seed + 9 + i)[row, col] * .18
         level = np.quantile(field, 1 - share)
         slope = np.hypot(*np.gradient(field)) + 1e-6
