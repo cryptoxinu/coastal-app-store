@@ -86,6 +86,7 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 - *The turn* is a solid card: a big arrow, the distance, the street. "Then" and a second arrow show when two turns are close.
 - *The bar* has minutes and distance left, the arrival, the next train or bus, End and the step's button. It pulls up to every step, the other ways and where the times come from.
 - *At a stop*, the time to board leads. *Aboard*, the stop to get off at leads, then what's left.
+- *The line of stops* fills the space under both, in white, never orange. It starts at the stop to board at, or the last one known to have passed, and ends at the one to get off at. Rides of more than six stops count the middle. The largest text sizes leave it out.
 - The Lock Screen and Dynamic Island show the same arrow and distance.
 
 **Garage.** Boards first, then riding, devices, units and alerts, and help last.

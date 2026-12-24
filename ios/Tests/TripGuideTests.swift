@@ -820,6 +820,23 @@ final class TripGuideTests: XCTestCase {
 
     // MARK: Steps and times (S21 §3.7.3 items 1 and 2)
 
+    /// The line of stops keeps both ends, counts a long middle and moves on only once a stop is known to have passed.
+    func testStopLineKeepsBothEndsAndMovesWithTheTrain() {
+        func calls(_ count: Int) -> [StopCall] {
+            (0..<count).map { StopCall(stop: "\($0)", name: "Stop \($0)", spot: bedford, arrives: now, departs: now) }
+        }
+        func names(_ count: Int, next: Int? = nil) -> [String] { StopLine.rows(calls(count), next: next).map(\.name) }
+        XCTAssertEqual(names(0), [])
+        XCTAssertEqual(names(1), [], "One stop is no line")
+        XCTAssertEqual(names(2), ["Stop 0", "Stop 1"])
+        XCTAssertEqual(StopLine.rows(calls(3), next: nil).map(\.place), [.start, .between, .exit])
+        XCTAssertEqual(names(7).count, 7)
+        XCTAssertEqual(names(8), ["Stop 0", "Stop 1", "Stop 2", "Stop 3", "Stop 4", "2 more stops", "Stop 7"])
+        XCTAssertEqual(names(8, next: 3), ["Stop 2", "Stop 3", "Stop 4", "Stop 5", "Stop 6", "Stop 7"])
+        XCTAssertEqual(names(4, next: 3), ["Stop 2", "Stop 3"])
+        XCTAssertEqual(names(4, next: 4), ["Stop 2", "Stop 3"], "Past the last stop, the last stretch stays")
+    }
+
     /// "Take the L toward 8 Av from Bedford Av", "Get off at 14 St–Union Sq · 3 stops", then the exit by its entrance.
     /// Buses use the same words; the step's buttons say stop and bus.
     func testRideStepsReadBoardGetOffExit() {

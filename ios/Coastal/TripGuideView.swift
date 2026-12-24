@@ -228,6 +228,8 @@ struct TripGuideView: View {
             Text(trips.state.text).font(.system(.largeTitle, design: .rounded).bold())
         } else if let ride = guide.leg.ride {
             if waiting { boarding(ride, now) } else { onBoard(ride, now) }
+            let stops = stopRows(ride, now, waiting: waiting)
+            if !stops.isEmpty { StopLine(rows: stops, waiting: waiting).padding(.top, 28) }
         } else {
             street(now)
         }
@@ -309,6 +311,15 @@ struct TripGuideView: View {
         .accessibilityIdentifier("tripOnBoard")
     }
 
+    /// The stops for the line under the times. None at the largest text sizes, where the words already fill the screen, and
+    /// none for a line the live feed swapped in: the timetable's stops belong to the old one.
+    private func stopRows(_ ride: TransitRide, _ now: Date, waiting: Bool) -> [StopLine.Row] {
+        guard !large, !ride.swapped, !ride.unserved else { return [] }
+        let placed = waiting ? nil : trips.stopsPassed > 0 ? trips.stopsPassed + 1
+            : guide.liveNextStop(now: now).flatMap { next in ride.calls.firstIndex { $0.stop == next.stop } }
+        return StopLine.rows(ride.calls, next: placed)
+    }
+
     /// "3 stops left" from the timetable's stop count and stops actually passed, never a guess. Without them, the
     /// minutes to the arrival, "About" unless it's live. Nil once that time has passed: the train may just be late.
     static func left(_ ride: TransitRide, passed: Int, run: RideDeparture?, now: Date) -> String? {
@@ -346,7 +357,8 @@ struct TripGuideView: View {
 
     @ViewBuilder private func after(_ now: Date, waiting: Bool) -> some View {
         if let ride = guide.leg.ride {
-            if waiting {
+            // The line of stops above already ends at the one to get off at.
+            if waiting, stopRows(ride, now, waiting: true).isEmpty {
                 pair("Get off at \(ride.to.name)", ride.stopCount).accessibilityElement(children: .combine)
             } else if guide.legs.indices.contains(guide.index + 1) {
                 let next = guide.legs[guide.index + 1]
