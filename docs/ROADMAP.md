@@ -63,7 +63,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | San Francisco Bay Area train schedules | Added as data plus one region entry |
 | 🔨 | Live BART times | The relay answers and test builds use it. Checked on a real trip |
 | 🔒 | Muni | The agency's data license is reviewed and accepted first |
-| 🔨 | Spoken directions and Watch guidance | Turns scale with speed and expire on the phone and wrist when the rider passes the turn or loses position |
+| 🔨 | Spoken directions and Watch guidance | Turns are timed by speed, said early, on approach and at the corner, and expire on the phone and wrist when the rider passes the turn or loses position. Made-up rides are replayed in the tests; real streets between tall buildings still need checking |
 
 The trip planner that exists today stays. Swapping it out would cost months and gain riders nothing.
 

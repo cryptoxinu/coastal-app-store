@@ -41,6 +41,12 @@ enum TurnWords {
     static func approach(_ text: String, meters: Double, metric: Bool) -> String {
         "In \(spoken(meters, metric: metric)), \(text.prefix(1).lowercased() + text.dropFirst())"
     }
+
+    /// "Turn left onto Kent Ave, then turn right onto N 3rd St", for two turns too close together to say apart.
+    static func then(_ text: String, _ second: String?) -> String {
+        guard let second, !second.isEmpty else { return text }
+        return "\(text), then \(second.prefix(1).lowercased() + second.dropFirst())"
+    }
 }
 
 extension RouteCue.Turn {

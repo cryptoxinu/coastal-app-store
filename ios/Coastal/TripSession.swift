@@ -198,6 +198,10 @@ final class TripSession {
     /// With the old route kept after a reroute: Apple's way back, and where on it and on the route the two join. Kept
     /// until the rider is back on route, a new route lands or the leg changes.
     @ObservationIgnored private var joining: (leg: Int, way: RouteIndex, lead: Double, merge: Double)?
+    /// Reroutes in a row that turned the rider around and weren't joined.
+    @ObservationIgnored private var turnBacks = 0
+    /// What the location stream was last asked for.
+    @ObservationIgnored private var asked: TripLocation.Precision?
     @ObservationIgnored private var sequence: Int64 = 0
     @ObservationIgnored private var lastNav: WatchNav?
     /// Bumped to drop an observation of the board session that belongs to a closed trip.
@@ -589,7 +593,7 @@ final class TripSession {
         foreground = true
         voice.reset()
         guard live, let guide, guide.state == .active else { return }
-        location.start(precision)
+        startLocation()
         fetchLive()
     }
 
@@ -751,6 +755,7 @@ final class TripSession {
     private func recover() {
         guard live, let guide, follower?.phase == .offRoute, recovery.state != .loading, let here = guide.fix?.spot else { return }
         if mayReroute() {
+            pendingReroute = false
             reroute(from: here)
         } else if recovery.state == .idle {
             recovery.back()
@@ -768,7 +773,7 @@ final class TripSession {
         voice.say("Rerouting.")
         let leg = guide.leg.id, was = (rejoin?.meters ?? 0) + (follower?.remaining ?? route.meters)
         // How much of the leg was still ahead. Unknown when the follower never joined, as after a resume.
-        let left = follower.flatMap { $0.phase == .acquiring ? nil : $0.remaining }
+        let left = follower.flatMap { $0.joined ? $0.remaining : nil }
         // The new way starts where it was asked from, so its miles count from the odometer there.
         let odometer = guide.odometer
         let source = PausedRoutes(source: routeSource, maps: maps, asked: now)
@@ -793,7 +798,10 @@ final class TripSession {
         }
         let now = clock()
         let found = (try? result.get()) ?? []
-        guard let best = pick(found, walking: guide.leg.kind == .walk) else {
+        // Which way the rider is going now, while a fix still says.
+        let course = guide.fix.flatMap { $0.course >= 0 && $0.speed > RouteFollower.steering && now.timeIntervalSince($0.time) <= RouteFollower.oldest
+            ? $0.course : nil }
+        guard let best = pick(found, walking: guide.leg.kind == .walk, course: course) else {
             let failure: PlanFailure = if case .failure(let failure) = result { failure } else { .noRoute }
             gate.failed(failure, at: now, maps: maps)
             // Only a resume asks before the follower ever joined. Its reroute is owed again, after the backoff.
@@ -803,6 +811,7 @@ final class TripSession {
             return
         }
         gate.landed()
+        if let course, RerouteRanking.turnsBack(best, course: course) { turnBacks += 1 }
         // Apple's way steps straight back onto the route, as quick: the same route, and a pointer to it.
         if let old = followed, let follower, let join = ranking().rejoin(best, old: old, along: follower.along, start: now) {
             joining = (leg, RouteIndex(best.path), join.lead, join.merge)
@@ -818,7 +827,7 @@ final class TripSession {
         // Apple's time was compared with the old route.
         appleFaster = nil
         revision += 1
-        let follower = RouteFollower(route: best)
+        let follower = RouteFollower(route: best, rerouted: true)
         self.follower = follower
         let duration = best.walking ? best.meters / RerouteRanking.walkingSpeed
             : ranking().leg(best, start: now, mode: guide.option.battery?.mode).total
@@ -846,12 +855,11 @@ final class TripSession {
 
     /// Plan's pick: the least time on Plan's clock (pace, hills and the car readings the plan already has) weighted by
     /// traffic and rough surface, from map data already loaded. No traffic requests, so no new traffic budget. A walk
-    /// takes Apple's first.
-    private func pick(_ found: [FrozenRoute], walking: Bool) -> FrozenRoute? {
+    /// takes Apple's first. A way that turns the rider around has to be clearly quicker than one that goes on.
+    private func pick(_ found: [FrozenRoute], walking: Bool, course: Double?) -> FrozenRoute? {
         let compatible = found.filter { $0.walking == walking }
         guard !walking else { return compatible.first }
-        let ranking = ranking(), now = clock()
-        return compatible.map { ($0, ranking.seconds($0, start: now)) }.min { $0.1 < $1.1 }?.0
+        return ranking().best(compatible, start: clock(), course: course, ignored: turnBacks)
     }
 
     /// Meters per second on this leg as planned.
@@ -894,8 +902,13 @@ final class TripSession {
             }
             if var follower {
                 let previous = follower.guiding ? follower.next : nil
+                let joined = follower.phase == .following
                 let events = follower.ingest(fix, now: clock())
                 self.follower = follower
+                if !joined, follower.phase == .following {
+                    gate.joined()
+                    turnBacks = 0
+                }
                 let matched = follower.guiding && follower.fix?.time == fix.time
                 guide.track(fix, remaining: matched ? follower.remaining : nil)
                 if let previous, follower.currentCue(at: clock()) != previous {
@@ -919,7 +932,8 @@ final class TripSession {
                 // A loop or a station can pass close to the door with most of the trip still ahead.
                 let final = guide.isLast && guide.index == current && clock().timeIntervalSince(fix.time) <= RouteFollower.oldest
                 let canArrive = final && (follower?.onFinalStretch(at: fix) ?? true)
-                if let reason = monitor.ingest(fix, guide.moment(at: guide.now), canArrive: canArrive) {
+                let left = follower.flatMap { $0.guiding && $0.fix?.time == fix.time ? $0.remaining : nil }
+                if let reason = monitor.ingest(fix, guide.moment(at: guide.now), canArrive: canArrive, remaining: left) {
                     self.monitor = monitor
                     return finish(reason)
                 }
@@ -934,8 +948,32 @@ final class TripSession {
         if live, !silent, let notice = guide.noteMissed(now: guide.now) { announce(notice, tap: &tap) }
         recover()
         save()
+        tuneLocation()
         armWake()
         publish(alert: alert, tap: tap)
+    }
+
+    /// Best accuracy only while a turn, a doubt or the end is near. Asked again only when it changes.
+    private func tuneLocation() {
+        guard live, asked != precision else { return }
+        startLocation()
+    }
+
+    private func startLocation() {
+        asked = precision
+        location.start(precision)
+    }
+
+    /// A subway entrance is where the signal goes. Gone this long at the end of a leg to a station, the rider is most
+    /// likely on the way down. A bus stop is in the open, and location turned off isn't a lost signal: neither says
+    /// anything.
+    static let undergroundAfter: TimeInterval = 20
+    private var undergroundAt: Date? {
+        guard live, navigator == .coast, location.state == .on, let guide, let follower, let last = follower.lastGood, let here = follower.fix?.spot,
+              follower.phase == .following || follower.phase == .uncertain, guide.legs.indices.contains(guide.index + 1),
+              let ride = guide.legs[guide.index + 1].ride, !ride.bus, follower.remaining <= TripMonitor.arriveMeters,
+              here.meters(to: guide.leg.end) <= TripMonitor.finalStretch else { return nil }
+        return last + Self.undergroundAfter
     }
 
     /// What a resume owes, settled by a fix that can decide it: on the line once the follower joins, or a fix good
@@ -978,7 +1016,10 @@ final class TripSession {
         if live, let follower, follower.phase == .following {
             if let expiry = follower.cueExpiry { times.append(expiry) }
             if let last = follower.lastGood { times.append(last + RouteFollower.silence) }
+            // A prompt that falls due between fixes, or in a short gap, is given on time.
+            if let due = follower.promptDue { times.append(due) }
         }
+        if let undergroundAt { times.append(undergroundAt) }
         if live, let deadline { times.append(deadline) }
         if let keepAliveAt { times.append(keepAliveAt) }
         if let closeAt { times.append(closeAt) }
@@ -1017,6 +1058,10 @@ final class TripSession {
             finish(reason)
         } else {
             tick()
+            if let undergroundAt, now >= undergroundAt {
+                guide?.reachedUnderground()
+                refresh()
+            }
             if let keepAliveAt, now >= keepAliveAt { keepWatchListening() }
             if let refreshAt, now >= refreshAt { fetchLive() }
             if let staleAt, now >= staleAt {
@@ -1130,6 +1175,7 @@ final class TripSession {
         if guiding, !follower.guiding { voice.stop() }
         self.follower = follower
         handle(events, alert: &alert, tap: &tap)
+        tuneLocation()
         publish(alert: alert, tap: tap)
     }
 
@@ -1137,9 +1183,15 @@ final class TripSession {
         for event in events {
             switch event {
             case .cue(let cue, let stage):
-                guard follower?.currentCue(at: clock()) == cue, let meters = follower?.toNext else { continue }
-                if stage == .approach {
+                guard follower?.currentCue(at: clock()) == cue, let meters = follower?.toNext(at: clock()) else { continue }
+                // Said well ahead, by voice alone: the wrist and the Lock Screen wait for the turn itself.
+                guard stage != .early else {
                     voice.say(TurnWords.approach(cue.text, meters: meters, metric: metric()), short: cue.text)
+                    continue
+                }
+                if stage == .approach {
+                    let text = TurnWords.then(cue.text, follower?.close(after: cue)?.text)
+                    voice.say(TurnWords.approach(text, meters: meters, metric: metric()), short: text)
                     alert = AlertConfiguration(title: "\(TurnWords.distance(meters, metric: metric()))", body: "\(cue.text)", sound: .default)
                 } else {
                     voice.say(cue.text)
@@ -1196,7 +1248,10 @@ final class TripSession {
 
     // MARK: State
 
-    private var precision: TripLocation.Precision { follower == nil ? .coarse : .street }
+    private var precision: TripLocation.Precision {
+        guard let follower else { return .coarse }
+        return follower.easy ? .cruise : .street
+    }
 
     private func refresh(publishing: Bool = true) {
         guard live, let guide else { return }
@@ -1243,8 +1298,9 @@ final class TripSession {
         problem = nil
         stopsPassed = 0
         let route = navigator == .coast && guide.leg.kind != .ride ? routes[guide.leg.id] : nil
-        follower = route.map(RouteFollower.init)
-        location.start(precision)
+        follower = route.map { RouteFollower(route: $0) }
+        turnBacks = 0
+        startLocation()
         if speak, navigator == .coast { voice.say(guide.leg.title.replacingOccurrences(of: " · ", with: ", ")) }
         save(force: true)
     }
@@ -1324,7 +1380,7 @@ final class TripSession {
         case .acquiring: return .init(phase: .leg, symbol: leg.symbol, text: leg.title, recording: recording)
         case .offRoute: return .init(phase: .offRoute, symbol: "exclamationmark.triangle.fill", text: "Off route", recording: recording)
         case .following, .arrived:
-            guard let cue = follower.next, let meters = follower.toNext else {
+            guard let cue = follower.next, let meters = follower.toNext(at: clock()) else {
                 return .init(phase: .leg, symbol: leg.symbol, text: leg.title, recording: recording)
             }
             guard follower.currentCue(at: clock()) != nil else {
