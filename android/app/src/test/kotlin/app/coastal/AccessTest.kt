@@ -77,7 +77,7 @@ class AccessTest {
 
     @Test fun makeAWheelSetup() {
         demo()
-        compose.onNode(hasClickLabel("Customize board")).performScrollTo().performClick()
+        compose.onNode(SemanticsMatcher("customizes the board") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Customize board" }).performScrollTo().performClick()
         pane("Your board")
         compose.onNodeWithText("New setup").performScrollTo().performClick()
         compose.onNode(hasSetTextAction() and hasText("Setup name")).performTextInput("Weekend")
