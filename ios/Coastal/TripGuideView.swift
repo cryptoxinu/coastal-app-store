@@ -185,7 +185,7 @@ struct TripGuideView: View {
             if let next = guide.nextRide, let ride = guide.legs[next].ride, let board = guide.board(for: next, now: now) {
                 parts.append(Self.spokenDepartures(board, ride: ride, now: now))
             }
-            if let door = Self.door(guide, now: now) { parts.append("Arrive about \(RegionClock.time(door, in: zone, now: now))") }
+            if let door = Self.door(guide, now: now) { parts.append("\(Self.doorTitle(guide)) \(RegionClock.time(door, in: zone, now: now))") }
         }
         return parts.joined(separator: ". ")
     }
@@ -341,9 +341,9 @@ struct TripGuideView: View {
                 after(now, waiting: waiting)
                 if !large { Spacer(minLength: 0) }
                 if let door = Self.door(guide, now: now) {
-                    pair(RegionClock.time(door, in: zone, now: now, phone: zone), "Arrive about", trailing: !large)
+                    pair(RegionClock.time(door, in: zone, now: now, phone: zone), Self.doorTitle(guide), trailing: !large)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Arrive about \(RegionClock.time(door, in: zone, now: now))")
+                        .accessibilityLabel("\(Self.doorTitle(guide)) \(RegionClock.time(door, in: zone, now: now))")
                         .fixedSize(horizontal: !large, vertical: true)
                 }
             }
@@ -408,6 +408,9 @@ struct TripGuideView: View {
 
     /// The clocks at the end of the trip.
     private var zone: TimeZone { guide.legs.compactMap(\.ride).last?.zone ?? .current }
+
+    /// Before the last leg the row also names the next station, so the time says it's for the whole trip.
+    static func doorTitle(_ guide: TripGuide) -> String { guide.isLast ? "Arrive about" : "Trip ends about" }
 
     /// When the rider should be at the door. Nil when the next train or bus has no time to count from: no arrival is made up.
     static func door(_ guide: TripGuide, now: Date) -> Date? {
@@ -484,8 +487,8 @@ struct TripGuideView: View {
             if let notice = guide.notice, notice != TripGuide.notConnected {
                 warning(notice).accessibilityIdentifier("tripNotice")
             } else if large, notRecording {
-                // The bar's own line doesn't grow with the text size.
-                warning(TripGuide.notConnected)
+                // The bar's own line doesn't grow with the text size. The short words leave the arrival below in view.
+                warning("Not recording").accessibilityLabel(TripGuide.notConnected)
             }
             // Only when it matters: under All steps otherwise.
             if let arrival = trips.arrival(riding: session.active), guide.recording, arrival.reach != .ok {

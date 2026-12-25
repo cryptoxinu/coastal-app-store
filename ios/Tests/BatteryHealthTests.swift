@@ -265,6 +265,8 @@ final class BatteryHealthTests: XCTestCase {
         XCTAssertNil(BatteryHealthReport.change(trend, movement: 0))
         XCTAssertNil(BatteryHealthReport.change(trend, movement: -0.01), "The rides say the other way")
         XCTAssertEqual(try XCTUnwrap(BatteryHealthReport.change(trend, movement: 0.01)), -0.075, accuracy: 1e-9)
+        XCTAssertEqual(BatteryHealthView.moved(trend, movement: 0.01), "80% to 74%", "The figures the line shows")
+        XCTAssertEqual(BatteryHealthView.moved(trend, movement: 0), "No clear change")
     }
 
     func testAKnownBoardIsNotAskedToConnect() {

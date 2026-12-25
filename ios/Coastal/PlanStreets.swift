@@ -255,14 +255,15 @@ extension RoadSafety {
         return separated > 0 ? "Some protected lanes" : nil
     }
 
-    /// The same with how much of the route the data covers, for the details.
+    /// The same with how much of the route the data covers, for the details. The street mix above it has its own share
+    /// without data, so this one names what it covers.
     var description: String {
         guard coverage > 0 else { return "Traffic unknown." }
         guard let brief else { return "Traffic unknown." }
-        let summary = "Traffic: \(brief.prefix(1).lowercased() + brief.dropFirst())."
-        guard coverage < 0.99999 else { return summary }
+        let summary = "\(brief.prefix(1).lowercased() + brief.dropFirst())."
+        guard coverage < 0.99999 else { return "Traffic: " + summary }
         let percent = min(99, max(1, Int((coverage * 100).rounded())))
-        return summary + " Known for \(percent)% of the route."
+        return "Traffic data covers \(percent)% of the route: " + summary
     }
 }
 

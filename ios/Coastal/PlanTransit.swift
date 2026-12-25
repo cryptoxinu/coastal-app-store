@@ -65,6 +65,8 @@ struct TransitMove: Equatable, Sendable {
     var minutes: Double
     /// Stairs and walking through a station, on top of `minutes`.
     var station = 0.0
+    /// The whole leg in minutes, as the summary, the steps and the guide all show it.
+    var shownMinutes: Int { max(1, Int((minutes + station).rounded())) }
     var inStation = false
     var walking = false
     var quality: RouteQuality?

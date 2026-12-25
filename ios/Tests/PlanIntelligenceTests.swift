@@ -205,7 +205,7 @@ final class PlanIntelligenceTests: XCTestCase {
 
     func testPlanDescribesWhatWasMeasuredWithoutPromisingSafety() throws {
         let partial = skate("partial", miles: 1, safety: RoadSafety(separated: 1, coverage: 0.75))
-        XCTAssertEqual(partial.traffic, "Traffic: mostly protected lanes. Known for 75% of the route.")
+        XCTAssertEqual(partial.traffic, "Traffic data covers 75% of the route: mostly protected lanes.")
         let sparse = skate("sparse", miles: 1, safety: RoadSafety(busyNoLane: 1, coverage: 0.1))
         XCTAssertEqual(sparse.traffic, "Traffic unknown.")
         let plan = plan([skate("skate", miles: 2.2, safety: RoadSafety(separated: 1)),

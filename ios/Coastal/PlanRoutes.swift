@@ -186,9 +186,9 @@ struct RouteStrip: View {
                             Image(systemName: move.walking ? "figure.walk" : "skateboard.fill").font(.body.weight(.semibold))
                                 .foregroundStyle(move.walking ? Color.ink : Color.ember)
                             if option.kind == .transit {
-                                Text("\(Int(move.minutes.rounded()))").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(Color.quiet)
+                                Text("\(move.shownMinutes)").font(.caption2.weight(.bold)).monospacedDigit().foregroundStyle(Color.quiet)
                             }
-                        }.frame(minHeight: 26).accessibilityElement().accessibilityLabel("\(move.walking ? "Walk" : "Skate") \(Int(move.minutes.rounded())) minutes")
+                        }.frame(minHeight: 26).accessibilityElement().accessibilityLabel("\(move.walking ? "Walk" : "Skate") \(move.shownMinutes) minute\(move.shownMinutes == 1 ? "" : "s")")
                     }
                 }
             }
@@ -301,7 +301,7 @@ struct RouteSteps: View {
         return "\(source) · \(ridden)"
     }
     private func detail(_ move: TransitMove) -> String {
-        let total = max(1, Int((move.minutes + move.station).rounded()))
+        let total = move.shownMinutes
         if move.inStation { return "\(total) min" }
         // A straight-line guess says so: its time is an estimate and the trip has no turns for it (delta audit R1).
         return "\(distance(move.miles)), \(total) min" + (move.straightGuess ? ", estimated, no turns" : "")

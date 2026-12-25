@@ -68,16 +68,23 @@ struct TripStepsView: View {
         return TripGuideView.departures(board, ride: ride, now: now, phone: ride.zone) ?? "No times known"
     }
 
+    /// Meters from each turn to the one after it, starting where the rider is.
+    static func gaps(_ along: [Double], from start: Double) -> [Double] {
+        zip(along, [start] + along).map { $0 - $1 }
+    }
+
     /// The turns still ahead on this street, in Apple's words.
     @ViewBuilder private var turns: some View {
         if let follower = trips.follower {
+            let ahead = follower.cues.filter { $0.along > follower.along }
+            let gaps = Self.gaps(ahead.map(\.along), from: follower.along)
             VStack(alignment: .leading, spacing: 14) {
-                ForEach(follower.cues.filter { $0.along > follower.along }, id: \.ordinal) { cue in
+                ForEach(Array(zip(ahead, gaps)), id: \.0.ordinal) { cue, gap in
                     HStack(alignment: .firstTextBaseline, spacing: 14) {
                         Image(systemName: cue.turn.symbol).font(.headline).frame(width: large ? nil : 44).accessibilityHidden(true)
                         Text(cue.text).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
-                        Text(TurnWords.distance(cue.along - follower.along, metric: metric)).foregroundStyle(Color.quiet).monospacedDigit()
+                        Text(TurnWords.distance(gap, metric: metric)).foregroundStyle(Color.quiet).monospacedDigit()
                     }
                     .font(.subheadline).accessibilityElement(children: .combine)
                 }

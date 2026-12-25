@@ -321,6 +321,31 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(legs[3].title, "Walk to Grand Central")
     }
 
+    /// The summary said 3 minutes and its own steps said 5, because only the steps counted the stairs.
+    func testTheSummaryAndTheStepsCountTheSameMinutes() throws {
+        let move = TransitMove(from: origin, to: bedford, toward: "Bedford Av", miles: 0.4, minutes: 3, station: 2)
+        XCTAssertEqual(move.shownMinutes, 5)
+        let option = TripOption(id: "x", kind: .transit, draft: Itinerary(steps: [.move(move), .ride(lRide)], extraFares: 0))
+        let leg = try XCTUnwrap(TripLeg.build(option, destination: "14 St-Union Sq").first)
+        XCTAssertTrue(TripGuideView.length(leg, metric: false).hasSuffix(", 5 min"), TripGuideView.length(leg, metric: false))
+        XCTAssertEqual(TransitMove(from: union, to: park, toward: "", miles: 0, minutes: 0.1).shownMinutes, 1, "Never zero")
+    }
+
+    /// Beside "to Bedford Av", an arrival time has to say it's for the whole trip.
+    func testTheArrivalNamesTheWholeTripUntilTheLastLeg() {
+        let trip = guide(rides: FakeRides())
+        trip.begin()
+        XCTAssertEqual(TripGuideView.doorTitle(trip), "Trip ends about")
+        while !trip.isLast { trip.next() }
+        XCTAssertEqual(TripGuideView.doorTitle(trip), "Arrive about")
+    }
+
+    /// Each turn shows how far it is from the one before, not from the rider.
+    func testTurnsShowTheirOwnDistance() {
+        XCTAssertEqual(TripStepsView.gaps([300, 700, 1100], from: 100), [200, 400, 400])
+        XCTAssertEqual(TripStepsView.gaps([], from: 100), [])
+    }
+
     // MARK: Steps from location
 
     func testStepsAdvanceFromLocation() {

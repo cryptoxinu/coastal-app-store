@@ -314,14 +314,12 @@ struct SpeedBands: View {
             ForEach(behavior.bands.filter { $0.seconds >= 1 }) { band in
                 RideRow(title: label(band), value: "\(Int((band.seconds / total * 100).rounded()))%")
             }
-            RideRow(title: "Time idle", value: Duration.seconds(behavior.idleSeconds)
-                .formatted(.units(allowed: [.hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2)))
             RideRow(title: "Measured by", value: behavior.source == .board ? "Board" : "GPS")
         }
     }
 
     private func label(_ band: SpeedBand) -> String {
-        if band.upper == RideBehavior.stoppedMPH { return "Idle" }
+        if band.upper == RideBehavior.stoppedMPH { return "Stopped" }
         let low = prefs.number(band.lower, digits: 0)
         guard let upper = band.upper else { return "\(low)+ \(prefs.speedUnit)" }
         return "\(low)–\(prefs.number(upper, digits: 0)) \(prefs.speedUnit)"

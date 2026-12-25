@@ -108,6 +108,13 @@ struct BatteryHealthView: View {
             + "\(whole(last.value)) percent on \(day(last.date, now: last.date))."
     }
 
+    /// "72% to 65%", the same figures as the line under it, or "No clear change".
+    static func moved(_ trend: [BatteryHealthReport.Point], movement: Double) -> String {
+        guard BatteryHealthReport.change(trend, movement: movement) != nil, let first = trend.first, let last = trend.last,
+              whole(first.value) != whole(last.value) else { return steady }
+        return "\(whole(first.value))% to \(whole(last.value))%"
+    }
+
     /// "Nov 19", or "Nov 19, 2025" when that was another year.
     static func day(_ date: Date, now: Date = .now) -> String {
         let style = Date.FormatStyle().month().day()
@@ -211,7 +218,7 @@ struct BatteryHealthView: View {
             let floor = max(0, ((points.map(\.value).min() ?? 0) * 10).rounded(.down) * 10 - 10)
             Section("Trend") {
                 LabeledContent("Since \(Self.day(first.date))",
-                               value: BatteryHealthReport.change(points, movement: report.movement).map(Self.percent) ?? Self.steady)
+                               value: Self.moved(points, movement: report.movement))
                 Chart(points) { point in
                     LineMark(x: .value("Date", point.date), y: .value("Health", point.value * 100))
                         .foregroundStyle(Color.charge)
