@@ -42,6 +42,39 @@ enum TurnWords {
         "In \(spoken(meters, metric: metric)), \(text.prefix(1).lowercased() + text.dropFirst())"
     }
 
+    enum Side { case left, right }
+
+    /// The way an English instruction says to turn. Nil when it names none or both. "Keep left" is no turn: the road
+    /// itself may still bend right.
+    static func side(in text: String) -> Side? {
+        func says(_ side: String) -> Bool {
+            text.range(of: #"\bturn (slight |slightly |sharp |sharply )?\#(side)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        switch (says("left"), says("right")) {
+        case (true, false): return .left
+        case (false, true): return .right
+        default: return nil
+        }
+    }
+
+    /// "Dismount, use the crosswalk" and "Turn left onto Grand Ave", from the sentence that holds both.
+    static func split(_ text: String) -> (first: String?, turn: String) {
+        guard let end = text.range(of: " and turn ", options: .caseInsensitive) else { return (nil, text) }
+        return (String(text[..<end.lowerBound]), "Turn " + text[end.upperBound...])
+    }
+
+    /// Both end by turning "onto" one street, so they are the same turn told twice.
+    static func sameStreet(_ a: String, _ b: String) -> Bool {
+        func street(_ text: String) -> Substring? { text.range(of: " onto ", options: .backwards).map { text[$0.upperBound...] } }
+        guard let a = street(a), let b = street(b) else { return false }
+        return a == b
+    }
+
+    /// The words for a bend whose instruction belongs to the next one. Only English instructions are ever moved.
+    static func go(_ turn: RouteCue.Turn) -> String {
+        turn == .straight ? "Go straight" : "Go \(turn.name.lowercased())"
+    }
+
     /// "Turn left onto Kent Ave, then turn right onto N 3rd St", for two turns too close together to say apart.
     static func then(_ text: String, _ second: String?) -> String {
         guard let second, !second.isEmpty else { return text }
@@ -50,6 +83,14 @@ enum TurnWords {
 }
 
 extension RouteCue.Turn {
+    var side: TurnWords.Side? {
+        switch self {
+        case .slightLeft, .left, .sharpLeft: .left
+        case .slightRight, .right, .sharpRight: .right
+        case .straight, .uTurn, .arrive: nil
+        }
+    }
+
     var symbol: String {
         switch self {
         case .straight: "arrow.up"

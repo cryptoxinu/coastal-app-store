@@ -690,6 +690,33 @@ struct RouteFollower: Sendable {
         if result.last?.turn != .arrive {
             result.append(RouteCue(ordinal: route.steps.count, along: index.length, turn: .arrive, text: "Arrive"))
         }
+        return agreeing(result)
+    }
+
+    /// How far on the turn a longer instruction ends with can be, such as the far end of a crosswalk.
+    static let sameMoveMeters = 150.0
+
+    /// A turn the words name and the arrow beside them never point different ways. One instruction can hold two moves:
+    /// "Dismount, use the crosswalk and turn left onto Grand Ave" may start with a right to the crosswalk. When the very
+    /// next cue is that left, and names it itself or names no turn, the words belong there and each cue keeps one move.
+    /// Otherwise Apple's word decides, since a short jog in the line can bend either way.
+    private static func agreeing(_ cues: [RouteCue]) -> [RouteCue] {
+        var result = cues
+        for place in cues.indices {
+            let cue = result[place]
+            guard cue.turn != .arrive, cue.turn != .uTurn, let said = TurnWords.side(in: cue.text), cue.turn.side != said else { continue }
+            func with(_ turn: RouteCue.Turn, _ text: String) -> RouteCue {
+                RouteCue(ordinal: cue.ordinal, along: cue.along, turn: turn, text: text)
+            }
+            guard place + 1 < result.count, case let next = result[place + 1], next.along - cue.along <= sameMoveMeters,
+                  next.turn.side == said, TurnWords.side(in: next.text) == nil || TurnWords.sameStreet(cue.text, next.text) else {
+                result[place] = with(said == .left ? .left : .right, cue.text)
+                continue
+            }
+            let (first, second) = TurnWords.split(cue.text)
+            result[place] = with(cue.turn, first ?? TurnWords.go(cue.turn))
+            if TurnWords.side(in: next.text) == nil { result[place + 1] = RouteCue(ordinal: next.ordinal, along: next.along, turn: next.turn, text: second) }
+        }
         return result
     }
 

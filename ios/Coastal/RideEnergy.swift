@@ -468,7 +468,7 @@ struct RideAnalysis: Sendable {
         }
     }
 
-    /// Up to two high-drain and two efficient stretches that don't overlap.
+    /// The one stretch that used the most and the one that used the least. More labels would cover each other on the map.
     /// Each covers at least 300 m or an eighth of the ride. Short rides have none.
     static func stretches(_ segments: [RouteSegment]) -> [Stretch] {
         let total = segments.reduce(0) { $0 + $1.meters }
@@ -490,18 +490,17 @@ struct RideAnalysis: Sendable {
         var taken: [ClosedRange<Int>] = []
         var result: [Stretch] = []
         func pick(_ kind: Stretch.Kind, _ ordered: [(start: Int, end: Int, meters: Double, weight: Double, wh: Double?)]) {
-            var picked = 0
-            for candidate in ordered where picked < 2 {
+            for candidate in ordered {
                 let range = candidate.start...candidate.end
                 guard !taken.contains(where: { $0.overlaps(range) }) else { continue }
                 taken.append(range)
-                picked += 1
                 let middle = segments[(candidate.start + candidate.end) / 2]
                 result.append(Stretch(
                     kind: kind, startMeters: segments[candidate.start].startMeters, meters: candidate.meters,
                     intensity: candidate.weight / candidate.meters,
                     whPerMile: candidate.wh.map { $0 / (candidate.meters / Self.metersPerMile) },
                     coordinate: middle.coordinates[middle.coordinates.count / 2]))
+                return
             }
         }
         let byIntensity = windows.sorted { $0.weight / $0.meters > $1.weight / $1.meters }

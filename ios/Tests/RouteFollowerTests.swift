@@ -63,6 +63,45 @@ final class RouteFollowerTests: XCTestCase {
         XCTAssertEqual(follower.cues[2].along, 300, accuracy: 1)
     }
 
+    /// Right to the crosswalk, over it, then left: Apple gives the whole move in one sentence.
+    func testTheArrowNeverPointsAgainstTheWords() {
+        func route(_ first: String, second: String) -> FrozenRoute {
+            let path = Grid.path([(0, 0), (0, 100), (60, 100), (60, 300)])
+            return FrozenRoute(path: path, steps: [
+                FrozenStep(instructions: "", notice: nil, meters: 100, path: Array(path[0...1])),
+                FrozenStep(instructions: first, notice: nil, meters: 60, path: Array(path[1...2])),
+                FrozenStep(instructions: second, notice: nil, meters: 200, path: Array(path[2...3])),
+                FrozenStep(instructions: "Arrive at the destination", notice: nil, meters: 0, path: [path[3]]),
+            ], mode: .walking, meters: 360, notices: [])
+        }
+        let whole = "Dismount, use the crosswalk and turn left onto Grand Ave"
+        let split = RouteFollower(route: route(whole, second: "Continue on Grand Ave")).cues
+        XCTAssertEqual(split.map(\.turn), [.right, .left, .arrive])
+        XCTAssertEqual(split.map(\.text).prefix(2), ["Dismount, use the crosswalk", "Turn left onto Grand Ave"], "No turn is lost")
+        // The line goes right first, so the arrow does too, and the left is said where it is.
+        let moved = RouteFollower(route: route("Turn left onto Grand Ave", second: "Continue on Grand Ave")).cues
+        XCTAssertEqual(moved.map(\.turn), [.right, .left, .arrive])
+        XCTAssertEqual(moved.map(\.text).prefix(2), ["Go right", "Turn left onto Grand Ave"])
+        let twice = RouteFollower(route: route(whole, second: "Turn left onto Grand Ave")).cues
+        XCTAssertEqual(twice.map(\.turn), [.right, .left, .arrive])
+        XCTAssertEqual(twice.map(\.text).prefix(2), ["Dismount, use the crosswalk", "Turn left onto Grand Ave"], "Said once")
+        // The next left is another street: Grand Ave keeps its words, and Apple's word decides the arrow.
+        let two = RouteFollower(route: route(whole, second: "Turn left onto Bedford Ave")).cues
+        XCTAssertEqual(two.map(\.turn), [.left, .left, .arrive])
+        XCTAssertEqual(two.map(\.text).prefix(2), [whole, "Turn left onto Bedford Ave"])
+        // Words and line agree, or the words name no turn: nothing changes.
+        XCTAssertEqual(RouteFollower(route: route("Turn right onto Bay Pl", second: "Turn left onto Grand Ave")).cues.map(\.turn), [.right, .left, .arrive])
+        XCTAssertEqual(RouteFollower(route: route("Keep left", second: "Turn left onto Grand Ave")).cues[0].turn, .right)
+    }
+
+    func testTheSideAnInstructionNames() {
+        XCTAssertEqual(TurnWords.side(in: "Turn left onto Right St"), .left)
+        XCTAssertEqual(TurnWords.side(in: "Cross the road and turn sharp right"), .right)
+        for text in ["Turn left, then turn right", "Continue onto Left Bank", "The destination is on your right", "Keep right", ""] {
+            XCTAssertNil(TurnWords.side(in: text), text)
+        }
+    }
+
     func testARouteWithoutStepsStillArrives() {
         let bare = FrozenRoute(path: Grid.routeA.path, steps: [], mode: .walking, meters: 300, notices: [])
         XCTAssertEqual(RouteFollower(route: bare).cues.map(\.turn), [.arrive])

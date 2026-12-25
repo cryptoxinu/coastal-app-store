@@ -83,7 +83,7 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 
 **Trip.** One glance while standing on a street. One orange thing at a time: the route on the map, the button everywhere else.
 - *On a street* the map fills the screen, heading up and seen from straight above, with the rider low on it. It is never tilted: Apple’s buildings would stand in front of the route. It comes closer as a turn nears. The part done fades, later legs are thin and grey, and stops have their names. Recenter shows only after the rider moves the map. With Reduce Motion the map doesn't glide.
-- *The turn* is a solid card: a big arrow, the distance, the street. "Then" and a second arrow show when two turns are close.
+- *The turn* is a solid card: a big arrow, the distance, the street. "Then" and a second arrow show when two turns are close. The arrow never goes against a turn the words name.
 - *The bar* has minutes and distance left, the arrival, the next train or bus, End and the step's button. It pulls up to every step, the other ways and where the times come from.
 - *At a stop*, the time to board leads. *Aboard*, the stop to get off at leads, then what's left.
 - *The line of stops* fills the space under both, in white, never orange. It starts at the stop to board at, or the last one known to have passed, and ends at the one to get off at. Rides of more than six stops count the middle. The largest text sizes leave it out.

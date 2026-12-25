@@ -630,7 +630,10 @@ struct PlanView: View {
 
     /// Apple's route notices are whole sentences when something may be wrong, a flood or a closure, and a few words when
     /// they describe the streets. Only the first kind belongs on the card. The words are in Details.
-    nonisolated static func warns(_ notice: String) -> Bool { notice.last.map { ".!。".contains($0) } ?? false }
+    /// "May require walking." is a sentence too, but it warns of nothing.
+    nonisolated static func warns(_ notice: String) -> Bool {
+        notice != "May require walking." && (notice.last.map { ".!。".contains($0) } ?? false)
+    }
 
     private func steps(_ way: TripOption, _ live: LiveTransit) -> some View {
         RouteSteps(option: way, live: live, distance: distance,

@@ -414,6 +414,7 @@ final class Release20ScreenTests: XCTestCase {
         XCTAssertTrue(PlanView.warns("Your route may be affected by a Flood Warning."), "On the card")
         XCTAssertFalse(PlanView.warns("Bike lanes and side road"), "In Details")
         XCTAssertFalse(PlanView.warns(""))
+        XCTAssertFalse(PlanView.warns("May require walking."))
         XCTAssertEqual(PlanView.wayBack("from 6 PM"), "Rain from 6 PM. The way back may be wet.")
         XCTAssertEqual(PlanView.legendFooter, "Street data from NYC DOT and USGS. Subway and bus times from the MTA.")
         XCTAssertEqual(PlanView.settingsTitle, "Open Settings")
