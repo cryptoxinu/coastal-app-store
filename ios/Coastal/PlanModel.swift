@@ -603,7 +603,7 @@ struct TripPlan: Sendable {
 
     func skateName(_ option: TripOption) -> String {
         guard option.kind == .skate, let other = options.first(where: { $0.kind == .skate && $0.id != option.id }) else { return "Skate" }
-        if option.minutes < other.minutes { return "Skate, fastest" }
+        if option.minutes < other.minutes { return "Skate, quicker" }
         if (option.roads?.separated ?? 0) * option.trafficCoverage >= 0.5 { return "Skate, protected lanes" }
         return "Skate"
     }

@@ -148,12 +148,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The screen tests take most of an hour on one Mac, so five share them. The app's own are dealt out in turn.
+          # The screen tests take two hours on one Mac, so they are shared out. The app's own are dealt in turn. Screens 1 has the four longest.
           - { name: 'UI tests (app, 1 of 3)', id: ui-app-1, turn: 0 }
           - { name: 'UI tests (app, 2 of 3)', id: ui-app-2, turn: 1 }
           - { name: 'UI tests (app, 3 of 3)', id: ui-app-3, turn: 2 }
           - { name: UI tests (trip guide), id: ui-trips, only: '-only-testing:CoastalUITests/TripGuideUITests' }
-          - { name: UI tests (routes and screens), id: ui-screens, only: '-only-testing:CoastalUITests -skip-testing:CoastalUITests/CoastalUITests -skip-testing:CoastalUITests/TripGuideUITests -skip-testing:CoastalUITests/ReviewScreens/testSmallPhone' }
+          - { name: 'UI tests (screens, 1 of 2)', id: ui-screens-1, only: '-only-testing:CoastalUITests/ReviewScreens/testRideScreens -only-testing:CoastalUITests/ReviewScreens/testLargestSheetsAndRide -only-testing:CoastalUITests/ReviewScreens/testConnectStates -only-testing:CoastalUITests/ReviewScreens/testConnectStatesLargestText' }
+          - { name: 'UI tests (screens, 2 of 2)', id: ui-screens-2, only: '-only-testing:CoastalUITests/ReviewScreens -skip-testing:CoastalUITests/ReviewScreens/testRideScreens -skip-testing:CoastalUITests/ReviewScreens/testLargestSheetsAndRide -skip-testing:CoastalUITests/ReviewScreens/testConnectStates -skip-testing:CoastalUITests/ReviewScreens/testConnectStatesLargestText -skip-testing:CoastalUITests/ReviewScreens/testSmallPhone' }
+          - { name: UI tests (routes and spoken), id: ui-routes, only: '-only-testing:CoastalUITests -skip-testing:CoastalUITests/CoastalUITests -skip-testing:CoastalUITests/TripGuideUITests -skip-testing:CoastalUITests/ReviewScreens' }
           - { name: Smallest phone, id: ui-small, phone: iPhone SE (3rd generation), only: '-only-testing:CoastalUITests/ReviewScreens/testSmallPhone' }
     steps: *test
   chosen:

@@ -51,15 +51,19 @@ extension ReviewScreens {
         let model = app.buttons.matching(identifier: "checkModel").firstMatch
         for _ in 0..<6 where !model.isHittable || model.frame.maxY > connect.frame.minY { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(model.label.hasPrefix("Boosted Stealth"))
-        let mini = app.buttons["Boosted Mini X"]
+        // The open menu can list the same row twice while it scrolls. The one to tap is the one that can be tapped.
+        var mini: XCUIElement? {
+            app.buttons.matching(NSPredicate(format: "label == %@", "Boosted Mini X")).allElementsBoundByIndex.first { $0.isHittable }
+        }
         let change = app.alerts["Change to Boosted Mini X?"]
         func pick() {
             model.tap()
             XCTAssertTrue(app.buttons["Boosted Dual"].waitForExistence(timeout: 15))
             capture(app, "Check-models" + size)
             // With the largest text the last models don't exist until the menu scrolls.
-            for _ in 0..<6 where !mini.exists || !mini.isHittable { app.swipeUp(velocity: .slow) }
-            mini.tap()
+            for _ in 0..<6 where mini == nil { app.swipeUp(velocity: .slow) }
+            XCTAssertNotNil(mini, "The last model can be reached")
+            mini?.tap()
             XCTAssertTrue(change.waitForExistence(timeout: 15), "The rider is told what changes first")
         }
         pick()

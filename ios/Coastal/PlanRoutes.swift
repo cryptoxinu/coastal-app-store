@@ -206,7 +206,7 @@ struct RouteSteps: View {
                 let isLast = index == option.itinerary.steps.count - 1
                 HStack(alignment: .top, spacing: 12) {
                     VStack(spacing: 0) {
-                        icon(step).frame(width: 26, height: 26)
+                        icon(step).dynamicTypeSize(...DynamicTypeSize.xxLarge).frame(width: 26, height: 26)
                         if !isLast { Capsule().fill(tint(step)).frame(width: 3).frame(minHeight: 14, maxHeight: .infinity).padding(.vertical, 3) }
                     }.accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {

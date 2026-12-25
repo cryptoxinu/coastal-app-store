@@ -1043,7 +1043,7 @@ extension CoastalUITests {
         let other = app.buttons["option-skate/alternate"]
         for _ in 0..<6 where !(other.exists && other.isHittable) { app.swipeUp() }
         XCTAssertTrue(other.isHittable, "Both skate routes are offered, whichever the battery favours")
-        XCTAssertTrue(labelled(app, "Skate, fastest").exists)
+        XCTAssertTrue(labelled(app, "Skate, quicker").exists)
         XCTAssertTrue(labelled(app, "Skate, protected lanes").exists)
         XCTAssertTrue(labelled(app, "Mostly protected lanes").exists, "The route names the measured protection")
         let transit = transitWays(app)

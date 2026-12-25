@@ -53,6 +53,8 @@ struct FollowPanel<Notes: View, Tools: View, Bar: View>: View {
     @State private var rider: Spot?
     @State private var compass = MapHeading()
     @State private var height: CGFloat = 0
+    /// The map reaches the screen's edges, so what it keeps clear starts from there: the status bar and the home bar.
+    @State private var edges = EdgeInsets()
     @State private var top: CGFloat = 0
     @State private var bottom: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -77,6 +79,7 @@ struct FollowPanel<Notes: View, Tools: View, Bar: View>: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { edges = $0 }
         .onChange(of: covered) { follow(animated: false) }
         .onChange(of: trips.guide?.fix?.time) { follow() }
         .onChange(of: trips.followed) { follow(animated: false) }
@@ -125,8 +128,8 @@ struct FollowPanel<Notes: View, Tools: View, Bar: View>: View {
         .mapControls {}
         .onMapCameraChange(frequency: .continuous) { compass.heading = $0.camera.heading }
         // MapKit moves its logo and Legal link above what covers the bottom (Screens M6).
-        .safeAreaPadding(.bottom, bottom + FollowCamera.controlsHeight)
-        .safeAreaPadding(.top, covered)
+        .safeAreaPadding(.bottom, edges.bottom + bottom + FollowCamera.controlsHeight)
+        .safeAreaPadding(.top, edges.top + covered)
         .accessibilityLabel("Map of your route")
     }
 

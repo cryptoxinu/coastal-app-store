@@ -472,7 +472,7 @@ final class PlanIntelligenceTests: XCTestCase {
         XCTAssertEqual(plan.fastest, faster.id, "Two or more minutes quicker")
         let best = try XCTUnwrap(plan.recommended)
         XCTAssertEqual(plan.skateName(best), "Skate, protected lanes")
-        XCTAssertEqual(plan.skateName(faster), "Skate, fastest")
+        XCTAssertEqual(plan.skateName(faster), "Skate, quicker")
         XCTAssertEqual(plan.comparison(faster), "\(Int(best.minutes.rounded()) - Int(faster.minutes.rounded())) min faster than recommended")
         XCTAssertNil(plan.comparison(best))
         XCTAssertTrue(faster.routeNote?.hasSuffix(" min quicker · mostly busy roads without bike lanes") ?? false, faster.routeNote ?? "")
