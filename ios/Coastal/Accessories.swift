@@ -266,6 +266,9 @@ struct BatteryView: View {
                     NavigationLink { RangeDetails(session: session) } label: {
                         LabeledContent(Self.learnedTitle, value: shown.map { Self.calibration($0.estimate) } ?? "")
                     }.accessibilityIdentifier("rangeDetails")
+                    NavigationLink { BatteryHealthView(session: session) } label: {
+                        LabeledContent(BatteryHealthView.title, value: BatteryHealthView.figure(session.rangeModel.wear?.health))
+                    }.accessibilityIdentifier("batteryHealth")
                 }
             }
         }

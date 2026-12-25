@@ -77,3 +77,112 @@ Open data that could check a formula later: Sandia's cycling data for these cell
 | Rev, measured at 13 mph | 22.4 | 370 Wh ÷ 16.5 mi |
 
 The same new board spans 13.7 to 18.4 Wh per mile with pace alone. That spread, before weight and hills, is why one rider's miles can't be read straight off as battery health.
+
+## The estimate
+
+Health is how much of a new pack's range this pack still gives, as a percentage with a range around it. It is never above 100%, and it says nothing about whether a pack is safe.
+
+1. **A reading** is one ride that used 10% or more, or shorter rides added together until they do. It is the battery percent used per mile, divided by what a new pack would use in that ride mode on those wheels and that pulley. The new figure is Boosted's own formula for the mode, scaled by Boosted's rated range for the model and pack.
+2. **Cold comes out first.** On iPhone each ride carries the forecast temperature, and the range model's cold curve is taken out of the reading. Android keeps no temperature, so its range is a little wider.
+3. **The middle reading counts**, with newer rides and longer rides weighing more. A reading loses half its weight in a year and is dropped after two.
+4. **The rider's share comes off.** Riders use about 22% more per mile than Boosted's figure: weight, stops, hills and rougher roads. What is left is put down to the battery.
+5. **The range** covers eight packs in ten. Almost all of it is how much riders differ, because a heavy rider on a good pack and a light rider on a worn pack give the same readings.
+
+Changing wheels doesn't change health: each reading is compared with a new pack on the wheels it was ridden on. Ride mode is handled the same way.
+
+Both apps run the same arithmetic. [shared/vectors/health.json](../shared/vectors/health.json) holds the cases, and both test suites read it.
+
+### Which rides count
+
+| Ride | What happens | Why |
+| --- | --- | --- |
+| Used 10% or more over half a mile or more | Counts alone | The gauge moves in whole percents, so less says little |
+| Shorter | Added to others in the same mode and wheels until they reach 10% | Tiny drops are mostly rounding |
+| Interrupted, charged on the way, or faster than 45 mph | Left out | The board was carried, plugged in or on a train |
+| Under 1 or over 25 miles for a full charge | Left out | No pack does that |
+| From another pack ID | Left out | A swapped pack starts again |
+| Older than two years, or dated after today | Left out | Too old to describe the pack, or the clock was wrong |
+| Anything else odd | Counts like any other ride | The middle reading doesn't move for one wild ride, however wild |
+
+There is no cut-off for a ride that is merely unusual. A median was chosen over trimming because a ride pushed home, a headwind and a friend borrowing the board each move it no further than an ordinary ride would.
+
+**A real change is still followed.** When every ride after some day sits at a new level, at least 20% away and far outside the noise, with three rides on each side, the estimate restarts from that day. A newer pack with no pack ID, a failed cell group and a wheel change nobody entered all look like this. Two odd rides in a row are not enough.
+
+### Edge cases
+
+| Case | What Coastal does | Covered by |
+| --- | --- | --- |
+| Tiny percent drops | Pooled to 10% | `short rides count once they add up to 10%` |
+| Charge rises mid-ride, or between readings | The ride is left out | `a carried board, a charge mid-ride and a train ride are left out` |
+| Pushed, carried, or on a train or bus | Left out when the numbers are impossible, outvoted otherwise | The same case, and `a pushed ride and a ride on the wrong wheels barely move it` |
+| App closed or Bluetooth lost mid-ride | The ride is marked interrupted and left out | Existing ride tests |
+| Regen on a long descent, or at 100% | Part of the rider's share. A ride that gains charge is left out | Not separated |
+| Wrong wheel or pulley setting | Reads as wear until GPS shows the distance is off and the rider accepts the fine adjustment, which corrects past rides on the same parts (iPhone) | Simulated; not separable on Android |
+| Worn wheels | The same: 2 mm of wear on 85 mm wheels is about 2% | Not separated |
+| Pack swapped, pack ID reported | Each pack has its own rides | `testAnotherPacksRidesDontCount` |
+| Pack swapped, no ID | Followed as a change after three rides | `a newer pack with no pack ID is followed from its first ride` |
+| SR swapped for XR | A different pack code, so different rides and a different new figure | The same |
+| Dead cell group | Followed as a change | `a failed cell group is followed` |
+| Sag and an early cut-off | Not seen. If the gauge is a share of a fixed figure, a worn pack stops early with charge showing and its rides read as healthy | Open, see below |
+| Cold | Taken out on iPhone, wider range on Android | `testAColdWinterIsNotChargedToTheBattery` |
+| Heat | Not corrected. It ages the pack, it doesn't cut range | None |
+| Wind, hills, a heavy bag | One ride is outvoted. A rider who always rides hills gets a lower figure inside the same range | Simulated |
+| Mode and speed | Each reading is compared with that mode | `Eco and Pro rides read the same pack` |
+| A long gap in riding | The range widens by 3% a year | `after a year off the band is wider` |
+| Bought used | Nothing differs: health never depends on the board's first rides | By design |
+| Imported or old rides without a mode | Left out | Existing range tests |
+| Clock changes | Rides dated after today are left out | `rides dated after today are left out` |
+| Unknown board, or a second-generation board whose pack never reported | No estimate | `testHealthNeedsAModelAndAPack` |
+| Range above the rating | 100%, never more | `a rider who matches the rated range reads 100%, never more` |
+| Too few rides | No number, and one line saying how many more are needed | `two rides are too few` |
+
+### Simulated riders
+
+The formula was tuned and checked on simulated riders, because no real fleet data exists. The simulator is physics and never sees Boosted's formula. Scripts stay out of the repository.
+
+Assumptions, ours unless linked above: riders of 50 to 120 kg with 1 to 4 kg of gear; rolling resistance 0.0155 (spread 22%); drag area 0.60 m² scaled with size; drive efficiency 0.80 falling 0.015 a mode; 2.5 stops a mile (spread 60%); 6 m of climb a mile (spread 80%); 30% of braking energy returned; cruising at 72% of the mode's top speed; the cell makers' cold tables, of which a pack on a board feels 35 to 90%; a gauge rounded to 1% and slightly bent; odometer off by 2%; true health 40 to 100%, falling 1 to 6% a year; all six models, both packs, every mode, stock and eight other wheel and pulley sets; one ride in ten odd.
+
+Tuned on 2,000 riders, reported on different ones. Errors are in health points, where 100 is a new pack.
+
+| After 20 rides | Bias | Typical error | 9 in 10 within | Truth inside the range |
+| --- | --- | --- | --- | --- |
+| Miles seen ÷ rated miles | −21.0 | 22.6 | 44.0 | no range |
+| Median ride against a new pack, mode, wheels and cold corrected | −12.1 | 15.0 | 32.1 | 10% |
+| The same with the rider's share and a fixed range | −1.3 | 11.3 | 27.0 | 78% |
+| **Coastal** | −1.0 | 11.5 | 27.3 | 78% |
+| Coastal with the rider's weight | −0.5 | 9.2 | 24.5 | 78% |
+| Coastal with a pack capacity reading good to 4% | 0.0 | 1.8 | 4.7 | 96% |
+
+| Harder sets, after 60 rides | Third row above | Coastal |
+| --- | --- | --- |
+| One ride in four odd | 11.0, 78% inside | 11.3, 76% inside |
+| A cell group fails part way | 11.2, biased +11.9, 67% inside | 7.9, biased +1.6, 78% inside |
+| Pack swapped with no pack ID | 12.9, 72% inside | 10.6, 78% inside |
+| Wheels changed, setting not | 11.7, 73% inside | 14.9, 59% inside |
+| Two years of riding | 10.2, 79% inside | 10.7, 79% inside |
+| Riders unlike the tuning set: heavier, faster, hillier, colder | 14.9, biased −13.9, 63% inside | 14.6, biased −13.5, 65% inside |
+
+What this says:
+
+- The plain ratio reads 21 points low, because nobody gets the rated range.
+- More rides barely help. The answer after 5 rides is as good as after 60: what is missing is the rider, not more riding.
+- Coastal's extra over the simple third row is following a sudden change. On steady packs they tie, so a weighted median was kept and a heavier fit dropped.
+- Following a change costs accuracy when the change is a wheel swap nobody entered. GPS catches that on iPhone.
+- Riders unlike the assumed ones read low, and the range holds them only two times in three.
+- An estimate appears after 3 readings and 40% of charge: none after one ride, nearly all after five.
+
+### What can't be told apart
+
+A worn pack and a heavy, fast or hilly rider. Both use more percent per mile, and nothing Coastal receives separates them. That is why a pack reading 76% shows as "likely 53 to 100%". The change over time is far better known than the level: the same rider on the same roads is their own yardstick.
+
+Two things would narrow it, and neither is built:
+
+- **The rider's weight** (optional, on the phone only): typical error 11.5 to 9.2 points, the range about a tenth narrower. Judged not worth a new question yet.
+- **A pack-side measurement.** A capacity reading known to fall with age would cut the error to about 2 points. So might the time a known charger takes per percent, which Coastal already sees while connected.
+
+### What only a real board can settle
+
+- Whether the capacity count falls as a pack ages, on two packs of different age at several charge levels. Until then health ignores it.
+- What percent is a share of. If it is a fixed figure, a worn pack cuts out early with charge left, and health should be read from the lowest percent a pack reaches instead.
+- Whether 12 or 14 miles is right for an extended pack on a second-generation board or a Mini S. Coastal uses Boosted's 12 and widens the range.
+- The cold curve, and how far riders really differ. Both set the width of the range.

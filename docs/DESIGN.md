@@ -91,6 +91,13 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 
 **Garage.** Boards first, then riding, devices, units and alerts, and help last.
 
+**Battery health.** One tap below Battery & range on iPhone, and a row on Board that opens a sheet on Android.
+- *The number* leads, with "≈" and its range under it: "Likely 53 to 100%". Before three rides there is no number, only what is needed.
+- *From new to now* is one stepped bar: a new pack's miles, then the rider's wheels, riding and hills, the battery, and the cold lately. Each row's bar is the miles left after it, and the faint part is what it took. Only the battery's bar is `charge`.
+- *One sentence* sits under the bar. It says why the range is wide until a row is tapped, then says what that row is. VoiceOver and TalkBack hear the same sentence as the row's hint.
+- *The trend* is a line of health over time with its change in words. iPhone only.
+- Never a safety claim, never above 100%, and no ember: nothing here is an action.
+
 ## Apple Watch
 
 A rider sees it for half a second on a shaking wrist. White on black, one thing leads each page, and nothing needs a tap to be seen.

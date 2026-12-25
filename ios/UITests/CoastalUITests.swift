@@ -179,10 +179,10 @@ extension CoastalUITests {
 }
 
 extension CoastalUITests {
-    /// Screens H3: Battery & range shows the range Coastal's fit has kept, never "Battery health", and the Battery log
-    /// says what Coastal can't read rather than contradicting it.
+    /// Screens H3: battery health is an estimate from rides, one tap below Battery & range. The range estimate keeps
+    /// its own words, and the Battery log says what Coastal can't read rather than contradicting it.
     @MainActor
-    func testBatteryScreensNeverClaimBatteryHealth() {
+    func testBatteryHealthIsAnEstimateFromRides() {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-garage"]
         app.launchArguments.append("-skip-first-run")
@@ -194,7 +194,16 @@ extension CoastalUITests {
         reveal(battery, in: app)
         battery.tap()
         XCTAssertTrue(app.staticTexts["Left now"].firstMatch.waitForExistence(timeout: 15))
-        XCTAssertFalse(app.staticTexts["Battery health"].exists)
+        let health = app.buttons["batteryHealth"].firstMatch
+        XCTAssertTrue(health.waitForExistence(timeout: 15))
+        reveal(health, in: app)
+        XCTAssertTrue(health.label.contains("≈"), "Demo's three rides are enough for an estimate: \(health.label)")
+        health.tap()
+        XCTAssertTrue(app.navigationBars["Battery health"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["Estimated from your rides"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Likely '")).firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Battery & range"].waitForExistence(timeout: 15))
         openRangeDetails(app)
         XCTAssertFalse(app.staticTexts["Battery health"].exists)
         app.navigationBars.buttons.firstMatch.tap()

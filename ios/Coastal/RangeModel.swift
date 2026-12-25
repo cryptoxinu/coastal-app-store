@@ -174,6 +174,8 @@ struct RangeModel: TripEnergy, Equatable {
     let trips: Int
     /// Today's range over the first month's, same mode and wheels, both in mild weather. Nil before 30 days and 8 samples, 5 in the first month.
     let health: Double?
+    /// How much of a new pack's range this pack still gives. Nil until the model and pack are known.
+    let wear: BatteryHealthReport?
     let learned: Date?
     private let packWh: Double
     /// Top speed per mode, for the air the rider pushes.
@@ -209,7 +211,7 @@ struct RangeModel: TripEnergy, Equatable {
         rated = known.map { ratio in (0..<count).map { Boosted.miles(mode: $0, ratio: ratio) } }
         // Different gearing changes the mode's real top speed, and with it the air the rider pushes.
         func prior(_ mode: Int, _ wheels: Setup) -> Double {
-            100 / Boosted.miles(mode: mode, ratio: ratio) * Self.force(speeds[mode], speed: wheels.factor) / Self.force(speeds[mode])
+            Self.ratedRate(mode: mode, ratio: ratio, top: speeds[mode], factor: wheels.factor)
         }
         let anchor = count > 0 ? min(max(0, current ?? 2), count - 1) : 0
         let scale = chosen.flatMap { $0.miles > 0 && count > 0 ? 100 / $0.miles / prior(min(max(0, $0.mode), count - 1), setup) : nil } ?? 1
@@ -232,6 +234,15 @@ struct RangeModel: TripEnergy, Equatable {
         learned = samples.last?.date
         let recent = Self.recentCold(samples, now: now)
         typicalCold = recent
+        // Health is measured against a new pack, so the capacity count plays no part in what new means.
+        let fitted = pack ?? Boosted.inferredPack(capacity: capacity)
+        let fresh = count > 0 ? Boosted.ratio(capacity: nil, model: model, pack: fitted) : nil
+        wear = fresh.map { fresh in
+            BatteryHealthReport(samples: samples, setup: setup, mode: anchor, uncertainRating: fitted == 2 && fresh < 2,
+                                cold: recent, now: now) { mode, factor in
+                Self.ratedRate(mode: mode, ratio: fresh, top: speeds[mode], factor: factor)
+            }
+        }
         /// A typical trip in `mode` on today's setup, ridden in weather with this cold term.
         func typical(_ mode: Int, cold: Double = recent) -> [(Int, Double)] {
             [(0, 1), (layout.mode(mode), 1), (layout.setup(0), 1), (layout.mid, Self.fullShares.mid), (layout.low, Self.fullShares.low)]
@@ -347,6 +358,12 @@ struct RangeModel: TripEnergy, Equatable {
 
     static func bandPoints(from initial: Int, to remaining: Int) -> (mid: Double, low: Double) {
         (Double(max(0, min(initial, 60) - max(remaining, 30))), Double(max(0, min(initial, 30) - max(remaining, 0))))
+    }
+
+    /// Points per mile a pack with this `ratio` gives in a mode with top speed `top`, on wheels and gearing `factor`
+    /// times stock: Boosted's formula, with the air the rider pushes at the new cruising speed.
+    static func ratedRate(mode: Int, ratio: Double, top: Double, factor: Double) -> Double {
+        100 / Boosted.miles(mode: mode, ratio: ratio) * force(top, speed: factor) / force(top)
     }
 
     /// Push needed at the cruising speed of a mode with top speed `top`, in newtons. Only ratios of this are used.

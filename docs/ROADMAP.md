@@ -20,6 +20,7 @@ A companion for Boosted boards: charge, speed, miles left, rides, and trips that
 | ✅ | Replay the iPhone radio in CI | A failed scenario fails the workflow, including an unexpected write |
 | ✅ | Shared test cases | Both apps give the same distance, range and mode for the same board |
 | ✅ | Range before the first ride | It shows the careful end of the estimate, counts a worn pack as worn, and follows the cold on iPhone. Both apps give the same numbers for all six models and both packs. What a real pack reports as its capacity is still unconfirmed |
+| ✅ | Battery health, estimated from rides | How much of a new pack's range is left, with an honest range, on both apps from one shared set of cases. The range stays wide because a worn pack and a heavy rider look the same: [BATTERY.md](BATTERY.md). Simulated only, no real board yet. Every board Boosted made is in [BOARDS.md](BOARDS.md) |
 
 ## Phase 1: Boards, setups and looks
 
