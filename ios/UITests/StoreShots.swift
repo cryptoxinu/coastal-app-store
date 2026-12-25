@@ -77,6 +77,7 @@ final class StoreShots: XCTestCase {
         settle(20)
         shot(app, "4-follow")
         app.buttons["tripNext"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["tripBoarding"].firstMatch.waitForExistence(timeout: 20), "One tap moves to the station")
         settle(4)
         shot(app, "extra-train")
     }
