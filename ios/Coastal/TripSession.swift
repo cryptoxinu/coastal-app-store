@@ -76,7 +76,7 @@ final class TripSession {
     private(set) var routes: [Int: FrozenRoute] = [:]
     private(set) var navigator = Navigator.coast
     private(set) var follower: RouteFollower?
-    /// Bumped on every leg change, accepted route or navigator switch.
+    /// Bumped on every leg change, accepted route, return to the route or navigator switch. It names the Watch's taps.
     private(set) var revision = 0
     /// A launch failure, said once under the banner.
     private(set) var problem: String?
@@ -122,6 +122,8 @@ final class TripSession {
     /// Until they follow in Coastal again or a leg brings Coastal back, Coastal's own runs are neither fetched nor spoken of:
     /// they contradict the way the rider chose.
     @ObservationIgnored private var restElsewhere = false
+    /// Since when the rider has stood by the next stop.
+    @ObservationIgnored private var waitingSince: Date?
     /// The start of the guide's ride on a trip without a Watch workout. It keeps that choice after the trip.
     @ObservationIgnored private var quietRide: Date?
     /// When the guide asked for a ride with trip workouts Off, until that start lands or fails. The start can land after
@@ -410,6 +412,8 @@ final class TripSession {
             armWake()
             return
         }
+        // Counted on from the clock: the Watch still remembers this trip's taps from before Coastal was closed.
+        revision = Int(clock().timeIntervalSince1970)
         let saved = snapshot.option
         let restored = saved.restoringRoutes(snapshot.routes)
         // A corrected footpath changes the skate leg numbers. Its old promise no longer applies.
@@ -927,6 +931,7 @@ final class TripSession {
                 if rebaseDue, matched, let odometer = guide.odometer, odometer.ticks != nil {
                     rebase(meters: follower.remaining, from: odometer)
                 }
+                if afterStart, leg == current, guide.index == current, waited(at: fix) { guide.reachedUnderground() }
             } else {
                 if guide.leg.kind == .ride { countStops(fix) }
                 guide.ingest(fix)
@@ -977,6 +982,22 @@ final class TripSession {
               let ride = guide.legs[guide.index + 1].ride, !ride.bus, follower.remaining <= TripMonitor.arriveMeters,
               here.meters(to: guide.leg.end) <= TripMonitor.finalStretch else { return nil }
         return last + Self.undergroundAfter
+    }
+
+    /// Standing this long close to the next stop, the rider is waiting for the bus or train, even short of the route's
+    /// end: under the shelter, or across the street from the stairs. Without this they would board with the trip still
+    /// on the walk there.
+    static let waitingAfter: TimeInterval = 45
+    private func waited(at fix: TripFix) -> Bool {
+        guard navigator == .coast, let guide, guide.legs.indices.contains(guide.index + 1), guide.legs[guide.index + 1].kind == .ride,
+              (0...TripMonitor.worstAccuracy).contains(fix.accuracy), fix.speed < TripMonitor.slowSpeed,
+              fix.spot.meters(to: guide.leg.end) <= TripMonitor.finalStretch else {
+            waitingSince = nil
+            return false
+        }
+        // A phone at rest often knows no speed. That neither starts the wait nor ends it.
+        if waitingSince == nil, fix.speed >= 0 { waitingSince = fix.time }
+        return waitingSince.map { fix.time.timeIntervalSince($0) >= Self.waitingAfter } ?? false
     }
 
     /// What a resume owes, settled by a fix that can decide it: on the line once the follower joins, or a fix good
@@ -1208,6 +1229,8 @@ final class TripSession {
             case .backOnRoute:
                 recovery.cancel()
                 joining = nil
+                // Turns ahead can be given again, and the Watch plays each tap's name once.
+                revision += 1
                 rebaseDue = guide?.leg.skates == true
                 voice.say("Back on route.")
             case .uncertain:
@@ -1253,7 +1276,11 @@ final class TripSession {
     // MARK: State
 
     private var precision: TripLocation.Precision {
-        guard let follower else { return .coarse }
+        guard let follower else {
+            // No streets to follow on the last stretch. Arriving still takes close fixes, also from a rider standing at
+            // the door, and coarse ones come only every 25 m.
+            return navigator == .coast && guide.map { $0.isLast && $0.leg.kind != .ride } == true ? .street : .coarse
+        }
         return follower.easy ? .cruise : .street
     }
 
@@ -1305,6 +1332,7 @@ final class TripSession {
         follower = route.map { RouteFollower(route: $0) }
         turnBacks = 0
         saying = nil
+        waitingSince = nil
         startLocation()
         if speak, navigator == .coast { voice.say(guide.leg.title.replacingOccurrences(of: " · ", with: ", ")) }
         save(force: true)

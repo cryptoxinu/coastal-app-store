@@ -10,8 +10,10 @@ struct RouteTimes: Equatable {
     let later: String?
     let live: Bool
 
-    init(_ option: TripOption, live times: LiveTransit, now: Date) {
-        guard let plan = TripTiming.plan(option, live: times, now: now) else {
+    /// `now` is when the rider sets off, and `seen` the moment live times are read at (`TripWhen.seen`).
+    init(_ option: TripOption, live times: LiveTransit, now: Date, seen: Date? = nil) {
+        let seen = seen ?? now
+        guard let plan = TripTiming.plan(option, live: times, now: now, seen: seen) else {
             (first, source, later, live) = ("No times known", nil, nil, false)
             return
         }
@@ -20,11 +22,11 @@ struct RouteTimes: Equatable {
             (first, source, later, live) = (option.running ? "No times known from \(ride.from.name)" : TripGuideView.notRunning, nil, nil, false)
             return
         }
-        let age = TripTiming.age(next, now: now), shown = TripTiming.shownSource(next, now: now)
+        let age = TripTiming.age(next, now: seen), shown = TripTiming.shownSource(next, now: seen)
         /// The list says the zone once when the phone's differs, so each time here is bare.
         func clock(_ run: RideDeparture) -> String {
             let time = RegionClock.time(run.departs, in: ride.zone, now: now, phone: ride.zone)
-            return (TripTiming.shownSource(run, now: now)?.advisory).map { $0 + " " + time } ?? time
+            return (TripTiming.shownSource(run, now: seen)?.advisory).map { $0 + " " + time } ?? time
         }
         first = (age == nil ? "" : "About ") + clock(next) + " from \(ride.from.name)"
         source = age.map { "Last seen \($0) min ago" } ?? (shown == .scheduled ? "Scheduled" : shown?.advisory == nil ? "Live" : nil)
@@ -55,6 +57,8 @@ struct RouteRow: View {
     /// To be there by a time, when to set off is the answer.
     var showsStart = false
     var clock: @Sendable () -> Date = { .now }
+    /// The moment live times are read at.
+    var seen: @Sendable () -> Date = { .now }
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var stacked: Bool { typeSize.isAccessibilitySize }
@@ -102,7 +106,7 @@ struct RouteRow: View {
     /// Checked against the clock, so a live time turns into its own timetable time or an estimate on screen.
     private var times: some View {
         TimelineView(.periodic(from: .now, by: 15)) { _ in
-            let times = RouteTimes(option, live: live, now: clock())
+            let times = RouteTimes(option, live: live, now: clock(), seen: seen())
             VStack(alignment: .leading, spacing: 2) {
                 Text(times.first).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
                 if let detail = times.detail {
@@ -202,6 +206,8 @@ struct RouteSteps: View {
     let distance: (Double) -> String
     let destination: String
     var clock: @Sendable () -> Date = { .now }
+    /// The moment live times are read at.
+    var seen: @Sendable () -> Date = { .now }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -240,7 +246,7 @@ struct RouteSteps: View {
                             }
                             if index == 0 {
                                 TimelineView(.periodic(from: .now, by: 15)) { _ in
-                                    Text([Self.leave(option, live: live, now: clock()), detail(move)].compactMap { $0 }.joined(separator: " · "))
+                                    Text([Self.leave(option, live: live, now: clock(), seen: seen()), detail(move)].compactMap { $0 }.joined(separator: " · "))
                                         .font(.footnote).foregroundStyle(Color.quiet)
                                 }
                             } else {
@@ -275,10 +281,10 @@ struct RouteSteps: View {
             : "\(move.walking ? "Walk" : "Skate") to \(isLast || move.toward.isEmpty ? destination : move.toward)"
     }
     /// "Leave now" or "Leave by 1:38 AM", for the first departure in the row above. Nil when no run is known.
-    static func leave(_ option: TripOption, live: LiveTransit, now: Date) -> String? {
-        guard let first = TripTiming.plan(option, live: live, now: now), let leave = first.leaveBy, let run = first.board.departures.first else { return nil }
+    static func leave(_ option: TripOption, live: LiveTransit, now: Date, seen: Date? = nil) -> String? {
+        guard let first = TripTiming.plan(option, live: live, now: now, seen: seen), let leave = first.leaveBy, let run = first.board.departures.first else { return nil }
         guard leave.timeIntervalSince(now) >= 60 else { return "Leave now" }
-        let about = TripTiming.age(run, now: now) == nil ? "" : "about "
+        let about = TripTiming.age(run, now: seen ?? now) == nil ? "" : "about "
         return "Leave by \(about)\(RegionClock.time(leave, in: first.ride.zone, now: now, phone: first.ride.zone))"
     }
     private func ridden(_ ride: TransitRide) -> String { "\(Int(ride.minutes.rounded())) min ride" }

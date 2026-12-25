@@ -1446,6 +1446,25 @@ final class PlanScheduleTests: XCTestCase {
         XCTAssertNil(PlanStep.source(plain, now: now))
     }
 
+    /// Leaving in a few minutes, a train the feed has cancelled is known to be. The next day's timetable isn't touched.
+    func testLeavingSoonReadsTheFeedsAsOfNow() throws {
+        let map = try lMap(), now = F.at(sunday, "01:35"), leaves = now + 7 * 60
+        let soon = try lTrip(map, walk: 2, at: leaves)
+        var gone = LiveTransit(schedule: map)
+        gone.set(SubwayFeed(updated: now, trains: [], cancelled: ["01:45:30", "01:57:30"].map { train($0, late: 0) }), for: "gtfs-l")
+        XCTAssertFalse(soon.timed(rider, mode: nil, live: gone, when: .leave(leaves), now: now).running)
+        XCTAssertFalse(soon.timed(rider, mode: nil, live: gone, when: .arrive(leaves + 30 * 60), now: now).running)
+        XCTAssertTrue(soon.timed(rider, mode: nil, live: gone, when: .leave(leaves), now: now - 3600).running, "Further off than the feeds see")
+
+        var late = LiveTransit(schedule: map)
+        late.set(SubwayFeed(updated: now, trains: [train("01:45:30")]), for: "gtfs-l")
+        let option = soon.timed(rider, mode: nil, live: late, when: .leave(leaves), now: now)
+        XCTAssertEqual(option.rides.first?.departs, F.at(sunday, "01:46:30"))
+        XCTAssertEqual(RouteTimes(option, live: late, now: leaves, seen: now).source, "Live")
+        XCTAssertNotEqual(RouteTimes(option, live: late, now: leaves).source, "Live", "Read as of the start, the feed is too old")
+        XCTAssertEqual(TripWhen.seen(now + 7200, now: now), now + 7200)
+    }
+
     func testNotRunningLineAddsOneBanQuery() throws {
         let map = try lMap(), now = F.at(sunday, "01:35")
         // The feed cancels the night's last two L runs, so no L leaves Bedford Av for the rider.

@@ -582,7 +582,7 @@ struct PlanView: View {
                 RouteRow(option: way, live: plan.live, updated: way.start ?? plan.updated, distance: distance,
                          tag: way.id == plan.best ? .recommended : way.id == plan.fastest ? .fastest : nil,
                          skateName: plan.skateName(way), note: way.id == plan.best ? lead(plan, way) : nil,
-                         showsStart: plan.when.deadline != nil && !plan.tooLate, clock: model.clock(for: way))
+                         showsStart: plan.when.deadline != nil && !plan.tooLate, clock: model.clock(for: way), seen: model.seen(for: way))
             }
             .buttonStyle(PressStyle()).accessibilityAddTraits(chosen ? .isSelected : [])
             .accessibilityIdentifier("option-" + way.id)
@@ -630,7 +630,7 @@ struct PlanView: View {
 
     private func steps(_ way: TripOption, _ live: LiveTransit) -> some View {
         RouteSteps(option: way, live: live, updated: way.start ?? model.plan?.updated ?? .now, distance: distance,
-                   destination: model.destination?.name ?? "your destination", clock: model.clock(for: way))
+                   destination: model.destination?.name ?? "your destination", clock: model.clock(for: way), seen: model.seen(for: way))
     }
 
     /// Apple gives apps a time but no steps, so its transit is a link after Coastal's own ways.

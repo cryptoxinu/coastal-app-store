@@ -155,6 +155,8 @@ enum TripProgress {
     static let arriveMeters = 80.0
     /// Out of the train near the stop to get off at. Wider, because exits can be a block away.
     static let exitMeters = 250.0
+    /// A bus lets riders off at the pole itself. Wider, a red light a block before it would end the ride.
+    static let busExitMeters = 60.0
     /// Meters per second. Above this near the stop, the rider is still on board.
     static let aboardSpeed = 7.0
     /// Fixes worse than this say nothing about which corner the rider is on.
@@ -167,7 +169,9 @@ enum TripProgress {
         case advance
     }
 
-    static func check(_ legs: [TripLeg], at index: Int, fix: TripFix, now: Date) -> Result {
+    /// `previous` is the trip's last fix. With two near the stop, how far apart they are says whether the rider is
+    /// still being carried when Core Location gives no speed.
+    static func check(_ legs: [TripLeg], at index: Int, fix: TripFix, after previous: TripFix? = nil, now: Date) -> Result {
         guard legs.indices.contains(index), (0...worstAccuracy).contains(fix.accuracy),
               abs(now.timeIntervalSince(fix.time)) <= oldest else { return .stay }
         let leg = legs[index]
@@ -177,10 +181,17 @@ enum TripProgress {
             guard index < legs.count - 1, fix.spot.meters(to: leg.end) <= arriveMeters + slack else { return .stay }
             return .advance
         case .ride:
-            // Still moving faster than anyone leaves a station: the train or bus hasn't stopped yet.
-            guard let ride = leg.ride, fix.speed <= aboardSpeed, fix.spot.meters(to: ride.to.spot) <= exitMeters + slack,
-                  fix.spot.meters(to: ride.from.spot) > exitMeters + slack else { return .stay }
-            return .advance
+            guard let ride = leg.ride else { return .stay }
+            let reach = (ride.bus ? busExitMeters : exitMeters) + slack
+            guard fix.spot.meters(to: ride.to.spot) <= reach, fix.spot.meters(to: ride.from.spot) > reach else { return .stay }
+            var speed = fix.speed
+            if speed < 0 {
+                guard let previous, previous.time < fix.time, (0...worstAccuracy).contains(previous.accuracy),
+                      previous.spot.meters(to: ride.to.spot) <= reach else { return .stay }
+                speed = fix.spot.meters(to: previous.spot) / fix.time.timeIntervalSince(previous.time)
+            }
+            // Faster than anyone leaves a station: the train or bus hasn't stopped yet.
+            return speed <= aboardSpeed ? .advance : .stay
         }
     }
 }
@@ -317,9 +328,10 @@ enum TripTiming {
 
     /// The first catchable departure and when to leave for it, for the plan before the trip starts. A scheduled run
     /// gives a leave-by too (S21): the timetable's times are exact, and the line says they are scheduled.
-    static func plan(_ option: TripOption, live: LiveTransit, now: Date) -> (ride: TransitRide, board: Board, leaveBy: Date?)? {
+    /// For a trip that starts later, `now` is that start and `seen` the moment the feeds are read (`TripWhen.seen`).
+    static func plan(_ option: TripOption, live: LiveTransit, now: Date, seen: Date? = nil) -> (ride: TransitRide, board: Board, leaveBy: Date?)? {
         guard let (ride, before) = firstRide(option) else { return nil }
-        let board = board(for: ride, live: live, reaching: now.addingTimeInterval(before * 60), now: now)
+        let board = board(for: ride, live: live, reaching: now.addingTimeInterval(before * 60), now: seen ?? now)
         // Every listed departure can be caught by leaving now. Leaving later still catches the first one.
         return (ride, board, board.departures.first.flatMap { $0.source.advisory == nil ? leaveBy($0.departs, minutesToPlatform: before) : nil })
     }
@@ -810,8 +822,9 @@ final class TripGuide: Identifiable {
 
     func ingest(_ fix: TripFix) {
         guard state == .active else { return }
+        let previous = self.fix
         self.fix = fix
-        switch TripProgress.check(legs, at: index, fix: fix, now: clock()) {
+        switch TripProgress.check(legs, at: index, fix: fix, after: previous, now: clock()) {
         case .stay: break
         case .advance: advance(.radius)
         }

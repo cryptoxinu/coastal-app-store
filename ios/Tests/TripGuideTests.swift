@@ -338,7 +338,7 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(trip.index, 1, "About 55 m from the station is there")
         trip.ingest(fix(bedford))
         XCTAssertEqual(trip.index, 1, "Still at the boarding station")
-        trip.ingest(fix(Spot(lat: union.lat + 0.001, lon: union.lon)))
+        trip.ingest(TripFix(spot: Spot(lat: union.lat + 0.001, lon: union.lon), accuracy: 10, time: now, speed: 1))
         XCTAssertEqual(trip.index, 2, "Out near the stop to get off at")
         XCTAssertTrue(trip.offersSkate, "A guess, so the ride waits for a tap")
         trip.ingest(fix(Spot(lat: park.lat - 0.0003, lon: park.lon)))

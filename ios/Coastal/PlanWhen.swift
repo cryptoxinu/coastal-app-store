@@ -19,9 +19,15 @@ enum TripWhen: Equatable, Sendable {
     func date(at now: Date) -> Date { max(now, deadline ?? start(at: now)) }
 
     /// Service alerts say what is wrong now. An hour on they may be over, so a trip after that goes by the timetable, which
-    /// has the planned changes. Live times need no such rule: a feed counts only for `LiveTransit.staleAfter` either side
-    /// of the time it was made.
+    /// has the planned changes. Live times have their own rule, `seen`.
     static let alertsReach: TimeInterval = 3600
+
+    /// Trains and buses are in the feeds about this long before they come.
+    static let feedsReach: TimeInterval = 1800
+    /// The moment live times are read at, for a trip that starts at `start`. Setting off soon, that is now: a train
+    /// already cancelled or late is known to be. Later than the feeds see, it is the start, which no feed from now
+    /// counts for.
+    static func seen(_ start: Date, now: Date) -> Date { start.timeIntervalSince(now) <= feedsReach ? min(start, now) : start }
 }
 
 extension TripOption {
@@ -33,7 +39,10 @@ extension TripOption {
 
     /// Timed for when the trip is wanted.
     func timed(_ rider: PlanRider, mode: Int?, live: LiveTransit, when: TripWhen, now: Date) -> TripOption {
-        guard let deadline = when.deadline else { return timed(rider, mode: mode, live: live, at: when.start(at: now)) }
+        guard let deadline = when.deadline else {
+            let start = when.start(at: now)
+            return timed(rider, mode: mode, live: live, at: start, seen: TripWhen.seen(start, now: now))
+        }
         return timed(rider, mode: mode, live: live, arriving: deadline, now: now)
     }
 
@@ -41,7 +50,10 @@ extension TripOption {
     /// even leaving now is too late, it is timed from now and isn't `inTime`.
     private func timed(_ rider: PlanRider, mode: Int?, live: LiveTransit, arriving deadline: Date, now: Date) -> TripOption {
         guard kind != .apple else { return self }
-        func leaving(_ date: Date) -> TripOption { timed(rider, mode: mode, live: live, at: max(now, date)).due(deadline) }
+        func leaving(_ date: Date) -> TripOption {
+            let start = max(now, date)
+            return timed(rider, mode: mode, live: live, at: start, seen: TripWhen.seen(start, now: now)).due(deadline)
+        }
         let first = leaving(deadline - draft.minutes * 60)
         guard let ride = draft.rides.first else {
             // Whole seconds, rounded to set off sooner, so the rider is never a moment late.
