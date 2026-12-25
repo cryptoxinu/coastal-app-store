@@ -584,7 +584,7 @@ extension CoastalUITests {
         connect.tap()
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Board not found"].exists)
-        XCTAssertTrue(app.staticTexts["Turn it on and move closer."].exists)
+        XCTAssertTrue(app.staticTexts["Turn it on, then press its power button 5 times."].exists)
         XCTAssertFalse(app.staticTexts["Connect your board"].exists)
         XCTAssertFalse(app.staticTexts["Choose your board"].exists)
         XCTAssertFalse(connect.exists)

@@ -12,9 +12,9 @@ struct BatteryHealthView: View {
     static let leadTitle = "Estimated from your rides"
     static let stepsTitle = "From new to now"
     /// Why the band is wide. Shown until a step is tapped.
-    static let wide = "Weight and hills look like wear, so the range is wide."
+    static let wide = "Extra weight or hills look like wear, so the estimate is wide."
     /// The same once the rider's weight is known.
-    static let wideWeighed = "Hills and stops look like wear, so the range is wide."
+    static let wideWeighed = "Extra hills or stops look like wear, so the estimate is wide."
     static let weightTitle = "Your weight"
     static let poundsPerKilogram = 2.20462
     static let steady = "No clear change"
@@ -26,9 +26,10 @@ struct BatteryHealthView: View {
 
     static func whole(_ share: Double) -> Int { Int((share * 100).rounded()) }
 
-    /// "≈78%" on Battery & range, or "Not yet" before there are enough rides.
+    /// "≈78%" on Battery & range, "4 more rides" before there are enough, or "Not yet" for a board Coastal doesn’t know.
     static func figure(_ health: BatteryHealth?) -> String {
-        health?.value.map { "≈\(whole($0))%" } ?? "Not yet"
+        guard let health else { return "Not yet" }
+        return health.value.map { "≈\(whole($0))%" } ?? "\(health.needs) more ride\(health.needs == 1 ? "" : "s")"
     }
 
     /// "Likely 62 to 98%", the range eight packs in ten should fall in.
@@ -49,11 +50,12 @@ struct BatteryHealthView: View {
         return points == 0 ? "0%" : (points > 0 ? "+" : "−") + "\(abs(points))%"
     }
 
-    static func name(_ kind: BatteryHealthReport.Step.Kind) -> String {
+    /// `ahead` is a rider who gets more than a new pack’s figure, so nothing about them is typical.
+    static func name(_ kind: BatteryHealthReport.Step.Kind, ahead: Bool = false) -> String {
         switch kind {
         case .new: "New pack"
         case .wheels: "Your wheels"
-        case .riding: "Riding and hills"
+        case .riding: ahead ? "Your riding" : "Typical riding"
         case .battery: "Battery"
         case .cold: "Cold lately"
         }
@@ -88,7 +90,7 @@ struct BatteryHealthView: View {
             ahead ? "Your rides go further than a typical rider’s."
                 : weighed ? "Coastal uses your weight and assumes typical stops and hills."
                 : "Coastal assumes a typical rider’s weight, stops and hills."
-        case .battery: "What is left after the rest is put down to the battery."
+        case .battery: "Any range the rest can’t explain counts as battery wear."
         case .cold: "Cold costs range for now and doesn’t count against the battery."
         }
     }
@@ -124,7 +126,7 @@ struct BatteryHealthView: View {
             Section {
                 if let report, let value = report.health.value {
                     LeadFigure(title: Self.leadTitle, amount: "≈\(Self.whole(value))", unit: "%",
-                               note: Self.band(report.health), identifier: "batteryHealthFigure")
+                               note: Self.band(report.health), plain: true, identifier: "batteryHealthFigure")
                 } else {
                     Text(report.map { Self.needs($0.health) } ?? Self.unknown(model: p.shownModel))
                         .foregroundStyle(Color.quiet).listRowBackground(Color.clear)
@@ -137,7 +139,7 @@ struct BatteryHealthView: View {
                         row(step, before: index > 0 ? report.steps[index - 1].miles : step.miles, in: report)
                     }
                 } header: {
-                    Text(Self.stepsTitle)
+                    if report.health.value != nil { Text(Self.stepsTitle) }
                 } footer: {
                     if let chosen { Text(sentence(chosen, in: report)) }
                     else if report.health.value != nil { Text(report.kilograms == nil ? Self.wide : Self.wideWeighed) }
@@ -170,18 +172,21 @@ struct BatteryHealthView: View {
     /// One step: its name, what it changed, and a bar of the miles left after it. The faint part is what it took.
     private func row(_ step: BatteryHealthReport.Step, before: Double, in report: BatteryHealthReport) -> some View {
         let most = max(report.steps.map(\.miles).max() ?? step.miles, .leastNonzeroMagnitude)
-        let value = Self.value(step, prefs: p)
+        let value = Self.value(step, prefs: p), name = Self.name(step.kind, ahead: report.health.value == 1)
         return Button { chosen = chosen == step.kind ? nil : step.kind } label: {
             VStack(alignment: .leading, spacing: 8) {
-                LabeledContent(Self.name(step.kind)) { Text(value).monospacedDigit() }
-                GeometryReader { space in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.line).frame(width: max(8, space.size.width * max(before, step.miles) / most))
-                        Capsule().fill(step.kind == .battery ? Color.charge : Color.quiet)
-                            .frame(width: max(8, space.size.width * step.miles / most))
+                LabeledContent(name) { Text(value).monospacedDigit() }
+                // Before an estimate, one full bar would look like a perfect pack.
+                if report.health.value != nil {
+                    GeometryReader { space in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.line).frame(width: max(8, space.size.width * max(before, step.miles) / most))
+                            Capsule().fill(step.kind == .battery ? Color.charge : Color.quiet)
+                                .frame(width: max(8, space.size.width * step.miles / most))
+                        }
                     }
+                    .frame(height: 8)
                 }
-                .frame(height: 8)
             }
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -189,7 +194,7 @@ struct BatteryHealthView: View {
         .buttonStyle(.plain)
         .listRowBackground(chosen == step.kind ? Color.raised : nil)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.name(step.kind) + ", " + value.spokenFigure)
+        .accessibilityLabel(name + ", " + value.spokenFigure)
         .accessibilityHint(sentence(step.kind, in: report))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("healthStep-\(step.kind.rawValue)")

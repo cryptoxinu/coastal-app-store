@@ -71,7 +71,7 @@ fun BoardStage(profile: Profile, height: Int, modifier: Modifier = Modifier, kit
             // Each one appears from behind the board and is gone before the edge.
             ring(0.5f + 0.5f * way, 0.5f * minOf(way * 5, 1f) * (1 - way) * spread)
         }
-        if (closed > 0f) ring(if (moves) 1.2f - 0.2f * closed else 1f, 0.8f * closed)
+        if (closed > 0f) ring(if (moves) 1.2f - 0.2f * closed else 1f, 0.5f * closed)
     }) {
         // Darker rather than see-through, so the rings pass behind the board and not across it.
         BoardArt(profile, height, Modifier.graphicsLayer {

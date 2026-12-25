@@ -28,7 +28,7 @@ extension ReviewScreens {
             ("found", "Choose your board", ["Scan again", "Cancel"]),
             ("prompt", "Tap Pair", ["Cancel"]),
             ("connecting", "Connecting…", ["Cancel"]),
-            ("not-found", "Board not found", ["Try again"]),
+            ("not-found", "Board not found", ["Try again", "How to pair"]),
             ("no-reply", "Couldn’t connect", ["Try again"]),
             ("unsupported", "Board not supported", ["Try again"]),
             ("pairing-help", "Pair your board", ["How to pair"]),
@@ -50,8 +50,8 @@ extension ReviewScreens {
             XCTAssertTrue(title.waitForExistence(timeout: 60), state.sample)
             XCTAssertEqual(title.label, state.title)
             // The board and the words stay in one place from state to state.
-            // Only the list of boards at the largest text gives up the picture, for the names.
-            if !(large && state.sample == "found") {
+            // Only the list of boards gives up the picture, for the names. Each has its own.
+            if state.sample != "found" {
                 XCTAssertEqual(title.frame.minY, top ?? title.frame.minY, accuracy: 1, state.sample)
                 top = title.frame.minY
             }

@@ -101,6 +101,8 @@ struct LeadFigure: View {
     let amount: String
     let unit: String
     var note: String?
+    /// The note matters as much as the figure, so it is as plain to see.
+    var plain = false
     var identifier = "leadFigure"
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 62
 
@@ -111,7 +113,7 @@ struct LeadFigure: View {
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
                 .accessibilityLabel("\(amount) \(unit)".spokenFigure)
                 .accessibilityIdentifier(identifier)
-            if let note { Text(note).foregroundStyle(Color.quiet) }
+            if let note { Text(note).fontWeight(plain ? .semibold : .regular).foregroundStyle(plain ? Color.ink : Color.quiet) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowBackground(Color.clear)

@@ -40,10 +40,13 @@ data class ConnectStep(val title: String, val line: String? = null, val action: 
     val light get() = if (failed) 0.3f else if (rings == Rings.None) 1f else 0.75f
 }
 
+const val NOT_FOUND = "Board not found"
+
 /// Coastal's messages say what happened, then what to do about it.
 private fun failure(message: String): ConnectStep {
     val parts = message.split(". ", limit = 2)
-    return ConnectStep(parts[0].removeSuffix("."), parts.getOrNull(1), Next.Again, failed = true)
+    return ConnectStep(parts[0].removeSuffix("."), parts.getOrNull(1), Next.Again,
+        if (parts[0] == NOT_FOUND) listOf(Next.Help) else emptyList(), failed = true)
 }
 
 /// `asked` is true once the rider has tapped Pair on this link, so a pairing may exist to reconnect with.
@@ -72,7 +75,7 @@ fun connectStep(agreed: Boolean, search: Search, state: BoardState, asked: Boole
         boards.isNotEmpty() -> ConnectStep("Choose your board",
             reasons ?: "Not sure? Move away from other boards.".takeIf { boards.size > 1 },
             quiet = listOf(Next.Search, Next.Cancel), found = boards)
-        search.scanning -> ConnectStep("Looking for your board", reasons ?: "Press the power button 5 times.",
+        search.scanning -> ConnectStep("Looking for your board", reasons ?: "Quickly press the board’s power button 5 times.",
             quiet = listOf(Next.Cancel), rings = Rings.Spreading, presses = true)
         reasons != null -> ConnectStep("Board not supported", reasons, Next.Again, failed = true)
         search.note != null -> failure(search.note)
@@ -199,7 +202,8 @@ fun ConnectScene(step: ConnectStep, board: Profile = demoBoard, kit: Kit? = null
                 .padding(horizontal = 20.dp).padding(top = above, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(if (largeText) 12.dp else 20.dp)) {
-                stage(height)
+                // Each board in a list has its own picture, and the list needs the room.
+                if (step.found.size < 2 && (step.found.isEmpty() || !largeText)) stage(height)
                 ConnectWords(step, saved, connect)
             }
             Footer { ConnectActions(step, scanning, act = act) }

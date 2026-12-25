@@ -111,7 +111,8 @@ class HealthScreenTest {
         assertEquals("≈72%", healthFigure(worn))
         assertEquals("Likely 50 to 100%", healthBand(worn))
         val none = report(0).health
-        assertEquals("Not yet", healthFigure(none))
+        assertEquals("4 more rides", healthFigure(none))
+        assertEquals("1 more ride", healthFigure(report(2).health))
         assertNull(healthBand(none))
         assertEquals("Needs 4 more rides that use 10% or more.", healthNeeds(none))
         assertEquals("Needs 1 more ride that uses 10% or more.", healthNeeds(report(2).health))

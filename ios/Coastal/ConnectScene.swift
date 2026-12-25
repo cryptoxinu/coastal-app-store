@@ -44,7 +44,7 @@ struct ConnectInfo {
     /// The quiet choices under the main action.
     var extras: [Extra] {
         switch status {
-        case .newRider, .disconnected: [.guide]
+        case .newRider, .disconnected, .notFound: [.guide]
         case .choosing: [.scanAgain, .cancel]
         case .searching, .pairingPrompt, .connecting: [.cancel]
         case .looking: [.findAnother, .guide]
@@ -108,7 +108,8 @@ struct ConnectScene: View {
         let moving = visible && !covered && scene == .active && !reduceMotion && !info.still
         VStack(spacing: 20) {
             // At the largest text a saved board's header or a list of boards needs the picture's room for its words.
-            if !large || (!info.saved && info.found.isEmpty) { stage(info, moving: moving) }
+            // Each board in a list has its own picture.
+            if info.found.count < 2, !large || (!info.saved && info.found.isEmpty) { stage(info, moving: moving) }
             VStack(spacing: 8) {
                 if let title = info.status.title {
                     // One long word shrinks at the largest text instead of splitting.

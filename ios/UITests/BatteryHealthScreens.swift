@@ -45,7 +45,7 @@ extension ReviewScreens {
                 XCTAssertTrue(step.waitForExistence(timeout: 15), state.name)
                 for _ in 0..<6 where !step.isHittable { app.swipeUp() }
                 if step.isHittable { step.tap() }
-                XCTAssertTrue(app.staticTexts["What is left after the rest is put down to the battery."].firstMatch
+                XCTAssertTrue(app.staticTexts["Any range the rest can’t explain counts as battery wear."].firstMatch
                     .waitForExistence(timeout: 15), state.name)
                 capture(app, state.name + "-step")
             }

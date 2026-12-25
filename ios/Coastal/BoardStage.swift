@@ -19,7 +19,7 @@ struct BoardStage: View {
         ZStack {
             EllipticalGradient(colors: [Color.ink.opacity(0.22), Color.ink.opacity(0.08), .clear]).opacity(light).scaleEffect(1.1)
             SpreadingRings(moving: moving).opacity(signal == .spreading ? 1 : 0).padding(-20)
-            Ellipse().stroke(Color.ink.opacity(0.8), lineWidth: 2).padding(4)
+            Ellipse().stroke(Color.ink.opacity(0.5), lineWidth: 2).padding(4)
                 .scaleEffect(signal == .closed || reduceMotion ? 1 : 1.25)
                 .opacity(signal == .closed ? 1 : 0)
             BoardArtwork(setup: setup, underside: underside, look: look, color: color)

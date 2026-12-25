@@ -262,11 +262,11 @@ fun Dashboard(
                     // Not during a ride: Board then shows only what the rider needs while moving.
                     val health = wear.takeIf { battery != null && active == null }
                     if (connected || health != null) Column {
+                        health?.let { HealthRow(it, metric, weigh) }
                         if (connected) {
                             Detail("Ride mode", mode?.let { modes[it] } ?: "—")
                             Detail("Beams", board.lights ?: "—")
                         }
-                        health?.let { HealthRow(it, metric, weigh) }
                         if (connected && setup != null) {
                             HorizontalDivider(color = line)
                             MileageRow(profile, board, setup, metric, step != null, restart)

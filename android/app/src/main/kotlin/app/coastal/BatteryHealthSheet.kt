@@ -20,15 +20,16 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /// Why the band is wide. Shown until a step is tapped.
-const val HEALTH_WIDE = "Weight and hills look like wear, so the range is wide."
+const val HEALTH_WIDE = "Extra weight or hills look like wear, so the estimate is wide."
 /// The same once the rider's weight is known.
-const val HEALTH_WIDE_WEIGHED = "Hills and stops look like wear, so the range is wide."
+const val HEALTH_WIDE_WEIGHED = "Extra hills or stops look like wear, so the estimate is wide."
 private const val POUNDS_PER_KILOGRAM = 2.20462
 
 private fun whole(share: Double) = (share * 100).roundToInt()
 
-/// "≈78%", or "Not yet" before there are enough rides.
-fun healthFigure(health: BatteryHealth) = health.value?.let { "≈${whole(it)}%" } ?: "Not yet"
+/// "≈78%", or "4 more rides" before there are enough.
+fun healthFigure(health: BatteryHealth) = health.value?.let { "≈${whole(it)}%" }
+    ?: "${health.needs} more ride${if (health.needs == 1) "" else "s"}"
 
 /// "Likely 62 to 98%", the range eight packs in ten should fall in. Null when both ends round to the same number.
 fun healthBand(health: BatteryHealth) =
@@ -41,10 +42,11 @@ fun healthNeeds(health: BatteryHealth) =
 /// "−18%", "+3%" or "0%".
 fun healthChange(change: Double) = whole(change).let { if (it == 0) "0%" else (if (it > 0) "+" else "−") + "${abs(it)}%" }
 
-fun healthStepName(kind: HealthStep.Kind) = when (kind) {
+/// `ahead` is a rider who gets more than a new pack’s figure, so nothing about them is typical.
+fun healthStepName(kind: HealthStep.Kind, ahead: Boolean = false) = when (kind) {
     HealthStep.Kind.New -> "New pack"
     HealthStep.Kind.Wheels -> "Your wheels"
-    HealthStep.Kind.Riding -> "Riding and hills"
+    HealthStep.Kind.Riding -> if (ahead) "Your riding" else "Typical riding"
     HealthStep.Kind.Battery -> "Battery"
 }
 
@@ -58,7 +60,7 @@ fun healthSentence(kind: HealthStep.Kind, mode: String, ahead: Boolean = false, 
         weighed -> "Coastal uses your weight and assumes typical stops and hills."
         else -> "Coastal assumes a typical rider’s weight, stops and hills."
     }
-    HealthStep.Kind.Battery -> "What is left after the rest is put down to the battery."
+    HealthStep.Kind.Battery -> "Any range the rest can’t explain counts as battery wear."
 }
 
 /// "−18% · 11.0 mi", or just the miles for a new pack.
@@ -119,30 +121,32 @@ fun HealthSteps(report: HealthReport, metric: Boolean?, weigh: (Double?) -> Unit
     val health = report.health
     val most = report.steps.maxOf { it.miles }
     val weighed = report.kilograms != null
+    val ahead = health.value == 1.0
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (health.value == null) Text(healthNeeds(health), style = body, color = quiet)
         else Column(Modifier.semantics(mergeDescendants = true) {}) {
             Label("Estimated from your rides")
             Text(healthFigure(health), style = title, color = ink)
-            healthBand(health)?.let { Text(it, style = body, color = quiet) }
+            // As plain to see as the estimate: one number alone would promise too much.
+            healthBand(health)?.let { Text(it, style = heading, color = ink) }
         }
         report.steps.forEachIndexed { index, step ->
             val before = if (index > 0) report.steps[index - 1].miles else step.miles
-            val sentence = healthSentence(step.kind, modes.getOrElse(report.mode) { "this mode" }, health.value == 1.0, weighed)
+            val sentence = healthSentence(step.kind, modes.getOrElse(report.mode) { "this mode" }, ahead, weighed)
             Column(Modifier.outset(8.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .background(if (chosen == step.kind) raised else Color.Transparent)
                 .clickable(role = Role.Button, onClickLabel = sentence) { chosen = if (chosen == step.kind) null else step.kind }
                 .heightIn(min = 48.dp).padding(vertical = 6.dp, horizontal = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (largeText) {
-                    Text(healthStepName(step.kind), style = body, color = ink)
+                    Text(healthStepName(step.kind, ahead), style = body, color = ink)
                     Text(healthStepValue(step, metric), style = body, color = quiet)
                 } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(healthStepName(step.kind), Modifier.weight(1f), style = body, color = ink)
+                    Text(healthStepName(step.kind, ahead), Modifier.weight(1f), style = body, color = ink)
                     Text(healthStepValue(step, metric), style = body, color = quiet)
                 }
-                // The faint part is what the step took.
-                Box(Modifier.fillMaxWidth().height(8.dp)) {
+                // The faint part is what the step took. Before an estimate, one full bar would look like a perfect pack.
+                if (health.value != null) Box(Modifier.fillMaxWidth().height(8.dp)) {
                     Box(Modifier.fillMaxWidth((maxOf(before, step.miles) / most).toFloat().coerceIn(0.02f, 1f)).fillMaxHeight()
                         .background(line, CircleShape))
                     Box(Modifier.fillMaxWidth((step.miles / most).toFloat().coerceIn(0.02f, 1f)).fillMaxHeight()
@@ -150,7 +154,7 @@ fun HealthSteps(report: HealthReport, metric: Boolean?, weigh: (Double?) -> Unit
                 }
             }
         }
-        val words = chosen?.let { healthSentence(it, modes.getOrElse(report.mode) { "this mode" }, health.value == 1.0, weighed) }
+        val words = chosen?.let { healthSentence(it, modes.getOrElse(report.mode) { "this mode" }, ahead, weighed) }
             ?: (if (weighed) HEALTH_WIDE_WEIGHED else HEALTH_WIDE).takeIf { health.value != null }
         if (words != null) Text(words, live, style = label, color = quiet)
         if (report.rides > 0) Label("Rides counted: ${report.rides}")

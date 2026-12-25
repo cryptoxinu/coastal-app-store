@@ -12,7 +12,7 @@ class ConnectSceneTest {
 
     @Test fun everyFailureIsShortAndHasOneMainButton() {
         val failures = listOf(
-            step(Search(note = "Board not found. Turn it on and move closer.")),
+            step(Search(note = "$NOT_FOUND. Turn it on, then press its power button 5 times.")),
             step(state = BoardState(message = "Couldn’t connect. Turn it on and move closer.", address = "one")),
             step(Search(results = listOf(rev))), step(state = BoardState(Phase.Unsupported)),
             step(Search(note = BLUETOOTH_OFF)), step(state = BoardState(Phase.Waiting, message = BLUETOOTH_OFF, address = "one")),
@@ -27,6 +27,8 @@ class ConnectSceneTest {
             assertTrue(failure.light < step().light)
         }
         assertEquals("Board not found", failures[0].title)
+        assertEquals("The steps are one tap away", listOf(Next.Help), failures[0].quiet)
+        assertTrue(failures[1].quiet.isEmpty())
         assertEquals("Turn it on and move closer.", failures[1].line)
     }
 
