@@ -37,6 +37,16 @@ data class BatteryHealth(
         /// and hills look exactly like wear, so this spread is most of the band.
         private const val DEMAND = 0.20
         private const val DEMAND_SPREAD = 0.27
+        /// The same two once the rider has given their weight, for a rider of `USUAL_KILOGRAMS`. Clothes and a bag
+        /// are inside them: they were fitted on body weight.
+        private const val WEIGHED_DEMAND = 0.19
+        private const val WEIGHED_SPREAD = 0.23
+        /// How much of the energy follows the weight of rider and board (log per log).
+        private const val WEIGHT_SHARE = 0.70
+        const val USUAL_KILOGRAMS = 82.0
+        private const val BOARD_KILOGRAMS = 8.0
+        /// Weights a rider can give. Anything else counts as not given.
+        val KILOGRAMS = 30.0..180.0
         /// What the method itself can be off by: the formula per mode, the gauge's shape, the odometer.
         private const val METHOD_DOUBT = 0.05
         /// A pack nobody rode may have lost this much a year (log).
@@ -59,9 +69,13 @@ data class BatteryHealth(
             return sorted.last().first
         }
 
+        /// The weight if it is one a rider can give, else null.
+        fun weight(kilograms: Double?) = kilograms?.takeIf { it in KILOGRAMS }
+
         /// `readings` are oldest first. `doubt` is extra spread the caller knows of: an uncertain new-pack figure,
-        /// rides with no temperature.
-        fun of(readings: List<Reading>, now: Double, doubt: Double = 0.0): BatteryHealth {
+        /// rides with no temperature. `kilograms` is the rider's weight if they gave it: a heavier rider uses more
+        /// a mile, so less of the gap to a new pack is the battery's.
+        fun of(readings: List<Reading>, now: Double, doubt: Double = 0.0, kilograms: Double? = null): BatteryHealth {
             val recent = recent(readings, now)
             val start = step(recent)
             val used = recent.drop(start)
@@ -77,8 +91,12 @@ data class BatteryHealth(
             val total = weights.sum()
             val age = used.indices.sumOf { weights[it] * max(0.0, now - used[it].day) } / total
             val middle = middle(used.indices.map { used[it].level to weights[it] })
-            val mean = DEMAND - middle
-            val spread = sqrt(1 / total + DEMAND_SPREAD.pow(2) + METHOD_DOUBT.pow(2) + doubt.pow(2) + (DRIFT * age / 365).pow(2))
+            val rider = weight(kilograms)
+            val demand = if (rider == null) DEMAND
+                else WEIGHED_DEMAND + WEIGHT_SHARE * ln((rider + BOARD_KILOGRAMS) / (USUAL_KILOGRAMS + BOARD_KILOGRAMS))
+            val differ = if (rider == null) DEMAND_SPREAD else WEIGHED_SPREAD
+            val mean = demand - middle
+            val spread = sqrt(1 / total + differ.pow(2) + METHOD_DOUBT.pow(2) + doubt.pow(2) + (DRIFT * age / 365).pow(2))
             val health = min(1.0, exp(mean))
             return BatteryHealth(health, min(health, exp(mean - Z * spread)), min(1.0, exp(mean + Z * spread)), 0, middle,
                 used.size, changed)
@@ -112,14 +130,15 @@ data class BatteryHealth(
         }
 
         /// Health as it stood after each reading, oldest first, thinned to `most` points: day and value.
-        fun trend(readings: List<Reading>, now: Double, doubt: Double = 0.0, most: Int = 12): List<Pair<Double, Double>> {
+        fun trend(readings: List<Reading>, now: Double, doubt: Double = 0.0, most: Int = 12,
+                  kilograms: Double? = null): List<Pair<Double, Double>> {
             val recent = recent(readings, now)
             val every = (MINIMUM_READINGS..recent.size).toList()
             val stride = (every.size - 1).toDouble() / max(1, most - 1)
             val ends = if (every.size > most) List(most) { every[(it * stride + 0.5).toInt()] } else every
             return ends.mapNotNull { end ->
                 val day = recent[end - 1].day
-                of(recent.take(end), day, doubt).value?.let { day to it }
+                of(recent.take(end), day, doubt, kilograms).value?.let { day to it }
             }
         }
     }
@@ -131,6 +150,8 @@ data class HealthStep(val kind: Kind, val miles: Double, val change: Double) {
     enum class Kind { New, Wheels, Riding, Battery }
 }
 
-/// What the battery health sheet shows. `mode` is the mode the steps' miles are for, and `rides` the rides behind
-/// the estimate.
-data class HealthReport(val health: BatteryHealth, val steps: List<HealthStep>, val mode: Int, val rides: Int)
+/// What the battery health sheet shows. `mode` is the mode the steps' miles are for, `rides` the rides behind the
+/// estimate, and `kilograms` the rider's weight when they gave one and it was used.
+data class HealthReport(
+    val health: BatteryHealth, val steps: List<HealthStep>, val mode: Int, val rides: Int, val kilograms: Double? = null
+)

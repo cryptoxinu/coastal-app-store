@@ -13,6 +13,10 @@ struct BatteryHealthView: View {
     static let stepsTitle = "From new to now"
     /// Why the band is wide. Shown until a step is tapped.
     static let wide = "Weight and hills look like wear, so the range is wide."
+    /// The same once the rider's weight is known.
+    static let wideWeighed = "Hills and stops look like wear, so the range is wide."
+    static let weightTitle = "Your weight"
+    static let poundsPerKilogram = 2.20462
     static let unknown = "Connect or choose a model to see battery health."
 
     static func whole(_ share: Double) -> Int { Int((share * 100).rounded()) }
@@ -50,12 +54,35 @@ struct BatteryHealthView: View {
         }
     }
 
+    /// "82 kg", "181 lb" or "Not set".
+    static func weight(_ kilograms: Double?, metric: Bool) -> String {
+        guard let kilograms else { return "Not set" }
+        return "\(Int(shown(kilograms, metric: metric))) \(metric ? "kg" : "lb")"
+    }
+
+    /// The weight in whole kilograms or pounds, as the stepper counts it.
+    static func shown(_ kilograms: Double, metric: Bool) -> Double {
+        (metric ? kilograms : kilograms * poundsPerKilogram).rounded()
+    }
+
+    static func kilograms(_ shown: Double, metric: Bool) -> Double { metric ? shown : shown / poundsPerKilogram }
+
+    /// The whole kilograms or pounds a rider can pick, all inside `BatteryHealth.kilograms`.
+    static func weights(metric: Bool) -> ClosedRange<Double> {
+        let limits = BatteryHealth.kilograms, scale = metric ? 1 : poundsPerKilogram
+        return (limits.lowerBound * scale).rounded(.up)...(limits.upperBound * scale).rounded(.down)
+    }
+
     /// One short sentence for a tapped step. `ahead` is a rider who gets more than a new pack's figure.
-    static func sentence(_ kind: BatteryHealthReport.Step.Kind, mode: String, ahead: Bool = false) -> String {
+    /// `weighed` is a rider who gave their weight.
+    static func sentence(_ kind: BatteryHealthReport.Step.Kind, mode: String, ahead: Bool = false, weighed: Bool = false) -> String {
         switch kind {
         case .new: "Boosted’s figure for a new pack in \(mode)."
         case .wheels: "Your wheels and pulley change how far a charge goes."
-        case .riding: ahead ? "Your rides go further than a typical rider’s." : "Coastal assumes a typical rider’s weight, stops and hills."
+        case .riding:
+            ahead ? "Your rides go further than a typical rider’s."
+                : weighed ? "Coastal uses your weight and assumes typical stops and hills."
+                : "Coastal assumes a typical rider’s weight, stops and hills."
         case .battery: "What is left after the rest is put down to the battery."
         case .cold: "Cold costs range for now and doesn’t count against the battery."
         }
@@ -77,7 +104,13 @@ struct BatteryHealthView: View {
 
     private func sentence(_ kind: BatteryHealthReport.Step.Kind, in report: BatteryHealthReport) -> String {
         Self.sentence(kind, mode: Snapshot.modes.indices.contains(report.mode) ? Snapshot.modes[report.mode] : "this mode",
-                      ahead: report.health.value == 1)
+                      ahead: report.health.value == 1, weighed: report.kilograms != nil)
+    }
+
+    /// Not set until the rider taps it. The first tap starts from a typical rider.
+    private var weightEntry: Binding<Double> {
+        Binding(get: { Self.shown(p.riderKilograms ?? BatteryHealth.usualKilograms, metric: p.metric) },
+                set: { session.prefs.riderKilograms = BatteryHealth.weight(Self.kilograms($0, metric: p.metric)) })
     }
 
     var body: some View {
@@ -101,7 +134,8 @@ struct BatteryHealthView: View {
                 } header: {
                     Text(Self.stepsTitle)
                 } footer: {
-                    if let chosen { Text(sentence(chosen, in: report)) } else if report.health.value != nil { Text(Self.wide) }
+                    if let chosen { Text(sentence(chosen, in: report)) }
+                    else if report.health.value != nil { Text(report.kilograms == nil ? Self.wide : Self.wideWeighed) }
                 }
                 trend(report)
                 if report.rides > 0 {
@@ -111,6 +145,15 @@ struct BatteryHealthView: View {
                             LabeledContent("Counted from", value: changed.formatted(date: .abbreviated, time: .omitted))
                         }
                     }
+                }
+            }
+            Section {
+                Stepper(value: weightEntry, in: Self.weights(metric: p.metric)) {
+                    LabeledContent(Self.weightTitle, value: Self.weight(p.riderKilograms, metric: p.metric))
+                }
+                .accessibilityIdentifier("riderWeight")
+                if p.riderKilograms != nil {
+                    Button("Clear weight") { session.prefs.riderKilograms = nil }.accessibilityIdentifier("clearWeight")
                 }
             }
         }
@@ -148,18 +191,19 @@ struct BatteryHealthView: View {
     }
 
     @ViewBuilder private func trend(_ report: BatteryHealthReport) -> some View {
-        if let first = report.trend.first, let last = report.trend.last, report.trend.count > 1 {
-            let floor = max(0, ((report.trend.map(\.value).min() ?? 0) * 10).rounded(.down) * 10 - 10)
+        let points = report.trend
+        if let first = points.first, let last = points.last, points.count > 1 {
+            let floor = max(0, ((points.map(\.value).min() ?? 0) * 10).rounded(.down) * 10 - 10)
             Section("Trend") {
                 LabeledContent("Since \(first.date.formatted(.dateTime.month().day()))", value: Self.percent(last.value / first.value - 1))
-                Chart(report.trend) { point in
+                Chart(points) { point in
                     LineMark(x: .value("Date", point.date), y: .value("Health", point.value * 100))
                         .foregroundStyle(Color.charge)
                 }
                 .chartYScale(domain: floor...100)
                 .frame(height: 108)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Self.spokenTrend(report.trend))
+                .accessibilityLabel(Self.spokenTrend(points))
             }
         }
     }
@@ -167,7 +211,13 @@ struct BatteryHealthView: View {
 
 #if DEBUG
 /// Ride histories for the screenshot tests: `-health-sample none`, `few` or `worn`, in Demo.
+/// `-health-weight 95` sets the rider's weight in kilograms.
 enum HealthSample {
+    static func weight(arguments: [String] = ProcessInfo.processInfo.arguments) -> Double? {
+        guard let flag = arguments.firstIndex(of: "-health-weight"), arguments.indices.contains(flag + 1) else { return nil }
+        return BatteryHealth.weight(Double(arguments[flag + 1]))
+    }
+
     static func rides(board: Snapshot, source: String, setup: Setup,
                       arguments: [String] = ProcessInfo.processInfo.arguments, now: Date = .now) -> [Ride]? {
         guard let flag = arguments.firstIndex(of: "-health-sample"), arguments.indices.contains(flag + 1) else { return nil }

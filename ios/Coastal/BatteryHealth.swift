@@ -31,6 +31,16 @@ struct BatteryHealth: Equatable, Sendable {
     /// hills look exactly like wear, so this spread is most of the band.
     static let demand = 0.20
     static let demandSpread = 0.27
+    /// The same two once the rider has given their weight, for a rider of `usualKilograms`. Clothes and a bag are
+    /// inside them: they were fitted on body weight.
+    static let weighedDemand = 0.19
+    static let weighedSpread = 0.23
+    /// How much of the energy follows the weight of rider and board (log per log).
+    static let weightShare = 0.70
+    static let usualKilograms = 82.0
+    static let boardKilograms = 8.0
+    /// Weights a rider can give. Anything else counts as not given.
+    static let kilograms = 30.0...180.0
     /// What the method itself can be off by: the formula per mode, the gauge's shape, the odometer.
     static let methodDoubt = 0.05
     /// A pack nobody rode may have lost this much a year (log).
@@ -50,9 +60,21 @@ struct BatteryHealth: Equatable, Sendable {
     /// The day of a step the estimate restarted from.
     let changed: Double?
 
+    /// The weight if it is one a rider can give, else nil.
+    static func weight(_ kilograms: Double?) -> Double? {
+        kilograms.flatMap { Self.kilograms.contains($0) ? $0 : nil }
+    }
+
+    /// How much more per mile than Boosted's figure this rider is expected to use (log), and how far riders like
+    /// them differ. A heavier rider uses more, so less of the gap is the battery's.
+    static func riderDemand(kilograms: Double?) -> (mean: Double, spread: Double) {
+        guard let rider = weight(kilograms) else { return (demand, demandSpread) }
+        return (weighedDemand + weightShare * log((rider + boardKilograms) / (usualKilograms + boardKilograms)), weighedSpread)
+    }
+
     /// `readings` are oldest first. `doubt` is extra spread the caller knows of: an uncertain new-pack figure, rides
-    /// with no temperature.
-    init(_ readings: [Reading], now: Double, doubt: Double = 0) {
+    /// with no temperature. `kilograms` is the rider's weight if they gave it.
+    init(_ readings: [Reading], now: Double, doubt: Double = 0, kilograms: Double? = nil) {
         let recent = Array(readings.filter { (0...Self.oldest).contains(now - $0.day) && $0.noise > 0 }.suffix(Self.most))
         let start = Self.step(recent)
         let used = Array(recent[start...])
@@ -73,9 +95,10 @@ struct BatteryHealth: Equatable, Sendable {
         let total = weights.reduce(0, +)
         let age = zip(used, weights).reduce(0.0) { $0 + $1.1 * max(0, now - $1.0.day) } / total
         let middle = CalibrationAdvisor.weightedMedian(zip(used, weights).map { ($0.level, $1) })
-        let mean = Self.demand - middle
+        let rider = Self.riderDemand(kilograms: kilograms)
+        let mean = rider.mean - middle
         let aged = Self.drift * age / 365
-        let spread = (1 / total + Self.demandSpread * Self.demandSpread + Self.methodDoubt * Self.methodDoubt
+        let spread = (1 / total + rider.spread * rider.spread + Self.methodDoubt * Self.methodDoubt
             + doubt * doubt + aged * aged).squareRoot()
         let health = min(1, exp(mean))
         value = health
@@ -90,22 +113,49 @@ struct BatteryHealth: Equatable, Sendable {
     /// closest to their own middles. It counts only if the jump is large and far beyond what the readings' noise
     /// allows, and each side has readings of its own: two odd rides in a row are not a change.
     static func step(_ readings: [Reading]) -> Int {
+        // Plain arrays and one sort a pass: the range model is rebuilt often, and this runs every time.
+        let levels = readings.map(\.level), noises = readings.map(\.noise), weights = noises.map { 1 / $0 }
+        let count = readings.count
         var start = 0
         for _ in 0..<3 {
-            let rest = Array(readings[start...])
+            // By level, the earlier reading first among equals.
+            let order = (start..<count).sorted { (levels[$0], $0) < (levels[$1], $1) }
             var best: (index: Int, cost: Double, jump: Double, error: Double)?
-            for split in rest.indices.dropFirst() {
-                let left = rest[..<split], right = rest[split...]
-                let before = CalibrationAdvisor.weightedMedian(left.map { ($0.level, 1 / $0.noise) })
-                let after = CalibrationAdvisor.weightedMedian(right.map { ($0.level, 1 / $0.noise) })
-                let cost = left.reduce(0.0) { $0 + abs($1.level - before) / $1.noise }
-                    + right.reduce(0.0) { $0 + abs($1.level - after) / $1.noise }
-                if cost < (best?.cost ?? .infinity) {
-                    let error = (1 / left.reduce(0.0) { $0 + 1 / $1.noise } + 1 / right.reduce(0.0) { $0 + 1 / $1.noise }).squareRoot()
-                    best = (split, cost, after - before, error)
+            var split = start + 1
+            while split < count {
+                var leftTotal = 0.0, rightTotal = 0.0
+                for index in order {
+                    if index < split { leftTotal += weights[index] } else { rightTotal += weights[index] }
                 }
+                // Each side's middle: the first level at which half that side's weight is reached.
+                var before = 0.0, after = 0.0, leftRun = 0.0, rightRun = 0.0, leftFound = false, rightFound = false
+                for index in order {
+                    if index < split {
+                        if !leftFound {
+                            leftRun += weights[index]
+                            before = levels[index]
+                            leftFound = leftRun >= leftTotal / 2
+                        }
+                    } else if !rightFound {
+                        rightRun += weights[index]
+                        after = levels[index]
+                        rightFound = rightRun >= rightTotal / 2
+                    }
+                    if leftFound && rightFound { break }
+                }
+                var leftCost = 0.0, rightCost = 0.0
+                for index in start..<split { leftCost += abs(levels[index] - before) / noises[index] }
+                for index in split..<count { rightCost += abs(levels[index] - after) / noises[index] }
+                let cost = leftCost + rightCost
+                if cost < (best?.cost ?? .infinity) {
+                    var left = 0.0, right = 0.0
+                    for index in start..<split { left += weights[index] }
+                    for index in split..<count { right += weights[index] }
+                    best = (split - start, cost, after - before, (1 / left + 1 / right).squareRoot())
+                }
+                split += 1
             }
-            guard let best, min(best.index, rest.count - best.index) >= stepReadings,
+            guard let best, min(best.index, count - start - best.index) >= stepReadings,
                   abs(best.jump) >= stepSize, abs(best.jump) / best.error >= stepScore else { break }
             start += best.index
         }
@@ -113,7 +163,8 @@ struct BatteryHealth: Equatable, Sendable {
     }
 
     /// Health as it stood after each reading, oldest first, thinned to `most` points.
-    static func trend(_ readings: [Reading], now: Double, doubt: Double = 0, most: Int = 12) -> [(day: Double, value: Double)] {
+    static func trend(_ readings: [Reading], now: Double, doubt: Double = 0, kilograms: Double? = nil,
+                      most: Int = 12) -> [(day: Double, value: Double)] {
         let recent = Array(readings.filter { (0...oldest).contains(now - $0.day) && $0.noise > 0 }.suffix(Self.most))
         guard recent.count >= minimumReadings else { return [] }
         let every = Array(minimumReadings...recent.count)
@@ -121,7 +172,8 @@ struct BatteryHealth: Equatable, Sendable {
         let ends = every.count > most ? (0..<most).map { every[Int(Double($0) * stride + 0.5)] } : every
         return ends.compactMap { end -> (day: Double, value: Double)? in
             let day = recent[end - 1].day
-            return BatteryHealth(Array(recent[..<end]), now: day, doubt: doubt).value.map { (day: day, value: $0) }
+            return BatteryHealth(Array(recent[..<end]), now: day, doubt: doubt, kilograms: kilograms).value
+                .map { (day: day, value: $0) }
         }
     }
 }
@@ -153,18 +205,28 @@ struct BatteryHealthReport: Equatable, Sendable {
     static let smallest = 0.005
 
     let health: BatteryHealth
-    let trend: [Point]
     let steps: [Step]
     /// The mode the steps' miles are for.
     let mode: Int
     /// Rides and trips behind the estimate.
     let rides: Int
     let changed: Date?
+    /// The rider's weight, when they gave one and it was used.
+    let kilograms: Double?
+    private let readings: [BatteryHealth.Reading]
+    private let today: Double
+    private let doubt: Double
+
+    /// Health over time. Worked out when the page asks, so the range model doesn't pay for a chart on every build.
+    var trend: [Point] {
+        BatteryHealth.trend(readings, now: today, doubt: doubt, kilograms: kilograms)
+            .map { Point(date: Date(timeIntervalSinceReferenceDate: $0.day * 86400), value: $0.value) }
+    }
 
     /// `rate` is the points per mile a new pack gives in a mode, on wheels and gearing a factor times stock.
     /// `cold` is the cold term of the weather the rider has been riding in.
     init(samples: [RangeModel.Sample], setup: Setup, mode: Int, uncertainRating: Bool, cold: Double, now: Date?,
-         rate: (_ mode: Int, _ factor: Double) -> Double) {
+         kilograms: Double? = nil, rate: (_ mode: Int, _ factor: Double) -> Double) {
         func day(_ date: Date) -> Double { date.timeIntervalSinceReferenceDate / 86400 }
         let readings = samples.map { sample -> BatteryHealth.Reading in
             let spent = Double(sample.spent)
@@ -184,11 +246,14 @@ struct BatteryHealthReport: Equatable, Sendable {
         let blind = samples.isEmpty ? 0 : Double(samples.filter { $0.celsius == nil }.count) / Double(samples.count)
         let rating = uncertainRating ? Self.ratedDoubt : 0
         let doubt = (rating * rating + Self.weatherDoubt * blind * Self.weatherDoubt * blind).squareRoot()
-        let health = BatteryHealth(readings, now: today, doubt: doubt)
+        let rider = BatteryHealth.weight(kilograms)
+        let health = BatteryHealth(readings, now: today, doubt: doubt, kilograms: rider)
         self.health = health
         self.mode = mode
-        trend = BatteryHealth.trend(readings, now: today, doubt: doubt)
-            .map { Point(date: Date(timeIntervalSinceReferenceDate: $0.day * 86400), value: $0.value) }
+        self.kilograms = rider
+        self.readings = readings
+        self.today = today
+        self.doubt = doubt
         changed = health.changed.map { Date(timeIntervalSinceReferenceDate: $0 * 86400) }
         rides = samples.filter { (0...BatteryHealth.oldest).contains(today - day($0.date)) }
             .suffix(health.readings).reduce(0) { $0 + $1.count }

@@ -236,6 +236,9 @@ struct Preferences: Codable {
         get { saveRoutes ?? true }
         set { saveRoutes = newValue }
     }
+    /// The rider's weight, only if they chose to give it. It sharpens battery health and Plan's hills. It stays in
+    /// this file: never in a log, a diagnostics file or an export.
+    var riderKilograms: Double?
 
     // Ride history lives in its own protected file. Only a mutation of the array dirties it.
     var rides: [Ride] = [] { didSet { rideRevision = UUID() } }
@@ -246,7 +249,7 @@ struct Preferences: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case version, watchDashboard, profiles, selected, setups, mileage, controllerRecords, remoteCheck, remoteChargedAt
-        case reserveAlerts, metric, useGPS, saveRoutes, calibrationHistory, calibrationDismissals
+        case reserveAlerts, metric, useGPS, saveRoutes, calibrationHistory, calibrationDismissals, riderKilograms
         case trips, calibration, balanceNotes
     }
 
@@ -369,6 +372,7 @@ extension Preferences {
         metric = section(.metric) ?? metric
         useGPS = section(.useGPS) ?? false
         saveRoutes = section(.saveRoutes)
+        riderKilograms = BatteryHealth.weight(section(.riderKilograms))
         calibrationHistory = records(.calibrationHistory, as: CalibrationChange.self)
         calibrationDismissals = section(.calibrationDismissals)
         trips = records(.trips, as: TripRecord.self)

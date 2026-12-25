@@ -9,14 +9,15 @@ import kotlin.math.roundToLong
 class HealthVectorTest {
     @Serializable data class Readings(
         val name: String, val now: Double, val doubt: Double, val readings: List<List<Double>>, val value: Double?,
-        val low: Double, val high: Double, val needs: Int, val used: Int, val changed: Double?, val trend: List<List<Double>>
+        val low: Double, val high: Double, val needs: Int, val used: Int, val changed: Double?, val trend: List<List<Double>>,
+        val kg: Double? = null
     )
     @Serializable data class Row(val day: Double, val mode: Int, val initial: Int, val spent: Int, val miles: Double)
     @Serializable data class Step(val kind: String, val miles: Double, val change: Double)
     @Serializable data class Rides(
         val name: String, val model: Int, val pack: Int, val mm: Int, val teeth: Int, val mode: Int, val now: Double,
         val rides: List<Row>, val value: Double?, val low: Double, val high: Double, val needs: Int, val counted: Int,
-        val steps: List<Step>
+        val steps: List<Step>, val kg: Double? = null
     )
     @Serializable data class Vectors(val tolerance: Double, val readings: List<Readings>, val rideTolerance: Double, val rides: List<Rides>)
 
@@ -32,7 +33,7 @@ class HealthVectorTest {
         assertTrue(vectors.readings.isNotEmpty())
         for (row in vectors.readings) {
             val readings = row.readings.map { BatteryHealth.Reading(it[0], it[1], it[2], it[3].toInt()) }
-            val health = BatteryHealth.of(readings, row.now, row.doubt)
+            val health = BatteryHealth.of(readings, row.now, row.doubt, row.kg)
             assertEquals(row.name, row.value == null, health.value == null)
             if (row.value != null) {
                 assertEquals(row.name, row.value, health.value!!, vectors.tolerance)
@@ -43,7 +44,7 @@ class HealthVectorTest {
             assertEquals(row.name, row.needs, health.needs)
             assertEquals(row.name, row.used, health.readings)
             assertEquals(row.name, row.changed, health.changed)
-            val trend = BatteryHealth.trend(readings, row.now, row.doubt)
+            val trend = BatteryHealth.trend(readings, row.now, row.doubt, kilograms = row.kg)
             assertEquals(row.name, row.trend.size, trend.size)
             for ((point, expected) in trend.zip(row.trend)) {
                 assertEquals(row.name, expected[0], point.first, vectors.tolerance)
@@ -58,7 +59,8 @@ class HealthVectorTest {
             val model = BoardModel.from(row.model)!!
             val setup = Setup(model, Parts(row.mm, row.teeth))
             val report = RangeModel(setup, history(row.rides, setup), pack = row.pack, now = (row.now * 86400000).roundToLong(),
-                slots = model.modeCount).wear(row.mode)!!
+                slots = model.modeCount).wear(row.mode, row.kg)!!
+            assertEquals(row.name, row.kg, report.kilograms)
             assertEquals(row.name, row.value == null, report.health.value == null)
             if (row.value != null) {
                 assertEquals(row.name, row.value, report.health.value!!, vectors.rideTolerance)

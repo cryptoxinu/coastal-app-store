@@ -149,6 +149,8 @@ struct RangeModel: TripEnergy, Equatable {
     /// 100% to 0% spends 30 points in each of the two lower charge bands.
     private static let fullShares = (mid: 0.3, low: 0.3)
     private static let mass = 88.0
+    /// The board, clothes and a bag: a rider of 77 kg, the weight Boosted's figure is for, makes `mass`.
+    private static let carried = 11.0
     private static let rolling = 0.015 * mass * 9.81
     private static let drag = 0.5 * 1.2 * 0.55
     /// Average push spent speeding up again after stops.
@@ -178,6 +180,8 @@ struct RangeModel: TripEnergy, Equatable {
     let wear: BatteryHealthReport?
     let learned: Date?
     private let packWh: Double
+    /// Rider, board and what they carry, for Plan's hills. `mass` unless the rider gave their weight.
+    private let hillMass: Double
     /// Top speed per mode, for the air the rider pushes.
     private let topMPH: [Double]
     /// Wheel and pulley speed against stock, for the air the rider pushes.
@@ -196,9 +200,10 @@ struct RangeModel: TripEnergy, Equatable {
     /// `chosen` is a starting range the rider set by hand. It describes the mode it names.
     /// `model` is the shown model, nil before one is detected. Top speeds follow `setup.model`.
     /// `now` ages the estimate to today; nil stops at the newest sample.
+    /// `kilograms` is the rider's weight if they gave it. It moves battery health and Plan's hills, nothing else.
     init(history: [Ride], trips passive: [CalibrationTrip] = [], source: String, setup: Setup, modes: Int,
          current: Int? = nil, capacity: UInt32? = nil, model: BoardModel? = nil, pack: Int? = nil,
-         chosen: ChosenRange? = nil, now: Date? = nil) {
+         chosen: ChosenRange? = nil, now: Date? = nil, kilograms: Double? = nil) {
         let speeds = setup.model?.topMPH ?? BoardModel.sharedTopMPH
         topMPH = speeds
         let count = min(max(0, modes), speeds.count)
@@ -206,6 +211,7 @@ struct RangeModel: TripEnergy, Equatable {
         // An unknown pack counts as the small one, so a guess can't promise too much.
         let ratio = known ?? 1
         packWh = 95 * ratio
+        hillMass = BatteryHealth.weight(kilograms).map { $0 + Self.carried } ?? Self.mass
         handSet = chosen.map { $0.miles > 0 } ?? false
         factor = setup.factor
         rated = known.map { ratio in (0..<count).map { Boosted.miles(mode: $0, ratio: ratio) } }
@@ -239,7 +245,7 @@ struct RangeModel: TripEnergy, Equatable {
         let fresh = count > 0 ? Boosted.ratio(capacity: nil, model: model, pack: fitted) : nil
         wear = fresh.map { fresh in
             BatteryHealthReport(samples: samples, setup: setup, mode: anchor, uncertainRating: fitted == 2 && fresh < 2,
-                                cold: recent, now: now) { mode, factor in
+                                cold: recent, now: now, kilograms: kilograms) { mode, factor in
                 Self.ratedRate(mode: mode, ratio: fresh, top: speeds[mode], factor: factor)
             }
         }
@@ -412,8 +418,8 @@ struct RangeModel: TripEnergy, Equatable {
         let wind = Self.force(top, speed: factor, headwind: conditions.headwindMPH * Self.streetWind * 0.44704) / Self.force(top, speed: factor)
         let cold = conditions.celsius.map { Self.coldTerm($0) - typicalCold } ?? 0
         let joulesPerPoint = packWh * 36
-        let up = Self.mass * 9.81 / 0.75 / joulesPerPoint
-        let down = Self.mass * 9.81 * 0.35 / joulesPerPoint
+        let up = hillMass * 9.81 / 0.75 / joulesPerPoint
+        let down = hillMass * 9.81 * 0.35 / joulesPerPoint
         let usual = miles * Self.typicalClimbPerMile
         // Learned rides already include ordinary hills. Charge only for the excess.
         let hills = max(0, conditions.climb * up - conditions.descent * down - usual * (up - down))
@@ -746,12 +752,12 @@ extension BoardSession {
                                  capacity: board.capacityCount ?? (connected ? nil : savedReading?.capacity),
                                  model: prefs.shownModel,
                                  pack: connected ? board.estimatedPack : savedReading?.pack ?? ownRides.first { $0.source == rangeSource }?.estimatedPack,
-                                 chosen: prefs.chosenRange,
+                                 chosen: prefs.chosenRange, kilograms: prefs.riderKilograms,
                                  hour: RangeInputs.hour(clock()))
         if let cached = rangeCache, cached.inputs == inputs { return cached.model }
         let model = RangeModel(history: inputs.rides, trips: inputs.trips, source: inputs.source, setup: inputs.setup,
                                modes: inputs.modes, current: inputs.current, capacity: inputs.capacity, model: inputs.model,
-                               pack: inputs.pack, chosen: inputs.chosen, now: inputs.hour)
+                               pack: inputs.pack, chosen: inputs.chosen, now: inputs.hour, kilograms: inputs.kilograms)
         rangeCache = (inputs, model)
         rangeFits += 1
         return model
@@ -770,6 +776,7 @@ struct RangeInputs: Equatable {
     let model: BoardModel?
     let pack: Int?
     let chosen: ChosenRange?
+    let kilograms: Double?
     /// The model ages by the day, so the start of the hour is close enough and keeps readings from refitting it.
     let hour: Date
 

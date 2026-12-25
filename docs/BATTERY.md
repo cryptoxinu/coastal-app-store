@@ -85,7 +85,7 @@ Health is how much of a new pack's range this pack still gives, as a percentage 
 1. **A reading** is one ride that used 10% or more, or shorter rides added together until they do. It is the battery percent used per mile, divided by what a new pack would use in that ride mode on those wheels and that pulley. The new figure is Boosted's own formula for the mode, scaled by Boosted's rated range for the model and pack.
 2. **Cold comes out first.** On iPhone each ride carries the forecast temperature, and the range model's cold curve is taken out of the reading. Android keeps no temperature, so its range is a little wider.
 3. **The middle reading counts**, with newer rides and longer rides weighing more. A reading loses half its weight in a year and is dropped after two.
-4. **The rider's share comes off.** Riders use about 22% more per mile than Boosted's figure: weight, stops, hills and rougher roads. What is left is put down to the battery.
+4. **The rider's share comes off.** Riders use about 22% more per mile than Boosted's figure: weight, stops, hills and rougher roads. What is left is put down to the battery. A rider who gives their weight gets their own share: 70% of the energy follows the weight of rider and board, so a 105 kg rider is expected to use about 17% more than an 82 kg one.
 5. **The range** covers eight packs in ten. Almost all of it is how much riders differ, because a heavy rider on a good pack and a light rider on a worn pack give the same readings.
 
 Changing wheels doesn't change health: each reading is compared with a new pack on the wheels it was ridden on. Ride mode is handled the same way.
@@ -135,6 +135,8 @@ There is no cut-off for a ride that is merely unusual. A median was chosen over 
 | Unknown board, or a second-generation board whose pack never reported | No estimate | `testHealthNeedsAModelAndAPack` |
 | Range above the rating | 100%, never more | `a rider who matches the rated range reads 100%, never more` |
 | Too few rides | No number, and one line saying how many more are needed | `two rides are too few` |
+| A heavy or light rider | Reads low or high until they give their weight, which is optional | `the same rides with the weight set read the pack as it is` |
+| A weight nobody could have | Outside 30 to 180 kg it counts as not given | `a weight of 181 kg is outside 30 to 180 and is ignored` |
 
 ### Simulated riders
 
@@ -161,6 +163,7 @@ Tuned on 2,000 riders, reported on different ones. Errors are in health points, 
 | Wheels changed, setting not | 11.7, 73% inside | 14.9, 59% inside |
 | Two years of riding | 10.2, 79% inside | 10.7, 79% inside |
 | Riders unlike the tuning set: heavier, faster, hillier, colder | 14.9, biased −13.9, 63% inside | 14.6, biased −13.5, 65% inside |
+| The same riders, weight given | | 12.2, biased −10.3, 66% inside |
 
 What this says:
 
@@ -168,16 +171,17 @@ What this says:
 - More rides barely help. The answer after 5 rides is as good as after 60: what is missing is the rider, not more riding.
 - Coastal's extra over the simple third row is following a sudden change. On steady packs they tie, so a weighted median was kept and a heavier fit dropped.
 - Following a change costs accuracy when the change is a wheel swap nobody entered. GPS catches that on iPhone.
-- Riders unlike the assumed ones read low, and the range holds them only two times in three.
+- Riders unlike the assumed ones read low, and the range holds them only two times in three. Their weight takes back a quarter of that bias. Pace, hills and cold are the rest, and nothing Coastal has measures those well.
 - An estimate appears after 3 readings and 40% of charge: none after one ride, nearly all after five.
 
 ### What can't be told apart
 
 A worn pack and a heavy, fast or hilly rider. Both use more percent per mile, and nothing Coastal receives separates them. That is why a pack reading 76% shows as "likely 53 to 100%". The change over time is far better known than the level: the same rider on the same roads is their own yardstick.
 
-Two things would narrow it, and neither is built:
+One thing narrows it now, one was tried and left out, and one waits for a real board:
 
-- **The rider's weight** (optional, on the phone only): typical error 11.5 to 9.2 points, the range about a tenth narrower. Judged not worth a new question yet.
+- **The rider's weight**, built and optional: one row on the Battery health page, "Not set" until the rider gives it, never asked for. Typical error falls from 11.5 to 9.2 points and the range is about a tenth narrower. Clothes and a bag are inside the constants, which were fitted on body weight. It is saved on the phone and kept out of logs, diagnostics and exports. On iPhone it is in the phone's backup like other settings, and Plan uses it for hills (88 kg in all when not set).
+- **Climb from GPS**, left out. Taking each ride's measured climb out of its reading moved the typical error from 11.7 to 11.7 points without the rider's weight and 9.4 to 9.3 with it, with altitude a quarter off and 1.5 m a mile of jitter. That is under the 1 point it would need.
 - **A pack-side measurement.** A capacity reading known to fall with age would cut the error to about 2 points. So might the time a known charger takes per percent, which Coastal already sees while connected.
 
 ### What only a real board can settle

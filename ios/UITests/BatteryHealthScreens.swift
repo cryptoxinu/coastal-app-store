@@ -7,11 +7,15 @@ extension ReviewScreens {
         let states: [(sample: String, name: String, extra: [String])] = [
             ("worn", "Health-trend", []),
             ("worn", "Health-trend-largest", largest + ["-long-board-name"]),
+            ("worn", "Health-weight", ["-health-weight", "95"]),
+            ("worn", "Health-weight-largest", largest + ["-health-weight", "95"]),
             ("few", "Health-few-rides", []),
             ("none", "Health-no-rides", []),
             ("none", "Health-no-rides-largest", largest)
         ]
         let app = XCUIApplication()
+        // One missing element must not cost the pictures of every state after it.
+        continueAfterFailure = true
         for state in states {
             app.terminate()
             app.launchArguments = ["-demo", "-garage", "-health-sample", state.sample, "-skip-first-run"] + state.extra
@@ -36,14 +40,17 @@ extension ReviewScreens {
                 XCTAssertTrue(figure.waitForExistence(timeout: 15), state.name)
             }
             capture(app, state.name)
-            guard state.sample == "worn" else { continue }
-            let step = app.buttons["healthStep-battery"].firstMatch
-            XCTAssertTrue(step.waitForExistence(timeout: 15), state.name)
-            for _ in 0..<6 where !step.isHittable { app.swipeUp() }
-            step.tap()
-            XCTAssertTrue(app.staticTexts["What is left after the rest is put down to the battery."].firstMatch
-                .waitForExistence(timeout: 15), state.name)
-            capture(app, state.name + "-step")
+            if state.sample == "worn" {
+                let step = app.buttons["healthStep-battery"].firstMatch
+                XCTAssertTrue(step.waitForExistence(timeout: 15), state.name)
+                for _ in 0..<6 where !step.isHittable { app.swipeUp() }
+                if step.isHittable { step.tap() }
+                XCTAssertTrue(app.staticTexts["What is left after the rest is put down to the battery."].firstMatch
+                    .waitForExistence(timeout: 15), state.name)
+                capture(app, state.name + "-step")
+            }
+            // The weight row is last on the page.
+            app.swipeUp()
             app.swipeUp()
             capture(app, state.name + "-bottom")
         }

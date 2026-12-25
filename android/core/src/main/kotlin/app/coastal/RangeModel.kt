@@ -171,8 +171,8 @@ class RangeModel(
     /// How much of a new pack's range this pack still gives, with the steps from a new pack's miles in `mode` to
     /// today's. Null when the pack isn't known. Health is measured against a new pack, so the capacity count plays
     /// no part in what new means. No ride here has a temperature, so a cold ride can't be told from wear and the
-    /// band is a little wider than the iPhone's.
-    fun wear(mode: Int): HealthReport? {
+    /// band is a little wider than the iPhone's. `kilograms` is the rider's weight if they gave it.
+    fun wear(mode: Int, kilograms: Double? = null): HealthReport? {
         val fitted = pack ?: capacity?.takeIf { it in 1_500_000L..8_000_000L }?.let { if (it >= 3_000_000) 2 else 1 }
         val fresh = setup.model.rated(fitted)?.div(7) ?: return null
         if (slots <= 0) return null
@@ -185,7 +185,8 @@ class RangeModel(
         val today = day(now ?: rows.lastOrNull()?.date ?: 0L)
         // Boosted rated the extended pack at 12 miles on its older boards and 14 on later ones with the same cells.
         val doubt = hypot(if (fitted == 2 && fresh < 2) 0.08 else 0.0, if (rows.isEmpty()) 0.0 else 0.04)
-        val health = BatteryHealth.of(readings, today, doubt)
+        val rider = BatteryHealth.weight(kilograms)
+        val health = BatteryHealth.of(readings, today, doubt, rider)
         val stock = 100 / rate(anchor, 1.0, fresh)
         val steps = mutableListOf(HealthStep(HealthStep.Kind.New, stock, 0.0))
         var miles = stock
@@ -203,7 +204,7 @@ class RangeModel(
             steps += HealthStep(HealthStep.Kind.Battery, miles, value - 1)
         }
         val counted = rows.filter { today - day(it.date) in 0.0..BatteryHealth.OLDEST }.takeLast(health.readings).sumOf { it.count }
-        return HealthReport(health, steps, anchor, counted)
+        return HealthReport(health, steps, anchor, counted, rider)
     }
 
     fun estimate(mode: Int, charge: Int, reserve: Int): Estimate {

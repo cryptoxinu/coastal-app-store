@@ -45,7 +45,9 @@ data class Garage(
     val boards: List<Profile> = emptyList(), val selected: String? = null,
     val kits: List<Kit> = emptyList(), val metric: Boolean? = null, val routes: Boolean = false,
     val agreement: Agreement? = null, val declined: Boolean = false,
-    val seenVersions: Map<String, String> = emptyMap()
+    val seenVersions: Map<String, String> = emptyMap(),
+    /// The rider's weight, only if they chose to give it. It sharpens battery health and is left out of exports.
+    val riderKilograms: Double? = null
 ) {
     val board get() = boards.find { it.id == selected }
     val kit get() = kits.find { it.id == board?.kit }

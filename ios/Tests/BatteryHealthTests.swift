@@ -17,6 +17,7 @@ final class BatteryHealthTests: XCTestCase {
             let used: Int
             let changed: Double?
             let trend: [[Double]]
+            let kg: Double?
         }
         struct RideRow: Decodable {
             let day: Double
@@ -45,6 +46,7 @@ final class BatteryHealthTests: XCTestCase {
             let needs: Int
             let counted: Int
             let steps: [Step]
+            let kg: Double?
         }
         let tolerance: Double
         let readings: [Readings]
@@ -78,9 +80,9 @@ final class BatteryHealthTests: XCTestCase {
     }
 
     private func report(_ rides: [Ride], model: BoardModel, setup: Setup, mode: Int = 2, pack: Int? = 2, now: Double,
-                        source: String = "deck") throws -> BatteryHealthReport {
+                        source: String = "deck", kilograms: Double? = nil) throws -> BatteryHealthReport {
         try XCTUnwrap(RangeModel(history: rides, source: source, setup: setup, modes: model.modeCount, current: mode,
-                                 model: model, pack: pack, now: date(now)).wear)
+                                 model: model, pack: pack, now: date(now), kilograms: kilograms).wear)
     }
 
     func testSharedReadings() throws {
@@ -88,7 +90,7 @@ final class BatteryHealthTests: XCTestCase {
         XCTAssertFalse(v.readings.isEmpty)
         for row in v.readings {
             let readings = row.readings.map { BatteryHealth.Reading(level: $0[0], noise: $0[1], day: $0[2], spent: Int($0[3])) }
-            let health = BatteryHealth(readings, now: row.now, doubt: row.doubt)
+            let health = BatteryHealth(readings, now: row.now, doubt: row.doubt, kilograms: row.kg)
             XCTAssertEqual(health.value == nil, row.value == nil, row.name)
             if let value = health.value, let expected = row.value {
                 XCTAssertEqual(value, expected, accuracy: v.tolerance, row.name)
@@ -99,7 +101,7 @@ final class BatteryHealthTests: XCTestCase {
             XCTAssertEqual(health.needs, row.needs, row.name)
             XCTAssertEqual(health.readings, row.used, row.name)
             XCTAssertEqual(health.changed, row.changed, row.name)
-            let trend = BatteryHealth.trend(readings, now: row.now, doubt: row.doubt)
+            let trend = BatteryHealth.trend(readings, now: row.now, doubt: row.doubt, kilograms: row.kg)
             XCTAssertEqual(trend.count, row.trend.count, row.name)
             for (point, expected) in zip(trend, row.trend) {
                 XCTAssertEqual(point.day, expected[0], accuracy: v.tolerance, row.name)
@@ -115,7 +117,8 @@ final class BatteryHealthTests: XCTestCase {
             let model = try XCTUnwrap(BoardModel(rawValue: row.model))
             let setup = Setup(model: model, parts: Parts(mm: row.mm, teeth: row.teeth))
             let rides = try history(row.rides, model: model, setup: setup)
-            let found = try report(rides, model: model, setup: setup, mode: row.mode, pack: row.pack, now: row.now)
+            let found = try report(rides, model: model, setup: setup, mode: row.mode, pack: row.pack, now: row.now, kilograms: row.kg)
+            XCTAssertEqual(found.kilograms, row.kg, row.name)
             XCTAssertEqual(found.health.value == nil, row.value == nil, row.name)
             if let value = found.health.value, let expected = row.value {
                 XCTAssertEqual(value, expected, accuracy: v.rideTolerance, row.name)
@@ -183,6 +186,70 @@ final class BatteryHealthTests: XCTestCase {
         let full = try XCTUnwrap(RangeModel(history: rides, source: "deck", setup: setup, modes: 4, capacity: 4_000_000,
                                             model: .dualPlus, pack: 2, now: date(30)).wear)
         XCTAssertEqual(half, full)
+    }
+
+    func testAHeavierRidersPackReadsHealthierOnceTheWeightIsKnown() throws {
+        let setup = Setup(model: .stealth)
+        let rides = try history(rows(8), model: .stealth, setup: setup, celsius: 20)
+        let plain = try report(rides, model: .stealth, setup: setup, now: 30)
+        let heavy = try report(rides, model: .stealth, setup: setup, now: 30, kilograms: 105)
+        let before = try XCTUnwrap(plain.health.value), after = try XCTUnwrap(heavy.health.value)
+        XCTAssertGreaterThan(after, before + 0.05)
+        XCTAssertLessThan(heavy.health.high / heavy.health.low, plain.health.high / plain.health.low, "The band narrows")
+        XCTAssertEqual(heavy.kilograms, 105)
+        XCTAssertEqual(try XCTUnwrap(heavy.trend.last).value, after, accuracy: 1e-9, "The trend uses the weight too")
+        // A weight nobody could have is ignored, here and when settings are read back.
+        let absurd = try report(rides, model: .stealth, setup: setup, now: 30, kilograms: 500)
+        XCTAssertNil(absurd.kilograms)
+        XCTAssertEqual(absurd.health, plain.health)
+        XCTAssertNil(BatteryHealth.weight(29.9))
+        XCTAssertNil(BatteryHealth.weight(.nan))
+        XCTAssertEqual(BatteryHealth.weight(30), 30)
+        XCTAssertEqual(BatteryHealth.weight(180), 180)
+    }
+
+    func testTheWeightIsSavedOnlyWhenItIsOneARiderCouldHave() throws {
+        var prefs = Preferences()
+        XCTAssertNil(prefs.riderKilograms, "Not set until the rider gives it")
+        prefs.riderKilograms = 91
+        XCTAssertEqual(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(prefs)).riderKilograms, 91)
+        prefs.riderKilograms = 900
+        XCTAssertNil(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(prefs)).riderKilograms)
+    }
+
+    func testPlansHillsUseTheRidersWeightOnlyWhenItIsSet() throws {
+        let setup = Setup(model: .stealth)
+        func hill(_ kilograms: Double?) throws -> Double {
+            let model = RangeModel(history: [], source: "deck", setup: setup, modes: 5, model: .stealth, pack: 2, kilograms: kilograms)
+            let flat = try XCTUnwrap(model.usage(miles: 3, mode: 2, conditions: .init())).percent
+            let steep = try XCTUnwrap(model.usage(miles: 3, mode: 2, conditions: .init(climb: 150, descent: 0))).percent
+            return steep - flat
+        }
+        let unset = try hill(nil)
+        XCTAssertGreaterThan(unset, 0)
+        // 77 kg is the rider Boosted's figure is for, so giving it changes nothing.
+        XCTAssertEqual(try hill(77), unset, accuracy: 1e-9)
+        XCTAssertEqual(try hill(110) / unset, (110 + 11) / 88, accuracy: 1e-6)
+        XCTAssertEqual(try hill(55) / unset, (55 + 11) / 88, accuracy: 1e-6)
+        XCTAssertEqual(try hill(500), unset, accuracy: 1e-9, "A weight nobody could have is ignored")
+    }
+
+    func testWeightWords() {
+        XCTAssertEqual(BatteryHealthView.weight(nil, metric: true), "Not set")
+        XCTAssertEqual(BatteryHealthView.weight(82, metric: true), "82 kg")
+        XCTAssertEqual(BatteryHealthView.weight(82, metric: false), "181 lb")
+        // Every pound the stepper offers is a weight the estimate accepts, and comes back as the same pound.
+        let pounds = BatteryHealthView.weights(metric: false)
+        for shown in [pounds.lowerBound, 170, pounds.upperBound] {
+            let kilograms = BatteryHealthView.kilograms(shown, metric: false)
+            XCTAssertNotNil(BatteryHealth.weight(kilograms))
+            XCTAssertEqual(BatteryHealthView.shown(kilograms, metric: false), shown)
+        }
+        XCTAssertEqual(BatteryHealthView.weights(metric: true), 30...180)
+        for sentence in [BatteryHealthView.wide, BatteryHealthView.wideWeighed,
+                         BatteryHealthView.sentence(.riding, mode: "Expert", weighed: true)] {
+            XCTAssertLessThanOrEqual(sentence.split(separator: " ").count, 12, sentence)
+        }
     }
 
     func testWords() {
