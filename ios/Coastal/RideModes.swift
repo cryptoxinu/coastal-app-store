@@ -98,7 +98,7 @@ struct RideModes: View {
         }
         .buttonStyle(ModeRowStyle()).disabled(lock != nil || selected || session.pending != nil)
         .accessibilityLabel("\(name), mode \(place)")
-        .accessibilityValue(range.map { "\(session.prefs.number($0.miles)) \(session.prefs.unit) range" } ?? "")
+        .accessibilityValue(range.map { "\(session.prefs.number($0.shown)) \(session.prefs.unit) range" } ?? "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

@@ -418,8 +418,8 @@ private fun Home(app: Coastal) {
                 }
                 Screen.Setup -> (draft ?: profile)?.let { board ->
                     SetupEditor(board, original) { kit ->
+                        draft = garage.fit(kit, board)
                         app.save(garage.save(kit))
-                        draft = board.copy(kit = kit.id)
                         back()
                     }
                 }

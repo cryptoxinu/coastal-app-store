@@ -26,12 +26,12 @@ class RangeModel(
 
         /// The model's rated range for its pack, scaled by how much of a new pack's capacity is left when that reads
         /// plausibly. The reported pack comes first; without one, the count itself says which it is. A pack that reads
-        /// nearly dead still counts as 30%, and never as new.
+        /// nearly dead still counts as 30%, and one that reads above new counts as new.
         fun ratio(capacity: Long?, model: BoardModel, pack: Int? = null): Double? {
             if (capacity == null || capacity !in 240_000L..8_000_000L) return model.rated(pack)?.div(7)
             val fitted = pack ?: if (capacity >= 3_000_000) 2 else 1
             val rated = model.rated(fitted)?.div(7) ?: if (fitted == 2) 2.0 else 1.0
-            return rated * max(0.3, capacity / new(fitted))
+            return rated * (capacity / new(fitted)).coerceIn(0.3, 1.0)
         }
 
         fun ratedMiles(mode: Int, ratio: Double, pounds: Double = 170.0) =

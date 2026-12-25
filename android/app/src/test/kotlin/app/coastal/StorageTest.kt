@@ -214,6 +214,10 @@ class StorageTest {
         val changed = garage.save(kit.copy(parts = Parts(105, 68)))
         assertEquals(1.0, changed.setup!!.calibration, 0.0)
         assertEquals(mapOf("other" to 1.1), changed.board!!.calibration)
+        // Your board is saved after the setup, from a draft made before it.
+        val wheels = kit.copy(parts = Parts(105, 68))
+        assertEquals(1.0, changed.save(garage.fit(wheels, garage.board!!)).setup!!.calibration, 0.0)
+        assertEquals(0.95, garage.save(garage.fit(kit.copy(name = "Commute"), garage.board!!)).setup!!.calibration, 0.0)
     }
 
     @Test fun deletingASharedSetupPreservesRideParts() {

@@ -40,7 +40,7 @@ extension Replay {
             fixes.append(fix)
             found(start)
         }
-        func temperature(from start: Date, to end: Date, at now: Date, found: @escaping @MainActor (Double?) -> Void) {
+        func temperature(from start: Date, to end: Date, at now: Date, here: Bool, found: @escaping @MainActor (Double?) -> Void) {
             found(trip)
         }
     }

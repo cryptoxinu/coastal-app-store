@@ -100,8 +100,8 @@ struct RangeModel: TripEnergy, Equatable {
         private static func new(_ pack: Int) -> Double { pack == 2 ? 4_000_000 : 2_400_000 }
         /// Counts outside these can't be a pack's capacity.
         private static let counts: ClosedRange<UInt32> = 240_000...8_000_000
-        /// The least health believed. A worse reading still can't promise more than this.
-        private static let leastHealth = 0.3
+        /// The health believed. A pack that reads nearly dead still counts as 30%, and none counts as better than new.
+        private static let health = 0.3...1.0
 
         /// The model's rated range for its pack, scaled by how much of a new pack's capacity is left when that reads
         /// plausibly. The reported pack comes first; without one, the count itself says which it is.
@@ -111,7 +111,7 @@ struct RangeModel: TripEnergy, Equatable {
             }
             let pack = pack ?? (capacity >= 3_000_000 ? 2 : 1)
             let rated = (model?.ratedMiles(pack: pack)).map { $0 / BoardModel.standardMiles } ?? (pack == 2 ? 2 : 1)
-            return rated * max(leastHealth, Double(capacity) / new(pack))
+            return rated * min(health.upperBound, max(health.lowerBound, Double(capacity) / new(pack)))
         }
 
         /// Full-charge miles at the app's default riding style and no hills. Weight barely matters here:

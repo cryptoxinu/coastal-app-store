@@ -40,8 +40,9 @@ struct StartNote: Equatable, Sendable {
     /// The weather where the rider is as a ride starts. `fetch` allows one forecast request. `fix` is the ride's own
     /// GPS fix; nil uses Core Location's cached one.
     func start(at now: Date, fetch: Bool, from fix: CLLocation?, found: @escaping @MainActor (RideStartWeather?) -> Void)
-    /// The temperature during `start...end` from a forecast already fetched. Never fetches.
-    func temperature(from start: Date, to end: Date, at now: Date, found: @escaping @MainActor (Double?) -> Void)
+    /// The temperature during `start...end` from a forecast already fetched. Never fetches. `here` needs a recent
+    /// fix near that forecast, so a trip planned in another city says nothing.
+    func temperature(from start: Date, to end: Date, at now: Date, here: Bool, found: @escaping @MainActor (Double?) -> Void)
 }
 
 extension RideWeatherSource {
@@ -1450,13 +1451,13 @@ final class BoardSession: NSObject {
     var outsideNow: Double? {
         outside.flatMap { (0...Self.outsideLasts).contains(clock().timeIntervalSince($0.at)) ? $0.celsius : nil }
     }
-    static let outsideLasts: TimeInterval = 6 * 3600
+    static let outsideLasts: TimeInterval = 3600
 
-    /// From a forecast Coastal already has. It never causes a request.
+    /// From a forecast Coastal already has for near here. It never causes a request.
     func checkOutside() {
         guard !demo else { return }
         let now = clock()
-        weather?.temperature(from: now, to: now, at: now) { [weak self] celsius in
+        weather?.temperature(from: now, to: now, at: now, here: true) { [weak self] celsius in
             if let celsius { self?.noteOutside(celsius) }
         }
     }
@@ -1476,7 +1477,7 @@ final class BoardSession: NSObject {
 
     /// A passive trip gets the temperature of a forecast Coastal already has. It never causes a request.
     func checkTripWeather(_ trip: CalibrationTrip) {
-        weather?.temperature(from: trip.start, to: trip.end, at: clock()) { [weak self] celsius in
+        weather?.temperature(from: trip.start, to: trip.end, at: clock(), here: false) { [weak self] celsius in
             if let celsius { self?.noteTemperature(celsius, trip: trip) }
         }
     }

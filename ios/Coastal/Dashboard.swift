@@ -132,7 +132,10 @@ struct Dashboard: View {
         }
         .onChange(of: session.awaitingMileage) { startLanded() }
         .onChange(of: session.startNote) { showStartNote() }
-        .task(id: session.linkID) { session.checkOutside() }
+        // Again while the page is up: a temperature is trusted for an hour.
+        .task(id: session.linkID) {
+            repeat { session.checkOutside() } while (try? await Task.sleep(for: .seconds(1500))) != nil
+        }
         .task(id: weatherNote) {
             guard weatherNote != nil else { return }
             do { try await Task.sleep(for: .seconds(20)) } catch { return }

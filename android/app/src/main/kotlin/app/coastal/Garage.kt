@@ -73,6 +73,11 @@ data class Garage(
         return copy(kits = kits.filterNot { it.id == kit.id } + kit,
             boards = if (changed) boards.map { it.copy(calibration = it.calibration - kit.id) } else boards)
     }
+    /// The board being edited, fitted with a setup that was just saved. Like the saved boards, it loses the old wheels' adjustment.
+    fun fit(kit: Kit, draft: Profile): Profile {
+        val changed = kits.any { it.id == kit.id && it.parts != kit.parts }
+        return draft.copy(kit = kit.id, calibration = if (changed) draft.calibration - kit.id else draft.calibration)
+    }
     fun remove(kit: Kit) = copy(kits = kits.filterNot { it.id == kit.id },
         boards = boards.map { if (it.kit == kit.id) it.copy(kit = null) else it })
 

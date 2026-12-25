@@ -458,15 +458,16 @@ struct PlanView: View {
         let rider = model.rider
         let mode = min(rider.mode ?? 2, max(0, (rider.energy?.modeCount ?? 1) - 1))
         let charge = rider.charge?.percent
-        if let range = rider.energy?.range(mode: mode, charge: charge ?? 100, reserve: charge == nil ? 0 : rider.reserve) {
+        if let range = rider.energy?.range(mode: mode, charge: charge ?? 100, reserve: charge == nil ? 0 : rider.reserve,
+                                            celsius: session.outsideNow) {
             // At accessibility sizes the battery goes under the range, so neither squeezes the other.
             let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .lastTextBaseline))
             layout {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(prefs.number(range.miles)).font(.system(size: rangeSize, weight: .bold, design: .rounded)).monospacedDigit()
+                        Text(prefs.number(range.shown)).font(.system(size: rangeSize, weight: .bold, design: .rounded)).monospacedDigit()
                             .lineLimit(1).minimumScaleFactor(0.5)
-                            .contentTransition(.numericText(value: range.miles))
+                            .contentTransition(.numericText(value: range.shown))
                         Text(prefs.unit).font(.title3.weight(.semibold)).foregroundStyle(Color.quiet)
                     }
                     Text(charge == nil ? "Your range in \(Snapshot.modes[mode]), full battery" : "Your range in \(Snapshot.modes[mode])")

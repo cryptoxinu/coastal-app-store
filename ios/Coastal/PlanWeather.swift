@@ -331,8 +331,9 @@ enum StartWeather {
             }
         }
 
-        func temperature(from start: Date, to end: Date, at now: Date, found: @escaping @MainActor (Double?) -> Void) {
+        func temperature(from start: Date, to end: Date, at now: Date, here: Bool, found: @escaping @MainActor (Double?) -> Void) {
             let forecast = forecast, fix = fix()
+            if here, StartWeather.spot(fix, at: now) == nil { return found(nil) }
             Task { @MainActor in
                 found(await StartWeather.temperature(from: start, to: end, forecast: forecast, at: now, fix: fix))
             }

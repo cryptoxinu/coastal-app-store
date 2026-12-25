@@ -18,6 +18,8 @@
     {"model": 5, "capacity": 4000000, "pack": 2, "ratio": 1.714286},
     {"model": 6, "capacity": 4000000, "pack": 2, "ratio": 2.0},
     {"model": 4, "capacity": 3200000, "pack": 2, "ratio": 1.6},
+    {"model": 6, "capacity": 5000000, "pack": 2, "ratio": 2.0},
+    {"model": 6, "capacity": 2500000, "pack": 1, "ratio": 1.0},
     {"model": 6, "capacity": 2900000, "pack": 2, "ratio": 1.45},
     {"model": 6, "capacity": 1500000, "pack": 1, "ratio": 0.625},
     {"model": 6, "capacity": 1499999, "pack": 1, "ratio": 0.625},

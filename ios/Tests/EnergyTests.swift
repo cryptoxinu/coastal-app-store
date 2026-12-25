@@ -224,6 +224,14 @@ final class PlanEnergyTests: XCTestCase {
         let later = Date.now.addingTimeInterval(BoardSession.outsideLasts + 60)
         session.clock = { later }
         XCTAssertNil(session.outsideNow, "This morning's temperature says nothing about tonight")
+
+        // With no recent fix, Plan's last forecast may be for another city.
+        let away = BoardSession(defaults: try store())
+        away.simulateConnection(board: .demo, id: UUID())
+        away.weather = StartWeather.Source(forecast: forecast, fix: { nil })
+        away.checkOutside()
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertNil(away.outsideNow)
     }
 
     /// The two ways a ride learns its weather: Plan's forecast for a ride started from Plan, and Board's start check.
