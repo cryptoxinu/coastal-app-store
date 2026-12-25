@@ -83,6 +83,7 @@ struct SetupEditor: View {
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(original == nil ? "New setup" : "Edit setup")
             .navigationBarTitleDisplayMode(.inline)
+            .solidTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

@@ -414,7 +414,7 @@ struct TripPlan: Sendable {
     let busExpired: Bool
     /// Apple Maps was throttling or paused, so some routes are straight-line guesses or missing.
     let mapsBusy: Bool
-    static let ridingRisk = "This route may include traffic, bad surfaces, hills or places where riding isn't allowed. You decide where to ride."
+    static let ridingRisk = "This route may include traffic, bad surfaces, hills or places where riding isn’t allowed. You decide where to ride."
     var skating: RegionPack.Skating?
     /// The law where this trip is, if Coastal knows it and the trip could be skated.
     var placeNotice: String? {
@@ -735,7 +735,7 @@ struct TripPlanner: Sendable {
             drafts += await Self.search(data.transit, soonest).options.filter { option in !drafts.contains { $0.id == option.id } }
         }
         // Late and cancelled trains change which way is best, so search again where the feeds put them.
-        let running = when.deadline == nil ? times.runs(at: ask.date) : nil
+        let running = when.deadline == nil ? times.runs(at: TripWhen.seen(ask.date, now: now)) : nil
         if let map = data.transit, let running {
             let extra = await Self.search(map, ask, live: running)
             drafts += extra.options.filter { option in !drafts.contains { $0.id == option.id } }
@@ -1135,6 +1135,11 @@ final class PlanModel {
     func clock(for option: TripOption) -> @Sendable () -> Date {
         guard let plan, plan.when != .now, let start = option.start else { return planner.now }
         return { [now = planner.now] in max(now(), start) }
+    }
+    /// The moment the option's live times are read at, as the plan timed them.
+    func seen(for option: TripOption) -> @Sendable () -> Date {
+        guard let plan, plan.when != .now, let start = option.start else { return planner.now }
+        return { [now = planner.now] in TripWhen.seen(max(now(), start), now: now()) }
     }
 
     /// Plans the same trip for another time. The old plan goes at once, so its times never sit under the new choice.

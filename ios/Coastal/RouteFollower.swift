@@ -129,6 +129,10 @@ struct RouteFollower: Sendable {
     static let strayAfterGap = 8.0
     /// And how far the rider must have gone meanwhile.
     static let strayTravel = 15.0
+    /// Seconds between the first and last fix that put the rider far back along the line.
+    static let farBackFor = 1.5
+    /// Farther apart than this, two such fixes are two jumps.
+    static let farBackGap = 3.0
     /// A position may slip back this far without meaning anything.
     static let wobble = 5.0
     /// A prompt with fewer seconds than this to the turn would end after it. The arrow alone shows it.
@@ -175,6 +179,8 @@ struct RouteFollower: Sendable {
     private var strays: [(time: Date, offset: Double, point: SIMD2<Double>)] = []
     /// Fixes in a row that ride the other way along the line.
     private var turnedBack: [(time: Date, point: SIMD2<Double>)] = []
+    /// The first and the last of the fixes that put the rider far back along the line.
+    private var farBack: (first: Date, last: Date)?
     /// Before joining: the nearest the rider has been to the line.
     private var nearest: (time: Date, offset: Double)?
     private var arriving = 0
@@ -329,7 +335,15 @@ struct RouteFollower: Sendable {
         joinedAt = along
         tookTurn = false
         untaken = nil
+        farBack = nil
         reckoning.anchor(point, offset: best.offset, fix: fix, joining: true)
+        // Back from a detour, a turn still ahead is given again, even one missed the first time.
+        if was == .offRoute {
+            for cue in cues where cue.along > along {
+                said.subtract(["\(cue.ordinal)e", "\(cue.ordinal)a", "\(cue.ordinal)n"])
+                paired.remove(cue.ordinal)
+            }
+        }
         // Turns behind the rider are passed, never spoken late.
         for cue in cues where cue.along <= along { pass(cue) }
         return (was == .offRoute ? [.backOnRoute] : []) + cueEvents(at: now) + arrival(fix)
@@ -387,12 +401,18 @@ struct RouteFollower: Sendable {
         let reversed = veers(fix, best, by: 120)
         if reversed || best.along < along - 12 {
             lastGood = fix.time
-            if best.along < along - Self.strayMeters { return leave() }
+            // Far back along the line. One such fix can be a jump, so another has to agree a moment later.
+            if best.along < along - Self.strayMeters {
+                let first = farBack.flatMap { fix.time.timeIntervalSince($0.last) <= Self.farBackGap ? $0.first : nil } ?? fix.time
+                farBack = (first, fix.time)
+                if fix.time.timeIntervalSince(first) >= Self.farBackFor { return leave() }
+            } else { farBack = nil }
             let back = goingBack(fix, point, after: Self.strayTravel)
             if turnedBack.count >= 3 { unsettle(at: fix.time) }
             return reversed && back ? leave() : []
         }
         turnedBack = []
+        farBack = nil
         settle(best, fix)
         // Riding across the line, a fix that lands near it is no new start.
         if !veers(fix, best, by: 45) {
@@ -433,6 +453,7 @@ struct RouteFollower: Sendable {
         phase = .offRoute
         strays = []
         turnedBack = []
+        farBack = nil
         joining = nil
         arriving = 0
         easy = false

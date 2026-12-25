@@ -389,7 +389,7 @@ private struct ControlSheet<Content: View>: View {
 
     var body: some View {
         NavigationStack {
-            content.toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            content.solidTitle().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationBackground(Color.road)
         .presentationDetents([.medium, .large])

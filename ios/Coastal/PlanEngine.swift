@@ -174,8 +174,10 @@ struct TripOption: Identifiable, Equatable, Sendable {
     /// Seconds to spare at a change under which a small delay loses the train, and how often a rider then does.
     static let tightChange = 75.0, missChance = 0.2
 
-    /// Needs no network, so previews are instant.
-    func timed(_ rider: PlanRider, mode: Int?, live: LiveTransit, at now: Date) -> TripOption {
+    /// Needs no network, so previews are instant. `now` is when the rider sets off, and `seen` the moment live times are
+    /// read at, when that is earlier (`TripWhen.seen`).
+    func timed(_ rider: PlanRider, mode: Int?, live: LiveTransit, at now: Date, seen: Date? = nil) -> TripOption {
+        let seen = seen ?? now
         var result = self
         (result.start, result.spare) = (now, nil)
         func plans(_ conditions: TripConditions) -> [ModePlan] {
@@ -217,7 +219,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
                     clock += (move.minutes + move.station) * 60
                     return .move(move)
                 case .ride(var ride):
-                    switch live.departure(for: ride, after: clock, now: now) {
+                    switch live.departure(for: ride, after: clock, now: seen) {
                     case .at(let next): ride.take(next, ready: clock)
                     case .notRunning:
                         result.running = false
@@ -252,7 +254,7 @@ struct TripOption: Identifiable, Equatable, Sendable {
         time(speed)
         result.risk = result.itinerary.rides.dropFirst().reduce(0) { total, ride in
             guard ride.wait * 60 < LiveTransit.margin + Self.tightChange, let departs = ride.departs ?? ride.timetableDeparts else { return total }
-            let next = live.runs(for: ride, after: departs, now: now, limit: 1).first
+            let next = live.runs(for: ride, after: departs, now: seen, limit: 1).first
             return total + Self.missChance * min(60, next.map { $0.departs.timeIntervalSince(departs) / 60 } ?? 60)
         }
         result.alert = live.alert(for: result.rides.filter { !$0.bus }.map(\.route))

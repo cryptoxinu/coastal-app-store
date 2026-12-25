@@ -331,6 +331,34 @@ final class WatchTests: XCTestCase {
         XCTAssertNil(none.linkedRide)
     }
 
+    /// Coastal is killed on the Watch during a ride. Its workout runs on, so the ride's end, or a silent iPhone, still
+    /// has to end it once Coastal is back.
+    func testARelaunchedWatchStillEndsTheWorkoutWithItsRide() throws {
+        let now = Date.now, ride = now.addingTimeInterval(-60)
+        var link = WatchRideLink()
+        link.join(packet(at: now, rideStart: ride))
+        XCTAssertTrue(link.differs(from: WatchRideLink()))
+        let saved = try JSONEncoder().encode(link), over = packet(at: now + 5)
+
+        var back = try WatchRideLink(saved: saved)
+        XCTAssertEqual(back.observe(over, at: now + 6, workoutRunning: false, foreground: true), .none, "The workout isn't found yet")
+        XCTAssertNil(back.expires)
+        XCTAssertFalse(back.expire(at: now + 7200))
+        back.settle(running: true)
+        XCTAssertEqual(back.linkedRide, ride)
+        XCTAssertEqual(back.observe(over, at: now + 60, workoutRunning: true, foreground: true), .endWorkout)
+
+        var silent = try WatchRideLink(saved: saved)
+        silent.settle(running: true)
+        XCTAssertTrue(silent.expire(at: now + WatchRideLink.quiet))
+
+        // No workout to find: the link goes, and the ride isn't joined again by itself.
+        var gone = try WatchRideLink(saved: saved)
+        gone.settle(running: false)
+        XCTAssertNil(gone.linkedRide)
+        XCTAssertEqual(gone.handledRide, ride)
+    }
+
     /// Up to 30 s waiting to be sent, then up to 45 s while iPhone reaches the board.
     func testAStartCanBeTakenBackForAsLongAsItCanStillBeginARide() {
         let sent = Date.now

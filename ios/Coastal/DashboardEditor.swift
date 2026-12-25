@@ -4,7 +4,6 @@ struct DashboardEditor: View {
     let session: BoardSession
     @Binding var data: Data
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var saveError = false
     private var layout: DashboardLayout { .read(data) }
 
@@ -40,6 +39,7 @@ struct DashboardEditor: View {
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Edit Board")
             .navigationBarTitleDisplayMode(.inline)
+            .solidTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
@@ -53,37 +53,24 @@ struct DashboardEditor: View {
         let index = layout.cards.firstIndex(of: card) ?? 0
         let up = index > 0
         let down = index + 1 < layout.cards.count
-        // Beside the title the arrows leave too little room for a word at the largest text.
-        let stack = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-        return stack {
-            Button { change { $0.toggle(card) } } label: {
-                HStack {
-                    Image(systemName: layout.shows(card) ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(layout.shows(card) ? layout.accent.color : Color.quiet)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(card.title)
-                        if let note = note(card) {
-                            Text(note).font(.footnote).foregroundStyle(Color.quiet)
-                        }
-                    }.fixedSize(horizontal: false, vertical: true)
-                }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("card-" + card.rawValue)
-            .accessibilityValue(layout.shows(card) ? "Shown" : "Hidden")
-            .accessibilityActions {
-                if up { Button("Move up") { move(index, up: true) } }
-                if down { Button("Move down") { move(index, up: false) } }
-            }
-            Menu {
-                if up { Button("Move up") { move(index, up: true) } }
-                if down { Button("Move down") { move(index, up: false) } }
-            } label: {
-                Image(systemName: "arrow.up.arrow.down").foregroundStyle(Color.quiet).frame(width: 44, height: 44)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Move " + card.title)
-            .accessibilityIdentifier("move-" + card.rawValue)
+        return Button { change { $0.toggle(card) } } label: {
+            HStack {
+                Image(systemName: layout.shows(card) ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(layout.shows(card) ? layout.accent.color : Color.quiet)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(card.title)
+                    if let note = note(card) {
+                        Text(note).font(.footnote).foregroundStyle(Color.quiet)
+                    }
+                }.fixedSize(horizontal: false, vertical: true)
+            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("card-" + card.rawValue)
+        .accessibilityValue(layout.shows(card) ? "Shown" : "Hidden")
+        .accessibilityActions {
+            if up { Button("Move up") { move(index, up: true) } }
+            if down { Button("Move down") { move(index, up: false) } }
         }
     }
 

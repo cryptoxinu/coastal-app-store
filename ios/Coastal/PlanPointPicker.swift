@@ -26,6 +26,7 @@ struct PlanPointPicker: View {
                 }
                 .navigationTitle(from ? "Choose start" : "Choose destination")
                 .navigationBarTitleDisplayMode(.inline)
+                .solidTitle()
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
                 .safeAreaInset(edge: .bottom) {
                     Button("Use this point") {

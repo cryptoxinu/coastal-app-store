@@ -205,9 +205,9 @@ final class PlanIntelligenceTests: XCTestCase {
 
     func testPlanDescribesWhatWasMeasuredWithoutPromisingSafety() throws {
         let partial = skate("partial", miles: 1, safety: RoadSafety(separated: 1, coverage: 0.75))
-        XCTAssertEqual(partial.traffic, "Traffic: mostly protected lanes. Traffic data covers 75% of the route.")
+        XCTAssertEqual(partial.traffic, "Traffic: mostly protected lanes. Known for 75% of the route.")
         let sparse = skate("sparse", miles: 1, safety: RoadSafety(busyNoLane: 1, coverage: 0.1))
-        XCTAssertEqual(sparse.traffic, "Traffic unknown. Traffic data covers 10% of the route.")
+        XCTAssertEqual(sparse.traffic, "Traffic unknown.")
         let plan = plan([skate("skate", miles: 2.2, safety: RoadSafety(separated: 1)),
                          skate(TripOption.alternateSkate, miles: 2, safety: RoadSafety(busyNoLane: 1))], at: try date(16, 12))
         var copy = [plan.reason, plan.headline] + Array(plan.notes.values)
@@ -309,7 +309,7 @@ final class PlanIntelligenceTests: XCTestCase {
             .move(TransitMove(from: bedford, to: unionSquare, toward: "", miles: 1.5, minutes: 0))
         ], extraFares: 0))
         XCTAssertNotNil(half.roads)
-        XCTAssertEqual(half.traffic, "Traffic unknown. Traffic data covers 40% of the route.")
+        XCTAssertEqual(half.traffic, "Traffic unknown.")
 
         // Outside the bundled city data, through the planner.
         let away = try await plan(from: Spot(lat: 41.30, lon: -72.92), to: Spot(lat: 41.32, lon: -72.93))

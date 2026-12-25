@@ -258,10 +258,11 @@ extension RoadSafety {
     /// The same with how much of the route the data covers, for the details.
     var description: String {
         guard coverage > 0 else { return "Traffic unknown." }
-        let summary = brief.map { "Traffic: \($0.prefix(1).lowercased() + $0.dropFirst())." } ?? "Traffic unknown."
+        guard let brief else { return "Traffic unknown." }
+        let summary = "Traffic: \(brief.prefix(1).lowercased() + brief.dropFirst())."
         guard coverage < 0.99999 else { return summary }
         let percent = min(99, max(1, Int((coverage * 100).rounded())))
-        return summary + " Traffic data covers \(percent)% of the route."
+        return summary + " Known for \(percent)% of the route."
     }
 }
 

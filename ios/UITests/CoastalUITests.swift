@@ -888,7 +888,7 @@ extension CoastalUITests {
         XCTAssertTrue(notice.label.contains("Not legal to ride in NYC. You decide."), notice.label)
         XCTAssertLessThan(notice.frame.height, 60, "Small print, not a banner: \(notice.frame)")
         notice.tap()
-        XCTAssertTrue(labelled(app, "New York City says electric skateboards aren't legal to ride here.").waitForExistence(timeout: 20), "A tap shows all of it")
+        XCTAssertTrue(labelled(app, "New York City says electric skateboards aren’t legal to ride here.").waitForExistence(timeout: 20), "A tap shows all of it")
         XCTAssertTrue(labelled(app, "You decide where to ride.").exists)
         app.buttons["Close"].tap()
         XCTAssertFalse(app.descendants(matching: .any)["weatherWarning"].exists, "The sample is dry")

@@ -137,6 +137,19 @@ final class RouteFollowerTests: XCTestCase {
         XCTAssertEqual(follower.next?.turn, .right)
     }
 
+    /// The turn was said, then the rider left the route before it. Back on the route short of it, it is said again.
+    func testATurnStillAheadIsGivenAgainAfterADetour() {
+        var follower = RouteFollower(route: Grid.routeA)
+        var events = feed(&follower, Grid.fixes([(0, 0), (30, 0), (60, 0), (70, 0), (80, 0), (90, 0)]))
+        XCTAssertTrue(cues(events).contains("left/now"), "\(cues(events))")
+        events = feed(&follower, Grid.fixes([(90, -20), (85, -45), (75, -60), (60, -70), (40, -70)], from: Grid.start + 20))
+        XCTAssertEqual(events.filter { $0 == .offRoute }.count, 1)
+        events = feed(&follower, Grid.fixes([(20, -30), (30, -5), (40, 0), (50, 0), (60, 0), (70, 0), (80, 0), (90, 0)], from: Grid.start + 60))
+        XCTAssertEqual(events.filter { $0 == .backOnRoute }.count, 1)
+        XCTAssertTrue(cues(events).contains("left/now"), "\(cues(events))")
+        XCTAssertEqual(Set(cues(events)).count, cues(events).count, "Each once")
+    }
+
     func testOneStrayOrInaccurateFixIsNotADetour() {
         var follower = RouteFollower(route: Grid.routeA)
         _ = feed(&follower, Grid.fixes([(0, 0), (10, 0), (20, 0)]))

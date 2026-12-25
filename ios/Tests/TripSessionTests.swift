@@ -479,8 +479,10 @@ final class TripSessionTests: XCTestCase {
     func testALegWithoutAStreetRouteSaysSo() {
         trips.start(guide(skateOption()), routes: [:], navigator: .coast)
         XCTAssertNil(trips.follower)
-        XCTAssertEqual(location.starts.last, .coarse, "No precise GPS without a route to follow")
+        XCTAssertEqual(location.starts.last, .street, "Arriving takes close fixes, also from a rider standing at the door")
         XCTAssertEqual(trips.status, "No street directions")
+        trips.start(guide(mixedOption()), routes: [:], navigator: .coast)
+        XCTAssertEqual(location.starts.last, .coarse, "The door is a train ride away")
     }
 
     func testFastTurnsExpireOnEverySurfaceAndStraysMuteThem() throws {
@@ -1080,10 +1082,12 @@ final class TripSessionTests: XCTestCase {
         XCTAssertEqual(ride.path.count, 200)
         XCTAssertEqual(ride.calls.map(\.stop), ["L08", "L07", "L09", "L06"])
         XCTAssertEqual(ride.stops, 3)
+        let before = trips.revision
         let reopened = makeSession()
         reopened.loadResumable()
         rides.recording = nil
         reopened.resume(control: rides, source: NoLiveTimes())
+        XCTAssertGreaterThan(reopened.revision, before, "The Watch plays each tap's name once, so none may come back")
         XCTAssertEqual(reopened.guide?.leg.ride?.stops, 3)
         clock.now = Grid.start + 180
         location.onFixes?([TripFix(spot: Grid.spot(800, 990), accuracy: 30, time: clock.now)])

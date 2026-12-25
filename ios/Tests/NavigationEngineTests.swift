@@ -323,6 +323,32 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertEqual(events.filter { $0 == .offRoute }.count, 1)
     }
 
+    /// A phone at rest often knows no speed. Staying in place says the same.
+    func testWaitingByTheStopNeedsNoSpeed() {
+        let (option, walk) = stationTrip(bus: true)
+        trips.start(guide(option), routes: [0: walk], navigator: .coast)
+        feed(ride(from: (0, 0), course: 90, speed: 1.4, t: 0, seconds: 121))
+        feed((122...175).map { at(170, 3, Double($0)) })
+        XCTAssertEqual(trips.guide?.index, 1)
+    }
+
+    /// One fix far back along the line, with no course, is a jump. Two seconds of them are the rider going back.
+    func testOneFixFarBackIsNotOffRoute() {
+        var follower = RouteFollower(route: route([(0, 0), (1000, 0)]))
+        for i in 0...20 { let fix = at(Double(i) * 6, 0, Double(i)); _ = follower.ingest(fix, now: fix.time) }
+        var events: [FollowEvent] = []
+        for fix in [at(75, 0, 21), at(132, 0, 22), at(138, 0, 23)] { events += follower.ingest(fix, now: fix.time) }
+        XCTAssertFalse(events.contains(.offRoute))
+        XCTAssertEqual(follower.along, 138, accuracy: 10)
+        // Two jumps some seconds apart, with only rough fixes between them, are still two jumps.
+        for fix in [at(90, 0, 24), TripFix(spot: Grid.spot(150, 0), accuracy: 60, time: Grid.start + 26), at(95, 0, 28)] {
+            events += follower.ingest(fix, now: fix.time)
+        }
+        XCTAssertFalse(events.contains(.offRoute))
+        for i in 29...32 { let fix = at(90, 0, Double(i)); events += follower.ingest(fix, now: fix.time) }
+        XCTAssertTrue(events.contains(.offRoute))
+    }
+
     /// Riding across the route at a crossing isn't back on it.
     func testCrossingTheRouteIsNotBackOnIt() {
         var follower = RouteFollower(route: Grid.routeA)
@@ -481,7 +507,34 @@ final class NavigationEngineTests: XCTestCase {
         let legs = TripLeg.build(stationTrip(bus: false).option, destination: "Kent Ave")
         XCTAssertEqual(TripProgress.check(legs, at: 1, fix: at(2800, 0, 0, speed: 14, course: 90), now: Grid.start), .stay)
         XCTAssertEqual(TripProgress.check(legs, at: 1, fix: at(2990, 0, 0, speed: 0), now: Grid.start), .advance)
-        XCTAssertEqual(TripProgress.check(legs, at: 1, fix: at(2990, 0, 0), now: Grid.start), .advance, "No speed says nothing")
+        // Without a speed, two fixes near the stop say it.
+        XCTAssertEqual(TripProgress.check(legs, at: 1, fix: at(2990, 0, 0), now: Grid.start), .stay, "Maybe still running in")
+        XCTAssertEqual(TripProgress.check(legs, at: 1, fix: at(2900, 0, 0), after: at(2830, 0, -5), now: Grid.start), .stay, "14 m/s")
+        XCTAssertEqual(TripProgress.check(legs, at: 1, fix: at(2990, 0, 0), after: at(2985, 0, -5), now: Grid.start), .advance)
+    }
+
+    /// A red light a block before the stop isn't the stop. A train's exits can be that far away, so its rule stays wide.
+    func testABusAtALightBeforeTheStopIsStillARide() {
+        let bus = TripLeg.build(stationTrip(bus: true).option, destination: "Kent Ave")
+        let train = TripLeg.build(stationTrip(bus: false).option, destination: "Kent Ave")
+        let light = at(2850, 0, 0, speed: 0)
+        XCTAssertEqual(TripProgress.check(bus, at: 1, fix: light, now: Grid.start), .stay)
+        XCTAssertEqual(TripProgress.check(train, at: 1, fix: light, now: Grid.start), .advance)
+        XCTAssertEqual(TripProgress.check(bus, at: 1, fix: at(2980, 0, 0, speed: 0), now: Grid.start), .advance)
+        // Nor does a rough position widen the stop by a block.
+        let rough = TripFix(spot: Grid.spot(2910, 0), accuracy: 45, time: Grid.start, speed: 0)
+        XCTAssertEqual(TripProgress.check(bus, at: 1, fix: rough, now: Grid.start), .stay)
+    }
+
+    /// Under the shelter 30 m short of the route's end, the trip moves on to the bus. A short stop on the way doesn't.
+    func testWaitingByTheStopMovesOnToTheBus() {
+        let (option, walk) = stationTrip(bus: true)
+        trips.start(guide(option), routes: [0: walk], navigator: .coast)
+        feed(ride(from: (0, 0), course: 90, speed: 1.4, t: 0, seconds: 121))
+        feed((122...150).map { at(170, 3, Double($0), speed: 0) })
+        XCTAssertEqual(trips.guide?.index, 0, "It could be a light")
+        feed((151...175).map { at(170, 3, Double($0), speed: 0) })
+        XCTAssertEqual(trips.guide?.index, 1)
     }
 
     /// An elevated train with fixes good to 20 m all the way: from standing to 14 m/s, a stop halfway, and in to the

@@ -30,7 +30,7 @@ struct PairingGuide: View {
                     }.buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 8).background(Color.road)
                 }
             }
-            .navigationTitle(guide.title).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(guide.title).navigationBarTitleDisplayMode(.inline).solidTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }.tint(Color.ink).accessibilityLabel("Close")
