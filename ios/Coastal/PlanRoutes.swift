@@ -202,7 +202,6 @@ struct RouteStrip: View {
 struct RouteSteps: View {
     let option: TripOption
     let live: LiveTransit
-    let updated: Date
     let distance: (Double) -> String
     let destination: String
     var clock: @Sendable () -> Date = { .now }
@@ -223,14 +222,15 @@ struct RouteSteps: View {
                             if option.itinerary.rides.first == ride {
                                 // The row above already says when it leaves and from where.
                                 Text("Take the \(ride.line) \(ride.way)").font(.subheadline.weight(.semibold))
-                                Text(ridden(ride)).font(.footnote).foregroundStyle(Color.quiet)
+                                Text(Self.ridden(ride)).font(.footnote).foregroundStyle(Color.quiet)
                             } else {
                                 // The time and its source age together: an old live time turns into its timetable time or
                                 // an estimate on screen, not only at the next plan.
-                                TimelineView(.periodic(from: .now, by: 30)) { context in
+                                TimelineView(.periodic(from: .now, by: 30)) { _ in
+                                    let words = Self.change(ride, seen: seen())
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(PlanStep.board(ride, now: max(updated, context.date))).font(.subheadline.weight(.semibold))
-                                        Text(rideDetail(ride, now: context.date)).font(.footnote).foregroundStyle(Color.quiet)
+                                        Text(words.title).font(.subheadline.weight(.semibold))
+                                        Text(words.detail).font(.footnote).foregroundStyle(Color.quiet)
                                     }
                                 }
                             }
@@ -287,10 +287,15 @@ struct RouteSteps: View {
         let about = TripTiming.age(run, now: seen ?? now) == nil ? "" : "about "
         return "Leave by \(about)\(RegionClock.time(leave, in: first.ride.zone, now: now, phone: first.ride.zone))"
     }
-    private func ridden(_ ride: TransitRide) -> String { "\(Int(ride.minutes.rounded())) min ride" }
+    nonisolated private static func ridden(_ ride: TransitRide) -> String { "\(Int(ride.minutes.rounded())) min ride" }
+    /// The train or bus to change to. Its time and where that comes from are read at one moment, `seen`: a trip that starts
+    /// in a while is timed from the feeds as they are now.
+    nonisolated static func change(_ ride: TransitRide, seen: Date) -> (title: String, detail: String) {
+        (PlanStep.board(ride, now: seen), rideDetail(ride, now: seen))
+    }
     /// "Scheduled · 12 min ride", "Live · 2 min ago · 12 min ride", or the usual gap when no run is known.
-    private func rideDetail(_ ride: TransitRide, now: Date) -> String {
-        let ridden = self.ridden(ride)
+    nonisolated private static func rideDetail(_ ride: TransitRide, now: Date) -> String {
+        let ridden = Self.ridden(ride)
         // No run to name: the time is an estimate, and no frequency is made up from one wait.
         guard let source = PlanStep.source(ride, now: now) else { return "Estimated · \(ridden)" }
         return "\(source) · \(ridden)"

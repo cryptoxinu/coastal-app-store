@@ -232,8 +232,11 @@ enum WatchRideAction: Equatable, Sendable {
     }
 }
 
-/// Keeps the watch workout and the iPhone ride together. Pure state so both sides can test it.
-struct WatchRideLink: Equatable, Sendable {
+/// Keeps the watch workout and the iPhone ride together. Pure state so both sides can test it. Saved on the Watch, so a
+/// workout found running after Coastal was killed there still ends with its ride.
+struct WatchRideLink: Codable, Equatable, Sendable {
+    private enum CodingKeys: String, CodingKey { case linkedRide, linkedAt, handledRide }
+
     enum Action: Equatable, Sendable {
         case none, startWorkout, endWorkout
     }
@@ -244,6 +247,30 @@ struct WatchRideLink: Equatable, Sendable {
     private var linkedAt: Date?
     /// A phone ride the watch already joined or the rider ended. It is never auto-joined again.
     private(set) var handledRide: Date?
+    /// Read back from disk, and nobody knows yet whether its workout still runs. Until `settle`, packets and time decide
+    /// nothing: with no workout to end, the link would only be lost.
+    private(set) var unsettled = false
+
+    init() {}
+
+    /// The link as it was when Coastal was killed on the Watch.
+    init(saved: Data) throws {
+        self = try JSONDecoder().decode(Self.self, from: saved)
+        unsettled = linkedRide != nil
+    }
+
+    /// The launch's check for a workout is over, or another one starts instead.
+    mutating func settle(running: Bool) {
+        guard unsettled else { return }
+        unsettled = false
+        if !running { (linkedRide, linkedAt) = (nil, nil) }
+    }
+
+    /// Worth writing to disk after `saved`. The time of the last packet alone, at most once a minute.
+    func differs(from saved: WatchRideLink) -> Bool {
+        linkedRide != saved.linkedRide || handledRide != saved.handledRide
+            || abs((linkedAt ?? .distantPast).timeIntervalSince(saved.linkedAt ?? .distantPast)) >= 60
+    }
 
     /// Phone rides older than this are not auto-joined when the watch app opens later.
     static let joinWindow: TimeInterval = 600
@@ -252,7 +279,7 @@ struct WatchRideLink: Equatable, Sendable {
     static let quiet: TimeInterval = 900
 
     /// When the link ends if no packet of the ride comes before.
-    var expires: Date? { linkedRide == nil ? nil : linkedAt?.addingTimeInterval(Self.quiet) }
+    var expires: Date? { linkedRide == nil || unsettled ? nil : linkedAt?.addingTimeInterval(Self.quiet) }
 
     /// True once, when the ride's last packet is too old. The ride stays handled, so it isn't joined again by itself.
     mutating func expire(at now: Date) -> Bool {
@@ -272,6 +299,7 @@ struct WatchRideLink: Equatable, Sendable {
 
     mutating func observe(_ packet: WatchPacket, at now: Date, workoutRunning: Bool,
                           foreground: Bool) -> Action {
+        guard !unsettled else { return .none }
         let ride = packet.rideStart
         // A ride-ended packet sent after the link ends the workout even if it arrives late, so a
         // delayed context can't leave a workout running. Starting always needs a recent packet.

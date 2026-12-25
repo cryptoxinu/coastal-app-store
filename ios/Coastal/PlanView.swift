@@ -629,7 +629,7 @@ struct PlanView: View {
     }
 
     private func steps(_ way: TripOption, _ live: LiveTransit) -> some View {
-        RouteSteps(option: way, live: live, updated: way.start ?? model.plan?.updated ?? .now, distance: distance,
+        RouteSteps(option: way, live: live, distance: distance,
                    destination: model.destination?.name ?? "your destination", clock: model.clock(for: way), seen: model.seen(for: way))
     }
 

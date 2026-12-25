@@ -122,8 +122,8 @@ final class TripSession {
     /// Until they follow in Coastal again or a leg brings Coastal back, Coastal's own runs are neither fetched nor spoken of:
     /// they contradict the way the rider chose.
     @ObservationIgnored private var restElsewhere = false
-    /// Since when the rider has stood by the next stop.
-    @ObservationIgnored private var waitingSince: Date?
+    /// Since when, and where, the rider has stood by the next stop.
+    @ObservationIgnored private var waiting: (since: Date, spot: Spot)?
     /// The start of the guide's ride on a trip without a Watch workout. It keeps that choice after the trip.
     @ObservationIgnored private var quietRide: Date?
     /// When the guide asked for a ride with trip workouts Off, until that start lands or fails. The start can land after
@@ -988,16 +988,22 @@ final class TripSession {
     /// end: under the shelter, or across the street from the stairs. Without this they would board with the trip still
     /// on the walk there.
     static let waitingAfter: TimeInterval = 45
+    /// Moving farther than this is walking on, whatever the phone says of the speed. At rest it often knows none.
+    static let waitingWithin = 15.0
     private func waited(at fix: TripFix) -> Bool {
+        // Close as the crow flies, with a long way around still to go, isn't there.
         guard navigator == .coast, let guide, guide.legs.indices.contains(guide.index + 1), guide.legs[guide.index + 1].kind == .ride,
               (0...TripMonitor.worstAccuracy).contains(fix.accuracy), fix.speed < TripMonitor.slowSpeed,
-              fix.spot.meters(to: guide.leg.end) <= TripMonitor.finalStretch else {
-            waitingSince = nil
+              fix.spot.meters(to: guide.leg.end) <= TripMonitor.finalStretch,
+              follower.map({ $0.remaining <= 2 * TripMonitor.finalStretch }) ?? true else {
+            waiting = nil
             return false
         }
-        // A phone at rest often knows no speed. That neither starts the wait nor ends it.
-        if waitingSince == nil, fix.speed >= 0 { waitingSince = fix.time }
-        return waitingSince.map { fix.time.timeIntervalSince($0) >= Self.waitingAfter } ?? false
+        guard let waiting, fix.spot.meters(to: waiting.spot) <= Self.waitingWithin else {
+            self.waiting = (fix.time, fix.spot)
+            return false
+        }
+        return fix.time.timeIntervalSince(waiting.since) >= Self.waitingAfter
     }
 
     /// What a resume owes, settled by a fix that can decide it: on the line once the follower joins, or a fix good
@@ -1332,7 +1338,7 @@ final class TripSession {
         follower = route.map { RouteFollower(route: $0) }
         turnBacks = 0
         saying = nil
-        waitingSince = nil
+        waiting = nil
         startLocation()
         if speak, navigator == .coast { voice.say(guide.leg.title.replacingOccurrences(of: " · ", with: ", ")) }
         save(force: true)

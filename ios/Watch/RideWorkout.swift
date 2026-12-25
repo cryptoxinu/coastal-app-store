@@ -74,6 +74,9 @@ final class RideWorkout: NSObject {
     @ObservationIgnored private var riderEnding = false
     /// This workout ends without saving to Health: nothing claimed it.
     @ObservationIgnored private var discarding = false
+    /// The workout is being saved. A session that fails meanwhile waits for that, or the workout would be lost.
+    @ObservationIgnored private var finishing = false
+    @ObservationIgnored private var failedWhileFinishing = false
     /// An end that came while the workout was still starting, and whether to discard it. Health's question can take
     /// minutes, and the ride may be over by then.
     @ObservationIgnored private var endWhenStarted: Bool?
@@ -218,6 +221,8 @@ final class RideWorkout: NSObject {
         energy = nil
         riderEnding = false
         discarding = false
+        finishing = false
+        failedWhileFinishing = false
         recorder = nil
     }
 
@@ -229,7 +234,8 @@ final class RideWorkout: NSObject {
     }
 
     private func finish(at date: Date) async {
-        guard let builder, let session else { return }
+        guard let builder, let session, !finishing else { return }
+        finishing = true
         var saved = false
         do {
             try await builder.endCollection(at: date)
@@ -246,7 +252,9 @@ final class RideWorkout: NSObject {
         if let startDate {
             summary = Summary(duration: date.timeIntervalSince(startDate), energy: energy, savedToHealth: saved)
         }
-        session.end()
+        finishing = false
+        // A failed session may never say that it ended.
+        if failedWhileFinishing { ended(at: date) } else { session.end() }
     }
 
     private func ended(at date: Date) {
@@ -287,7 +295,7 @@ extension RideWorkout: HKWorkoutSessionDelegate {
             case .stopped:
                 await self.finish(at: date)
             case .ended:
-                self.ended(at: date)
+                if self.finishing { self.failedWhileFinishing = true } else { self.ended(at: date) }
             default:
                 break
             }
@@ -299,6 +307,10 @@ extension RideWorkout: HKWorkoutSessionDelegate {
         Task { @MainActor [weak self] in
             guard let self, workoutSession === self.session else { return }
             self.logger.error("Workout failed, code \(code).")
+            guard !self.finishing else {
+                self.failedWhileFinishing = true
+                return
+            }
             self.riderEnding = false
             if workoutSession.state == .running { workoutSession.stopActivity(with: .now) }
             else { self.ended(at: .now) }

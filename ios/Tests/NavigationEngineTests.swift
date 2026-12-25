@@ -323,6 +323,15 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertEqual(events.filter { $0 == .offRoute }.count, 1)
     }
 
+    /// A phone at rest often knows no speed. Staying in place says the same.
+    func testWaitingByTheStopNeedsNoSpeed() {
+        let (option, walk) = stationTrip(bus: true)
+        trips.start(guide(option), routes: [0: walk], navigator: .coast)
+        feed(ride(from: (0, 0), course: 90, speed: 1.4, t: 0, seconds: 121))
+        feed((122...175).map { at(170, 3, Double($0)) })
+        XCTAssertEqual(trips.guide?.index, 1)
+    }
+
     /// One fix far back along the line, with no course, is a jump. Two seconds of them are the rider going back.
     func testOneFixFarBackIsNotOffRoute() {
         var follower = RouteFollower(route: route([(0, 0), (1000, 0)]))
@@ -331,7 +340,12 @@ final class NavigationEngineTests: XCTestCase {
         for fix in [at(75, 0, 21), at(132, 0, 22), at(138, 0, 23)] { events += follower.ingest(fix, now: fix.time) }
         XCTAssertFalse(events.contains(.offRoute))
         XCTAssertEqual(follower.along, 138, accuracy: 10)
-        for i in 24...27 { let fix = at(90, 0, Double(i)); events += follower.ingest(fix, now: fix.time) }
+        // Two jumps some seconds apart, with only rough fixes between them, are still two jumps.
+        for fix in [at(90, 0, 24), TripFix(spot: Grid.spot(150, 0), accuracy: 60, time: Grid.start + 26), at(95, 0, 28)] {
+            events += follower.ingest(fix, now: fix.time)
+        }
+        XCTAssertFalse(events.contains(.offRoute))
+        for i in 29...32 { let fix = at(90, 0, Double(i)); events += follower.ingest(fix, now: fix.time) }
         XCTAssertTrue(events.contains(.offRoute))
     }
 
@@ -507,6 +521,9 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertEqual(TripProgress.check(bus, at: 1, fix: light, now: Grid.start), .stay)
         XCTAssertEqual(TripProgress.check(train, at: 1, fix: light, now: Grid.start), .advance)
         XCTAssertEqual(TripProgress.check(bus, at: 1, fix: at(2980, 0, 0, speed: 0), now: Grid.start), .advance)
+        // Nor does a rough position widen the stop by a block.
+        let rough = TripFix(spot: Grid.spot(2910, 0), accuracy: 45, time: Grid.start, speed: 0)
+        XCTAssertEqual(TripProgress.check(bus, at: 1, fix: rough, now: Grid.start), .stay)
     }
 
     /// Under the shelter 30 m short of the route's end, the trip moves on to the bus. A short stop on the way doesn't.

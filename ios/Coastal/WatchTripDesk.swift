@@ -22,7 +22,7 @@ struct WatchWorkoutOwner: Codable, Equatable, Sendable {
     /// When the phone was last heard for the trip, a keep-alive included.
     var heard: Date?
     /// A phone ride's link stands: the ride decides its end, and the trip's end leaves it running. Taken from the link at
-    /// every word, never trusted from disk, as the link doesn't outlive Coastal on the Watch.
+    /// every word, never from here: the link is saved on its own.
     var ride = false
     /// Its trip or ride ended while it was still starting: it ends as soon as it runs.
     var endPending = false

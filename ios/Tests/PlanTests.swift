@@ -1463,6 +1463,10 @@ final class PlanScheduleTests: XCTestCase {
         XCTAssertEqual(RouteTimes(option, live: late, now: leaves, seen: now).source, "Live")
         XCTAssertNotEqual(RouteTimes(option, live: late, now: leaves).source, "Live", "Read as of the start, the feed is too old")
         XCTAssertEqual(TripWhen.seen(now + 7200, now: now), now + 7200)
+        // The same train as one to change to: its live time and "Live" go together.
+        let ride = try XCTUnwrap(option.rides.first), words = RouteSteps.change(ride, seen: now)
+        XCTAssertTrue(words.title.hasSuffix(bareNewYorkTime(F.at(sunday, "01:46:30"))), words.title)
+        XCTAssertTrue(words.detail.hasPrefix("Live"), words.detail)
     }
 
     func testNotRunningLineAddsOneBanQuery() throws {

@@ -9,7 +9,10 @@ import WatchKit
 final class WatchRideController {
     let receiver: WatchReceiver
     let workout: RideWorkout
-    @ObservationIgnored private var link = WatchRideLink()
+    /// Saved across a relaunch, as the owner is.
+    @ObservationIgnored private var link: WatchRideLink
+    @ObservationIgnored private var savedLink = WatchRideLink()
+    private static let linkKey = "coastal.watch.rideLink"
     /// The trip inbox and who owns the workout. Its owner is saved across a relaunch.
     @ObservationIgnored private var desk: WatchTripDesk
     @ObservationIgnored private var savedOwner: WatchWorkoutOwner?
@@ -37,6 +40,9 @@ final class WatchRideController {
         desk = WatchTripDesk(owner: saved, next: next)
         savedOwner = saved
         savedNext = next
+        link = UserDefaults.standard.data(forKey: Self.linkKey).flatMap { try? WatchRideLink(saved: $0) } ?? WatchRideLink()
+        savedLink = link
+        phoneRide = link.linkedRide
         receiver.onPacket = { [weak self] packet in self?.observe(packet) }
         receiver.onAnswer = { [weak self] packet in self?.settleJoin(packet, answer: true) }
         receiver.onNavData = { [weak self] data in self?.receive(nav: data) }
@@ -53,6 +59,8 @@ final class WatchRideController {
             self.workout.clearSummary()
             UserDefaults.standard.removeObject(forKey: Self.ownerKey)
             UserDefaults.standard.removeObject(forKey: Self.nextKey)
+            self.savedLink = self.link
+            UserDefaults.standard.removeObject(forKey: Self.linkKey)
             self.arm()
         }
         receiver.onNavForget = { [weak self] in
@@ -68,6 +76,8 @@ final class WatchRideController {
         workout.onStartFailed = { [weak self] in self?.perform(self?.desk.startFailed(now: .now) ?? .none) }
         workout.setHealthAllowed(receiver.healthAllowed)
         if !receiver.healthAllowed {
+            link.settle(running: false)
+            phoneRide = nil
             desk.stopWorkouts()
             save()
         }
@@ -117,6 +127,7 @@ final class WatchRideController {
     private func beginWorkout(joining joined: WatchPacket?) {
         phoneRide = joined?.rideStart
         phoneRideEnd = nil
+        link.settle(running: false)
         if let joined { link.join(joined) }
         // The rider's own workout: no trip holds it.
         desk.riderStart(now: .now)
@@ -179,6 +190,7 @@ final class WatchRideController {
         receiver.clearCommandStatus()
         let command = desk.phoneStart(now: .now, phase: phase, activity: configuration.activityType.rawValue)
         if command == .start {
+            link.settle(running: false)
             phoneRide = nil
             phoneRideEnd = nil
             Task { await workout.start(configuration) }
@@ -257,6 +269,7 @@ final class WatchRideController {
 
     private func workoutEnded(_ ending: RideWorkout.Ending) {
         if ending == .system { link.workoutEnded(phoneRide: receiver.packet?.rideStart) }
+        link.settle(running: false)
         phoneRide = nil
         phoneRideEnd = nil
         perform(desk.ended(now: .now))
@@ -265,7 +278,15 @@ final class WatchRideController {
     /// The launch check for a workout to recover finished: a recovered one is reconciled with its saved owner, and
     /// with none running the saved owner is let go.
     private func recovered(_ running: Bool) {
-        perform(running ? desk.recovered(now: .now, rideLinked: rideLinked) : desk.nothingRecovered(now: .now))
+        link.settle(running: running)
+        guard running else {
+            phoneRide = link.linkedRide
+            perform(desk.nothingRecovered(now: .now))
+            return
+        }
+        perform(desk.recovered(now: .now, rideLinked: rideLinked))
+        // The ride may have ended, or iPhone gone quiet, while Coastal was gone.
+        if let packet = receiver.packet { observe(packet) } else { reconcile() }
     }
 
     /// Ends a start nobody claimed, or a trip or ride workout the phone went quiet on.
@@ -341,6 +362,10 @@ final class WatchRideController {
             } else {
                 UserDefaults.standard.removeObject(forKey: Self.nextKey)
             }
+        }
+        if link.differs(from: savedLink), let data = try? JSONEncoder().encode(link) {
+            savedLink = link
+            UserDefaults.standard.set(data, forKey: Self.linkKey)
         }
         let owner = desk.owner
         var now = owner, then = savedOwner

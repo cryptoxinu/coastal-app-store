@@ -157,6 +157,8 @@ enum TripProgress {
     static let exitMeters = 250.0
     /// A bus lets riders off at the pole itself. Wider, a red light a block before it would end the ride.
     static let busExitMeters = 60.0
+    /// And a rough fix widens that by no more than this.
+    static let busSlack = 15.0
     /// Meters per second. Above this near the stop, the rider is still on board.
     static let aboardSpeed = 7.0
     /// Fixes worse than this say nothing about which corner the rider is on.
@@ -182,7 +184,7 @@ enum TripProgress {
             return .advance
         case .ride:
             guard let ride = leg.ride else { return .stay }
-            let reach = (ride.bus ? busExitMeters : exitMeters) + slack
+            let reach = ride.bus ? busExitMeters + min(slack, busSlack) : exitMeters + slack
             guard fix.spot.meters(to: ride.to.spot) <= reach, fix.spot.meters(to: ride.from.spot) > reach else { return .stay }
             var speed = fix.speed
             if speed < 0 {

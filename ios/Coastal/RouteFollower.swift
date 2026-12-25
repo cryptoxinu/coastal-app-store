@@ -131,6 +131,8 @@ struct RouteFollower: Sendable {
     static let strayTravel = 15.0
     /// Seconds between the first and last fix that put the rider far back along the line.
     static let farBackFor = 1.5
+    /// Farther apart than this, two such fixes are two jumps.
+    static let farBackGap = 3.0
     /// A position may slip back this far without meaning anything.
     static let wobble = 5.0
     /// A prompt with fewer seconds than this to the turn would end after it. The arrow alone shows it.
@@ -177,8 +179,8 @@ struct RouteFollower: Sendable {
     private var strays: [(time: Date, offset: Double, point: SIMD2<Double>)] = []
     /// Fixes in a row that ride the other way along the line.
     private var turnedBack: [(time: Date, point: SIMD2<Double>)] = []
-    /// When fixes began to put the rider far back along the line.
-    private var farBack: Date?
+    /// The first and the last of the fixes that put the rider far back along the line.
+    private var farBack: (first: Date, last: Date)?
     /// Before joining: the nearest the rider has been to the line.
     private var nearest: (time: Date, offset: Double)?
     private var arriving = 0
@@ -401,9 +403,9 @@ struct RouteFollower: Sendable {
             lastGood = fix.time
             // Far back along the line. One such fix can be a jump, so another has to agree a moment later.
             if best.along < along - Self.strayMeters {
-                let since = farBack ?? fix.time
-                farBack = since
-                if fix.time.timeIntervalSince(since) >= Self.farBackFor { return leave() }
+                let first = farBack.flatMap { fix.time.timeIntervalSince($0.last) <= Self.farBackGap ? $0.first : nil } ?? fix.time
+                farBack = (first, fix.time)
+                if fix.time.timeIntervalSince(first) >= Self.farBackFor { return leave() }
             } else { farBack = nil }
             let back = goingBack(fix, point, after: Self.strayTravel)
             if turnedBack.count >= 3 { unsettle(at: fix.time) }
