@@ -29,7 +29,7 @@ struct CoastalApp: App {
                         resetSender = sender
                         sender.start()
                     }
-                }.id(ObjectIdentifier(current))
+                }.id(ObjectIdentifier(current)).solidTitle()
             } else if #available(iOS 26.2, *) {
                 AgeCheckView {
                     resetSender = nil

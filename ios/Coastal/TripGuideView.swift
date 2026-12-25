@@ -58,7 +58,7 @@ struct TripGuideView: View {
                 }
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.dark).solidTitle()
         .sheet(isPresented: $showsSteps) { TripStepsView(guide: guide, trips: trips, session: session).sessionAlerts(session) }
         // Live times refresh in the trip session, on screen or not, until the rider gets off (S23).
         // Not while Maps has the rest of the trip: its way may not be Coastal's legs.

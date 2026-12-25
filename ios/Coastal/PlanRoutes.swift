@@ -60,20 +60,23 @@ struct RouteRow: View {
     private var stacked: Bool { typeSize.isAccessibilitySize }
 
     var body: some View {
-        (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))) {
-            VStack(alignment: .leading, spacing: 5) {
-                if tag != nil || option.impact != nil { badges }
-                // Stacked, the minutes come before the wrapped times, where they are seen first.
-                if stacked { total }
-                RouteStrip(option: option, skateName: skateName)
-                if option.kind == .transit { times } else { street }
-                if let note, !note.isEmpty {
-                    Text(note).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    if tag != nil || option.impact != nil { badges }
+                    // Stacked, the minutes come before the wrapped times, where they are seen first.
+                    if stacked { total }
+                    RouteStrip(option: option, skateName: skateName)
+                    if option.kind == .transit { times } else { street }
+                }
+                if !stacked {
+                    Spacer(minLength: 0)
+                    total
                 }
             }
-            if !stacked {
-                Spacer(minLength: 0)
-                total
+            // Under both columns, so a short reason stays on one line.
+            if let note, !note.isEmpty {
+                Text(note).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true)
             }
         }
         .multilineTextAlignment(.leading)

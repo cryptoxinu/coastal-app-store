@@ -33,7 +33,7 @@ struct TripStepsView: View {
         }
         .presentationDetents(large ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.dark).solidTitle()
     }
 
     // MARK: Steps

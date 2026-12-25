@@ -44,7 +44,7 @@ The system font on each platform. Numbers use the rounded design on iPhone and t
 | Body | 17 regular | Sentences |
 | Label | 13 medium, `quiet` | What a number is |
 
-Everything scales with the rider's text size. At accessibility sizes, side by side becomes stacked. Nothing is cut off.
+Everything scales with the rider's text size. At accessibility sizes, side by side becomes stacked and page titles get a solid back (`solidTitle()`). Nothing is cut off.
 
 ## Space and shape
 

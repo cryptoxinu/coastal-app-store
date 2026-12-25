@@ -163,6 +163,8 @@ final class TripGuideUITests: XCTestCase {
             }
             XCTAssertEqual(toggle.value as? String, "1", "Opted in to trip workouts")
             let footer = app.staticTexts["watchTripWorkoutsFooter"].firstMatch
+            // At the largest text the footer is built only once scrolled near.
+            for _ in 0..<12 where !footer.exists { app.swipeUp(velocity: .slow) }
             XCTAssertEqual(footer.label, state == "denied" ? deniedFooter : onFooter)
             XCTAssertGreaterThanOrEqual(footer.frame.minX, window.minX)
             XCTAssertLessThanOrEqual(footer.frame.maxX, window.maxX, "No line runs off the side")

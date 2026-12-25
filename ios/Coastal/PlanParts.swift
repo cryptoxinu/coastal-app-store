@@ -50,6 +50,20 @@ extension ModePlan {
     }
 }
 
+extension View {
+    /// At the largest text sizes, what scrolls under a page's title would read through it. This gives the title a solid back.
+    func solidTitle() -> some View { modifier(SolidTitle()) }
+}
+
+private struct SolidTitle: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.scrollEdgeEffectStyle(typeSize.isAccessibilitySize ? .hard : nil, for: .top)
+        } else { content }
+    }
+}
+
 struct PressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
