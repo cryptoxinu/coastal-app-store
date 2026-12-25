@@ -5,6 +5,10 @@ final class RegionalTransitTests: XCTestCase {
     private let embarcadero = Spot(lat: 37.792762, lon: -122.397037)
     private let montgomery = Spot(lat: 37.789213, lon: -122.401642)
 
+    func testBARTLinesAreNamedTheWayRidersSayThem() {
+        XCTAssertEqual(["Blue-S", "Yellow-N", "L", "6X", "Bx12-SBS"].map(TransitMap.name), ["Blue", "Yellow", "L", "6", "Bx12-SBS"])
+    }
+
     func testRegionalResourcesAndCrossCountryTrip() throws {
         let sf = try XCTUnwrap(RegionPack.covering(embarcadero, to: montgomery))
         XCTAssertEqual(sf.id, "sf")

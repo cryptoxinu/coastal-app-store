@@ -246,6 +246,8 @@ struct Instruments: View {
                         Image(systemName: "arrow.clockwise").fontWeight(.bold).foregroundStyle(dimmed ? Color(white: 0.7) : accent)
                         snapshotAge(stale: stale)
                     }
+                    // It shares the line with the clock, which doesn't grow either.
+                    .dynamicTypeSize(...DynamicTypeSize.large)
                     .padding(.horizontal, 9).frame(minHeight: 28)
                     .background(Color(white: 0.16), in: Capsule())
                     .contentShape(Rectangle())

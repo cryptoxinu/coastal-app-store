@@ -1573,7 +1573,7 @@ final class BoardSession: NSObject {
         for day in [1, 3, 5] {
             let start = Date.now.addingTimeInterval(-Double(day * 86400))
             if var ride = Ride(board: board, source: source, setup: prefs.setup, at: start) {
-                ride.end = start.addingTimeInterval(Double(1260 + day * 56))
+                ride.end = start.addingTimeInterval(Double(790 + day * 34))
                 ride.ticks += UInt32(60000 + day * 4000)
                 ride.remaining -= 36 + day * 2
                 let log = DemoRoute.log(for: ride)

@@ -16,6 +16,8 @@ final class SampleLocation: TripLocating {
     /// The route to skate: the session's followed one, set once the session exists.
     var route: () -> FrozenRoute? = { nil }
     private var task: Task<Void, Never>?
+    /// Kept across `start`: a change of precision mustn't put the skater back at the beginning.
+    private var along = 0.0, path: [Spot] = [], turn = Double.infinity
 
     init(arguments: [String]) {
         replays = arguments.contains("-trip-replay")
@@ -29,16 +31,15 @@ final class SampleLocation: TripLocating {
         state = .on
         task?.cancel()
         task = Task { [weak self] in
-            var along = 0.0, path: [Spot] = [], turn = Double.infinity
             while !Task.isCancelled, let self {
-                if let route = self.route(), route.path != path {
-                    path = route.path
-                    turn = RouteFollower(route: route).cues.first?.along ?? .infinity
+                if let route = self.route(), route.path != self.path {
+                    self.path = route.path
+                    self.turn = RouteFollower(route: route).cues.first?.along ?? .infinity
                     // Straying starts near the turn, so a UI test waits seconds, not minutes.
-                    along = self.strays ? max(0, turn - 80) : 0
+                    self.along = self.strays ? max(0, self.turn - 80) : 0
                 }
-                if !path.isEmpty {
-                    let index = RouteIndex(path)
+                if !self.path.isEmpty {
+                    let index = RouteIndex(self.path), along = self.along, turn = self.turn
                     var spot = index.spot(at: min(along, index.length))
                     if self.strays, along > turn {
                         // Carries straight on past the first turn, off the route.
@@ -46,7 +47,7 @@ final class SampleLocation: TripLocating {
                         spot = Spot(lat: corner.lat + (corner.lat - before.lat) * k, lon: corner.lon + (corner.lon - before.lon) * k)
                     }
                     self.onFixes?([TripFix(spot: spot, accuracy: 5, time: .now)])
-                    along += 7
+                    self.along += 7
                 }
                 try? await Task.sleep(for: .seconds(1))
             }

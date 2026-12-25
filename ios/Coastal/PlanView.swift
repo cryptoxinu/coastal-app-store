@@ -606,7 +606,7 @@ struct PlanView: View {
             Label(alert.header, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(Color.caution)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        if !way.notices.isEmpty { Text(way.notices.joined(separator: " · ")).font(.footnote).foregroundStyle(Color.quiet) }
+        ForEach(way.notices.filter(Self.warns), id: \.self) { Text($0).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true) }
         (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))) {
             if way.kind == .transit { opener("Steps", isOpen: $showSteps).accessibilityIdentifier("routeSteps") }
             opener("Details", isOpen: $moreDetails)
@@ -627,6 +627,10 @@ struct PlanView: View {
         }
         .buttonStyle(.plain).accessibilityValue(isOpen.wrappedValue ? "Shown" : "Hidden")
     }
+
+    /// Apple's route notices are whole sentences when something may be wrong, a flood or a closure, and a few words when
+    /// they describe the streets. Only the first kind belongs on the card. The words are in Details.
+    nonisolated static func warns(_ notice: String) -> Bool { notice.last.map { ".!。".contains($0) } ?? false }
 
     private func steps(_ way: TripOption, _ live: LiveTransit) -> some View {
         RouteSteps(option: way, live: live, distance: distance,
@@ -669,6 +673,11 @@ struct PlanView: View {
             if let road = option.road, let quality = option.quality {
                 RoadDetails(road: road, quality: quality, distance: distance, smoothest: option.id == plan.smoothest,
                             transit: option.kind == .skate && plan.options.contains { $0.kind != .skate && $0.running }, traffic: option.traffic)
+            }
+            let streets = option.notices.filter { !Self.warns($0) }
+            if !streets.isEmpty {
+                Label(streets.joined(separator: " · "), systemImage: "road.lanes").font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
+                    .accessibilityIdentifier("routeNotices")
             }
             if let text = conditions(plan, option) {
                 Label(text.0, systemImage: text.1).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
@@ -1003,7 +1012,7 @@ struct PlanView: View {
     static func way(_ option: TripOption) -> String {
         var way = TripScore.mode(option)
         if option.kind == .transit, let first = option.rides.first {
-            way += " " + option.rides.map(\.route).joined(separator: " then ") + " from " + first.from.name
+            way += " " + option.rides.map(\.line).joined(separator: " then ") + " from " + first.from.name
         }
         return "\(way), \(Int(option.minutes.rounded())) min"
     }

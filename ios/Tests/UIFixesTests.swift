@@ -411,6 +411,9 @@ final class Release20ScreenTests: XCTestCase {
         XCTAssertEqual(PlanView.paused, "Arrival battery paused after a mode change or signal gap.")
         // Live times cover buses too.
         XCTAssertEqual(PlanView.liveCredit, "Subway and bus times from the MTA, via Coastal. May lag.")
+        XCTAssertTrue(PlanView.warns("Your route may be affected by a Flood Warning."), "On the card")
+        XCTAssertFalse(PlanView.warns("Bike lanes and side road"), "In Details")
+        XCTAssertFalse(PlanView.warns(""))
         XCTAssertEqual(PlanView.wayBack("from 6 PM"), "Rain from 6 PM. The way back may be wet.")
         XCTAssertEqual(PlanView.legendFooter, "Street data from NYC DOT and USGS. Subway and bus times from the MTA.")
         XCTAssertEqual(PlanView.settingsTitle, "Open Settings")

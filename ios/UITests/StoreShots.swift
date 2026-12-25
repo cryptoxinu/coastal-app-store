@@ -89,10 +89,10 @@ final class StoreShots: XCTestCase {
         row.tap()
         XCTAssertTrue(app.descendants(matching: .any)["rideMap"].firstMatch.waitForExistence(timeout: 60))
         settle(8)
-        shot(app, "extra-ride-energy")
-        app.buttons["Speed"].firstMatch.tap()
-        settle(3)
         shot(app, "5-ride-map")
+        app.buttons["Energy"].firstMatch.tap()
+        settle(3)
+        shot(app, "extra-ride-energy")
     }
 
     @MainActor

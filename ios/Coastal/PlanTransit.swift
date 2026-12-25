@@ -217,7 +217,8 @@ struct TransitMap: Sendable, ScheduleSource {
         case "6X", "7X", "FX": String(route.prefix(1))
         case "GS", "FS", "H": "S"
         case "SI": "SIR"
-        default: route
+        // BART's data has a route each way, "Blue-N" and "Blue-S". Its signs and riders say Blue.
+        default: LiveTransit.feed(route) == "bart" ? String(route.prefix { $0 != "-" }) : route
         }
     }
 
