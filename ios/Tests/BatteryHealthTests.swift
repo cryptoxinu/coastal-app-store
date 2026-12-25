@@ -318,4 +318,14 @@ final class BatteryHealthTests: XCTestCase {
             XCTAssertFalse(sentence.contains("—") || sentence.contains("!"), sentence)
         }
     }
+
+    /// A trend can start more than a year ago, when a day and month alone would name the wrong year.
+    func testATrendFromAnotherYearNamesIt() throws {
+        let calendar = Calendar.current
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 11, day: 19, hour: 12)))
+        let same = try XCTUnwrap(calendar.date(from: DateComponents(year: 2025, month: 12, day: 25, hour: 12)))
+        let later = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 12)))
+        XCTAssertFalse(BatteryHealthView.day(start, now: same).contains("2025"))
+        XCTAssertTrue(BatteryHealthView.day(start, now: later).contains("2025"))
+    }
 }

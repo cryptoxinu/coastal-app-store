@@ -47,7 +47,7 @@ struct CalibrationCard: View {
             }
             .alert(suggestion.headline, isPresented: $evidence) {
                 Button("OK", role: .cancel) {}
-                Button("Hide suggestion") { session.dismissCalibration() }
+                Button("Hide this") { session.dismissCalibration() }
             } message: {
                 Text([detail(suggestion), suggestion.cause].compactMap { $0 }.joined(separator: "\n"))
             }

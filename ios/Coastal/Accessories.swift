@@ -256,7 +256,7 @@ struct BatteryView: View {
                     let full = Self.full(estimate, prefs: p)
                     LabeledContent(Self.fullTitle) { Text(full).accessibilityLabel(full.spokenFigure) }
                 }
-                Stepper(value: $session.prefs.reserve, in: 0...50, step: 5) {
+                StepperRow(value: $session.prefs.reserve, bounds: 0...50, step: 5) {
                     LabeledContent("Reserve", value: "\(p.reserve)%")
                         .accessibilityElement(children: .ignore).accessibilityLabel(Self.reserveTitle(p.reserve))
                 }
@@ -330,8 +330,8 @@ struct RangeDetails: View {
     /// A full-charge range the owner sets by hand, kept with the mode it describes. Automatic shows what the model uses.
     @ViewBuilder private var startingRange: some View {
         if let chosen = p.chosenRange {
-            Stepper(value: Binding(get: { chosen.miles }, set: { session.prefs.choose(ChosenRange(miles: $0, mode: chosen.mode)) }),
-                    in: Preferences.chosenMiles, step: 0.5) {
+            StepperRow(value: Binding(get: { chosen.miles }, set: { session.prefs.choose(ChosenRange(miles: $0, mode: chosen.mode)) }),
+                       bounds: Preferences.chosenMiles, step: 0.5) {
                 startingLabel(Self.startingRange(p.number(chosen.miles), unit: p.unit, mode: Snapshot.modes[chosen.mode], automatic: false))
             }
             Button("Reset to automatic") { session.prefs.choose(nil) }
@@ -339,9 +339,9 @@ struct RangeDetails: View {
             // Mild weather and inside the stepper's own range, so a first tap never bakes in the season or saves a
             // value the garage check rejects.
             let automatic = session.automaticRange
-            Stepper(value: Binding(get: { (automatic.miles * 2).rounded() / 2 },
-                                   set: { session.prefs.choose(ChosenRange(miles: $0, mode: automatic.mode)) }),
-                    in: Preferences.chosenMiles, step: 0.5) {
+            StepperRow(value: Binding(get: { (automatic.miles * 2).rounded() / 2 },
+                                      set: { session.prefs.choose(ChosenRange(miles: $0, mode: automatic.mode)) }),
+                       bounds: Preferences.chosenMiles, step: 0.5) {
                 startingLabel(Self.startingRange(p.number(automatic.miles), unit: p.unit, mode: Snapshot.modes[automatic.mode], automatic: true))
             }
         }

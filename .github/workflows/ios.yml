@@ -114,6 +114,13 @@ jobs:
           fi
           # A phone that is still starting can time out the first launch and fail a test that never ran.
           xcrun simctl bootstatus "$phone" -b
+          # The first map on a new Mac can hold the app still for a minute, which fails whichever test opens it.
+          if [ "${{ matrix.id }}" != unit ]; then
+            xcrun simctl install "$phone" "$(find Products -name Coastal.app -prune -print -quit)"
+            xcrun simctl launch "$phone" org.example.coastal -plan -plan-sample -plan-offline -trip-no-location -skip-first-run
+            sleep 60
+            xcrun simctl terminate "$phone" org.example.coastal || true
+          fi
           only=(${{ matrix.only }})
           if [ "${{ matrix.id }}" = chosen ]; then
             for name in $ONLY; do only+=("-only-testing:CoastalUITests/$name"); done

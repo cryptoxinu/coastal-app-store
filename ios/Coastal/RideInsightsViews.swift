@@ -230,6 +230,8 @@ struct RideEvents: View {
     let mapped: Bool
     @Binding var onMap: Bool
     let select: (RideEvent) -> Void
+    /// Grows with the text, as the marks do, so the widest one never covers the words beside it.
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 24
 
     /// "2 hard brakes · 1 stop". Kinds that didn't happen are left out.
     static func summary(_ behavior: RideBehavior) -> String {
@@ -264,7 +266,7 @@ struct RideEvents: View {
     private func row(_ event: RideEvent) -> some View {
         HStack(spacing: 12) {
             // The same mark as on the map.
-            Image(systemName: event.kind.symbol).frame(width: 24).foregroundStyle(event.kind.tint)
+            Image(systemName: event.kind.symbol).frame(width: iconWidth).foregroundStyle(event.kind.tint)
             VStack(alignment: .leading, spacing: 4) {
                 Text(event.kind.label)
                 Text(detail(event)).font(.subheadline.monospacedDigit()).foregroundStyle(Color.quiet)

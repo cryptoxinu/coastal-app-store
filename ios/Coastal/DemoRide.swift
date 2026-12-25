@@ -67,9 +67,11 @@ enum DemoRoute {
         let places = places(profile)
         var sampler = RouteSampler()
         let count = profile.speeds.count
+        // A ride of a few seconds hasn't climbed a hill.
+        let hills = min(1, ride.miles / 2)
         for (t, mph) in profile.speeds.enumerated() {
             let phase = Double(t) / Double(count)
-            let altitude = 40 + 22 * sin(phase * .pi * 3) + 6 * sin(phase * .pi * 11)
+            let altitude = 40 + hills * (22 * sin(phase * .pi * 3) + 6 * sin(phase * .pi * 11))
             sampler.consider(RoutePoint(
                 time: profile.start.addingTimeInterval(Double(t)), latitude: places[t].spot.lat, longitude: places[t].spot.lon,
                 altitude: altitude, verticalAccuracy: 4, horizontalAccuracy: 5,

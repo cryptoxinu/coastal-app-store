@@ -64,6 +64,27 @@ private struct SolidTitle: ViewModifier {
     }
 }
 
+/// A stepper whose words sit above it at the largest text sizes. Beside it, they would break in the middle.
+struct StepperRow<Value: Strideable, Label: View>: View {
+    @Binding var value: Value
+    let bounds: ClosedRange<Value>
+    var step: Value.Stride = 1
+    @ViewBuilder let label: Label
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                // The stepper below still says these words to VoiceOver.
+                label.accessibilityHidden(true)
+                stepper.labelsHidden()
+            }
+        } else { stepper }
+    }
+
+    private var stepper: some View { Stepper(value: $value, in: bounds, step: step) { label } }
+}
+
 struct PressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {

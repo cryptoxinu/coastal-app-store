@@ -104,9 +104,14 @@ struct BatteryHealthView: View {
     /// What VoiceOver says in place of the trend chart.
     static func spokenTrend(_ trend: [BatteryHealthReport.Point]) -> String {
         guard let first = trend.first, let last = trend.last else { return "" }
-        let day = Date.FormatStyle().month().day()
-        return "Battery health trend. \(whole(first.value)) percent on \(first.date.formatted(day)), "
-            + "\(whole(last.value)) percent on \(last.date.formatted(day))."
+        return "Battery health trend. \(whole(first.value)) percent on \(day(first.date, now: last.date)), "
+            + "\(whole(last.value)) percent on \(day(last.date, now: last.date))."
+    }
+
+    /// "Nov 19", or "Nov 19, 2025" when that was another year.
+    static func day(_ date: Date, now: Date = .now) -> String {
+        let style = Date.FormatStyle().month().day()
+        return date.formatted(Calendar.current.isDate(date, equalTo: now, toGranularity: .year) ? style : style.year())
     }
 
     private func sentence(_ kind: BatteryHealthReport.Step.Kind, in report: BatteryHealthReport) -> String {
@@ -155,7 +160,7 @@ struct BatteryHealthView: View {
                 }
             }
             Section {
-                Stepper(value: weightEntry, in: Self.weights(metric: p.metric)) {
+                StepperRow(value: weightEntry, bounds: Self.weights(metric: p.metric)) {
                     LabeledContent(Self.weightTitle, value: Self.weight(p.riderKilograms, metric: p.metric))
                 }
                 .accessibilityIdentifier("riderWeight")
@@ -205,13 +210,18 @@ struct BatteryHealthView: View {
         if let first = points.first, points.count > 1 {
             let floor = max(0, ((points.map(\.value).min() ?? 0) * 10).rounded(.down) * 10 - 10)
             Section("Trend") {
-                LabeledContent("Since \(first.date.formatted(.dateTime.month().day()))",
+                LabeledContent("Since \(Self.day(first.date))",
                                value: BatteryHealthReport.change(points, movement: report.movement).map(Self.percent) ?? Self.steady)
                 Chart(points) { point in
                     LineMark(x: .value("Date", point.date), y: .value("Health", point.value * 100))
                         .foregroundStyle(Color.charge)
                 }
                 .chartYScale(domain: floor...100)
+                // The row above says when the line starts, and it ends today.
+                .chartXAxis(.hidden)
+                .chartYAxis { AxisMarks(values: .automatic(desiredCount: 3)) }
+                // Larger figures would run into each other at this height. VoiceOver reads the trend out.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(height: 108)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Self.spokenTrend(points))

@@ -558,6 +558,14 @@ final class HeartRateTests: XCTestCase {
         XCTAssertTrue(analysis.segments.allSatisfy { $0.heartRate == nil })
     }
 
+    func testADemoRideOfAFewSecondsClimbsNoHill() throws {
+        let short = F.ride(seconds: 2, initial: 82, remaining: 82, miles: 0.004)
+        let climbed = RideAnalysis(ride: short, route: DemoRoute.make(for: short)).elevationGain
+        XCTAssertLessThan(try XCTUnwrap(climbed), 1)
+        let whole = F.ride(seconds: 1300, initial: 82, remaining: 44, miles: 3)
+        XCTAssertGreaterThan(try XCTUnwrap(RideAnalysis(ride: whole, route: DemoRoute.make(for: whole)).elevationGain), 20)
+    }
+
     func testDemoRideColorsTheRouteByHeartRateWithAPeakAfterTheBurst() throws {
         let ride = F.ride(seconds: 1300, initial: 82, remaining: 44, miles: 3)
         let analysis = RideAnalysis(ride: ride, route: DemoRoute.make(for: ride), log: DemoRoute.log(for: ride),
