@@ -252,10 +252,10 @@ final class PlanFollowTests: XCTestCase {
     }
 
     func testTheCameraComesCloserAsATurnNears() {
-        XCTAssertEqual(FollowCamera.distance(toNext: 40), 340)
-        XCTAssertEqual(FollowCamera.distance(toNext: 180), 550, accuracy: 1)
-        XCTAssertEqual(FollowCamera.distance(toNext: 900), 760)
-        XCTAssertEqual(FollowCamera.distance(toNext: nil), 760)
+        XCTAssertEqual(FollowCamera.distance(toNext: 40), 400)
+        XCTAssertEqual(FollowCamera.distance(toNext: 180), 650, accuracy: 1)
+        XCTAssertEqual(FollowCamera.distance(toNext: 900), 900)
+        XCTAssertEqual(FollowCamera.distance(toNext: nil), 900)
     }
 
     /// Along the route while matched to it, else the way the rider moves. Never a made-up direction.

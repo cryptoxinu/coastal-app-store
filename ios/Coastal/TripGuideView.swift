@@ -700,7 +700,7 @@ struct TripGuideView: View {
 
     private func arrived(_ now: Date) -> some View {
         let minutes = Int(((guide.finishedAt ?? now).timeIntervalSince(guide.started) / 60).rounded())
-        return outcome("You’ve arrived") {
+        return outcome("You’ve arrived", icon: "flag.fill", glyph: .road, disc: .ink) {
             Text(guide.destination).font(.title3.weight(.semibold))
             Text(Self.arrivedSummary(minutes: minutes, rides: guide.rides.count)).font(.title3).monospacedDigit().foregroundStyle(Color.quiet)
         } actions: {
@@ -711,7 +711,7 @@ struct TripGuideView: View {
 
     /// Ended on its own (S22): why, Resume for 10 min, and End ride if a ride still records.
     private var ended: some View {
-        outcome("Trip ended") {
+        outcome("Trip ended", icon: "flag.slash.fill", glyph: .ink, disc: .raised) {
             if let ending = trips.ending {
                 Text(Self.endReason(ending.reason)).font(.title3).foregroundStyle(Color.quiet).accessibilityIdentifier("tripEndReason")
             }
@@ -730,15 +730,22 @@ struct TripGuideView: View {
         reason == .tooLong || reason == .overdue ? "It ran far past its planned time." : reason.text + "."
     }
 
-    private func outcome(_ title: String, @ViewBuilder detail: () -> some View, @ViewBuilder actions: () -> some View) -> some View {
+    /// The map's own flag, large, over what happened. At accessibility sizes the words take its room.
+    private func outcome(_ title: String, icon: String, glyph: Color, disc: Color, @ViewBuilder detail: () -> some View, @ViewBuilder actions: () -> some View) -> some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(spacing: 8) {
+                    if !large {
+                        Image(systemName: icon).font(.system(size: 44, weight: .bold)).foregroundStyle(glyph)
+                            .frame(width: 112, height: 112).background(disc, in: Circle())
+                            .background(Circle().fill(disc.opacity(0.3)).blur(radius: 36))
+                            .padding(.top, 72).padding(.bottom, 24).accessibilityHidden(true)
+                    }
                     Text(title).font(.system(size: min(scaledStop, 72), weight: .bold, design: .rounded)).accessibilityAddTraits(.isHeader)
                     detail()
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity).padding(20)
             }
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: 10) { actions() }.padding(.horizontal, 20).padding(.vertical, 16)

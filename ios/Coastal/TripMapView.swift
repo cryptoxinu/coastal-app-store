@@ -1,13 +1,14 @@
 import MapKit
 import SwiftUI
 
-/// Where the trip map looks: heading up, a little tilted, the rider low on the screen with the way ahead above them,
-/// closer as a turn nears.
+/// Where the trip map looks: straight down, heading up, the rider low on the screen with the way ahead above them,
+/// closer as a turn nears. Not tilted: MapKit then stands its buildings up in front of the route, and nothing turns
+/// them off.
 enum FollowCamera {
     /// A round button's row, with room to spare.
     static let controlsHeight: CGFloat = 68
     private static let near = 60.0, far = 300.0
-    private static let close = 340.0, wide = 760.0
+    private static let close = 400.0, wide = 900.0
     /// Far enough along the route that a wobble in the line doesn't turn the map, short enough to turn at the corner.
     private static let aheadMeters = 25.0
 
@@ -75,7 +76,9 @@ struct FollowPanel<Notes: View, Tools: View, Bar: View>: View {
                 heads.layoutPriority(1)
                 Spacer(minLength: 0)
                 controls.padding(.horizontal, 12).padding(.bottom, 10)
-                bar.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottom = $0 }
+                // Its words are never squeezed. What is above it scrolls instead.
+                bar.fixedSize(horizontal: false, vertical: true).layoutPriority(2)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottom = $0 }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -176,7 +179,7 @@ struct FollowPanel<Notes: View, Tools: View, Bar: View>: View {
         withAnimation(glide) { rider = spot }
         guard !camera.positionedByUser, let center = spot ?? trips.followed?.path.first else { return }
         let next = MapCamera(centerCoordinate: center.coordinate, distance: FollowCamera.distance(toNext: follower?.toNext),
-                             heading: follower.map(FollowCamera.heading) ?? 0, pitch: reduceMotion ? 0 : 45)
+                             heading: follower.map(FollowCamera.heading) ?? 0, pitch: 0)
         withAnimation(glide) { camera = .camera(next) }
     }
 
