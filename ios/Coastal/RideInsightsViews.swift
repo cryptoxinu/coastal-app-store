@@ -167,7 +167,7 @@ struct RideMoreRows: View {
         }
         if let range = a.projectedRange {
             RideRow(title: "Range on a full charge", value: "\(prefs.number(range.full)) \(prefs.unit)", estimate: true)
-            RideRow(title: "Range left", value: "\(prefs.number(range.left)) \(prefs.unit)", estimate: true)
+            RideRow(title: "Range left to empty", value: "\(prefs.number(range.left)) \(prefs.unit)", estimate: true)
         }
         ForEach(a.gradeEnergy) { grade in
             RideRow(title: "\(grade.kind.rawValue) efficiency", value: rate(grade.whPerMile), estimate: true)

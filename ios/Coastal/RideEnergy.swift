@@ -396,9 +396,12 @@ struct RideAnalysis: Sendable {
         }
     }
 
-    /// The segment with the most energy per mile, ignoring very short ones.
-    var hardestSegment: RouteSegment? {
-        segments.filter { $0.meters >= 50 && !$0.boardGap }.max { $0.intensity < $1.intensity }
+    /// Where the ride used the most energy per mile: the stretch the map marks, or on a ride too short for marks, its
+    /// hardest segment, ignoring very short ones.
+    var hardest: (startMeters: Double, meters: Double)? {
+        if let mark = stretches.first(where: { $0.kind == .highDrain }) { return (mark.startMeters, mark.meters) }
+        return segments.filter { $0.meters >= 50 && !$0.boardGap }.max { $0.intensity < $1.intensity }
+            .map { ($0.startMeters, $0.meters) }
     }
 
     // MARK: Insights

@@ -1057,6 +1057,21 @@ final class TripGuideTests: XCTestCase {
         XCTAssertEqual(rig.source.asked, 2, "Nothing more is fetched")
     }
 
+    /// The train on the platform screen is live and 6 min late. The time at the door counts from that arrival at once,
+    /// not from the timetable until the next fetch.
+    func testDoorCountsFromTheArrivalShownOnReachingThePlatform() async throws {
+        let rig = try rig()
+        await pass(rig, to: 7.9, feed: feed(at: 7.9, [t1(late: 6)]))
+        rig.clock.now = now + 480
+        rig.trips.next()
+        let shown = try XCTUnwrap(rig.trip.shownArrival(now: rig.clock.now))
+        XCTAssertEqual(shown.arrives, now + 24 * 60)
+        XCTAssertEqual(rig.trip.rideArrival(now: rig.clock.now), shown.arrives)
+        let rest = rig.trip.legs[(rig.trip.index + 1)...].reduce(0) { $0 + $1.planned }
+        XCTAssertGreaterThan(rest, 0)
+        XCTAssertEqual(rig.trip.doorArrival(now: rig.clock.now).timeIntervalSince(shown.arrives), rest * 60, accuracy: 1)
+    }
+
     /// S23: coming back to the screen fetches at once, without waiting for the 30 s timer.
     func testForegroundRefreshesImmediately() async throws {
         let rig = try rig()

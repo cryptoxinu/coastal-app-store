@@ -152,11 +152,10 @@ struct RideDetail: View {
             if layer == .heartRate && a.hasRoute && a.segments.contains(where: { $0.heartRate == nil }) {
                 Text("Gray: no heart rate").font(.footnote).foregroundStyle(Color.quiet)
             }
-            if layer == .energy, let hardest = a.hardestSegment, a.segments.count > 2 {
+            if layer == .energy, let hardest = a.hardest, a.segments.count > 2 {
                 Button {
                     selection = (hardest.startMeters + hardest.meters / 2) / RideAnalysis.metersPerMile * p.conversion
                 } label: {
-                    // No rate here: the map marks longer stretches, so its numbers differ.
                     let start = hardest.startMeters / RideAnalysis.metersPerMile
                     Text(start < 0.05 ? "Most energy used at the start" : "Most energy used at \(p.number(start)) \(p.unit)")
                         .font(.subheadline).underline().tapArea()

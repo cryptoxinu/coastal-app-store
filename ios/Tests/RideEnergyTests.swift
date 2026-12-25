@@ -187,6 +187,7 @@ final class RideEnergyTests: XCTestCase {
         let high = try XCTUnwrap(a.stretches.first { $0.kind == .highDrain })
         XCTAssertGreaterThan(high.startMeters + high.meters, 1400)
         XCTAssertLessThan(high.startMeters, 2000)
+        XCTAssertEqual(a.hardest?.startMeters, high.startMeters, "The line under the chart names the place the map marks")
         let efficient = try XCTUnwrap(a.stretches.first { $0.kind == .efficient })
         XCTAssertLessThan(efficient.intensity, high.intensity)
         XCTAssertEqual(a.stretches.count, 2, "One of each, so the labels don't cover each other")

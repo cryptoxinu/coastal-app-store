@@ -1024,8 +1024,8 @@ final class TripGuide: Identifiable {
     var nextRide: Int? { legs.indices.first { $0 > index && legs[$0].kind == .ride } }
 
     /// When the ride the rider is on reaches the stop to get off: live while a feed says so, then the last live time
-    /// seen, else the timetable's.
-    func rideArrival(now: Date) -> Date { liveArrival ?? scheduledArrival }
+    /// seen, else the arrival the trip shows, so the time at the door always follows from it.
+    func rideArrival(now: Date) -> Date { liveArrival ?? shownArrival(now: now)?.arrives ?? scheduledArrival }
 
     /// The current ride's scheduled arrival: the scheduled run boarded, the timetable's time for the run boarded, the
     /// plan's run while it could still be caught on the platform, or the plan's averages. A run that left before the
