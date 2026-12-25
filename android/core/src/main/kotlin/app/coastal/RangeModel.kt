@@ -10,8 +10,8 @@ data class Estimate(val miles: Double, val low: Double, val high: Double, val ra
 
 // Recorded-ride subset of the iPhone filter. No weather, passive trips or planner inputs.
 class RangeModel(
-    private val setup: Setup, history: List<Ride> = emptyList(), capacity: Long? = null,
-    pack: Int? = null, private val now: Long? = null, private val slots: Int = modes.size
+    private val setup: Setup, history: List<Ride> = emptyList(), private val capacity: Long? = null,
+    private val pack: Int? = null, private val now: Long? = null, private val slots: Int = modes.size
 ) {
     companion object {
         /// How many mode numbers this board uses. Two modes are Beginner and Expert, numbers 0 and 2, so they need three.
@@ -40,10 +40,14 @@ class RangeModel(
 
     private val ratio = ratio(capacity, setup.model, pack)
     private fun rated(mode: Int) = ratedMiles(mode, ratio ?: 1.0)
-    private fun prior(mode: Int, wheels: Setup): Double {
+    private fun prior(mode: Int, wheels: Setup) = rate(mode, wheels.factor, ratio ?: 1.0)
+
+    /// Points per mile a pack with this `ratio` gives in `mode`, on wheels and gearing `factor` times stock: Boosted's
+    /// formula, with the air the rider pushes at the new cruising speed.
+    private fun rate(mode: Int, factor: Double, ratio: Double): Double {
         val cruise = setup.model.topMph(mode) * 0.75 * 0.44704
-        fun force(factor: Double) = 0.015 * 88 * 9.81 + 6 + 0.33 * (cruise * factor).pow(2)
-        return 100 / rated(mode) * force(wheels.factor) / force(1.0)
+        fun force(speed: Double) = 0.015 * 88 * 9.81 + 6 + 0.33 * (cruise * speed).pow(2)
+        return 100 / ratedMiles(mode, ratio) * force(factor) / force(1.0)
     }
 
     private data class Sample(
@@ -162,6 +166,45 @@ class RangeModel(
             }
         }
         now?.let { age(it - rows.last().date) }
+    }
+
+    /// How much of a new pack's range this pack still gives, with the steps from a new pack's miles in `mode` to
+    /// today's. Null when the pack isn't known. Health is measured against a new pack, so the capacity count plays
+    /// no part in what new means. No ride here has a temperature, so a cold ride can't be told from wear and the
+    /// band is a little wider than the iPhone's. `kilograms` is the rider's weight if they gave it.
+    fun wear(mode: Int, kilograms: Double? = null): HealthReport? {
+        val fitted = pack ?: capacity?.takeIf { it in 1_500_000L..8_000_000L }?.let { if (it >= 3_000_000) 2 else 1 }
+        val fresh = setup.model.rated(fitted)?.div(7) ?: return null
+        if (slots <= 0) return null
+        val anchor = mode.coerceIn(0, slots - 1)
+        fun day(time: Long) = time / 86400000.0
+        val readings = rows.map {
+            BatteryHealth.Reading(ln(it.spent / it.miles) - ln(rate(it.mode, it.setup.factor, fresh)),
+                0.12.pow(2) * it.length + it.rounding, day(it.date), it.spent)
+        }
+        val today = day(now ?: rows.lastOrNull()?.date ?: 0L)
+        // Boosted rated the extended pack at 12 miles on its older boards and 14 on later ones with the same cells.
+        val doubt = hypot(if (fitted == 2 && fresh < 2) 0.08 else 0.0, if (rows.isEmpty()) 0.0 else 0.04)
+        val rider = BatteryHealth.weight(kilograms)
+        val health = BatteryHealth.of(readings, today, doubt, rider)
+        val stock = 100 / rate(anchor, 1.0, fresh)
+        val steps = mutableListOf(HealthStep(HealthStep.Kind.New, stock, 0.0))
+        var miles = stock
+        val wheels = 100 / rate(anchor, setup.factor, fresh)
+        if (abs(wheels / stock - 1) >= 0.005) {
+            miles = wheels
+            steps += HealthStep(HealthStep.Kind.Wheels, miles, wheels / stock - 1)
+        }
+        health.value?.let { value ->
+            // Above a new pack's range the extra is the rider's doing, never the battery's.
+            val riding = exp(-health.level) / value
+            miles *= riding
+            steps += HealthStep(HealthStep.Kind.Riding, miles, riding - 1)
+            miles *= value
+            steps += HealthStep(HealthStep.Kind.Battery, miles, value - 1)
+        }
+        val counted = rows.filter { today - day(it.date) in 0.0..BatteryHealth.OLDEST }.takeLast(health.readings).sumOf { it.count }
+        return HealthReport(health, steps, anchor, counted, rider)
     }
 
     fun estimate(mode: Int, charge: Int, reserve: Int): Estimate {

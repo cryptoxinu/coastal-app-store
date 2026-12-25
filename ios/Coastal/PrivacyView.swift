@@ -316,7 +316,7 @@ enum Facts {
         Fact(title: "Live times and alerts", text: "Our relay on Cloudflare gets train lines and bus stops, never your exact location. A bus stop can show the area you’re in."),
         Fact(title: "Your IP address", text: "Every internet service named here can see it."),
         Fact(title: "Apple Watch and widgets", text: "Your Watch gets board readings, ride status, settings and trip directions. It can send ride heart rate back. Widgets use a local copy of readings and board artwork."),
-        Fact(title: "iPhone backup", text: "It can include ride history, estimated trips and charges, board settings, the names of places you followed trips to, and the IDs your board, its motor and its battery report. Saved routes, heart rate readings and board photos are left out."),
+        Fact(title: "iPhone backup", text: "It can include ride history, estimated trips and charges, board settings, your weight if you gave it, the names of places you followed trips to, and the IDs your board, its motor and its battery report. Saved routes, heart rate readings and board photos are left out."),
         Fact(title: "Files you share", text: "Each is a separate copy that you control."),
     ]
     static let export = [

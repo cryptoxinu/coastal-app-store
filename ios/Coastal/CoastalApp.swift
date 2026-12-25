@@ -374,6 +374,10 @@ private struct CoastalRoot: View {
             session.preview(model: model)
         } else if args.contains("-demo") { session.preview() }
         if session.demo, args.contains("-fresh-demo") { session.prefs.rides = [] }
+        if session.demo, let sample = HealthSample.rides(board: session.board, source: session.source, setup: session.prefs.setup) {
+            session.prefs.rides = sample
+        }
+        if session.demo, let weight = HealthSample.weight() { session.prefs.riderKilograms = weight }
         if session.demo, args.contains("-calibrated") { session.prefs.setup.calibration = 1.05 }
         if args.contains("-save-alert") {
             // A full phone, after whatever covers Board has opened.

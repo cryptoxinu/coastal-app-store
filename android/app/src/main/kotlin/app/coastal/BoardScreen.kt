@@ -141,7 +141,7 @@ fun Dashboard(
     edit: () -> Unit, find: () -> Unit, reconnect: () -> Unit, pair: () -> Unit,
     ride: () -> Unit, restart: () -> Unit, useDetails: () -> Unit = {}, forget: () -> Unit = {},
     dismissBattery: () -> Unit = {}, deferChange: () -> Unit = {}, acknowledgeRecall: (Profile) -> Unit = {},
-    step: RideStep? = null, keepCheckpoint: () -> Unit = {},
+    weigh: (Double?) -> Unit = {}, step: RideStep? = null, keepCheckpoint: () -> Unit = {},
     asked: Boolean = false, arriving: Boolean = false, arrived: () -> Unit = {}
 ) {
     val profile = garage.board ?: return
@@ -163,6 +163,7 @@ fun Dashboard(
         }
     }
     val estimate = if (mode != null && battery != null) range?.estimate(mode, battery, profile.reserve) else null
+    val wear = remember(range, mode, garage.riderKilograms) { range?.wear(mode ?: 2, garage.riderKilograms) }
     val speed = setup?.let { board.speedFor(it.model)?.times(it.factor)?.let(::abs) }
     val waiting = steady(paused, paused)
     val link = connectStep(true, Search(), state, asked)
@@ -258,10 +259,15 @@ fun Dashboard(
                 else {
                     if (battery != null) Charge(battery, profile.reserve, board.charging == true, estimate, metric, last, welcome)
                     else if (connected) Label("Waiting for charge")
-                    if (connected) Column {
-                        Detail("Ride mode", mode?.let { modes[it] } ?: "—")
-                        Detail("Beams", board.lights ?: "—")
-                        if (setup != null) {
+                    // Not during a ride: Board then shows only what the rider needs while moving.
+                    val health = wear.takeIf { battery != null && active == null }
+                    if (connected || health != null) Column {
+                        if (connected) {
+                            Detail("Ride mode", mode?.let { modes[it] } ?: "—")
+                            Detail("Beams", board.lights ?: "—")
+                        }
+                        health?.let { HealthRow(it, metric, weigh) }
+                        if (connected && setup != null) {
                             HorizontalDivider(color = line)
                             MileageRow(profile, board, setup, metric, step != null, restart)
                         }

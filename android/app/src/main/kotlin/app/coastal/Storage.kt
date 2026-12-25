@@ -151,7 +151,7 @@ class Storage(private val context: Context) {
         fun alias(id: String) = aliases.getOrPut(id) { if (id == DEMO) DEMO else "board-${aliases.size + 1}" }
         val safe = garage.copy(boards = garage.boards.map {
             it.copy(id = alias(it.id), identity = null, last = it.last?.copy(packId = null), photo = null)
-        }, selected = garage.selected?.let(::alias))
+        }, selected = garage.selected?.let(::alias), riderKilograms = null)
         val rows = journal.history().first()
         val history = readable(rows).map { it.copy(board = alias(it.board), packId = null) }
         var leftOut = rows.size - history.size

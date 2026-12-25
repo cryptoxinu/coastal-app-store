@@ -73,13 +73,14 @@ class ConsentTest {
             val kit = Kit("Garden", Parts(86, 55), Wheel.Blue)
             val board = demoBoard.copy(id = "radio-address", identity = Identity(BoardModel.MiniX, 3,
                 listOf(1), listOf(1,2,3), listOf(12345678)), last = LastReading(1, 80, 2, null, 2, 87654321L))
-            val garage = Garage(agreement = policies.record(1, true, true)).save(kit).save(board)
+            val garage = Garage(agreement = policies.record(1, true, true), riderKilograms = 91.25).save(kit).save(board)
             storage.save(garage)
             val ride = Ride(board.id, garage.setup!!, 0, 0, 80, 87654321L, emptyList())
             storage.checkpoint(ride, false)
             storage.journal.append(Point(ride.id, 1, 0.0, 0.0, 0))
             val export = storage.export(garage).json
-            for (value in listOf("radio-address", "12345678", "87654321", "motorId", "packId"))
+            // The rider's weight is saved on the phone and never leaves it.
+            for (value in listOf("radio-address", "12345678", "87654321", "motorId", "packId", "riderKilograms", "91.25"))
                 assertFalse(export.contains(value))
             for (value in listOf("Garden", "agreement", "latitude", "Mini X")) assertTrue(export.contains(value))
             storage.erase(false)

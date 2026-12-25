@@ -379,7 +379,8 @@ private fun Home(app: Coastal) {
                         tab = Screen.Board
                     }, deferChange = app::deferChange, acknowledgeRecall = app::acknowledgeRecall, dismissBattery = {
                         app.save(garage.save(profile.copy(seenNotices = profile.seenNotices + fullBatteryNotice.id)))
-                    }, step = step, keepCheckpoint = app::keepCheckpoint, asked = asked == live.generation,
+                    }, weigh = { app.save(garage.copy(riderKilograms = it)) },
+                    step = step, keepCheckpoint = app::keepCheckpoint, asked = asked == live.generation,
                     arriving = live.phase == Phase.Live && live.generation != greeted && active == null,
                     arrived = { greeted = live.generation })
                 Screen.Rides -> Rides(rides, garage.metric, { route(it) },
