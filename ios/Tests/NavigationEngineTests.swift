@@ -537,6 +537,40 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertEqual(trips.guide?.index, 1)
     }
 
+    /// Standing with the last turn still to make may be a long red light at that corner, so it takes twice as long.
+    func testALongLightBeforeTheLastTurnIsntTheStop() {
+        let (option, _) = stationTrip(bus: true)
+        trips.start(guide(option), routes: [0: route([(0, 40), (200, 40), (200, 0)], walking: true)], navigator: .coast)
+        feed(ride(from: (0, 40), course: 90, speed: 1.4, t: 0, seconds: 121))
+        feed((122...175).map { at(170, 40, Double($0), speed: 0) })
+        XCTAssertEqual(trips.guide?.index, 0, "A light can stay red this long")
+        feed((176...225).map { at(170, 40, Double($0), speed: 0) })
+        XCTAssertEqual(trips.guide?.index, 1)
+    }
+
+    /// Off one stop early, then skating along the next street: no fix comes near the planned stop, and the trip moves on.
+    /// A bus crawling toward the stop makes no progress along that street, even if the way on runs back along the bus's.
+    func testSkatingOnFromAnotherStopEndsTheBusRide() {
+        func board(then next: [(Double, Double)]) {
+            clock.now = Grid.start
+            let (option, walk) = stationTrip(bus: true)
+            trips.start(guide(option), routes: [0: walk, 2: route(next)], navigator: .coast)
+            feed(ride(from: (0, 0), course: 90, speed: 1.4, t: 0, seconds: 121))
+            feed((122...175).map { at(170, 3, Double($0), speed: 0) })
+            XCTAssertEqual(trips.guide?.index, 1)
+        }
+        board(then: [(3000, 0), (3000, 500)])
+        feed((0...20).map { at(2700 + 11 * Double($0), 0, 600 + 4 * Double($0), speed: 3, course: 90) })
+        XCTAssertEqual(trips.guide?.index, 1, "Still 80 m short of the stop")
+        feed((0...8).map { at(3000, 120 + 20 * Double($0), 700 + 4 * Double($0), speed: 5, course: 0) })
+        XCTAssertEqual(trips.guide?.index, 2)
+        trips.close()
+        board(then: [(3000, 0), (2500, 0)])
+        feed((0...20).map { at(2700 + 11 * Double($0), 0, 600 + 4 * Double($0), speed: 3, course: 90) })
+        XCTAssertEqual(trips.guide?.index, 1, "Toward the stop, not on from it")
+        trips.close()
+    }
+
     /// An elevated train with fixes good to 20 m all the way: from standing to 14 m/s, a stop halfway, and in to the
     /// last. The step may end as it brakes at the platform, not blocks before, nor at the stop halfway.
     func testATrainRideEndsAtThePlatform() {

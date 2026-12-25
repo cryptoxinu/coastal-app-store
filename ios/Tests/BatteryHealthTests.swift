@@ -234,6 +234,44 @@ final class BatteryHealthTests: XCTestCase {
         XCTAssertEqual(try hill(500), unset, accuracy: 1e-9, "A weight nobody could have is ignored")
     }
 
+    /// The session ages the model by the hour. A ride that ended this hour still counts at once.
+    @MainActor func testARideThatJustEndedCounts() throws {
+        let suite = "battery-health-\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { store.removePersistentDomain(forName: suite) }
+        let session = BoardSession(defaults: store)
+        session.simulateConnection(board: .demo, id: UUID())
+        let now = RangeInputs.hour(.now).addingTimeInterval(1500), day = now.timeIntervalSinceReferenceDate / 86400
+        session.clock = { now }
+        // Each lasts 20 minutes: the last one ended a minute ago.
+        let rows = [21.0 / 1440, 3, 6].map { Vectors.RideRow(day: day - $0, mode: 2, initial: 90, spent: 35, miles: 3) }
+        session.prefs.rides = try history(rows, model: .miniX, setup: session.prefs.setup, source: session.source)
+        let report = try XCTUnwrap(session.rangeModel.wear)
+        XCTAssertEqual(report.rides, 3)
+        XCTAssertNotNil(report.health.value)
+    }
+
+    /// The page states a change only when the rides show one. Four scattered rides on the same pack don't.
+    func testTheTrendIsOnlyStatedWhenItIsClear() throws {
+        func movement(_ levels: [Double]) -> Double {
+            BatteryHealth.movement(levels.enumerated().map { .init(level: $1, noise: 0.0144, day: Double($0) * 10, spent: 30) },
+                                   now: Double(levels.count) * 10)
+        }
+        XCTAssertEqual(movement([0.30, 0.36, 0.42, 0.47]), 0, "Ordinary scatter")
+        XCTAssertEqual(movement([0.3, 0.9, 0.9]), 0, "Too few")
+        XCTAssertGreaterThan(movement((0..<40).map { 0.3 + 0.006 * Double($0) }), 0, "A pack wearing out")
+        XCTAssertGreaterThan(movement([Double](repeating: 0.3, count: 5) + [Double](repeating: 0.75, count: 5)), 0, "A cell group failed")
+        let trend = [0.8, 0.74].enumerated().map { BatteryHealthReport.Point(date: date(Double($0) * 30), value: $1) }
+        XCTAssertNil(BatteryHealthReport.change(trend, movement: 0))
+        XCTAssertNil(BatteryHealthReport.change(trend, movement: -0.01), "The rides say the other way")
+        XCTAssertEqual(try XCTUnwrap(BatteryHealthReport.change(trend, movement: 0.01)), -0.075, accuracy: 1e-9)
+    }
+
+    func testAKnownBoardIsNotAskedToConnect() {
+        XCTAssertTrue(BatteryHealthView.unknown(model: nil).hasPrefix("Connect or choose a model"))
+        XCTAssertFalse(BatteryHealthView.unknown(model: .dualPlus).contains("Connect"))
+    }
+
     func testWeightWords() {
         XCTAssertEqual(BatteryHealthView.weight(nil, metric: true), "Not set")
         XCTAssertEqual(BatteryHealthView.weight(82, metric: true), "82 kg")

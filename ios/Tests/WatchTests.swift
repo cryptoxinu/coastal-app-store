@@ -349,8 +349,18 @@ final class WatchTests: XCTestCase {
         XCTAssertEqual(back.observe(over, at: now + 60, workoutRunning: true, foreground: true), .endWorkout)
 
         var silent = try WatchRideLink(saved: saved)
-        silent.settle(running: true)
+        silent.settle(running: true, at: now + 5)
         XCTAssertTrue(silent.expire(at: now + WatchRideLink.quiet))
+
+        // Back after longer than that: the iPhone gets a moment to say the ride is still on before the workout ends.
+        var away = try WatchRideLink(saved: saved)
+        let found = now + 2 * WatchRideLink.quiet
+        away.settle(running: true, at: found)
+        XCTAssertFalse(away.expire(at: found + 1), "The iPhone hasn't been heard yet")
+        var heard = away
+        XCTAssertEqual(heard.observe(packet(at: found + 10, rideStart: ride), at: found + 10, workoutRunning: true, foreground: false), .none)
+        XCTAssertFalse(heard.expire(at: found + 120), "Still riding")
+        XCTAssertTrue(away.expire(at: found + WatchRideLink.recoveryGrace), "Still silent")
 
         // No workout to find: the link goes, and the ride isn't joined again by itself.
         var gone = try WatchRideLink(saved: saved)

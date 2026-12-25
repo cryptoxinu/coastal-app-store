@@ -159,6 +159,12 @@ enum TripProgress {
     static let busExitMeters = 60.0
     /// And a rough fix widens that by no more than this.
     static let busSlack = 15.0
+    /// Off the bus at another stop, or skating on before a close fix came: this far along the next step's own route, on
+    /// it, and no faster than a rider. A bus on its way to the stop never makes progress along that route.
+    static let walkedOnMeters = 40.0
+    static let walkedOnOffset = 25.0
+    /// Two fixes further apart than this don't make one walk.
+    static let walkedOnGap: TimeInterval = 180
     /// Meters per second. Above this near the stop, the rider is still on board.
     static let aboardSpeed = 7.0
     /// Fixes worse than this say nothing about which corner the rider is on.
@@ -620,6 +626,12 @@ final class TripGuide: Identifiable {
     func reachedUnderground() {
         guard state == .active, !isLast else { return }
         advance(.underground)
+    }
+
+    /// The rider is on their way along the next step's route, so they left this ride, wherever that was.
+    func gotOff() {
+        guard state == .active, leg.kind == .ride, !isLast else { return }
+        advance(.radius)
     }
 
     /// Picks the trip up at the leg it was on when Coastal was closed. Call before `begin()`. `legStarted` is when that leg

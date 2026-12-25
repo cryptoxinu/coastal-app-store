@@ -176,7 +176,7 @@ What this says:
 
 ### What can't be told apart
 
-A worn pack and a heavy, fast or hilly rider. Both use more percent per mile, and nothing Coastal receives separates them. That is why a pack reading 76% shows as "likely 53 to 100%". The change over time is far better known than the level: the same rider on the same roads is their own yardstick.
+A worn pack and a heavy, fast or hilly rider. Both use more percent per mile, and nothing Coastal receives separates them. That is why a pack reading 76% shows as "likely 53 to 100%". The change over time is far better known than the level: the same rider on the same roads is their own yardstick. A few rides still scatter, so the page states a change only when a straight line through the readings rises or falls by more than chance would 19 times in 20, or a lasting step was found.
 
 One thing narrows it now, one was tried and left out, and one waits for a real board:
 

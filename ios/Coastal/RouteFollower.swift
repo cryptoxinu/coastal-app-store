@@ -244,8 +244,11 @@ struct RouteFollower: Sendable {
         if phase == .arrived { return true }
         return guiding && !reckoned && fix?.time == sample.time && remaining <= TripMonitor.finalStretch &&
             along >= min(index.length / 2, TripMonitor.arriveMeters) &&
-            !cues.contains { $0.turn != .arrive && $0.along > along }
+            !turnAhead
     }
+
+    /// Whether a turn other than the arrival is still to come.
+    var turnAhead: Bool { cues.contains { $0.turn != .arrive && $0.along > along } }
 
     // MARK: Fixes
 

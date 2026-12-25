@@ -757,7 +757,7 @@ extension BoardSession {
         if let cached = rangeCache, cached.inputs == inputs { return cached.model }
         let model = RangeModel(history: inputs.rides, trips: inputs.trips, source: inputs.source, setup: inputs.setup,
                                modes: inputs.modes, current: inputs.current, capacity: inputs.capacity, model: inputs.model,
-                               pack: inputs.pack, chosen: inputs.chosen, now: inputs.hour, kilograms: inputs.kilograms)
+                               pack: inputs.pack, chosen: inputs.chosen, now: inputs.hour + 3600, kilograms: inputs.kilograms)
         rangeCache = (inputs, model)
         rangeFits += 1
         return model
@@ -777,7 +777,8 @@ struct RangeInputs: Equatable {
     let pack: Int?
     let chosen: ChosenRange?
     let kilograms: Double?
-    /// The model ages by the day, so the start of the hour is close enough and keeps readings from refitting it.
+    /// The model ages by the day, so the hour is close enough and keeps readings from refitting it. The fit counts to the
+    /// end of it: at its start, a ride that has just ended would be from the future.
     let hour: Date
 
     static func hour(_ date: Date) -> Date {

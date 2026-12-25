@@ -124,6 +124,8 @@ final class TripSession {
     @ObservationIgnored private var restElsewhere = false
     /// Since when, and where, the rider has stood by the next stop.
     @ObservationIgnored private var waiting: (since: Date, spot: Spot)?
+    /// Where a rider still on the bus step was first seen on the next step's route.
+    @ObservationIgnored private var walkedOn: (since: Date, along: Double)?
     /// The start of the guide's ride on a trip without a Watch workout. It keeps that choice after the trip.
     @ObservationIgnored private var quietRide: Date?
     /// When the guide asked for a ride with trip workouts Off, until that start lands or fails. The start can land after
@@ -935,6 +937,7 @@ final class TripSession {
             } else {
                 if guide.leg.kind == .ride { countStops(fix) }
                 guide.ingest(fix)
+                if afterStart, leg == current, guide.index == current, leftTheBus(fix) { guide.gotOff() }
             }
             if afterStart, guide.state == .active, var monitor {
                 // A loop or a station can pass close to the door with most of the trip still ahead.
@@ -988,6 +991,8 @@ final class TripSession {
     /// end: under the shelter, or across the street from the stairs. Without this they would board with the trip still
     /// on the walk there.
     static let waitingAfter: TimeInterval = 45
+    /// With a turn still to make, standing may be a long red light at that corner. Few last this long.
+    static let waitingAtTurn: TimeInterval = 90
     /// Moving farther than this is walking on, whatever the phone says of the speed. At rest it often knows none.
     static let waitingWithin = 15.0
     private func waited(at fix: TripFix) -> Bool {
@@ -1003,7 +1008,26 @@ final class TripSession {
             self.waiting = (fix.time, fix.spot)
             return false
         }
-        return fix.time.timeIntervalSince(waiting.since) >= Self.waitingAfter
+        return fix.time.timeIntervalSince(waiting.since) >= (follower?.turnAhead == true ? Self.waitingAtTurn : Self.waitingAfter)
+    }
+
+    /// Got off a stop early or late, or skated off before a close fix came: every fix is too far from the planned stop
+    /// to end the ride, but they run along the next step's route.
+    private func leftTheBus(_ fix: TripFix) -> Bool {
+        guard navigator == .coast, let guide, let ride = guide.leg.ride, ride.bus, guide.legs.indices.contains(guide.index + 1),
+              let route = routes[guide.legs[guide.index + 1].id], (0...TripProgress.worstAccuracy).contains(fix.accuracy),
+              fix.spot.meters(to: ride.from.spot) > TripProgress.busExitMeters + TripProgress.busSlack,
+              let match = RouteIndex(route.path).matches(fix.spot).first,
+              match.offset <= max(TripProgress.walkedOnOffset, min(fix.accuracy, 65)) else {
+            walkedOn = nil
+            return false
+        }
+        guard let first = walkedOn, match.along >= first.along, fix.time.timeIntervalSince(first.since) <= TripProgress.walkedOnGap else {
+            walkedOn = (fix.time, match.along)
+            return false
+        }
+        let gone = match.along - first.along, seconds = fix.time.timeIntervalSince(first.since)
+        return gone >= max(TripProgress.walkedOnMeters, 1.5 * fix.accuracy) && gone <= TripProgress.aboardSpeed * seconds
     }
 
     /// What a resume owes, settled by a fix that can decide it: on the line once the follower joins, or a fix good
@@ -1339,6 +1363,7 @@ final class TripSession {
         turnBacks = 0
         saying = nil
         waiting = nil
+        walkedOn = nil
         startLocation()
         if speak, navigator == .coast { voice.say(guide.leg.title.replacingOccurrences(of: " · ", with: ", ")) }
         save(force: true)

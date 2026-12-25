@@ -35,7 +35,7 @@ Copies of damaged files may be set aside so that rides can be recovered. They ar
 - **Apple Maps or Google Maps** receives your start, destination and points between when you choose to open directions there.
 - **Apple** can pass us crash reports and usage figures if you allow it in iPhone Settings. If you test Coastal through TestFlight, Apple sends us your crash reports, basic device details and any feedback you write.
 - **Reddit**, if you open the contact link, receives what you send there.
-- **Anyone you share a file with.** Shared rides can show exact routes and times. Exported data can include everything Coastal has saved.
+- **Anyone you share a file with.** Shared rides can show exact routes and times. Exported data can include everything Coastal has saved except your weight.
 
 These services see your IP address, and their own privacy policies apply. We don't control how long they keep information.
 

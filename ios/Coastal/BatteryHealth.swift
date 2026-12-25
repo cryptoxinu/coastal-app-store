@@ -162,6 +162,21 @@ struct BatteryHealth: Equatable, Sendable {
         return start
     }
 
+    /// Which way the readings themselves are moving: above 0, more used per mile as time goes on. 0 when it may be chance.
+    /// A few rides scatter enough to draw a slope of their own, so one only counts when a straight line through them
+    /// rises or falls by more than scatter does 19 times in 20, or when a lasting step was found.
+    static func movement(_ readings: [Reading], now: Double) -> Double {
+        let recent = Array(readings.filter { (0...oldest).contains(now - $0.day) && $0.noise > 0 }.suffix(most))
+        guard recent.count > minimumReadings else { return 0 }
+        let total = recent.reduce(0) { $0 + 1 / $1.noise }
+        let day = recent.reduce(0) { $0 + $1.day / $1.noise } / total
+        let level = recent.reduce(0) { $0 + $1.level / $1.noise } / total
+        let across = recent.reduce(0) { $0 + ($1.day - day) * ($1.day - day) / $1.noise }
+        let along = recent.reduce(0) { $0 + ($1.day - day) * ($1.level - level) / $1.noise }
+        guard across > 0 else { return 0 }
+        return abs(along) >= 1.96 * across.squareRoot() || step(recent) > 0 ? along / across : 0
+    }
+
     /// Health as it stood after each reading, oldest first, thinned to `most` points.
     static func trend(_ readings: [Reading], now: Double, doubt: Double = 0, kilograms: Double? = nil,
                       most: Int = 12) -> [(day: Double, value: Double)] {
@@ -222,6 +237,15 @@ struct BatteryHealthReport: Equatable, Sendable {
         BatteryHealth.trend(readings, now: today, doubt: doubt, kilograms: kilograms)
             .map { Point(date: Date(timeIntervalSinceReferenceDate: $0.day * 86400), value: $0.value) }
     }
+
+    /// How much health changed along `trend`: −0.08 is 8% lower. Nil while the rides' own scatter could explain it.
+    static func change(_ trend: [Point], movement: Double) -> Double? {
+        guard let first = trend.first, let last = trend.last, first.value > 0 else { return nil }
+        let change = last.value / first.value - 1
+        return change * movement < 0 ? change : nil
+    }
+
+    var movement: Double { BatteryHealth.movement(readings, now: today) }
 
     /// `rate` is the points per mile a new pack gives in a mode, on wheels and gearing a factor times stock.
     /// `cold` is the cold term of the weather the rider has been riding in.

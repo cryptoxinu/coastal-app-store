@@ -250,6 +250,9 @@ struct WatchRideLink: Codable, Equatable, Sendable {
     /// Read back from disk, and nobody knows yet whether its workout still runs. Until `settle`, packets and time decide
     /// nothing: with no workout to end, the link would only be lost.
     private(set) var unsettled = false
+    /// The saved link's last packet is old by nature. Until then the iPhone gets to say the ride is still on.
+    private var heardBy: Date?
+    static let recoveryGrace: TimeInterval = 60
 
     init() {}
 
@@ -260,10 +263,10 @@ struct WatchRideLink: Codable, Equatable, Sendable {
     }
 
     /// The launch's check for a workout is over, or another one starts instead.
-    mutating func settle(running: Bool) {
+    mutating func settle(running: Bool, at now: Date = .now) {
         guard unsettled else { return }
         unsettled = false
-        if !running { (linkedRide, linkedAt) = (nil, nil) }
+        if running { heardBy = now.addingTimeInterval(Self.recoveryGrace) } else { (linkedRide, linkedAt) = (nil, nil) }
     }
 
     /// Worth writing to disk after `saved`. The time of the last packet alone, at most once a minute.
@@ -279,7 +282,10 @@ struct WatchRideLink: Codable, Equatable, Sendable {
     static let quiet: TimeInterval = 900
 
     /// When the link ends if no packet of the ride comes before.
-    var expires: Date? { linkedRide == nil || unsettled ? nil : linkedAt?.addingTimeInterval(Self.quiet) }
+    var expires: Date? {
+        guard linkedRide != nil, !unsettled, let linkedAt else { return nil }
+        return max(linkedAt.addingTimeInterval(Self.quiet), heardBy ?? .distantPast)
+    }
 
     /// True once, when the ride's last packet is too old. The ride stays handled, so it isn't joined again by itself.
     mutating func expire(at now: Date) -> Bool {

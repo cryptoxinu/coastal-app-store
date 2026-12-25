@@ -17,7 +17,12 @@ struct BatteryHealthView: View {
     static let wideWeighed = "Hills and stops look like wear, so the range is wide."
     static let weightTitle = "Your weight"
     static let poundsPerKilogram = 2.20462
-    static let unknown = "Connect or choose a model to see battery health."
+    static let steady = "No clear change"
+
+    /// Why there is no estimate at all. A known board can still be missing its pack.
+    static func unknown(model: BoardModel?) -> String {
+        model == nil ? "Connect or choose a model to see battery health." : "Your board hasn’t reported its battery type yet."
+    }
 
     static func whole(_ share: Double) -> Int { Int((share * 100).rounded()) }
 
@@ -121,7 +126,7 @@ struct BatteryHealthView: View {
                     LeadFigure(title: Self.leadTitle, amount: "≈\(Self.whole(value))", unit: "%",
                                note: Self.band(report.health), identifier: "batteryHealthFigure")
                 } else {
-                    Text(report.map { Self.needs($0.health) } ?? Self.unknown)
+                    Text(report.map { Self.needs($0.health) } ?? Self.unknown(model: p.shownModel))
                         .foregroundStyle(Color.quiet).listRowBackground(Color.clear)
                         .accessibilityIdentifier("batteryHealthNeeds")
                 }
@@ -192,10 +197,11 @@ struct BatteryHealthView: View {
 
     @ViewBuilder private func trend(_ report: BatteryHealthReport) -> some View {
         let points = report.trend
-        if let first = points.first, let last = points.last, points.count > 1 {
+        if let first = points.first, points.count > 1 {
             let floor = max(0, ((points.map(\.value).min() ?? 0) * 10).rounded(.down) * 10 - 10)
             Section("Trend") {
-                LabeledContent("Since \(first.date.formatted(.dateTime.month().day()))", value: Self.percent(last.value / first.value - 1))
+                LabeledContent("Since \(first.date.formatted(.dateTime.month().day()))",
+                               value: BatteryHealthReport.change(points, movement: report.movement).map(Self.percent) ?? Self.steady)
                 Chart(points) { point in
                     LineMark(x: .value("Date", point.date), y: .value("Health", point.value * 100))
                         .foregroundStyle(Color.charge)
