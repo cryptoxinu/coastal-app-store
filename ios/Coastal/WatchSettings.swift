@@ -61,36 +61,57 @@ struct WatchReadout: View {
 
     private static let quiet = Color(white: 0.7)
 
+    /// How much gives way so that every name stays beside its number, on one line. The whole page changes together.
+    private struct Fit {
+        var icons = true
+        var label: CGFloat = 1
+        var value: CGFloat = 1
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4 * scale) {
-            if let first = rows.first { lead(first) }
-            // Icons go before the words shrink much, and all the lines change together.
-            ViewThatFits(in: .horizontal) {
-                lines(icons: true, label: 1)
-                lines(icons: true, label: 0.85)
-                lines(icons: false, label: 1)
-                lines(icons: false, label: 0.8)
-                stacked
-            }
-            if let caption {
-                Text(caption).font(.system(size: labelSize * 0.9, weight: .medium)).foregroundStyle(Self.quiet)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-            }
+        // Icons go before the words shrink much.
+        ViewThatFits(in: .horizontal) {
+            page(Fit())
+            page(Fit(label: 0.85))
+            page(Fit(icons: false))
+            page(Fit(icons: false, label: 0.8))
+            page(Fit(icons: false, label: 0.8, value: 0.85))
+            page(Fit(icons: false, label: 0.7, value: 0.7))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func lead(_ row: WatchRow) -> some View {
+    private func page(_ fit: Fit) -> some View {
+        VStack(alignment: .leading, spacing: 4 * scale) {
+            // These two shrink by themselves, so they have no say in which page fits.
+            if let first = rows.first { lead(first, icons: fit.icons).frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity) }
+            VStack(spacing: 2 * scale) {
+                ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { _, row in line(row, fit) }
+            }
+            if let caption {
+                Text(caption).font(.system(size: labelSize * 0.9, weight: .medium)).foregroundStyle(Self.quiet)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func lead(_ row: WatchRow, icons: Bool) -> some View {
         let shown = Shown(row, reading(row.metric), reserve: reserve)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if showIcons { icon(shown, size: labelSize) }
+                if showIcons, icons { icon(shown) }
                 Text(row.metric.shortTitle).font(.system(size: labelSize, weight: .medium)).foregroundStyle(Self.quiet)
+                if showIcons, !icons, shown.percent != nil { icon(shown) }
             }
             .lineLimit(1)
-            HStack(alignment: .firstTextBaseline, spacing: 4 * scale) {
-                Text(shown.value).font(.system(size: 46 * scale, weight: .bold, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(ink(shown))
+            HStack(alignment: .firstTextBaseline, spacing: (shown.unit == "%" ? 1 : 4) * scale) {
+                if shown.missing {
+                    Text("No reading").font(.system(size: 22 * scale, weight: .semibold, design: .rounded)).foregroundStyle(ink(shown))
+                } else {
+                    Text(shown.value).font(.system(size: 46 * scale, weight: .bold, design: .rounded)).monospacedDigit()
+                        .foregroundStyle(ink(shown))
+                }
                 if !shown.unit.isEmpty {
                     Text(shown.unit).font(.system(size: 22 * scale, weight: .bold, design: .rounded))
                         .foregroundStyle(shown.low || shown.stale || dimmed ? ink(shown) : accent ?? Self.quiet)
@@ -103,53 +124,28 @@ struct WatchReadout: View {
         .modifier(Spoken(shown: shown))
     }
 
-    private func lines(icons: Bool, label: CGFloat) -> some View {
-        VStack(spacing: 2 * scale) {
-            ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { _, row in
-                line(row, icons: icons && showIcons, label: label)
-            }
-        }
-    }
-
-    private func line(_ row: WatchRow, icons: Bool, label: CGFloat) -> some View {
+    private func line(_ row: WatchRow, _ fit: Fit) -> some View {
         let shown = Shown(row, reading(row.metric), reserve: reserve)
         return HStack(alignment: .firstTextBaseline, spacing: 4) {
-            if icons { icon(shown, size: labelSize) }
-            Text(row.metric.shortTitle).font(.system(size: labelSize * label, weight: .medium)).foregroundStyle(Self.quiet)
+            if showIcons, fit.icons { icon(shown) }
+            Text(row.metric.shortTitle).font(.system(size: labelSize * fit.label, weight: .medium)).foregroundStyle(Self.quiet)
             Spacer(minLength: 0)
             // Without the icons the battery still shows how full it is, beside its number.
-            if !icons, showIcons, shown.percent != nil { icon(shown, size: labelSize) }
-            number(shown)
+            if showIcons, !fit.icons, shown.percent != nil { icon(shown) }
+            number(shown, scale: fit.value)
         }
-        .lineLimit(1)
+        // Below the smallest fit, which no real reading reaches, shrink rather than cut.
+        .lineLimit(1).minimumScaleFactor(0.6)
         .modifier(Spoken(shown: shown))
     }
 
-    /// For a long number beside a long name at the largest text sizes.
-    private var stacked: some View {
-        VStack(alignment: .leading, spacing: 2 * scale) {
-            ForEach(Array(rows.dropFirst().enumerated()), id: \.offset) { _, row in
-                let shown = Shown(row, reading(row.metric), reserve: reserve)
-                ViewThatFits(in: .horizontal) {
-                    line(row, icons: false, label: 0.8)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(row.metric.shortTitle).font(.system(size: labelSize * 0.8, weight: .medium)).foregroundStyle(Self.quiet)
-                        number(shown).minimumScaleFactor(0.5).frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                    .lineLimit(1)
-                    .modifier(Spoken(shown: shown))
-                }
-            }
-        }
-    }
-
-    private func number(_ shown: Shown) -> some View {
+    private func number(_ shown: Shown, scale: CGFloat) -> some View {
         // A percent sign belongs to its number. Any other unit steps back.
         let percent = shown.unit == "%"
-        let value = Text(shown.value + (percent ? "%" : "")).font(.system(size: valueSize, weight: .semibold, design: .rounded)).monospacedDigit()
+        let value = Text(shown.value + (percent ? "%" : "")).font(.system(size: valueSize * scale, weight: .semibold, design: .rounded)).monospacedDigit()
             .foregroundStyle(ink(shown))
         return (percent || shown.unit.isEmpty ? value :
-            value + Text(" " + shown.unit).font(.system(size: labelSize, weight: .semibold, design: .rounded)).foregroundStyle(Self.quiet))
+            value + Text(" " + shown.unit).font(.system(size: labelSize * scale, weight: .semibold, design: .rounded)).foregroundStyle(Self.quiet))
     }
 
     private func ink(_ shown: Shown) -> Color {
@@ -157,7 +153,8 @@ struct WatchReadout: View {
         return shown.low ? .red : .white
     }
 
-    @ViewBuilder private func icon(_ shown: Shown, size: CGFloat) -> some View {
+    @ViewBuilder private func icon(_ shown: Shown) -> some View {
+        let size = labelSize
         if let percent = shown.percent, shown.icon == nil {
             BatteryGlyph(percent: percent, tint: shown.low && !shown.stale && !dimmed ? .red : Self.quiet)
                 .frame(width: size * 1.4, height: size * 0.7)
