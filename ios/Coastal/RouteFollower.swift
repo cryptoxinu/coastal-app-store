@@ -690,7 +690,7 @@ struct RouteFollower: Sendable {
         if result.last?.turn != .arrive {
             result.append(RouteCue(ordinal: route.steps.count, along: index.length, turn: .arrive, text: "Arrive"))
         }
-        return agreeing(result)
+        return agreeing(result, index)
     }
 
     /// How far on the turn a longer instruction ends with can be, such as the far end of a crosswalk.
@@ -698,9 +698,9 @@ struct RouteFollower: Sendable {
 
     /// A turn the words name and the arrow beside them never point different ways. One instruction can hold two moves:
     /// "Dismount, use the crosswalk and turn left onto Grand Ave" may start with a right to the crosswalk. When the very
-    /// next cue is that left, and names it itself or names no turn, the words belong there and each cue keeps one move.
-    /// Otherwise Apple's word decides, since a short jog in the line can bend either way.
-    private static func agreeing(_ cues: [RouteCue]) -> [RouteCue] {
+    /// next cue is that left, the words belong there and each cue keeps one move. When the left has no cue, the words
+    /// say the right first. Only a single move that bends the other way is taken for a jog, and there Apple's word decides.
+    private static func agreeing(_ cues: [RouteCue], _ index: RouteIndex) -> [RouteCue] {
         var result = cues
         for place in cues.indices {
             let cue = result[place]
@@ -708,16 +708,30 @@ struct RouteFollower: Sendable {
             func with(_ turn: RouteCue.Turn, _ text: String) -> RouteCue {
                 RouteCue(ordinal: cue.ordinal, along: cue.along, turn: turn, text: text)
             }
-            guard place + 1 < result.count, case let next = result[place + 1], next.along - cue.along <= sameMoveMeters,
-                  next.turn.side == said, TurnWords.side(in: next.text) == nil || TurnWords.sameStreet(cue.text, next.text) else {
-                result[place] = with(said == .left ? .left : .right, cue.text)
-                continue
-            }
             let (first, second) = TurnWords.split(cue.text)
-            result[place] = with(cue.turn, first ?? TurnWords.go(cue.turn))
-            if TurnWords.side(in: next.text) == nil { result[place + 1] = RouteCue(ordinal: next.ordinal, along: next.along, turn: next.turn, text: second) }
+            // The line really goes the other way first, and doesn't only run straight on.
+            let opposite = cue.turn.side != nil
+            if place + 1 < result.count, case let next = result[place + 1], next.along - cue.along <= sameMoveMeters, next.turn.side == said {
+                let unnamed = TurnWords.side(in: next.text) == nil
+                if unnamed || TurnWords.sameStreet(cue.text, next.text)
+                    || opposite && !bends(said, index, from: cue.along + 10, to: next.along - 25) {
+                    result[place] = with(cue.turn, first ?? TurnWords.go(cue.turn))
+                    if unnamed { result[place + 1] = RouteCue(ordinal: next.ordinal, along: next.along, turn: next.turn, text: second) }
+                    continue
+                }
+            }
+            if opposite, first != nil {
+                result[place] = with(cue.turn, TurnWords.go(cue.turn) + ", " + cue.text.prefix(1).lowercased() + cue.text.dropFirst())
+            } else {
+                result[place] = with(said == .left ? .left : .right, cue.text)
+            }
         }
         return result
+    }
+
+    /// Whether the line turns to that side anywhere between two points.
+    private static func bends(_ side: TurnWords.Side, _ index: RouteIndex, from low: Double, to high: Double) -> Bool {
+        low <= high && stride(from: low, through: high, by: 5).contains { turn(index, at: $0).side == side }
     }
 
     static func turn(_ index: RouteIndex, at along: Double) -> RouteCue.Turn {

@@ -65,13 +65,15 @@ final class RouteFollowerTests: XCTestCase {
 
     /// Right to the crosswalk, over it, then left: Apple gives the whole move in one sentence.
     func testTheArrowNeverPointsAgainstTheWords() {
-        func route(_ first: String, second: String) -> FrozenRoute {
-            let path = Grid.path([(0, 0), (0, 100), (60, 100), (60, 300)])
+        /// Three corners, then the end. The first two turns have an instruction each.
+        func route(_ first: String, second: String, _ points: [(Double, Double)] = [(0, 0), (0, 100), (60, 100), (60, 300)],
+                   turns: (Int, Int) = (1, 2)) -> FrozenRoute {
+            let path = Grid.path(points), (one, two) = turns
             return FrozenRoute(path: path, steps: [
-                FrozenStep(instructions: "", notice: nil, meters: 100, path: Array(path[0...1])),
-                FrozenStep(instructions: first, notice: nil, meters: 60, path: Array(path[1...2])),
-                FrozenStep(instructions: second, notice: nil, meters: 200, path: Array(path[2...3])),
-                FrozenStep(instructions: "Arrive at the destination", notice: nil, meters: 0, path: [path[3]]),
+                FrozenStep(instructions: "", notice: nil, meters: 100, path: Array(path[0...one])),
+                FrozenStep(instructions: first, notice: nil, meters: 60, path: Array(path[one...two])),
+                FrozenStep(instructions: second, notice: nil, meters: 200, path: Array(path[two...])),
+                FrozenStep(instructions: "Arrive at the destination", notice: nil, meters: 0, path: [path[path.count - 1]]),
             ], mode: .walking, meters: 360, notices: [])
         }
         let whole = "Dismount, use the crosswalk and turn left onto Grand Ave"
@@ -85,10 +87,23 @@ final class RouteFollowerTests: XCTestCase {
         let twice = RouteFollower(route: route(whole, second: "Turn left onto Grand Ave")).cues
         XCTAssertEqual(twice.map(\.turn), [.right, .left, .arrive])
         XCTAssertEqual(twice.map(\.text).prefix(2), ["Dismount, use the crosswalk", "Turn left onto Grand Ave"], "Said once")
-        // The next left is another street: Grand Ave keeps its words, and Apple's word decides the arrow.
-        let two = RouteFollower(route: route(whole, second: "Turn left onto Bedford Ave")).cues
-        XCTAssertEqual(two.map(\.turn), [.left, .left, .arrive])
-        XCTAssertEqual(two.map(\.text).prefix(2), [whole, "Turn left onto Bedford Ave"])
+        // The next left has other words, but the line has no left before it: it is the same corner.
+        let renamed = RouteFollower(route: route(whole, second: "Turn left onto the path")).cues
+        XCTAssertEqual(renamed.map(\.turn), [.right, .left, .arrive], "The arrow follows the line")
+        XCTAssertEqual(renamed.map(\.text).prefix(2), ["Dismount, use the crosswalk", "Turn left onto the path"])
+        // The left has no cue near it, so the words say both moves in order.
+        let far = RouteFollower(route: route(whole, second: "Turn left onto Bedford Ave", [(0, 0), (0, 100), (200, 100), (200, 300)])).cues
+        XCTAssertEqual(far.map(\.turn), [.right, .left, .arrive])
+        XCTAssertEqual(far[0].text, "Go right, dismount, use the crosswalk and turn left onto Grand Ave")
+        // A jog right before the left that is meant, with another left after it: Grand Ave is not lost.
+        let jog = RouteFollower(route: route("Turn left onto Grand Ave", second: "Turn left onto Bedford Ave",
+                                             [(0, 0), (0, 100), (40, 100), (40, 180), (-100, 180)], turns: (1, 3))).cues
+        XCTAssertEqual(jog.map(\.turn), [.left, .left, .arrive])
+        XCTAssertEqual(jog.map(\.text).prefix(2), ["Turn left onto Grand Ave", "Turn left onto Bedford Ave"])
+        // Straight over the crossing, and another street's left further on.
+        let over = RouteFollower(route: route(whole, second: "Turn left onto Bedford Ave", [(0, 0), (0, 100), (0, 220), (-100, 220)])).cues
+        XCTAssertEqual(over.map(\.turn), [.left, .left, .arrive])
+        XCTAssertEqual(over[0].text, whole)
         // Words and line agree, or the words name no turn: nothing changes.
         XCTAssertEqual(RouteFollower(route: route("Turn right onto Bay Pl", second: "Turn left onto Grand Ave")).cues.map(\.turn), [.right, .left, .arrive])
         XCTAssertEqual(RouteFollower(route: route("Keep left", second: "Turn left onto Grand Ave")).cues[0].turn, .right)
