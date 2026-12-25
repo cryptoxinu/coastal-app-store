@@ -176,8 +176,9 @@ final class ReviewScreens: XCTestCase {
         setup.tap()
         // The drag handle sits on the row's trailing end, inside the width the row's own button reports.
         let handle = app.buttons["card-mode"].coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -28, dy: 0))
-        let above = setup.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0)).withOffset(CGVector(dx: -28, dy: -4))
-        handle.press(forDuration: 0.8, thenDragTo: above, withVelocity: .slow, thenHoldForDuration: 0.5)
+        // Let go inside the first row. Over the section's title the list puts the card back.
+        let first = setup.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.25)).withOffset(CGVector(dx: -28, dy: 0))
+        handle.press(forDuration: 0.8, thenDragTo: first, withVelocity: .slow, thenHoldForDuration: 0.5)
         XCTAssertLessThan(app.buttons["card-mode"].frame.minY, setup.frame.minY, "The handle moves a card")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["openRange"].waitForExistence(timeout: 15))
