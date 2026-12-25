@@ -341,7 +341,7 @@ class Coastal : Application(), RideHost {
                 }
             }
         }, { note ->
-            search.update { it.copy(scanning = false, note = note ?: if (it.results.isEmpty()) "$NOT_FOUND. Turn it on, then press its power button 5 times." else null) }
+            search.update { it.copy(scanning = false, note = note ?: if (it.results.isEmpty()) "$NOT_FOUND. Turn it on, then press power 5 times." else null) }
         })
     }
 

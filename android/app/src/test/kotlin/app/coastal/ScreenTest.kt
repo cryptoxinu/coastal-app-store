@@ -277,7 +277,7 @@ class ScreenTest {
                     "found" -> Search(results = listOf(Nearby("one", Advertisement("Mini X", true, null), rssi = -50),
                         Nearby("second", Advertisement("The long way home longboard", true, null), rssi = -88)))
                     "not-supported" -> Search(results = listOf(Nearby("rev", Advertisement("Boosted Rev", null, null), "Rev scooters aren’t supported.")))
-                    "not-found" -> Search(note = "Board not found. Turn it on, then press its power button 5 times.")
+                    "not-found" -> Search(note = "Board not found. Turn it on, then press power 5 times.")
                     else -> Search()
                 }, links[scene] ?: BoardState(), asked = scene == "asked"), saved = garage.boards, connect = {}) {}
             }

@@ -75,7 +75,7 @@ fun connectStep(agreed: Boolean, search: Search, state: BoardState, asked: Boole
         boards.isNotEmpty() -> ConnectStep("Choose your board",
             reasons ?: "Not sure? Move away from other boards.".takeIf { boards.size > 1 },
             quiet = listOf(Next.Search, Next.Cancel), found = boards)
-        search.scanning -> ConnectStep("Looking for your board", reasons ?: "Quickly press the board’s power button 5 times.",
+        search.scanning -> ConnectStep("Looking for your board", reasons ?: "Quickly press its power button 5 times.",
             quiet = listOf(Next.Cancel), rings = Rings.Spreading, presses = true)
         reasons != null -> ConnectStep("Board not supported", reasons, Next.Again, failed = true)
         search.note != null -> failure(search.note)

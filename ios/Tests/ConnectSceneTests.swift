@@ -33,12 +33,12 @@ final class ConnectSceneTests: XCTestCase {
         }
         XCTAssertEqual(line(.newRider), "Turn it on and keep it close.")
         XCTAssertEqual(line(.looking("Board")), "Turn it on and keep it close.", "A paired board needs no presses")
-        XCTAssertEqual(line(.searching), "Quickly press the board’s power button 5 times.")
+        XCTAssertEqual(line(.searching), "Quickly press its power button 5 times.")
         XCTAssertEqual(line(.looking("Board"), wait: true), "Close other board apps and disconnect other phones.")
         XCTAssertNil(line(.choosing, found: 1))
         XCTAssertNotNil(line(.choosing, found: 2), "Two boards: the rider is told how to be sure")
         XCTAssertEqual(line(.notFound, unsupported: ["Not this one."]), "Not this one.")
-        XCTAssertEqual(line(.searching, unsupported: ["Not this one."]), "Quickly press the board’s power button 5 times.", "A stranger's board hides no step")
+        XCTAssertEqual(line(.searching, unsupported: ["Not this one."]), "Quickly press its power button 5 times.", "A stranger's board hides no step")
         XCTAssertNil(line(.pairingPrompt), "Nothing competes with the question iOS asks")
     }
 
