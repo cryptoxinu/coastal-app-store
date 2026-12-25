@@ -13,6 +13,8 @@ import XCTest
 /// - Not true, text size: the bar buttons (Done, Cancel, Save, End, Leave demo) are the system's, which shows them large
 ///   on touch and hold. The other texts named use the system's text styles and grow.
 /// - Not true, clipped text: the texts named have no line limit and wrap. The From and To fields are one line and scroll.
+/// - Apple's audit reads text on screen as a format, so "7% short" ("% s") crashes the test service, and the test ends
+///   without a reason (Xcode 26.6). Keep a word that starts with s, S, n or @ from following a percent sign.
 /// - Not known: a ride's map runs the review audit out of time. Its names and traits are still checked.
 final class AccessibilityScreens: XCTestCase {
     private var blocking: [String] = []

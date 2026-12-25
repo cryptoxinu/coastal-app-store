@@ -140,7 +140,7 @@ struct CalibrationSuggestion: Equatable, Sendable {
 
     var headline: String {
         let percent = abs(measuredChange * 100).formatted(.number.precision(.fractionLength(0)))
-        return "Your distances read about \(percent)% \(measuredChange > 0 ? "short" : "long")."
+        return "Your distances read about \(percent)% too \(measuredChange > 0 ? "short" : "long")."
     }
 }
 
