@@ -63,6 +63,7 @@ struct BackupImportButton: View {
                 .scrollContentBackground(.hidden).background(Color.road)
                 .navigationTitle("Review backup")
                 .navigationBarTitleDisplayMode(.inline)
+                .solidTitle()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(item.preview.empty ? "Done" : "Cancel") { selection = nil }

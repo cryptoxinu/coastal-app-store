@@ -41,6 +41,7 @@ struct LiveSpeed: View {
             .background(Color.road)
             .navigationTitle("Live speed")
             .navigationBarTitleDisplayMode(.inline)
+            .solidTitle()
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }

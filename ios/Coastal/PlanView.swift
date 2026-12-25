@@ -347,7 +347,7 @@ struct PlanView: View {
                     Text(model.region?.legend ?? "")
                 }
             }
-            .navigationTitle("Streets").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Streets").navigationBarTitleDisplayMode(.inline).solidTitle()
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLegend = false } } }
         }.presentationDetents([.medium, .large]).preferredColorScheme(.dark)
     }
@@ -669,8 +669,6 @@ struct PlanView: View {
             if let road = option.road, let quality = option.quality {
                 RoadDetails(road: road, quality: quality, distance: distance, smoothest: option.id == plan.smoothest,
                             transit: option.kind == .skate && plan.options.contains { $0.kind != .skate && $0.running }, traffic: option.traffic)
-            } else if option.skateMiles > 0 {
-                Text("Pavement unknown").font(.footnote).foregroundStyle(Color.quiet)
             }
             if let text = conditions(plan, option) {
                 Label(text.0, systemImage: text.1).font(.subheadline.weight(.medium)).foregroundStyle(Color.quiet)
@@ -758,7 +756,6 @@ struct PlanView: View {
                 }
             }
             .padding(4).background(Color.surface, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-            Text("Return estimate assumes the same route back.").font(.footnote).foregroundStyle(Color.quiet)
             if let advice = modeAdvice(option) { Text(advice).font(.footnote).foregroundStyle(Color.quiet).contentTransition(.opacity) }
         }
     }
@@ -924,6 +921,7 @@ struct PlanView: View {
                 Label(PlanMaps.failure, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.caution).fixedSize(horizontal: false, vertical: true)
                     .accessibilityElement(children: .ignore).accessibilityLabel(PlanMaps.failure).accessibilityIdentifier("mapsProblem")
+                    .padding(.bottom, 8)
             }
             if plan.isLater(at: model.clock()) {
                 // Directions start from where the rider is now, so a trip for later has none yet.
@@ -1070,7 +1068,7 @@ private struct BatteryEntry: View {
                 Slider(value: Binding(get: { Double(percent) }, set: { percent = Int($0) }), in: 0...100, step: 1)
                     .accessibilityLabel("Battery").accessibilityValue("\(percent) percent")
             }
-            .padding(24).navigationTitle("Battery").navigationBarTitleDisplayMode(.inline)
+            .padding(24).navigationTitle("Battery").navigationBarTitleDisplayMode(.inline).solidTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { save(percent); dismiss() } }

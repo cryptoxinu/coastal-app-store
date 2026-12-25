@@ -60,7 +60,7 @@ struct TripTimePicker: View {
                 }.padding(.horizontal, 20).padding(.vertical, 12)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .navigationTitle("When").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("When").navigationBarTitleDisplayMode(.inline).solidTitle()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { save(picked); dismiss() } }

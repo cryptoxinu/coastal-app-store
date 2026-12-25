@@ -174,8 +174,11 @@ final class ReviewScreens: XCTestCase {
         let setup = app.buttons["card-setup"]
         XCTAssertTrue(setup.waitForExistence(timeout: 15))
         setup.tap()
-        app.buttons["move-mode"].tap()
-        app.buttons["Move up"].tap()
+        // The drag handle sits just past the row's own button.
+        let handle = app.buttons["card-mode"].coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: 26, dy: 0))
+        let above = setup.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0)).withOffset(CGVector(dx: 26, dy: -4))
+        handle.press(forDuration: 0.8, thenDragTo: above, withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertLessThan(app.buttons["card-mode"].frame.minY, setup.frame.minY, "The handle moves a card")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["openRange"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Start ride"].exists)

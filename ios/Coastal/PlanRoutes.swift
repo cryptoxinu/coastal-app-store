@@ -329,7 +329,7 @@ struct RoadDetails: View {
             badges {
                 RoadBadge(road: road)
                 if smoothest {
-                    Label("Smoothest", systemImage: "sparkles").font(.caption.weight(.semibold)).foregroundStyle(.mint)
+                    Text("Smoothest").font(.caption.weight(.semibold)).foregroundStyle(.mint)
                         .fixedSize(horizontal: !stacked, vertical: true)
                 }
             }

@@ -156,7 +156,10 @@ struct RideMoreRows: View {
         }
         if a.whPerMile != nil { RideRow(title: "Efficiency", value: rate(a.whPerMile), estimate: true) }
         if let compared = RideInsights.comparedToTypical(a.whPerMile, typical: RideInsights.typicalWhPerMile(prefs.rides, like: ride)) {
-            RideRow(title: "Energy vs usual", value: "\(percent(compared)) \(compared > 0 ? "more" : "less")", estimate: true)
+            // A percent or two is noise, so it isn't worth a number.
+            let same = abs(compared) < 0.03
+            RideRow(title: "Energy vs usual", value: same ? "About the same" : "\(percent(compared)) \(compared > 0 ? "more" : "less")",
+                    estimate: !same)
         }
         if let perMile = a.batteryPerMile {
             RideRow(title: prefs.metric ? "Battery per km" : "Battery per mile",
