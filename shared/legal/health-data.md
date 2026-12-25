@@ -1,6 +1,6 @@
 # Consumer Health Data Privacy Policy
 
-Updated December 24, 2026.
+Updated December 25, 2026.
 
 This policy covers consumer health data, including under the laws of Washington, Nevada and Connecticut. It applies to everyone who uses Coastal. The Privacy Policy covers other information.
 
@@ -12,17 +12,23 @@ Only if you choose **Use heart rate** and allow it in Apple Health:
 - **Active energy,** to show it during a ride or trip on your Apple Watch.
 - **Workouts,** to keep Coastal running on your Watch during a ride or trip, and to save it in Apple Health if saving is on. A saved workout can include heart rate and active energy.
 
+Only if you enter it on the Battery health page, on iPhone or Android:
+
+- **Your weight,** to estimate how worn your board's battery is and, on iPhone, how much battery hills take.
+
 Coastal doesn't use this information to find or judge any health condition. Heart rate is for general interest. It isn't medical advice.
 
-The Android app doesn't use health data.
+The Android app uses no other health data.
 
 ## Where it comes from
 
-It comes from your Apple Watch sensors and Apple Health.
+Heart rate, active energy and workouts come from your Apple Watch sensors and Apple Health. Your weight comes only from you. Coastal doesn't read it from Apple Health.
 
 ## How it is used
 
-Coastal processes it on your Apple Watch and iPhone. When a workout is saved, the Watch sends its heart rate to your own iPhone, where it is saved with the matching ride. Readings that don't match a saved ride are deleted the next time you open Coastal after 2 days. iPhone backups can include that a ride has heart rate, but not the readings.
+Your weight stays on the phone you entered it on. An iPhone backup can include it, and exports leave it out.
+
+Coastal processes the rest on your Apple Watch and iPhone. When a workout is saved, the Watch sends its heart rate to your own iPhone, where it is saved with the matching ride. Readings that don't match a saved ride are deleted the next time you open Coastal after 2 days. iPhone backups can include that a ride has heart rate, but not the readings.
 
 We never receive it. We have no server that stores it.
 
@@ -36,6 +42,7 @@ Two things are in your control. Workouts are saved in Apple Health, where your o
 
 - See heart rate in the ride's details, and use **Export my data** for a copy.
 - Turn heart rate off in Coastal's Apple Watch settings. Your iPhone stops accepting it and deletes heart rate saved with rides. If your Watch is out of reach, it stops reading when it next connects to your iPhone.
+- See, change or clear your weight on the Battery health page.
 - Delete a ride to delete its heart rate, or choose **Delete all Coastal data** in **Legal & privacy**.
 - Change Coastal's access, and delete workouts, in Apple's Health app. Workouts stay there when you delete Coastal.
 

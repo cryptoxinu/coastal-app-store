@@ -17,7 +17,7 @@ ABOUT = {
     'terms': 'The agreement between you and the publisher of Coastal.',
     'safety': 'The dangers of riding with Coastal, and the claims you give up.',
     'privacy': 'What Coastal keeps on your phone, what leaves it, and how to delete it.',
-    'health-data': 'How Coastal uses heart rate and workouts, and how to delete them.',
+    'health-data': 'How Coastal uses heart rate, workouts and your weight, and how to delete them.',
     'notices': 'Where you can ride, the battery recall, and where Coastal’s data comes from.',
 }
 SHORT = {'terms': 'Terms', 'safety': 'Risks', 'privacy': 'Privacy', 'health-data': 'Health data', 'notices': 'Notices'}

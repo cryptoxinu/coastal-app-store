@@ -23,6 +23,7 @@ There is no public release yet. You can [build it yourself](docs/BUILDING.md) an
 | --- | --- | --- |
 | Charge, speed, ride mode, trip and odometer | Yes | Yes |
 | Estimated miles left | Yes | Yes |
+| Battery health, estimated from your rides | Yes | Yes |
 | Your own wheel and pulley setups | Yes | Yes |
 | Recorded rides | Yes | Yes |
 | Trips that mix skating, walking and transit | iPhone. Transit covers the New York City subway and local buses, and BART | No |

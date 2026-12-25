@@ -22,19 +22,19 @@
       "id": "privacy",
       "title": "Privacy Policy",
       "version": "1.0",
-      "effectiveDate": "2026-12-24",
-      "sha256": "6ac83fcd77113894845478f66274f69545f2e442bc347a6cacc7d9cb1c46fe34",
+      "effectiveDate": "2026-12-25",
+      "sha256": "f48d3ea4a114634d82b418c1294e0a1539d679b3731e032ea10298a9deb9a474",
       "requiresAgreement": false,
-      "changes": "Covers live train and bus times, and messages you send us on Reddit."
+      "changes": "Covers live train and bus times, messages you send us on Reddit, and your weight if you enter it."
     },
     {
       "id": "health-data",
       "title": "Consumer Health Data Privacy Policy",
       "version": "1.0",
-      "effectiveDate": "2026-12-24",
-      "sha256": "62a381cb3ed142e758004a7592ebaa3c8e6f10a90cf68e156b6b1bcf38ac0fd9",
+      "effectiveDate": "2026-12-25",
+      "sha256": "9179d483339ab0ef3198b928cdc4ace0bebd0ab5cf46069c9d8e0f408fe79f18",
       "requiresAgreement": false,
-      "changes": "Says where to send questions and requests about health data."
+      "changes": "Says where to send questions about health data, and covers your weight if you enter it."
     },
     {
       "id": "notices",
