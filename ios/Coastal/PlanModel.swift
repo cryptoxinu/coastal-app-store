@@ -414,7 +414,7 @@ struct TripPlan: Sendable {
     let busExpired: Bool
     /// Apple Maps was throttling or paused, so some routes are straight-line guesses or missing.
     let mapsBusy: Bool
-    static let ridingRisk = "This route may include traffic, bad surfaces, hills or places where riding isn't allowed. You decide where to ride."
+    static let ridingRisk = "This route may include traffic, bad surfaces, hills or places where riding isn’t allowed. You decide where to ride."
     var skating: RegionPack.Skating?
     /// The law where this trip is, if Coastal knows it and the trip could be skated.
     var placeNotice: String? {

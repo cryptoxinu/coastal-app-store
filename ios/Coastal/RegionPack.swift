@@ -70,7 +70,7 @@ struct RegionPack: Sendable, Identifiable {
     private static let sanFrancisco: RegionPack = {
         let surface = Bundle.main.url(forResource: "sf-bus", withExtension: "ctt.z") != nil
         return RegionPack(
-            skating: Skating(allowed: true, notice: "California restricts electric skateboards. We can't check your board or this route.",
+            skating: Skating(allowed: true, notice: "California restricts electric skateboards. We can’t check your board or this route.",
                              headline: "California restricts electric skateboards. You decide."),
             id: "sf", name: "San Francisco", latitude: 37.33...38.04, longitude: -122.56 ... -121.74,
             timeZone: TimeZone(identifier: "America/Los_Angeles")!,
@@ -83,7 +83,7 @@ struct RegionPack: Sendable, Identifiable {
     }()
 
     static let bundled = RegionPack(
-        skating: Skating(allowed: true, notice: "Skating directions are for information only. New York City says electric skateboards aren't legal to ride here. Whether you ride is your decision.",
+        skating: Skating(allowed: true, notice: "Skating directions are for information only. New York City says electric skateboards aren’t legal to ride here. Whether you ride is your decision.",
                          headline: "Not legal to ride in NYC. You decide."),
         id: "nyc", name: "New York", latitude: 40.49...40.92, longitude: -74.26 ... -73.69,
         timeZone: TimeZone(identifier: "America/New_York")!, transitParts: [.bus: "bus", .subway: "subway"],
