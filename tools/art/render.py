@@ -116,7 +116,17 @@ def stripe_mask(spec, stripes):
     mask = np.zeros_like(x)
     for way, center, width in stripes:
         mask = np.maximum(mask, paint.lines(y if way == 'along' else x, [(center, width)]))
+    groove = spec.get('groove')
+    if groove and stripes is spec['cut']:
+        loop = shape.deck_outline(groove['length'], groove['widths'], groove['ends']) + (groove['shift'], 0)
+        mask = np.maximum(mask, paint.along(x, y, loop, 4.2))
     return mask
+
+
+def beyond(spec, start, lean, side=1):
+    """1 past a line that crosses the board, on the nose side or, with -1, on the tail side."""
+    x, y = paint.grid(spec['length'], spec['width'])
+    return paint.edge(-side * (x - start - lean * y))
 
 
 def deck_paint(spec):
@@ -134,6 +144,10 @@ def deck_paint(spec):
         base = paint.veneer(*size, '#647888', '#3B4A58')
     else:
         base = paint.veneer(*size, '#38393C', '#1D1E20')
+    if 'block' in spec:
+        start, lean, side, look = spec['block']
+        other = paint.veneer(*size, '#E0CBA6', '#A78557') if look == 'maple' else paint.mix(np.broadcast_to(paint.rgb(look), base.shape), base, np.full(base.shape[:2], .12))
+        base = paint.mix(base, other, beyond(spec, start, lean, side))
     return paint.mix(base, paint.rgb(spec['stripe']), stripe_mask(spec, spec['stripes']) * .94), .33
 
 
@@ -161,15 +175,21 @@ def deck_materials(spec):
     side = ply.finish(base_color=layers.outputs[2], roughness=.36, coat_weight=.5, coat_roughness=.15)
 
     # Grit: coarse grains that catch the light one at a time, over a finer texture.
+    bare = stripe_mask(spec, spec['cut'])
+    start, lean, lift = spec.get('panel', (1e4, 0, 1))
+    panel = beyond(spec, start, lean)
     grip = Nodes('grip')
     at = grip.place('Object')
     cells = grip.add('ShaderNodeTexVoronoi', {'Vector': at, 'Scale': 105.0})
     tone = grip.add('ShaderNodeSeparateColor', {0: cells.outputs['Color']})
     cut = grip.add('ShaderNodeTexImage', {'Vector': grip.place('UV')}, interpolation='Cubic',
-                   image=picture('cut', np.repeat(stripe_mask(spec, spec['cut'])[..., None], 3, 2)))
-    open_wood = cut.outputs[0]
+                   image=picture('cut', np.dstack([bare, panel, bare])))
+    marks = grip.add('ShaderNodeSeparateColor', {0: cut.outputs[0]})
+    open_wood = marks.outputs[0]
     dark, light = (tuple(paint.rgb(spec['grip']) * k) for k in (.55, 1.45))
     grains = grip.add('ShaderNodeMix', {0: tone.outputs[0], 6: dark, 7: light}, data_type='RGBA')
+    pale = grip.add('ShaderNodeMix', {0: tone.outputs[0], 6: tuple(np.multiply(dark, lift)), 7: tuple(np.multiply(light, lift))}, data_type='RGBA')
+    grains = grip.add('ShaderNodeMix', {0: marks.outputs[1], 6: grains.outputs[2], 7: pale.outputs[2]}, data_type='RGBA')
     colored = grip.add('ShaderNodeMix', {0: open_wood, 6: grains.outputs[2], 7: tuple(paint.rgb(spec['cut_color']))}, data_type='RGBA')
     shine = grip.math('MULTIPLY', grip.math('GREATER_THAN', tone.outputs[1], .965), grip.math('SUBTRACT', 1.0, open_wood))
     rough = grip.math('SUBTRACT', .78, grip.math('MULTIPLY', grip.math('MAXIMUM', shine, open_wood), .46))
@@ -197,7 +217,7 @@ class Model:
                 'plastic-smooth': lambda: solid(name, '#26272A', .3, coat=.3),
                 'rubber': lambda: solid(name, '#1D1E20', .62, grain=.2),
                 'cast': lambda: solid(name, '#3B3C40', .4, grain=.18, bevel=0, coat=.25, scale=40),
-                'can': lambda: turned_metal(name, '#6A6D73', .36),
+                'can': lambda: solid(name, '#2B2C30', .4, metallic=.6, coat=.2) if s.get('stock') else turned_metal(name, '#6A6D73', .36),
                 'plate': lambda: turned_metal(name, '#C3C6CA', .3) if s['metal'] else solid(name, '#3A3B3F', .36, coat=.3),
                 'steel': lambda: turned_metal(name, '#B9BCC1', .24),
                 'dark-steel': lambda: turned_metal(name, '#7E8187', .3),
@@ -205,7 +225,9 @@ class Model:
                 'bushing': lambda: solid(name, s['bushing'], .4),
                 'tire': lambda: urethane(name, s['tire']),
                 'hub': lambda: solid(name, s['hub'], .38, coat=.25, bevel=.5),
-                'sprocket': lambda: turned_metal(name, '#C9CCD0', .32),
+                'sprocket': lambda: turned_metal(name, '#4A4C51' if s.get('stock') else '#C9CCD0', .32),
+                'bolt': lambda: solid(name, '#17181A', .35, coat=.3) if s.get('stock') else self.material('dark-steel'),
+                'button': lambda: solid(name, s['button'], .4, coat=.3) if 'button' in s else self.material('plastic-smooth'),
                 'accent': lambda: solid(name, s['accent'], .4, bevel=0),
                 'light': lambda: self.glow(name),
             }[name]
@@ -214,7 +236,8 @@ class Model:
 
     def glow(self, name):
         n = Nodes(name)
-        return n.finish(base_color=(.8, .9, .9), emission_color=(.75, 1.0, .97), emission_strength=1.6, roughness=.3)
+        color = tuple(paint.rgb(self.spec['button'])) if 'button' in self.spec else (.75, 1.0, .97)
+        return n.finish(base_color=(.8, .9, .9), emission_color=color, emission_strength=1.6, roughness=.3)
 
     def put(self, part, material, layer, angle=38, name='part'):
         verts, faces = part
@@ -360,7 +383,7 @@ def add_bolts(m, x):
     for dx in (-27, 27):
         for dy in (-20.5, 20.5):
             z = float(deck_height(s, x + dx, dy))
-            m.put(frame((x + dx, dy, z + .7), (0, 0, 1))(bolt_head(4.6)), 'dark-steel', 'deck')
+            m.put(frame((x + dx, dy, z + .7), (0, 0, 1))(bolt_head(4.6)), 'bolt', 'deck')
 
 
 def socket(origin, axis, radius, tall):
@@ -506,12 +529,26 @@ def add_wheel(m, axle, side, drive):
     def put(profile, material, segments=128, soft=0.0, ring=False):
         part = lathe(rounded(profile, soft) if soft else profile, segments, ring)
         m.put((part[0] * (1, side, 1) + axle + (0, side * middle, 0), part[1]), material, 'wheels', angle=50, name='wheel')
+
+    def bearing():
+        put([(0, w - 13), (6, w - 13), (6.2, w - 9.6), (9, w - 9.6), (9.2, w - 8.7), (11, w - 8.7), (11, w - 13), (0, w - 13.2)], 'steel', 72, .25)
+        put([(0, w - 12), (6.1, w - 12), (6.1, w - 9.9), (9.1, w - 9.9), (9.1, w - 13), (0, w - 13)], 'rubber', 72)
+        put([(0, w - 12), (5.6, w - 12), (5.6, w - 8.2), (0, w - 8.2)], 'steel', 48, .3)
+        nut = np.array([0, side * (middle + w - 8.2), 0]) + axle
+        m.put(hexagon(nut, (0, side, 0), 12.6, 6.4), 'steel', 'wheels')
+        m.put(frame(nut + (0, side * 6, 0), (0, side, 0))(lathe([(0, 0), (3.6, 0), (3.4, 2), (0, 2)], 28)), 'dark-steel', 'wheels')
     lip = 6.5
     face = [(core - 1, -w + 6), (core, -w + 6), (core + 2, -w + 5), (big - 13, -w + 2.2), (big - 12.2, -w + 2.8), (big - 11.4, -w + 2.1), (big - 6, -w)]
     tread = [(big - .5, -w + lip), (big, -w * .3), (big, w * .3), (big - .5, w - lip)]
     out = [(r, -y) for r, y in reversed(face)]
     corner = lambda y, d: [(big - lip * 1.0 + lip * math.sin(t) - .3, y * (w - lip * .9 + lip * .9 * math.cos(t))) for t in np.linspace(.2, 1.4, 8)][::d]
     put(face + corner(-1, 1) + tread + corner(1, -1) + out + [(core - 1, w - 6)], 'tire', 160, ring=True)
+    if s.get('stock'):  # A printed ring near the edge, and a solid core.
+        put([(big - 10.6, w - 2.4), (big - 10.6, w - 1.6), (big - 9.4, w - 1.15), (big - 9.4, w - 2.3)], 'accent', 128, ring=True)
+        put([(core + .2, -w + 6.4), (core + .2, w - 6.4), (core - 1.6, w - 5.8), (13, w - 6.6), (11, w - 8), (11, w - 14), (0, w - 14), (0, -w + 12),
+             (11, -w + 12), (13.4, -w + 8), (13.6, -w + 12), (core - 3.2, -w + 12), (core - 2.6, -w + 6)], 'hub', 96, .5, ring=True)
+        bearing()
+        return
     put([(big - 17, w - 3.0), (big - 17, w - 2.55), (big - 15.6, w - 2.25), (big - 15.6, w - 2.9)], 'accent', 128, ring=True)
     # The core: a rim, a dished web with six ribs, and a bearing seat.
     put([(core + .2, -w + 6.4), (core + .2, w - 6.4), (core - 2.6, w - 6.0), (core - 3.4, w - 12), (13.5, w - 13), (13.2, w - 8), (11, w - 8), (11, w - 14),
@@ -521,12 +558,7 @@ def add_wheel(m, axle, side, drive):
         v, f = box((core - 14.4, 5, 3.2), ((core + 9.6) / 2, w - 10.6, 0))
         turn = np.array([[math.cos(a), 0, -math.sin(a)], [0, 1, 0], [math.sin(a), 0, math.cos(a)]])
         m.put(((v @ turn.T) * (1, side, 1) + axle + (0, side * middle, 0), f), 'hub', 'wheels')
-    put([(0, w - 13), (6, w - 13), (6.2, w - 9.6), (9, w - 9.6), (9.2, w - 8.7), (11, w - 8.7), (11, w - 13), (0, w - 13.2)], 'steel', 72, .25)
-    put([(0, w - 12), (6.1, w - 12), (6.1, w - 9.9), (9.1, w - 9.9), (9.1, w - 13), (0, w - 13)], 'rubber', 72)
-    put([(0, w - 12), (5.6, w - 12), (5.6, w - 8.2), (0, w - 8.2)], 'steel', 48, .3)
-    nut = np.array([0, side * (middle + w - 8.2), 0]) + axle
-    m.put(hexagon(nut, (0, side, 0), 12.6, 6.4), 'steel', 'wheels')
-    m.put(frame(nut + (0, side * 6, 0), (0, side, 0))(lathe([(0, 0), (3.6, 0), (3.4, 2), (0, 2)], 28)), 'dark-steel', 'wheels')
+    bearing()
 
 
 def add_case(m, case):
@@ -586,7 +618,7 @@ def add_case(m, case):
         lid, bx = high + 1.2, battery[1] - 58
         upright = frame((bx, 0, lid - 1), (0, 0, 1))
         lay(upright(lathe(rounded([(0, 0), (12, 0), (12, 2), (10.6, 2.4), (10.2, 1.2), (0, 1.2)], .3), 72)), 'steel')
-        lay(upright(lathe(rounded([(0, 0), (9.6, 0), (9.6, 2.6), (8.4, 3.2), (0, 2.8)], .4), 72)), 'plastic-smooth')
+        lay(upright(lathe(rounded([(0, 0), (9.6, 0), (9.6, 2.6), (8.4, 3.2), (0, 2.8)], .4), 72)), 'button')
         for k in range(4):
             lay(slab(2, 5.4, 1, 1.4, .3, (bx - 25, (k - 1.5) * 9, lid - .4), 24), 'light')
 
