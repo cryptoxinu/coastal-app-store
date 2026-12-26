@@ -41,6 +41,19 @@ def lines(across, stripes):
     return mask
 
 
+def along(x, y, loop, width):
+    """A mask for a line this wide that follows a closed curve."""
+    near = np.full(x.shape, 1e3)
+    for a, b in zip(loop, np.roll(loop, -1, 0)):
+        (left, low), (right, high) = np.minimum(a, b) - width - 1, np.maximum(a, b) + width + 1
+        part = (slice(*np.searchsorted(y[:, 0], (low, high))), slice(*np.searchsorted(x[0], (left, right))))
+        px, py = x[part] - a[0], y[part] - a[1]
+        run = b - a
+        t = np.clip((px * run[0] + py * run[1]) / max(run @ run, 1e-9), 0, 1)
+        near[part] = np.minimum(near[part], np.hypot(px - t * run[0], py - t * run[1]))
+    return edge(near - width / 2)
+
+
 def mix(a, b, t):
     return a + (b - a) * t[..., None]
 

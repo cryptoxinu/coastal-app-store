@@ -6,33 +6,40 @@ SHORT = dict(  # A short cruiser with a kicktail.
     axles=(-226, 252), track=136, tail_bumper=True,
     cases=[dict(x=(-122, 238), y=(80, 78), high=35, control=(-122, -2), battery=(-2, 238))])
 
-LONG = dict(  # A long board whose ends taper between the wheels.
-    length=965, width=280, thick=13, spine=(-432, 432), kick=(-400, -482, 5), nose=(400, 482, 5), camber=13, concave=7,
-    widths=[(-482, 60), (-425, 62), (-370, 76), (-300, 108), (-205, 133), (-100, 139.5), (0, 140), (100, 139.5), (205, 134), (305, 109), (380, 75), (430, 60), (482, 57)],
+MINI = {**SHORT, 'width': 242, 'widths': [(-375, 90), (-290, 101), (-150, 115), (0, 121), (120, 121), (240, 112), (330, 100), (375, 92)], 'ends': (68, 104),
+        'groove': dict(length=634, shift=8, ends=(72, 98), widths=[(-317, 66), (-250, 76), (-130, 91), (0, 97), (120, 97), (230, 88), (317, 74)])}
+
+LONG = dict(  # A long board: straight sides, then quick hips down to narrow ends between the wheels.
+    length=965, width=248, thick=12, spine=(-432, 432), kick=(-400, -482, 5), nose=(400, 482, 5), camber=13, concave=7,
+    widths=[(-482, 56), (-425, 59), (-385, 63), (-330, 81), (-285, 102), (-235, 117), (-170, 123), (0, 124), (150, 124), (205, 119), (260, 102), (310, 80), (355, 64), (410, 57), (482, 55)],
     ends=(62, 66), axles=(-384, 384), track=133, tail_bumper=False,
-    cases=[dict(x=(-284, -146), y=(68, 84), high=33, control=(-284, -146)), dict(x=(70, 338), y=(97, 70), high=37, battery=(70, 338))])
+    cases=[dict(x=(-284, -146), y=(62, 78), high=33, control=(-284, -146)), dict(x=(58, 322), y=(88, 66), high=37, battery=(58, 322))])
 
 
 def board(shape, **more):
-    return {**shape, 'wheel': 80, 'hub': '#C9CBCE', 'bushing': '#8E9196', 'metal': False, 'accent': '#5B5F64', **more}
+    return {**shape, 'wheel': 80, 'hub': '#C9CBCE', 'bushing': '#8E9196', 'metal': False, 'accent': '#5B5F64', 'cut': [], 'stripes': [], **more}
 
 
+def stock(shape, **more):
+    """A board as it was sold: black grip with a lighter nose, dark parts, an orange button and solid wheel cores. No maker's marks."""
+    return board(shape, **{'stock': True, 'cut_color': '#0B0B0C', 'button': '#FF6A0A', 'stripe': '#1B1C1E', 'bushing': '#2B2C2F', **more})
+
+
+BLACK_EDGE = ['#232427', '#303135', '#232427']
+WOOD_EDGE = ['#1E1F21', '#4A3A28', '#E6D0AE']
+
+# panel: where the lighter grip starts, how far it leans, and how much lighter it is.
+# block: the same for the paint underneath, as (start, lean, side it covers, color or wood).
 BOARDS = {
-    'mini-s': board(SHORT, grip='#4C4B4A', under='maple', cut=[('across', 118, 5), ('across', 130, 2.2)], cut_color='#D8C3A0',
-                    ply=['#D9C39C', '#8E7B60', '#D9C39C'], tire='#B9AE9B', hub='#3A3B3D', stripe='#3D4146', accent='#5C554A',
-                    stripes=[('along', 99, 9), ('along', 88, 3), ('along', -99, 9), ('along', -88, 3)]),
-    'mini-x': board(SHORT, grip='#333436', under='graphite', cut=[('along', 0, 4)], cut_color='#A9ACB0',
-                    ply=['#5C5F63', '#9A9DA1', '#5C5F63'], tire='#85888C', hub='#DADCDE', stripe='#A4A7AB', accent='#4A4C50',
-                    stripes=[('along', 103, 3), ('along', 95, 3), ('along', -103, 3), ('along', -95, 3)], case_extra=7),
-    'dual-plus': board(LONG, grip='#4A4642', under='bamboo', cut=[('along', 42, 9), ('along', 31, 3)], cut_color='#CF9C5C',
-                       ply=['#DDB276', '#8A5B2E', '#DDB276'], tire='#D9CFBC', hub='#4B4038', stripe='#4A2F1C', accent='#7A5230',
-                       stripes=[('along', 42, 14), ('along', 27, 4)]),
-    'plus': board(LONG, grip='#45484C', under='slate', cut=[('across', 205, 9), ('across', 189, 3)], cut_color='#8FA6BA',
-                  ply=['#D6C6A6', '#4C5E70', '#D6C6A6'], tire='#8D9196', hub='#D4D7DA', stripe='#D9DEE2', accent='#4F6375', wheel=85,
-                  stripes=[('along', -34, 14), ('along', -18, 4)]),
-    'stealth': board(LONG, grip='#2B2C2F', under='black', cut=[('along', 6, 5), ('along', -6, 5)], cut_color='#0C0C0D',
-                     ply=['#4A4C50', '#85888E', '#4A4C50'], tire='#3A3C40', hub='#8B8E94', stripe='#050506', wheel=85,
-                     stripes=[('along', 8, 9), ('along', -8, 9)]),
+    'mini-s': stock(MINI, grip='#37383C', panel=(118, .22, 2.3), under='black', block=(-262, 0, -1, 'maple'), ply=BLACK_EDGE,
+                    tire='#FF7A0C', hub='#ECE7DF', accent='#F6EFE6'),
+    'mini-x': stock(MINI, grip='#37383C', panel=(118, .22, 2.3), under='black', block=(-262, 0, -1, 'maple'), ply=BLACK_EDGE,
+                    tire='#7B7D82', hub='#E6E7E9', accent='#F1F2F3', case_extra=7),
+    'dual-plus': stock(LONG, grip='#393B40', panel=(-150, -.9, 1.45), under='bamboo', ply=WOOD_EDGE, ply_core='#1E1F21', tire='#FF6410', hub='#EA540E', accent='#FF6410'),
+    'plus': stock(LONG, grip='#323337', panel=(142, .22, 2.4), under='bamboo', block=(20, -.45, 1, '#59626D'), ply=WOOD_EDGE, ply_core='#1E1F21',
+                  tire='#FF740A', hub='#EDE3DB', accent='#F7EDE5', wheel=85),
+    'stealth': stock(LONG, grip='#303134', panel=(142, .22, 2.4), under='black', block=(20, -.45, 1, '#4A515A'), ply=WOOD_EDGE, ply_core='#1E1F21',
+                     tire='#1F2022', hub='#9A9CA0', accent='#6D6F73', wheel=85),
     'camo': board(SHORT, grip='#303134', under='camo', cut=[], cut_color='#101112', ply=['#141415', '#2A2A2C', '#141415'], ply_core='#FF6A0A',
                   tire='#8A8C90', hub='#A39C8E', stripe='#000000', stripes=[], wheel=105, wide=56, metal=True, bushing='#7A6A96'),
 }
