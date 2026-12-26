@@ -20,6 +20,7 @@ struct Dashboard: View {
     @State private var noteRide: UUID?
     /// The day the schedule warning was last tapped away. It comes back the next day.
     @AppStorage("scheduleWarningHidden") private var scheduleWarningHidden = ""
+    @AppStorage(SupportLinks.askedKey) private var supportAsked = false
     private static var today: String { Date.now.localDay() }
     @State private var weatherGate = StartWeatherGate()
     /// Counts touch-and-holds on the Beams tile, for its haptic.
@@ -41,6 +42,9 @@ struct Dashboard: View {
                     if session.active == nil, let finished = session.finished,
                        let ride = p.rides.first(where: { $0.id == finished.id }) {
                         FinishedRideCard(session: session, finished: finished, ride: ride)
+                        if SupportLinks.asks(rides: p.rides.count, finished: true, demo: session.demo && !SupportLinks.sample, asked: supportAsked) {
+                            SupportCard { supportAsked = true }
+                        }
                     }
                     if let ride = session.active {
                         RecordingPanel(session: session, ride: ride, width: room.width - 40) { sheet = .speed }

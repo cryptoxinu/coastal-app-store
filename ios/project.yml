@@ -70,6 +70,7 @@ targets:
             CFBundleURLSchemes: [coastal]
         ITSAppUsesNonExemptEncryption: false
         CoastalContact: $(COASTAL_CONTACT)
+        CoastalX: $(COASTAL_X)
         CoastalPublisher: $(COASTAL_PUBLISHER)
         CoastalTransitRelay: ""
         CoastalTimetableURL: https://cryptoxinu.github.io/coastal-app-store
@@ -152,7 +153,7 @@ targets:
   CoastalWidgets:
     type: app-extension
     platform: iOS
-    sources: [Widgets, Coastal/Colors.swift, Coastal/WidgetSnapshot.swift, Coastal/RideAttributes.swift, Coastal/TripAttributes.swift]
+    sources: [Widgets, Coastal/Colors.swift, Coastal/BoardPicture.swift, Coastal/WidgetSnapshot.swift, Coastal/RideAttributes.swift, Coastal/TripAttributes.swift]
     dependencies:
       - sdk: WidgetKit.framework
       - sdk: SwiftUI.framework

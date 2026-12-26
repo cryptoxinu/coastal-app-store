@@ -326,6 +326,8 @@ struct RoadDetails: View {
         let badges = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(WrappingRow(spacing: 6))
         VStack(alignment: .leading, spacing: 8) {
             StreetMixBar(quality: quality, coverage: road.coverage)
+            // Right under the bar, because the colors mean nothing without it.
+            StreetMixLegend(quality: quality, coverage: road.coverage)
             badges {
                 RoadBadge(road: road)
                 if smoothest {
@@ -333,7 +335,6 @@ struct RoadDetails: View {
                         .fixedSize(horizontal: !stacked, vertical: true)
                 }
             }
-            StreetMixLegend(quality: quality, coverage: road.coverage)
             if let traffic { Text(traffic).font(.footnote).foregroundStyle(Color.quiet).fixedSize(horizontal: false, vertical: true) }
             if let advice {
                 Label(advice, systemImage: "exclamationmark.triangle.fill").font(.footnote.weight(.semibold))

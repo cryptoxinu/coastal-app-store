@@ -57,6 +57,10 @@ final class SpokenTasks: XCTestCase {
         }
         shot(app, "agree")
         tap(app.buttons["I agree"], in: app)
+        XCTAssertTrue(app.staticTexts["Your board at a glance"].waitForExistence(timeout: 20), "A new rider gets the tour")
+        shot(app, "tour")
+        for _ in 0..<4 { app.buttons["Next"].tap() }
+        app.buttons["Go to Board"].tap()
         XCTAssertTrue(app.tabBars.buttons["Board"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.staticTexts["Connect your board"].waitForExistence(timeout: 20)
                       || app.staticTexts["Bluetooth unavailable"].exists)

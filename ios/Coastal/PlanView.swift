@@ -12,6 +12,7 @@ struct PlanView: View {
     @State private var fromQuery = ""
     @State private var toQuery = ""
     @State private var choosingPoint: Field?
+    @State private var editingPlaces: SavedPlacesSheet?
     @State private var editingBattery = false
     @State private var choosingTime = false
     @State private var showStreets = true
@@ -161,11 +162,12 @@ struct PlanView: View {
             TripTimePicker(model.when, now: model.clock(), zone: tripZone) { model.schedule($0) }.sessionAlerts(session)
         }
         .sheet(item: $choosingPoint) { field in
-            PlanPointPicker(from: field == .from, region: model.search.region) { place in
+            PlanPointPicker(title: field == .from ? "Choose start" : "Choose destination", region: model.search.region) { place in
                 model.pick(place, asStart: field == .from)
             }
             .sessionAlerts(session)
         }
+        .sheet(item: $editingPlaces) { SavedPlacesView(model: model, start: $0).sessionAlerts(session) }
         .sheet(isPresented: $showLegend) { legend.sessionAlerts(session) }
         .tripChooser($starting, session: session)
     }
@@ -259,11 +261,22 @@ struct PlanView: View {
                 Button { endSearch(); choosingPoint = field } label: {
                     Label("Choose on map", systemImage: "mappin.and.ellipse")
                 }.listRowBackground(Color.surface)
+                SavedPlacesSection(model: model) { place in
+                    endSearch()
+                    model.use(place, asStart: field == .from)
+                } open: { openPlaces($0) }.listRowBackground(Color.surface)
                 if let problem = model.recentProblem { Text(problem).foregroundStyle(Color.quiet) }
-                if !model.recent.isEmpty {
+                if !model.otherRecent.isEmpty {
                     Section("Recent places") {
-                        ForEach(model.recent, id: \.spot) { place in
-                            Button(place.name) { endSearch(); model.pick(place, asStart: field == .from) }
+                        ForEach(model.otherRecent, id: \.spot) { place in
+                            HStack(spacing: 4) {
+                                Button { endSearch(); model.pick(place, asStart: field == .from) } label: {
+                                    Text(place.name).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                                }
+                                Button { openPlaces(.keep(place)) } label: {
+                                    Image(systemName: "bookmark").foregroundStyle(Color.quiet).dynamicTypeSize(...Self.chromeGlyphs).tapArea()
+                                }.accessibilityLabel("Save \(place.name)")
+                            }
                         }
                         Button("Clear recent places") { model.clearRecent() }
                     }.listRowBackground(Color.surface)
@@ -274,6 +287,12 @@ struct PlanView: View {
                 Button(sample.name) { submit() }.accessibilityIdentifier("samplePlace")
             }
             #endif
+            if let field = editing {
+                ForEach(model.saved.matching(query)) { place in
+                    Button { endSearch(); model.use(place, asStart: field == .from) } label: { SavedPlaceLabel(place: place) }
+                        .listRowBackground(Color.surface)
+                }
+            }
             if let searchProblem { Text(searchProblem).foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
             else if model.search.failed { Text("Search isn’t available. Check your connection.").foregroundStyle(Color.quiet).listRowBackground(Color.clear) }
             ForEach(model.search.results, id: \.self) { result in
@@ -287,6 +306,12 @@ struct PlanView: View {
         }
         .buttonStyle(.plain).scrollContentBackground(.hidden).scrollDismissesKeyboard(.immediately)
         .accessibilityIdentifier("planSuggestions")
+    }
+
+    /// The keyboard goes, and the list is still there when the sheet closes.
+    private func openPlaces(_ sheet: SavedPlacesSheet) {
+        focused = nil
+        editingPlaces = sheet
     }
 
     private func submit() {
@@ -359,7 +384,7 @@ struct PlanView: View {
     private func restingHeight(_ height: CGFloat) -> CGFloat {
         // Leave room for both map controls when the two place rows grow with Dynamic Type.
         let available = max(0, height - headerHeight - 108)
-        return min(available, model.plan == nil ? 190 : min(height * 0.6, 500))
+        return min(available, model.plan == nil ? (offersPlaces ? 246 : 190) : min(height * 0.6, 500))
     }
 
     private func panel(_ height: CGFloat, inset: CGFloat) -> some View {
@@ -451,10 +476,14 @@ struct PlanView: View {
         }
     }
 
+    /// With no destination yet, a saved place is one tap away.
+    private var offersPlaces: Bool { model.phase == .empty && model.destination == nil && !model.saved.isEmpty }
+
     @ViewBuilder private var emptyState: some View {
         Button { focused = .to } label: { Text("Where are you going?").tapArea() }
             .font(.title2.bold()).foregroundStyle(Color.ink).buttonStyle(.plain)
             .accessibilityIdentifier("planWhere")
+        if offersPlaces { SavedPlaceButtons(places: model.saved) { model.use($0, asStart: false) } }
         let rider = model.rider
         let mode = min(rider.mode ?? 2, max(0, (rider.energy?.modeCount ?? 1) - 1))
         let charge = rider.charge?.percent
@@ -674,6 +703,7 @@ struct PlanView: View {
             battery(option)
             if !option.modes.isEmpty { modePicker(option) }
             if let road = option.road, let quality = option.quality {
+                BarTitle(title: "Streets you’ll skate", topic: .streets, prefs: prefs)
                 RoadDetails(road: road, quality: quality, distance: distance, smoothest: option.id == plan.smoothest,
                             transit: option.kind == .skate && plan.options.contains { $0.kind != .skate && $0.running }, traffic: option.traffic)
             }
@@ -703,7 +733,9 @@ struct PlanView: View {
 
     @ViewBuilder private func battery(_ option: TripOption) -> some View {
         if let charge = model.rider.charge, let battery = option.battery {
+            BarTitle(title: "Battery", topic: .range, prefs: prefs)
             BatteryTrail(charge: charge.percent, arrival: battery.oneWay, reserve: model.rider.reserve)
+            BatteryTrailKey(charge: charge.percent, arrival: battery.oneWay, reserve: model.rider.reserve)
             // At accessibility sizes the rows stack, so a narrow column can't stretch the text into a tower.
             (stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())) {
                 Text(battery.roundTrip.reach == .short ? "Not enough to skate back" : battery.roundTrip.reach == .tight ? "Skating back is tight" : "\(battery.roundTrip.middle)% after skating back")

@@ -4,9 +4,9 @@ import XCTest
 
 extension RiderArchive {
     /// An export that fits in one file.
-    static func data(prefs: Preferences, recent: [PlanPlace], routes: RouteStore = .shared) throws -> (data: Data, leftOut: Int) {
+    static func data(prefs: Preferences, recent: [PlanPlace], saved: [SavedPlace] = [], routes: RouteStore = .shared) throws -> (data: Data, leftOut: Int) {
         var files: [Data] = []
-        let leftOut = try export(prefs, recent: recent, routes: routes) { files.append($0) }
+        let leftOut = try export(prefs, recent: recent, saved: saved, routes: routes) { files.append($0) }
         XCTAssertEqual(files.count, 1)
         return (try XCTUnwrap(files.first), leftOut)
     }

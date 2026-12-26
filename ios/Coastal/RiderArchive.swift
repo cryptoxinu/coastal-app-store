@@ -110,6 +110,7 @@ struct RiderArchive: Encodable {
     let rides: [Recording]
     let trips: [TripRecord]
     let recentPlaces: [PlanPlace]
+    let savedPlaces: [SavedPlace]
     let batteryNotes: [Balance]
     let metric: Bool
     let dashboard: DashboardLayout
@@ -121,7 +122,7 @@ struct RiderArchive: Encodable {
     /// Saves one file, or several when the rides don't fit in one that Coastal can import. Each imports alone: it has
     /// every setup and trip, and the boards its rides belong to.
     /// Returns how many photos, routes, logs and heart rate files couldn't be read. One of them never stops the export.
-    static func export(_ prefs: Preferences, recent: [PlanPlace], decision: RiderAccess.Decision? = nil, routes: RouteStore = .shared,
+    static func export(_ prefs: Preferences, recent: [PlanPlace], saved: [SavedPlace] = [], decision: RiderAccess.Decision? = nil, routes: RouteStore = .shared,
                        limit: Int = BackupImport.byteLimit, save: (Data) throws -> Void) throws -> Int {
         var leftOut = 0
         func read<T>(_ load: () throws -> T?) -> T? {
@@ -177,7 +178,7 @@ struct RiderArchive: Encodable {
             RiderArchive(passiveHistory: history, selectedBoard: selected,
                          termsDecision: decision,
                          boards: boards, setups: prefs.setups, rides: rides, trips: prefs.trips ?? [],
-                         recentPlaces: recent, batteryNotes: notes, metric: prefs.metric, dashboard: dashboard,
+                         recentPlaces: recent, savedPlaces: saved, batteryNotes: notes, metric: prefs.metric, dashboard: dashboard,
                          watch: prefs.watchDashboard,
                          gpsSpeed: prefs.useGPS, saveRoutes: prefs.keepRoutes, reserveAlerts: prefs.reserveAlerts)
         }
@@ -230,7 +231,7 @@ struct RiderArchive: Encodable {
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         let name = "Coastal backup " + Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         var urls: [URL] = []
-        let leftOut = try export(prefs, recent: RecentPlaces.local.read(), decision: decision) { data in
+        let leftOut = try export(prefs, recent: RecentPlaces.local.read(), saved: SavedPlaceStore.local.read(), decision: decision) { data in
             try Task.checkCancellation()
             let url = place.appending(path: urls.isEmpty ? "\(name).json" : "\(name) part \(urls.count + 1).json")
             try data.write(to: url, options: [.atomic, .completeFileProtection])

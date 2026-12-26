@@ -73,6 +73,8 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 
 **Plan.** From and To are always there and always editable. Works with no board and no location permission.
 - *The answer is a list.* Every way there is one row: the way in icons, when it leaves with the next departures, minutes and arrival. Several by train and bus always show, even when skating is quicker. Live and scheduled are said in words. The recommended way is first and the rest run in order of arrival. Only the chosen row has a background, and its steps and details open inside it. The recommended row says why, in one line.
+- *Saved places* come before recent ones in the search, Home and Work first. With no destination yet they are also one row of buttons under "Where are you going?".
+- *Every bar has a name* above it and its key right under it. The info button beside the name opens the page that explains it.
 - *When* is one button above the list: Leave now, Leave at or Arrive by. To be there by a time, each row says when to leave, and the way that leaves last comes first. A trip for later has no Start, only a way back to now.
 - *Nothing is said twice.* A departure time is in its row, not again in the steps. A time zone is named once above the list, and only when the phone's differs.
 - *Steps* open in place, one tap from the chosen row. Battery, ride modes, hills, streets and weather wait under one button.
@@ -91,6 +93,8 @@ Short and physical: 0.25 to 0.35 s, eased or a soft spring. Things move from whe
 - The Lock Screen and Dynamic Island show the same arrow and distance.
 
 **Garage.** Boards first, then riding, devices, units and alerts, and help last.
+
+**How Coastal works.** One topic to a page: the answer in a sentence, one drawing, then up to six things that move the number, each a symbol, a name and a line. A made-up number is marked "Example". The tour uses the same drawings, one idea to a screen, and can always be skipped.
 
 **Connecting.** One title, one line and one orange button. The line says what to press. A list of boards replaces the big picture, because each board has its own. "Board not found" also offers How to pair.
 

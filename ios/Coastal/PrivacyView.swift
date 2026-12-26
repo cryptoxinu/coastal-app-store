@@ -48,17 +48,17 @@ struct PrivacyView: View {
     private var exportSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(SavedCounts.lines(prefs, places: state.plan.recent.count), id: \.self) { Text($0) }
+                ForEach(SavedCounts.lines(prefs, places: state.plan.recent.count, saved: state.plan.saved.count), id: \.self) { Text($0) }
                 if shown.demo { Text("Your own items, not the demo’s.").font(.footnote).foregroundStyle(Color.quiet) }
             }.accessibilityElement(children: .combine)
             Button(exporting ? "Preparing file…" : "Export my data") { export() }
                 .disabled(exporting).accessibilityIdentifier("exportData")
             if let status { Text(status) }
-            BackupImportButton(session: state.session)
+            BackupImportButton(session: state.session, plan: state.plan)
                 .disabled(!canDelete || shown.demo || !state.access.allowed)
             NavigationLink("What’s in an export") { FactsPage(title: "What’s in an export", facts: Facts.export) }
         } header: { Text("On this iPhone") } footer: {
-            Text("An export includes routes and heart rate, so share it with care.")
+            Text("An export includes routes, saved places and heart rate, so share it with care.")
         }
     }
 
@@ -172,6 +172,12 @@ struct PrivacyView: View {
             if problem == nil { deleted = "Recent places deleted." }
             return
         }
+        if item == .saved {
+            state.plan.clearSaved()
+            problem = state.plan.savedProblem
+            if problem == nil { deleted = "Saved places deleted." }
+            return
+        }
         do {
             try await state.erase(everything: item == .everything)
             reset()
@@ -184,6 +190,7 @@ struct PrivacyView: View {
 
 private enum Deletion: String, CaseIterable {
     case places = "Delete recent places"
+    case saved = "Delete saved places"
     case routes = "Delete all routes"
     case rides = "Delete all rides"
     case everything = "Delete all Coastal data"
@@ -198,9 +205,10 @@ private enum Deletion: String, CaseIterable {
     }
     var detail: String {
         switch self {
-        case .places: "The recent list in Plan goes. Saved trips and rides stay. This can’t be undone."
+        case .places: "The recent list in Plan goes. Saved places, trips and rides stay. This can’t be undone."
+        case .saved: "Home, Work and the places you named go. Recent places, trips and rides stay. This can’t be undone."
         case .routes: "Ride stats and heart rate stay. This can’t be undone."
-        case .rides: "Rides, routes, heart rate, trips, charges, recovery copies and learned estimates go. Boards, setups and recent places stay. This can’t be undone."
+        case .rides: "Rides, routes, heart rate, trips, charges, recovery copies and learned estimates go. Boards, setups and places stay. This can’t be undone."
         case .everything: "Boards, photos, settings, trips, rides, backups, places and your agreement go. Health workouts and copies you shared stay. This can’t be undone."
         }
     }
@@ -208,10 +216,11 @@ private enum Deletion: String, CaseIterable {
 
 /// "1 board · 2 setups", for what an export holds.
 enum SavedCounts {
-    static func lines(_ prefs: Preferences, places: Int) -> [String] {
+    static func lines(_ prefs: Preferences, places: Int, saved: Int = 0) -> [String] {
         // A draft is the empty profile a new rider starts with, not a saved board.
         let boards = prefs.profiles.filter { !$0.isDraft }.count
-        let lines = [[count(boards, "board"), count(prefs.setups.count, "setup")], [count(prefs.rides.count, "ride"), count(places, "recent place")]]
+        let lines = [[count(boards, "board"), count(prefs.setups.count, "setup")], [count(prefs.rides.count, "ride")],
+                     [count(saved, "saved place"), count(places, "recent place")]]
             .map { $0.compactMap(\.self).joined(separator: " · ") }.filter { !$0.isEmpty }
         return lines.isEmpty ? ["Nothing saved yet"] : lines
     }
@@ -316,11 +325,11 @@ enum Facts {
         Fact(title: "Live times and alerts", text: "Our relay on Cloudflare gets train lines and bus stops, never your exact location. A bus stop can show the area you’re in."),
         Fact(title: "Your IP address", text: "Every internet service named here can see it."),
         Fact(title: "Apple Watch and widgets", text: "Your Watch gets board readings, ride status, settings and trip directions. It can send ride heart rate back. Widgets use a local copy of readings and board artwork."),
-        Fact(title: "iPhone backup", text: "It can include ride history, estimated trips and charges, board settings, your weight if you gave it, the names of places you followed trips to, and the IDs your board, its motor and its battery report. Saved routes, heart rate readings and board photos are left out."),
+        Fact(title: "iPhone backup", text: "It can include ride history, estimated trips and charges, board settings, your weight if you gave it, your saved places, the names of places you followed trips to, and the IDs your board, its motor and its battery report. Saved routes, heart rate readings and board photos are left out."),
         Fact(title: "Files you share", text: "Each is a separate copy that you control."),
     ]
     static let export = [
-        Fact(title: "Included", text: "Boards, setups, photos, saved rides, routes, heart rate, trips, places and your terms decision."),
+        Fact(title: "Included", text: "Boards, setups, photos, saved rides, routes, heart rate, trips, saved and recent places, and your terms decision."),
         Fact(title: "Estimates", text: "Trips and charges estimated from board readings."),
         Fact(title: "Large exports", text: "They come as several files. Keep them all."),
         Fact(title: "Sharing", text: "Share it only with someone you trust."),
@@ -338,6 +347,7 @@ enum Facts {
         Fact(title: "Photos and routes", text: "They come with new boards and rides."),
         Fact(title: "Your board", text: "Pair it, then choose “Same board, new controller” in Garage."),
         Fact(title: "What you have", text: "Items already on this iPhone stay as they are."),
+        Fact(title: "Saved places", text: "New ones are added. A Home or Work you already set stays."),
         Fact(title: "Not imported", text: "Pairing, permissions, agreements, heart rate, recent places and phone settings stay on the original phone."),
     ]
 }

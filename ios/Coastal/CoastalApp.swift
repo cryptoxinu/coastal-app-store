@@ -276,6 +276,7 @@ private struct CoastalRoot: View {
         .preferredColorScheme(.dark)
         .tint(DashboardLayout.read(layoutData.wrappedValue).accent.color)
         .environment(trips)
+        .modifier(FirstTour(offered: access.allowed && trial == nil && session.savedID == nil && session.prefs.rides.isEmpty) { tab = 0 })
         .fullScreenCover(isPresented: tripCover) {
             if let guide = trips.guide {
                 TripGuideView(guide: guide, session: session) { trips.close() }.environment(trips)
@@ -373,6 +374,10 @@ private struct CoastalRoot: View {
            let model = Int(args[flag + 1]).flatMap(BoardModel.init(rawValue:)) {
             session.preview(model: model)
         } else if args.contains("-demo") { session.preview() }
+        if session.demo, args.contains("-support-card") {
+            UserDefaults.standard.removeObject(forKey: SupportLinks.askedKey)
+            session.finished = session.prefs.rides.first.map { FinishedRide(id: $0.id) }
+        }
         if session.demo, args.contains("-fresh-demo") { session.prefs.rides = [] }
         if session.demo, let sample = HealthSample.rides(board: session.board, source: session.source, setup: session.prefs.setup) {
             session.prefs.rides = sample

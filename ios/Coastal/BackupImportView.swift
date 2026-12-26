@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct BackupImportButton: View {
     let session: BoardSession
+    let plan: PlanModel
     @State private var picking = false
     @State private var reading: Task<Void, Never>?
     @State private var selection: Selection?
@@ -30,7 +31,7 @@ struct BackupImportButton: View {
                     let url = try choice.get()
                     let backup = try await Task.detached(priority: .userInitiated) { try Self.read(url) }.value
                     try Task.checkCancellation()
-                    selection = Selection(backup: backup, preview: backup.preview(in: session.prefs))
+                    selection = Selection(backup: backup, preview: backup.preview(in: session.prefs, saved: plan.saved))
                 } catch {
                     guard !Task.isCancelled, (error as? CocoaError)?.code != .userCancelled else { return }
                     Logger(subsystem: "Coastal", category: "Import").error("Backup read failed, code \((error as NSError).code)")
@@ -47,6 +48,7 @@ struct BackupImportButton: View {
                         LabeledContent("Wheel setups", value: String(item.preview.setups))
                         LabeledContent("Rides", value: String(item.preview.rides))
                         LabeledContent("Trips", value: String(item.preview.trips))
+                        LabeledContent("Saved places", value: String(item.preview.places))
                     } header: { Text("New") } footer: { Text("Heart rate, pairing and phone settings aren’t imported.") }
                     Section {
                         LabeledContent("Already saved", value: String(item.preview.skipped))
@@ -78,11 +80,11 @@ struct BackupImportButton: View {
     private func restore(_ item: Selection) async {
         result = nil
         do {
-            try await session.restore(item.backup, preview: item.preview)
+            try await session.restore(item.backup, plan: plan, preview: item.preview)
             result = "New items added."
         } catch {
             Logger(subsystem: "Coastal", category: "Import").error("Backup not saved, code \((error as NSError).code)")
-            result = "Couldn’t add these items. Free some space and try again."
+            result = "Couldn’t add everything. Free some space and try again."
         }
     }
 

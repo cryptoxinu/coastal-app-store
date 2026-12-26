@@ -14,6 +14,9 @@ extension ReviewScreens {
         XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 15), "A first-time rider can still say no")
         for box in ["termsBox", "riskBox"] { app.buttons[box].tap() }
         app.buttons["I agree"].tap()
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 20), "A new rider gets the tour")
+        app.buttons["Skip"].tap()
+        XCTAssertTrue(app.buttons["Skip"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.tabBars.buttons["Plan"].waitForExistence(timeout: 20))
         app.tabBars.buttons["Garage"].tap()
         let review = app.buttons["Documents & agreement"]

@@ -118,6 +118,54 @@ struct BatteryTrail: View {
     }
 }
 
+/// What the parts of `BatteryTrail` are: left on arrival, used on the way, and the reserve mark.
+struct BatteryTrailKey: View {
+    let charge: Int
+    let arrival: Arrival
+    let reserve: Int
+
+    var body: some View {
+        WrappingRow(spacing: 12) {
+            part("Left \(arrival.label)") { Capsule().fill(arrival.reach.color).frame(width: 14, height: 8) }
+            part("Used on the way") { Capsule().fill(arrival.reach.color.opacity(0.3)).frame(width: 14, height: 8) }
+            part("Reserve \(reserve)%") { RoundedRectangle(cornerRadius: 1).fill(Color.ink.opacity(0.6)).frame(width: 2, height: 12) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery, \(charge)% now, \(arrival.label) on arrival. Reserve \(reserve)%.")
+    }
+
+    private func part(_ text: String, @ViewBuilder mark: () -> some View) -> some View {
+        HStack(spacing: 6) {
+            mark()
+            Text(text).font(.caption).foregroundStyle(Color.quiet).monospacedDigit()
+        }
+    }
+}
+
+/// Names a bar in the details, with a way to read how its number is made.
+struct BarTitle: View {
+    let title: String
+    let topic: HowTopic
+    let prefs: Preferences
+    @State private var reading = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(title).font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            Button { reading = true } label: { Image(systemName: "info.circle").foregroundStyle(Color.quiet).tapArea() }
+                .buttonStyle(.plain).accessibilityLabel("How this works").accessibilityIdentifier("explain-\(topic.rawValue)")
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, -6)
+        .sheet(isPresented: $reading) {
+            NavigationStack {
+                HowTopicPage(topic: topic, prefs: prefs)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { reading = false } } }
+            }.preferredColorScheme(.dark)
+        }
+    }
+}
+
 /// One neutral label for every transit service.
 struct LineBadge: View {
     let ride: TransitRide

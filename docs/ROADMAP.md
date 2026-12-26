@@ -57,6 +57,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | | Step | Done when |
 | --- | --- | --- |
 | ✅ | From and To in either order, swap, and no location needed | A rider who refuses location can still plan |
+| ✅ | Home, Work and any place a rider names | Saved from an address, a recent place, the map or the rider's location, and one tap away in Plan. In exports and imports, and deleted on their own or with everything. iPhone only, because Android has no Plan |
 | ✅ | Location trouble never hides a good plan or hangs | Every request ends within 12 seconds |
 | ✅ | Regions as data | A rider in Denver or Berlin sees nothing about New York |
 | 🔨 | Plan as a list of ways | Several ways by train and bus show with their next departures, even when skating is quicker, and Start goes straight into directions. Checked by a rider on a phone |
@@ -88,7 +89,9 @@ The trip planner that exists today stays. Swapping it out would cost months and 
 | | Step | Done when |
 | --- | --- | --- |
 | ✅ | First run: what Coastal does, age check, riding risks, terms | Agreement is recorded by document version; declining still leaves privacy, export and help |
-| 🔒 | A lawyer reads the terms, Risk Agreement and privacy documents | They are version 1.0, but no lawyer has reviewed them |
+| 🔒 | A lawyer reads the terms, Risk Agreement and privacy documents | The latest are version 1.1, but no lawyer has reviewed them |
+| ✅ | A tour for new riders and How Coastal works | Five short screens after agreeing, and a drawn page each for miles left, battery health, the pavement score, the recommended way, and speed. The bars in Plan's details have names and open the matching page. iPhone first; Android later |
+| ✅ | A place to show support | One card after a third ride, closed for good with one tap, and links in Garage. Never a notification |
 | ✅ | A way to reach the publisher that shows no email address | Both apps link to a profile given at build time. A release build without one fails |
 | ✅ | Privacy screen: permissions, export, delete rides and places | Matches what the app really does |
 | 🔨 | Our own transit marks | No route bullets that need permission |

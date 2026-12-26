@@ -71,7 +71,7 @@ struct BoardArtwork: View {
             } else if look == .finish(.orangeCamo), setup.model?.shape == .mini {
                 camo
             } else if let model = setup.model {
-                Image("Board-\(model.artwork)-\(underside ? "under" : "top")").resizable().scaledToFit()
+                BoardPicture.image("Board-\(model.artwork)-\(underside ? "under" : "top")").resizable().scaledToFit()
             } else {
                 BoardSilhouette()
             }

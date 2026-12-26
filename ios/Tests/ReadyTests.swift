@@ -118,6 +118,9 @@ final class ReadyTests: XCTestCase {
             "privacy@1.0": "243344a0b324686a71e72fb533ba7edca832fbfcff9547d254e505bc1d29c0d5",
             "health-data@1.0": "9179d483339ab0ef3198b928cdc4ace0bebd0ab5cf46069c9d8e0f408fe79f18",
             "notices@1.0": "f1cffa971ecce5f2e49b672eaaac4409decb670c2a7f6752d405df219b638b4d",
+            "terms@1.1": "00d88b0ea8f7fd8eef81c72c6a2a77606ab5c6966cd76955a07f717bc9bbe4de",
+            "safety@1.1": "9538e5acf4819a8d9a766d639a9116597418f2ec1b98eff4d1bf8b79f48cd1c0",
+            "privacy@1.1": "5aff47bb41d72cac189730e629aa45ab3f2cd0795e3fdea3f4c62a228f669c5b",
         ]
         for doc in legal.documents {
             XCTAssertEqual(versions[doc.id + "@" + doc.version], doc.sha256)
@@ -278,7 +281,7 @@ final class ReadyTests: XCTestCase {
         let history = ["Rides.json", "Rides.json.next", "Rides-\(UUID()).json.next", "Rides.json.unreadable-old",
                        "Rides-\(UUID()).json", "Rides-\(UUID()).json.unreadable-old", "Routes/old.journal", "Routes/old.heart.json",
                        "CoastalExport/archive.json", "widget.json", "RouteThumbnails/old.png", "trip.json", "Plan/transitComparisons.json"]
-        let other = ["Garage.open", "Plan/recent.json.unreadable", "Board-\(UUID()).png", "Plan/recent.json", "Timetable/active.json", "Timetable-sf/active.json"]
+        let other = ["Garage.open", "Plan/recent.json.unreadable", "Board-\(UUID()).png", "Plan/recent.json", "Plan/places.json", "Timetable/active.json", "Timetable-sf/active.json"]
         for name in history + other + ["unrelated"] {
             let file = root.appending(path: name)
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

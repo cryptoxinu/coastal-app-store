@@ -6,6 +6,17 @@ struct PlanPlace: Codable, Equatable, Sendable {
     let name: String
     let spot: Spot
     var isHere = false
+
+    init(name: String, spot: Spot, isHere: Bool = false) {
+        self.name = name
+        self.spot = spot
+        self.isHere = isHere
+    }
+
+    /// A point with no name of its own, so its position stands in for one.
+    init(point spot: Spot) { self.init(name: Self.position(spot), spot: spot) }
+    var isPoint: Bool { name == Self.position(spot) }
+    private static func position(_ spot: Spot) -> String { String(format: "%.4f, %.4f", spot.lat, spot.lon) }
 }
 
 struct PlannedRoute: Equatable, Sendable {
@@ -252,6 +263,13 @@ final class PlanSearch: NSObject, @preconcurrency MKLocalSearchCompleterDelegate
     @ObservationIgnored private let completer = MKLocalSearchCompleter()
     private(set) var region = MKCoordinateRegion(.world)
     private var focus: Spot?
+
+    /// Searches around the same area as another search.
+    func follow(_ other: PlanSearch) {
+        focus = other.focus
+        region = other.region
+        completer.region = region
+    }
 
     func center(near spot: Spot?) {
         guard focus != spot else { return }
@@ -1057,8 +1075,9 @@ final class PlanModel {
     @ObservationIgnored private var loading: (generation: Int, task: Task<PlanData, Never>)?
     private func updateRegion() {
         let from = origin?.spot, to = destination?.spot
-        search.center(near: nearby ?? recent.first?.spot ?? from ?? to)
-        let next = (from ?? to ?? nearby ?? recent.first?.spot).flatMap { RegionPack.covering($0, to: to) }
+        let usual = recent.first?.spot ?? saved.first?.spot
+        search.center(near: nearby ?? usual ?? from ?? to)
+        let next = (from ?? to ?? nearby ?? usual).flatMap { RegionPack.covering($0, to: to) }
         if next?.id != region?.id {
             region = next
             data = nil
@@ -1075,6 +1094,12 @@ final class PlanModel {
     private(set) var recent: [PlanPlace]
     private(set) var recentProblem: String?
     private let history: RecentPlaces?
+    /// Home, Work and the places the rider named.
+    private(set) var saved: [SavedPlace]
+    private(set) var savedProblem: String?
+    private let places: SavedPlaceStore?
+    /// Recent places that aren't already in the saved list.
+    var otherRecent: [PlanPlace] { recent.filter { place in !saved.contains { $0.spot == place.spot } } }
     private(set) var destination: PlanPlace?
     private(set) var origin: PlanPlace?
     var selected: String?
@@ -1103,7 +1128,8 @@ final class PlanModel {
     @ObservationIgnored private let defaults: UserDefaults
 
     init(planner: TripPlanner = TripPlanner(), defaults: UserDefaults = .standard,
-         legacyFile: URL? = nil, locator: PlanLocator = PlanLocator(), history: RecentPlaces? = nil) {
+         legacyFile: URL? = nil, locator: PlanLocator = PlanLocator(), history: RecentPlaces? = nil,
+         places: SavedPlaceStore? = nil) {
         self.locator = locator
         locationAllowed = locator.allowed
         canChooseLocation = locator.canChoose
@@ -1112,9 +1138,16 @@ final class PlanModel {
         }
         self.planner = planner
         self.defaults = defaults
-        let places = history ?? (defaults === UserDefaults.standard ? .local : nil)
-        self.history = places
-        do { recent = try places?.read() ?? [] }
+        let history = history ?? (defaults === UserDefaults.standard ? .local : nil)
+        self.history = history
+        let places = places ?? (defaults === UserDefaults.standard ? .local : nil)
+        self.places = places
+        do { saved = try places?.read() ?? [] }
+        catch {
+            saved = []
+            savedProblem = Self.savedUnread
+        }
+        do { recent = try history?.read() ?? [] }
         catch {
             recent = []
             recentProblem = "Couldn’t read recent places. Unlock your iPhone and try again."
@@ -1231,6 +1264,43 @@ final class PlanModel {
             recentProblem = nil
             updateRegion()
         } catch { recentProblem = "Couldn’t clear recent places. Try again." }
+    }
+
+    private static let savedUnread = "Couldn’t read saved places. Unlock your iPhone and try again."
+
+    /// Plans to or from a saved place. It has its own list, so it doesn't fill the recent one.
+    func use(_ place: SavedPlace, asStart: Bool) {
+        if asStart { start(from: place.place) } else { go(to: place.place) }
+    }
+
+    /// A trip already on screen follows a place that moved or was renamed, so "Home" never leads to the old address.
+    func save(_ place: SavedPlace) throws {
+        let old = saved.first { $0.id == place.id }?.place
+        try changeSaved { $0.saving(place) }
+        guard let old, old != place.place, origin == old || destination == old else { return }
+        replace(origin == old ? place.place : origin, destination == old ? place.place : destination)
+    }
+
+    func removeSaved(_ id: SavedPlace.ID) throws { try changeSaved { places in places.filter { $0.id != id } } }
+
+    func importSaved(_ imported: [SavedPlace]) throws { try changeSaved { $0.adding(imported) } }
+
+    /// Every change starts from the file, so one that couldn't be read at launch is never written over.
+    private func changeSaved(_ change: ([SavedPlace]) -> [SavedPlace]) throws {
+        let next = change(try places?.read() ?? saved)
+        try places?.save(next)
+        saved = next
+        savedProblem = nil
+        updateRegion()
+    }
+
+    func clearSaved() {
+        do {
+            try places?.clear()
+            saved = []
+            savedProblem = nil
+            updateRegion()
+        } catch { savedProblem = "Couldn’t delete saved places. Try again." }
     }
 
     func cancelSearch() {
@@ -1502,6 +1572,13 @@ final class PlanModel {
                 recentProblem = nil
                 updateRegion()
             } catch { recentProblem = "Couldn’t read recent places. Unlock your iPhone and try again." }
+        }
+        if savedProblem != nil, let places {
+            do {
+                saved = try places.read()
+                savedProblem = nil
+                updateRegion()
+            } catch { savedProblem = Self.savedUnread }
         }
         if defaults === UserDefaults.standard {
             nearby = RegionPack.lastLocation

@@ -36,6 +36,7 @@ struct Garage: View {
                     Button("Review terms") { state.access.reviewing = true }
                 }
                 Button("How to pair") { guide = true }.tint(Color.ink).disabled(session.active != nil)
+                NavigationLink("How Coastal works") { HowItWorksView(prefs: p) }.accessibilityIdentifier("howItWorks")
                 if state.access.permits(.controls) {
                     NavigationLink("Remote") { ControllerView(session: session) }
                     NavigationLink("Readings") { Diagnostics(session: session) }
@@ -44,6 +45,11 @@ struct Garage: View {
                 NavigationLink("Legal & privacy") { PrivacyView(state: state, shown: session, reset: reset) }
                     .accessibilityIdentifier("privacy")
             }
+            Section {
+                if let url = SupportLinks.github { SwiftUI.Link(destination: url) { Label("Star on GitHub", systemImage: "star") } }
+                if let url = SupportLinks.x { SwiftUI.Link(destination: url) { Label("Follow on X", systemImage: "heart") } }
+            } header: { Text("Show some love") } footer: { Text("Coastal is free. A star helps other riders find it.") }
+                .tint(Color.ink)
             if state.access.permits(.controls), session.savedID != nil, !session.demo {
                 Section {
                     ConfirmButton(title: "Forget board", question: "Forget \(p.profile.title)?", confirm: "Forget board",

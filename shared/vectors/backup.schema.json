@@ -13,6 +13,14 @@
     "trips": {"type": "array", "items": {
       "type": "object", "required": ["id", "start", "destination"],
       "properties": {"id": {"$ref": "#/$defs/id"}, "destination": {"type": "string"}, "start": {"$ref": "#/$defs/date"}, "end": {"$ref": "#/$defs/date"}}
+    }},
+    "savedPlaces": {"type": "array", "maxItems": 200, "items": {
+      "type": "object", "required": ["id", "kind", "name", "spot"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"}, "kind": {"enum": ["home", "work", "other"]}, "name": {"type": "string", "minLength": 1, "maxLength": 40},
+        "address": {"type": "string", "maxLength": 200},
+        "spot": {"type": "object", "required": ["lat", "lon"], "properties": {"lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180}}}
+      }
     }}
   },
   "$defs": {

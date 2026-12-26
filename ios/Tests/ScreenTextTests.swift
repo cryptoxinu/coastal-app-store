@@ -33,5 +33,6 @@ final class ScreenTextTests: XCTestCase {
         GarageStore.scope(&prefs, to: UUID())
         prefs.saveSetup(WheelSetup(name: "City", mm: 90, teeth: 66, color: .orange))
         XCTAssertEqual(SavedCounts.lines(prefs, places: 2), ["1 board · 1 setup", "2 recent places"])
+        XCTAssertEqual(SavedCounts.lines(prefs, places: 0, saved: 3), ["1 board · 1 setup", "3 saved places"])
     }
 }

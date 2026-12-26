@@ -14,26 +14,30 @@ struct BackupImport: Sendable {
         let setups: [WheelSetup]
         let rides: [RiderArchive.Recording]
         let trips: [TripRecord]?
+        let savedPlaces: [SavedPlace]?
     }
 
     struct Preview: Equatable {
-        let boards, setups, rides, trips, skipped: Int
-        var empty: Bool { boards + setups + rides + trips == 0 }
+        let boards, setups, rides, trips, places, skipped: Int
+        var empty: Bool { boards + setups + rides + trips + places == 0 }
     }
 
     private let imported: Preferences
     private let photos: [UUID: Data]
     private let routes: [RideRoute]
     private let logs: [RideLog]
+    private let places: [SavedPlace]
 
     init(data: Data) throws {
         guard data.count <= Self.byteLimit else { throw Problem.invalid }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let file = try decoder.decode(File.self, from: data)
-        let trips = file.trips ?? []
+        let trips = file.trips ?? [], places = file.savedPlaces ?? []
         guard file.version == 1, file.boards.count <= Self.boardLimit, file.setups.count <= 1024,
               file.rides.count <= Self.rideLimit, trips.count <= 50_000,
+              places.count <= SavedPlaceStore.limit, places.allSatisfy(\.valid),
+              Set(places.map(\.id)).count == places.count,
               Set(file.rides.map(\.id)).count == file.rides.count,
               Set(trips.map(\.id)).count == trips.count,
               trips.allSatisfy({ $0.destination.count <= 512 && ($0.end ?? $0.start) >= $0.start }) else { throw Problem.invalid }
@@ -82,6 +86,7 @@ struct BackupImport: Sendable {
         self.routes = routes
         self.logs = logs
         self.photos = photos
+        self.places = places
     }
 
     private static func photo(_ data: Data) throws -> Data {
@@ -102,43 +107,48 @@ struct BackupImport: Sendable {
         return incoming.filter { !ids.contains($0.id) }
     }
 
-    func preview(in prefs: Preferences) -> Preview {
+    func preview(in prefs: Preferences, saved: [SavedPlace] = []) -> Preview {
         let boards = additions(imported.profiles, to: prefs.profiles).count
         let setups = additions(imported.setups, to: prefs.setups).count
         let rides = additions(imported.rides, to: prefs.rides).count
         let trips = additions(imported.trips ?? [], to: prefs.trips ?? []).count
-        let total = imported.profiles.count + imported.setups.count + imported.rides.count + (imported.trips?.count ?? 0)
-        return Preview(boards: boards, setups: setups, rides: rides, trips: trips, skipped: total - boards - setups - rides - trips)
+        let total = imported.profiles.count + imported.setups.count + imported.rides.count + (imported.trips?.count ?? 0) + places.count
+        let new = saved.missing(from: places).count
+        return Preview(boards: boards, setups: setups, rides: rides, trips: trips, places: new,
+                       skipped: total - boards - setups - rides - trips - new)
     }
 
     /// Photos, routes and board logs can take many seconds to write, so they go to disk away from the screen. The rides
     /// that need them join the garage last, and only if nothing changed meanwhile.
     @MainActor
-    func apply(to session: BoardSession, preview expected: Preview, store: RouteStore) async throws {
+    func apply(to session: BoardSession, plan: PlanModel? = nil, preview expected: Preview, store: RouteStore) async throws {
         guard !expected.empty else { return }
         // Two at once would share files, and the one that failed would delete them.
         guard !session.importing else { throw Problem.changed }
         session.importing = true
         defer { session.importing = false }
-        let plan = try additions(to: session, preview: expected)
+        let saved = plan?.saved ?? []
+        let new = try additions(to: session, saved: saved, preview: expected)
         let created = try await Task.detached(priority: .userInitiated) {
-            try write(photos: plan.photos, rides: plan.rides, store: store)
+            try write(photos: new.photos, rides: new.rides, store: store)
         }.value
         do {
-            try session.installGarage(try additions(to: session, preview: expected).prefs)
+            try session.installGarage(try additions(to: session, saved: plan?.saved ?? [], preview: expected).prefs)
         } catch {
             for url in created { RouteStore.remove(url) }
             throw error
         }
+        // Last, in a file of their own. If this fails, importing again brings only the places.
+        if expected.places > 0 { try plan?.importSaved(places) }
     }
 
     /// The rider's garage with this backup's new items in it, and the files those items need.
     @MainActor
-    private func additions(to session: BoardSession, preview expected: Preview) throws
+    private func additions(to session: BoardSession, saved: [SavedPlace], preview expected: Preview) throws
         -> (prefs: Preferences, photos: [UUID], rides: Set<UUID>) {
         var prefs = session.prefs
         guard session.canSwitchBoard, !session.demo, !session.historyUnavailable,
-              expected == preview(in: prefs) else { throw Problem.changed }
+              expected == preview(in: prefs, saved: saved) else { throw Problem.changed }
         let profiles = additions(imported.profiles, to: prefs.profiles)
         prefs.profiles += profiles
         prefs.setups += additions(imported.setups, to: prefs.setups)
@@ -197,7 +207,7 @@ struct BackupImport: Sendable {
 }
 
 extension BoardSession {
-    func restore(_ backup: BackupImport, preview: BackupImport.Preview, store: RouteStore = .shared) async throws {
-        try await backup.apply(to: self, preview: preview, store: store)
+    func restore(_ backup: BackupImport, plan: PlanModel? = nil, preview: BackupImport.Preview, store: RouteStore = .shared) async throws {
+        try await backup.apply(to: self, plan: plan, preview: preview, store: store)
     }
 }
