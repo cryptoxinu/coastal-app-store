@@ -30,9 +30,9 @@ extension XCUIApplication {
     @MainActor private func drag(by distance: CGFloat) {
         let height = windows.firstMatch.frame.height
         let most = height * 0.36
-        // Clear of the keyboard and of Plan's Start directions button, which don't scroll.
-        let start = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: distance > 0 ? 0.6 : 0.33))
+        // Clear of what doesn't scroll: the keyboard, Plan's Start directions button and the picture above Your board.
+        let start = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: distance > 0 ? 0.6 : 0.42))
         let end = start.withOffset(CGVector(dx: 0, dy: -min(max(distance, -most), most)))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.1)
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.25)
     }
 }
