@@ -140,22 +140,38 @@ private struct TourRoute: View {
     }
 }
 
-/// Opens the tour once for a rider who has just agreed and has no board or rides yet.
+/// Opens the tour once for a rider who has agreed and has no board or rides yet.
 struct FirstTour: ViewModifier {
-    let offered: Bool
+    let session: BoardSession
+    /// The rider has agreed, and nothing else covers the tabs.
+    let ready: Bool
+    /// Goes up when the terms close, for a rider who agreed there instead of on the first screen.
+    let termsClosed: Int
     /// Leaves the rider on Board, where Connect is.
     let finished: () -> Void
     @AppStorage(TourStep.seenKey) private var seen = false
     @State private var showing = false
+    @State private var shown = false
+
+    static func isNew(_ prefs: Preferences, savedBoard: UUID?) -> Bool {
+        savedBoard == nil && prefs.rides.isEmpty && prefs.profiles.allSatisfy(\.isDraft)
+    }
+
+    private func offer() {
+        guard ready, !shown else { return }
+        showing = Self.forced || (!seen && !Self.skipped && Self.isNew(session.prefs, savedBoard: session.savedID))
+        shown = showing
+    }
 
     func body(content: Content) -> some View {
         content
-            .onAppear { showing = Self.forced || (offered && !seen && !Self.skipped) }
+            .onAppear(perform: offer)
+            .onChange(of: termsClosed) { offer() }
             .sheet(isPresented: $showing, onDismiss: { seen = true }) {
                 TourView(done: "Go to Board") {
                     showing = false
                     finished()
-                }
+                }.sessionAlerts(session)
             }
     }
 

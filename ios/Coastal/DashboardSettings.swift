@@ -9,10 +9,10 @@ struct DashboardSettings: View {
     private var p: Preferences { session.prefs }
 
     var body: some View {
-        Section("Look") {
-            choice("Stock", .stock)
+        Section {
+            choice("Stock", detail: "As it came from Boosted", .stock)
             if p.shownModel?.shape == .mini {
-                choice("Orange camo", .finish(.orangeCamo))
+                choice("Orange camo", detail: "Special look, drawn for Coastal", .finish(.orangeCamo))
             }
             PhotosPicker(selection: $pick, matching: .images) {
                 HStack {
@@ -25,7 +25,7 @@ struct DashboardSettings: View {
             .accessibilityIdentifier("boardPhoto")
             if photoFailed { Text("Couldn’t open the photo. Try another one.").foregroundStyle(Color.caution) }
             Toggle("Show underside first", isOn: $session.prefs.profile.underneath)
-        }
+        } header: { Text("Look") } footer: { Text("Changes the pictures in Coastal and its widgets, never the board.") }
         .disabled(loading)
         .onChange(of: pick) { _, item in
             guard let item else { return }
@@ -35,14 +35,21 @@ struct DashboardSettings: View {
         }
     }
 
-    private func choice(_ title: String, _ look: BoardLook) -> some View {
+    /// Shows the look on the rider's own wheels, so the choice is made by eye.
+    private func choice(_ title: String, detail: String, _ look: BoardLook) -> some View {
         Button { choose(look) } label: {
-            HStack {
-                Text(title).foregroundStyle(Color.ink)
-                Spacer()
+            HStack(spacing: 12) {
+                BoardArtwork(setup: p.setup, underside: look != .stock, look: look, color: p.activeSetup?.color ?? .charcoal)
+                    .frame(width: 84, height: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Color.ink)
+                    Text(detail).font(.footnote).foregroundStyle(Color.quiet)
+                }.multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
                 if p.profile.look == look { Image(systemName: "checkmark").foregroundStyle(Color.ember) }
             }.frame(minHeight: 44).contentShape(Rectangle())
         }
+        .accessibilityLabel(title).accessibilityValue(detail)
         .accessibilityAddTraits(p.profile.look == look ? .isSelected : [])
     }
 

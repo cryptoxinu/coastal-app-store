@@ -195,6 +195,7 @@ private struct CoastalRoot: View {
         session.onWatchPacket?(packet ?? session.watchPacket(at: .now))
     }
     @Environment(\.scenePhase) private var scene
+    @State private var termsClosed = 0
 
     var body: some View {
         @Bindable var access = access
@@ -204,7 +205,9 @@ private struct CoastalRoot: View {
             .disabled(access.erasing)
             .preferredColorScheme(.dark).tint(DashboardLayout.read(layoutData.wrappedValue).accent.color)
             .background(Color.road.ignoresSafeArea())
-            .sheet(isPresented: $access.reviewing) { NavigationStack { TermsView() }.environment(access).sessionAlerts(session) }
+            .sheet(isPresented: $access.reviewing, onDismiss: { termsClosed += 1 }) {
+                NavigationStack { TermsView() }.environment(access).sessionAlerts(session)
+            }
             .task { launched() }
             .onChange(of: access.allowed) { _, enabled in
                 if enabled {
@@ -276,7 +279,7 @@ private struct CoastalRoot: View {
         .preferredColorScheme(.dark)
         .tint(DashboardLayout.read(layoutData.wrappedValue).accent.color)
         .environment(trips)
-        .modifier(FirstTour(offered: access.allowed && trial == nil && session.savedID == nil && session.prefs.rides.isEmpty) { tab = 0 })
+        .modifier(FirstTour(session: session, ready: access.allowed && trial == nil && trips.guide == nil, termsClosed: termsClosed) { tab = 0 })
         .fullScreenCover(isPresented: tripCover) {
             if let guide = trips.guide {
                 TripGuideView(guide: guide, session: session) { trips.close() }.environment(trips)

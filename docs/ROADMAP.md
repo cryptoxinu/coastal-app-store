@@ -40,7 +40,7 @@ For riders with one board or five. Nothing comes preset: riders make their own s
 | ✅ | A profile for each board: name, look, setup, calibration, reserve | A second board inherits nothing from the first |
 | ✅ | Riders with a swapped controller say which board they ride | A board from an earlier version is checked once before Coastal connects, and a first connection offers the choice. What the controller reports is still kept |
 | ✅ | Wheel and pulley setups that riders name, reuse, edit and delete | Rides keep the setup they were ridden on, even after it's deleted |
-| ✅ | Looks: stock, finishes such as Orange camo, or the rider's own photo | The preview shows the rider's wheels, color and pulley |
+| ✅ | Looks: stock, the special Orange camo for Minis, or the rider's own photo | Each choice has its picture. The preview shows the rider's wheels, color and pulley |
 | ✅ | Protect the garage at first unlock | An early launch waits for pairing, settings and history before saving or connecting |
 | ✅ | Import a portable iPhone backup | A rider reviews new boards, setups, rides and trips before anything is added, one import at a time. [Version 1 schema](../shared/vectors/backup.schema.json) and [example](../shared/vectors/backup.json) |
 | 🔨 | Recognize a board on a new iPhone | Only rider confirmation moves a profile and its rides. New controls stay locked |

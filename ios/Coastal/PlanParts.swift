@@ -146,7 +146,7 @@ struct BatteryTrailKey: View {
 struct BarTitle: View {
     let title: String
     let topic: HowTopic
-    let prefs: Preferences
+    let session: BoardSession
     @State private var reading = false
 
     var body: some View {
@@ -159,9 +159,9 @@ struct BarTitle: View {
         .padding(.vertical, -6)
         .sheet(isPresented: $reading) {
             NavigationStack {
-                HowTopicPage(topic: topic, prefs: prefs)
+                HowTopicPage(topic: topic, prefs: session.prefs)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { reading = false } } }
-            }.preferredColorScheme(.dark)
+            }.preferredColorScheme(.dark).sessionAlerts(session)
         }
     }
 }

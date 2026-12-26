@@ -120,7 +120,7 @@ final class ReadyTests: XCTestCase {
             "notices@1.0": "f1cffa971ecce5f2e49b672eaaac4409decb670c2a7f6752d405df219b638b4d",
             "terms@1.1": "00d88b0ea8f7fd8eef81c72c6a2a77606ab5c6966cd76955a07f717bc9bbe4de",
             "safety@1.1": "9538e5acf4819a8d9a766d639a9116597418f2ec1b98eff4d1bf8b79f48cd1c0",
-            "privacy@1.1": "5aff47bb41d72cac189730e629aa45ab3f2cd0795e3fdea3f4c62a228f669c5b",
+            "privacy@1.1": "08433a29e7861bd0fc6a0b21eb061cad355bb69d02f798750c35284c8a5e8e89",
         ]
         for doc in legal.documents {
             XCTAssertEqual(versions[doc.id + "@" + doc.version], doc.sha256)

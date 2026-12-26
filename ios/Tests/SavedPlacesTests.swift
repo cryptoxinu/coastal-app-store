@@ -70,6 +70,19 @@ final class SavedPlacesTests: XCTestCase {
         XCTAssertEqual(plan.destination?.spot, pier)
     }
 
+    /// Changing a place before there is a start keeps looking for one, with the new address.
+    func testMovingHomeWithoutAStartKeepsTheDestination() throws {
+        let plan = try model(store)
+        let home = SavedPlace(kind: .home, spot: park)
+        try plan.save(home)
+        plan.use(home, asStart: false)
+        XCTAssertNil(plan.origin)
+        let before = plan.phase
+        try plan.save(SavedPlace(id: home.id, kind: .home, spot: pier))
+        XCTAssertEqual(plan.destination, PlanPlace(name: "Home", spot: pier))
+        XCTAssertEqual(plan.phase, before)
+    }
+
     func testAnUnreadableFileIsNeverWrittenOver() throws {
         // A folder in the file's place reads like a file on a locked iPhone: there, but not readable.
         try FileManager.default.createDirectory(at: store.file, withIntermediateDirectories: true)
@@ -164,6 +177,18 @@ final class SupportCoastalTests: XCTestCase {
         for text in ["", "$(COASTAL_X)", "http://x.com/example", "https://x.com.example.org/a", "https://example.org"] {
             XCTAssertNil(SupportLinks.link(text), text)
         }
+    }
+
+    /// Boards from a backup have no radio address, and a forgotten board leaves the others behind.
+    @MainActor func testTheTourIsForRidersWithoutABoardOrRides() {
+        var prefs = Preferences()
+        XCTAssertTrue(FirstTour.isNew(prefs, savedBoard: nil))
+        XCTAssertFalse(FirstTour.isNew(prefs, savedBoard: UUID()))
+        prefs.profile.restored = true
+        XCTAssertFalse(FirstTour.isNew(prefs, savedBoard: nil))
+        prefs.profile.restored = false
+        prefs.profile.peripheral = UUID()
+        XCTAssertFalse(FirstTour.isNew(prefs, savedBoard: nil))
     }
 
     /// The help says what the code does, so a changed number changes here too.

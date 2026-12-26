@@ -30,7 +30,7 @@ struct RiderData {
     private static let other: [Store] = [
         .key(DashboardLayout.key),
         .support("Garage.open"), .support("Board-*.png"), .cache("Plan/recent.json"), .cache("Plan"),
-        .support("Plan"), .support("Timetable")
+        .support("Plan/places.json"), .support("Plan"), .support("Timetable")
     ] + RegionPack.all.map { .support($0.cache) }
 
     static func remove(_ file: URL) throws {

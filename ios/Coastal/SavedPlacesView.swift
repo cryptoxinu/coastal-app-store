@@ -105,6 +105,7 @@ enum SavedPlacesSheet: Identifiable {
 
 struct SavedPlacesView: View {
     let model: PlanModel
+    let session: BoardSession
     let start: SavedPlacesSheet
     @Environment(\.dismiss) private var dismiss
     @State private var problem: String?
@@ -113,8 +114,8 @@ struct SavedPlacesView: View {
         NavigationStack {
             switch start {
             case .list: list
-            case .add(let kind): SavedPlaceEditor(model: model, kind: kind, cancels: true)
-            case .keep(let place): SavedPlaceEditor(model: model, kind: .other, keeping: place, cancels: true)
+            case .add(let kind): SavedPlaceEditor(model: model, session: session, kind: kind, cancels: true)
+            case .keep(let place): SavedPlaceEditor(model: model, session: session, kind: .other, keeping: place, cancels: true)
             }
         }.preferredColorScheme(.dark)
     }
@@ -123,14 +124,14 @@ struct SavedPlacesView: View {
         List {
             Section {
                 ForEach(model.saved) { place in
-                    NavigationLink { SavedPlaceEditor(model: model, kind: place.kind, editing: place) } label: { SavedPlaceLabel(place: place) }
+                    NavigationLink { SavedPlaceEditor(model: model, session: session, kind: place.kind, editing: place) } label: { SavedPlaceLabel(place: place) }
                 }
                 .onDelete { rows in
                     let ids = rows.map { model.saved[$0].id }
                     do { for id in ids { try model.removeSaved(id) } } catch { problem = SavedPlaceEditor.notSaved }
                 }
                 ForEach(SavedPlacesSection.missing(model.saved), id: \.self) { kind in
-                    NavigationLink { SavedPlaceEditor(model: model, kind: kind) } label: {
+                    NavigationLink { SavedPlaceEditor(model: model, session: session, kind: kind) } label: {
                         Label(kind.addTitle, systemImage: kind == .other ? "plus" : kind.icon)
                     }
                 }
@@ -146,6 +147,7 @@ struct SavedPlacesView: View {
 /// Sets a place's name and where it is. Nothing changes until Save.
 struct SavedPlaceEditor: View {
     let model: PlanModel
+    let session: BoardSession
     let kind: SavedPlace.Kind
     let original: SavedPlace?
     /// On its own in a sheet, so it needs a way out that a back button would give.
@@ -166,8 +168,9 @@ struct SavedPlaceEditor: View {
 
     static let notSaved = "Couldn’t save this place. Unlock your iPhone, free some space and try again."
 
-    init(model: PlanModel, kind: SavedPlace.Kind, editing: SavedPlace? = nil, keeping: PlanPlace? = nil, cancels: Bool = false) {
+    init(model: PlanModel, session: BoardSession, kind: SavedPlace.Kind, editing: SavedPlace? = nil, keeping: PlanPlace? = nil, cancels: Bool = false) {
         self.model = model
+        self.session = session
         self.kind = kind
         self.cancels = cancels
         original = editing
@@ -213,7 +216,7 @@ struct SavedPlaceEditor: View {
             }
         }
         .sheet(isPresented: $choosingPoint) {
-            PlanPointPicker(title: "Choose place", region: search.region) { set($0) }
+            PlanPointPicker(title: "Choose place", region: search.region) { set($0) }.sessionAlerts(session)
         }
         .onAppear {
             search.follow(model.search)
@@ -226,6 +229,8 @@ struct SavedPlaceEditor: View {
         .onChange(of: query) { _, text in
             lookup?.cancel()
             lookup = nil
+            // A search the rider started wins over a location that arrives late.
+            if !text.isEmpty { locator.stop() }
             problem = nil
             search.update(text)
         }
@@ -322,6 +327,8 @@ struct SavedPlaceEditor: View {
     }
 
     private func set(_ place: PlanPlace, address: String? = nil) {
+        // A location still on its way mustn't replace the place the rider just chose.
+        locator.stop()
         problem = nil
         searching = false
         spot = place.spot

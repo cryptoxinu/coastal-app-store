@@ -82,6 +82,8 @@ struct BackupImportButton: View {
         do {
             try await session.restore(item.backup, plan: plan, preview: item.preview)
             result = "New items added."
+        } catch SavedPlaceStore.Problem.full {
+            result = "Everything else was added, but Coastal keeps up to \(SavedPlaceStore.limit) saved places. Delete some, then import again."
         } catch {
             Logger(subsystem: "Coastal", category: "Import").error("Backup not saved, code \((error as NSError).code)")
             result = "Couldn’t add everything. Free some space and try again."

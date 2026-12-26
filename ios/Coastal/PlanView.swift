@@ -167,7 +167,7 @@ struct PlanView: View {
             }
             .sessionAlerts(session)
         }
-        .sheet(item: $editingPlaces) { SavedPlacesView(model: model, start: $0).sessionAlerts(session) }
+        .sheet(item: $editingPlaces) { SavedPlacesView(model: model, session: session, start: $0).sessionAlerts(session) }
         .sheet(isPresented: $showLegend) { legend.sessionAlerts(session) }
         .tripChooser($starting, session: session)
     }
@@ -703,7 +703,7 @@ struct PlanView: View {
             battery(option)
             if !option.modes.isEmpty { modePicker(option) }
             if let road = option.road, let quality = option.quality {
-                BarTitle(title: "Streets you’ll skate", topic: .streets, prefs: prefs)
+                BarTitle(title: "Streets you’ll skate", topic: .streets, session: session)
                 RoadDetails(road: road, quality: quality, distance: distance, smoothest: option.id == plan.smoothest,
                             transit: option.kind == .skate && plan.options.contains { $0.kind != .skate && $0.running }, traffic: option.traffic)
             }
@@ -733,7 +733,7 @@ struct PlanView: View {
 
     @ViewBuilder private func battery(_ option: TripOption) -> some View {
         if let charge = model.rider.charge, let battery = option.battery {
-            BarTitle(title: "Battery", topic: .range, prefs: prefs)
+            BarTitle(title: "Battery", topic: .range, session: session)
             BatteryTrail(charge: charge.percent, arrival: battery.oneWay, reserve: model.rider.reserve)
             BatteryTrailKey(charge: charge.percent, arrival: battery.oneWay, reserve: model.rider.reserve)
             // At accessibility sizes the rows stack, so a narrow column can't stretch the text into a tower.

@@ -46,7 +46,7 @@ enum HowTopic: String, CaseIterable, Identifiable {
         case .range:
             [Factor(icon: "chart.line.uptrend.xyaxis", title: "Your rides", text: "Each one shows how much battery a mile takes you. Until the first, you see the careful end of the estimate."),
              Factor(icon: "speedometer", title: "Ride mode", text: "Faster modes use more."),
-             Factor(icon: "circle.circle", title: "Wheels and pulley", text: "Each setup is learned on its own."),
+             Factor(icon: "circle.circle", title: "Wheels and pulley", text: "Each setup gets its own adjustment."),
              Factor(icon: "snowflake", title: "Cold", text: "A cold battery gives less."),
              Factor(icon: "flag.checkered", title: "Reserve", text: "The count stops at your reserve, not at empty."),
              Factor(icon: "mountain.2.fill", title: "Hills, wind and traffic", text: "Added when you plan a trip, where the route is known.")]
@@ -61,7 +61,7 @@ enum HowTopic: String, CaseIterable, Identifiable {
              Factor(icon: "questionmark", title: "Grey on the bar", text: "No street data. With too much of it, there is no score."),
              Factor(icon: "map", title: "Other cities", text: "No score yet. Coastal has pavement data for New York City only.")]
         case .best:
-            [Factor(icon: "xmark.octagon", title: "Ruled out", text: "Skating on ice, or without the battery to arrive."),
+            [Factor(icon: "xmark.octagon", title: "Ruled out", text: "Skating on ice, or arriving below your reserve."),
              Factor(icon: "cloud.rain.fill", title: "Rain and wet streets", text: "The longer you skate, the more they add."),
              Factor(icon: "car.fill", title: "Busy roads", text: "They add more without a bike lane, and more in the dark."),
              Factor(icon: "tram.fill", title: "Changes and long walks", text: "Each change adds minutes. So does walking past the first ten."),
@@ -76,7 +76,7 @@ enum HowTopic: String, CaseIterable, Identifiable {
 
 /// Every topic, one tap from Garage.
 struct HowItWorksView: View {
-    let prefs: Preferences
+    let session: BoardSession
     @State private var touring = false
 
     var body: some View {
@@ -88,14 +88,14 @@ struct HowItWorksView: View {
             }
             Section("What the numbers mean") {
                 ForEach(HowTopic.allCases) { topic in
-                    NavigationLink { HowTopicPage(topic: topic, prefs: prefs) } label: { Label(topic.title, systemImage: topic.icon) }
+                    NavigationLink { HowTopicPage(topic: topic, prefs: session.prefs) } label: { Label(topic.title, systemImage: topic.icon) }
                         .accessibilityIdentifier("how-\(topic.rawValue)")
                 }
             }
         }
         .scrollContentBackground(.hidden).background(Color.road)
         .navigationTitle("How Coastal works").navigationBarTitleDisplayMode(.inline).solidTitle()
-        .sheet(isPresented: $touring) { TourView(done: "Done") { touring = false } }
+        .sheet(isPresented: $touring) { TourView(done: "Done") { touring = false }.sessionAlerts(session) }
     }
 }
 
@@ -197,19 +197,19 @@ private struct HealthDrawing: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("≈80%").font(.system(.largeTitle, design: .rounded, weight: .bold))
+                Text("≈76%").font(.system(.largeTitle, design: .rounded, weight: .bold))
                 Text("of new").foregroundStyle(Color.quiet)
             }
             GeometryReader { space in
                 let width = space.size.width
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.line)
-                    Capsule().fill(Color.charge.opacity(0.35)).frame(width: width * 0.3).offset(x: width * 0.65)
-                    Capsule().fill(Color.charge).frame(width: 6).offset(x: width * 0.8 - 3)
+                    Capsule().fill(Color.charge.opacity(0.35)).frame(width: width * 0.47).offset(x: width * 0.53)
+                    Capsule().fill(Color.charge).frame(width: 6).offset(x: width * 0.76 - 3)
                 }
             }.frame(height: 16)
             HStack { Text("0%"); Spacer(); Text("New") }.font(.caption).foregroundStyle(Color.quiet)
-            Text("Likely 65 to 95%").font(.subheadline.weight(.medium))
+            Text("Likely 53 to 100%").font(.subheadline.weight(.medium))
             ExampleLabel()
         }.accessibilityElement(children: .combine)
     }
@@ -240,7 +240,7 @@ private struct BestWayDrawing: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             way("Skate", icon: "figure.skateboarding", minutes: 22, added: 9, reason: "busy roads, rain", best: false)
-            way("Train", icon: "tram.fill", minutes: 26, added: 2, reason: "wait", best: true)
+            way("Train", icon: "tram.fill", minutes: 26, added: 2, reason: "the chance of a missed train", best: true)
             ExampleLabel()
         }
     }

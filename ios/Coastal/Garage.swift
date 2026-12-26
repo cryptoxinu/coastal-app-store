@@ -36,7 +36,7 @@ struct Garage: View {
                     Button("Review terms") { state.access.reviewing = true }
                 }
                 Button("How to pair") { guide = true }.tint(Color.ink).disabled(session.active != nil)
-                NavigationLink("How Coastal works") { HowItWorksView(prefs: p) }.accessibilityIdentifier("howItWorks")
+                NavigationLink("How Coastal works") { HowItWorksView(session: session) }.accessibilityIdentifier("howItWorks")
                 if state.access.permits(.controls) {
                     NavigationLink("Remote") { ControllerView(session: session) }
                     NavigationLink("Readings") { Diagnostics(session: session) }

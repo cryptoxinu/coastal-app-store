@@ -314,6 +314,7 @@ enum Facts {
     static let location = [
         Fact(title: "When it’s used", text: "To plan trips, give directions and record ride speed, distance and routes, including while the screen is locked."),
         Fact(title: "Saved routes", text: "They stay on this iPhone unless you share them."),
+        Fact(title: "Saved places", text: "If you save where you are as a place, Coastal keeps that spot until you delete it."),
         Fact(title: "Apple Maps", text: "Gets trip start and end points, place searches and the map area. While you follow a trip, it can get your exact location for new directions and transit checks."),
         Fact(title: "National Weather Service", text: "This US service gets an approximate location for rain checks, rounded to two decimal places, about 1 km."),
         Fact(title: "Apple Watch", text: "Gets your position and the route ahead while you follow a trip."),

@@ -1277,7 +1277,10 @@ final class PlanModel {
     func save(_ place: SavedPlace) throws {
         let old = saved.first { $0.id == place.id }?.place
         try changeSaved { $0.saving(place) }
-        guard let old, old != place.place, origin == old || destination == old else { return }
+        // While the planned ride records, the plan holds still. It has the place as it was at the start.
+        guard let old, old != place.place, !riding, origin == old || destination == old else { return }
+        // Still without a start, the trip looks for one again.
+        if origin == nil { return go(to: place.place) }
         replace(origin == old ? place.place : origin, destination == old ? place.place : destination)
     }
 

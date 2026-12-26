@@ -12,7 +12,7 @@ Coastal has no account, no ads and no tracking. We don't run a server that store
 
 We use this information only to run Coastal: to connect to your board, record and show rides, estimate range, plan and guide trips, and recover from errors.
 
-- **Location.** Used while you plan, follow a trip or record a ride, including with the screen locked. Coastal keeps it in two cases. A saved route stays with its ride. While you follow a trip, your iPhone also keeps the trip's route and about the last 20 minutes of your positions, so the trip can resume. That file is removed when the trip ends. If the trip was cut off, it is removed the next time you open Coastal after 6 hours.
+- **Location.** Used while you plan, follow a trip or record a ride, including with the screen locked. Coastal keeps it in three cases. A saved route stays with its ride. If you save where you are as a place, that position stays until you delete the place. While you follow a trip, your iPhone also keeps the trip's route and about the last 20 minutes of your positions, so the trip can resume. That file is removed when the trip ends. If the trip was cut off, it is removed the next time you open Coastal after 6 hours.
 - **Rides.** Time, distance, battery use, top speed, temperature and the board setup. Kept until you delete them.
 - **Routes.** The path of a ride. On iPhone, routes are saved if GPS speed and route saving are both on, and route saving is already on when you turn on GPS speed. On Android, they are saved only if you turn on route saving. Kept until you delete the ride or its route.
 - **Ride log, on iPhone.** Speed, battery and mode during a ride. With GPS on, it also has GPS speed and direction. It has no map positions. It is kept even if route saving is off or you delete the route. Delete the ride to remove it.
@@ -34,7 +34,7 @@ Copies of damaged files may be set aside so that rides can be recovered. They ar
 - **Live transit times and service alerts** come through our relay, which runs on Cloudflare. It receives your IP address and the train lines or bus stops requested. It never gets your exact location, but a bus stop can show the area you are in. It uses your IP address only to limit how many requests one address can make, and we keep no log of requests. It asks the transit agency for those lines and stops without your IP address.
 - **Apple Maps or Google Maps** receives your start, destination and points between when you choose to open directions there.
 - **Apple** can pass us crash reports and usage figures if you allow it in iPhone Settings. If you test Coastal through TestFlight, Apple sends us your crash reports, basic device details and any feedback you write.
-- **Reddit**, if you open the contact link, receives what you send there.
+- **Reddit**, if you open the contact link, receives what you send there. **GitHub** and **X** see your visit if you open our pages there.
 - **Anyone you share a file with.** Shared rides can show exact routes and times. Exported data can include everything Coastal has saved except your weight.
 
 These services see your IP address, and their own privacy policies apply. We don't control how long they keep information.
