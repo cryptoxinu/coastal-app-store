@@ -18,10 +18,7 @@ struct Dashboard: View {
     @State private var weatherNote: RideWeatherNote?
     /// The ride Board's own Start ride began, whose weather note Board shows once.
     @State private var noteRide: UUID?
-    /// The day the schedule warning was last tapped away. It comes back the next day.
-    @AppStorage("scheduleWarningHidden") private var scheduleWarningHidden = ""
     @AppStorage(SupportLinks.askedKey) private var supportAsked = false
-    private static var today: String { Date.now.localDay() }
     @State private var weatherGate = StartWeatherGate()
     /// Counts touch-and-holds on the Beams tile, for its haptic.
     @State private var beamsHolds = 0
@@ -78,15 +75,6 @@ struct Dashboard: View {
                         .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity)
                         .background(Color.surface)
                         .accessibilityIdentifier("notice")
-                }
-                if let warning = ScheduleStatus.shared.warning, scheduleWarningHidden != Self.today {
-                    Button { scheduleWarningHidden = Self.today } label: {
-                        Label(warning.text, systemImage: "tram.fill").font(.footnote.weight(.medium))
-                            .padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 44)
-                            .background(Color.surface)
-                    }
-                    .accessibilityHint("Hides this until tomorrow.")
-                    .accessibilityIdentifier("scheduleWarning")
                 }
                 if let weatherNote {
                     Label(weatherNote.text, systemImage: weatherNote.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(Color.onEmber)
