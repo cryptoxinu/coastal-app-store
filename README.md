@@ -17,6 +17,8 @@ Boosted closed, and its boards are no longer supported. Coastal is an independen
 
 There is no public release yet. You can [build it yourself](docs/BUILDING.md) and try the demo without a board. The [roadmap](docs/ROADMAP.md) lists what is done and what comes next.
 
+Like it? A star on this page helps other riders find Coastal.
+
 ## What it does
 
 | | iPhone and Apple Watch | Android |
@@ -27,6 +29,8 @@ There is no public release yet. You can [build it yourself](docs/BUILDING.md) an
 | Your own wheel and pulley setups | Yes | Yes |
 | Recorded rides | Yes | Yes |
 | Trips that mix skating, walking and transit | iPhone. Transit covers the New York City subway and local buses, and BART | No |
+| Home, Work and other saved places, one tap away | iPhone | No |
+| A short tour, and pages that explain the numbers | iPhone | No |
 | Ride readings and trip directions on your wrist | Yes | No |
 | Changing ride modes or lights | Turned off for now. Change modes with your remote | No |
 
@@ -55,6 +59,8 @@ There is no account, no ads and no tracking, and your rides stay on your phone u
 Riding an electric skateboard can seriously injure or kill you, and Coastal's numbers can be wrong. Skating directions are for information only. They don't mean that riding there is legal or safe. In 2017 Boosted [recalled some second-generation Dual+ boards](https://www.cpsc.gov/Recalls/2017/Boosted-Recalls-Electric-Skateboards) because the battery can catch fire, so check yours. Read the [Risk Agreement](shared/legal/safety.md) and the [Terms of Use](shared/legal/terms.md).
 
 ## Help and problems
+
+Help covers bugs and updates to the app. It doesn't cover repairs to boards, batteries or remotes.
 
 - **Something is broken:** [open an issue](https://github.com/cryptoxinu/coastal-app-store/issues/new/choose). Issues are public, so leave out serial numbers, addresses and maps of your rides.
 - **A security problem:** follow [SECURITY.md](SECURITY.md). That report is private.

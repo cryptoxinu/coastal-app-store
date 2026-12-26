@@ -179,6 +179,15 @@ final class SupportCoastalTests: XCTestCase {
         }
     }
 
+    func testAPostAlsoLeadsToItsPage() throws {
+        let post = try XCTUnwrap(SupportLinks.link("https://x.com/example/status/1")), page = try XCTUnwrap(URL(string: "https://x.com/example"))
+        XCTAssertEqual(SupportLinks.post(post), post)
+        XCTAssertEqual(SupportLinks.profile(post), page)
+        XCTAssertNil(SupportLinks.post(page))
+        XCTAssertEqual(SupportLinks.profile(page), page)
+        XCTAssertNil(SupportLinks.profile(try XCTUnwrap(URL(string: "https://x.com"))))
+    }
+
     /// Boards from a backup have no radio address, and a forgotten board leaves the others behind.
     @MainActor func testTheTourIsForRidersWithoutABoardOrRides() {
         var prefs = Preferences()

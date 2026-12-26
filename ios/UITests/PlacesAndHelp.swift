@@ -138,7 +138,7 @@ final class PlacesAndHelp: XCTestCase {
 
     @MainActor func testHowCoastalWorks() {
         for large in [false, true] {
-            let app = open(["-demo", "-garage", "-skip-first-run"] + (large ? Self.largest : []))
+            let app = open(["-demo", "-garage", "-support-card", "-skip-first-run"] + (large ? Self.largest : []))
             let how = app.buttons["howItWorks"], tag = large ? "-largest" : ""
             XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 60))
             app.bringIntoView(how)

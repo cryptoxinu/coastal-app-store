@@ -2,9 +2,12 @@ import SwiftUI
 
 /// Where riders can show some love. Coastal asks once, inside the app, and never with a notification.
 enum SupportLinks {
-    static let github = URL(string: "https://github.com/cryptoxinu/coastal-app-store")
-    /// The publisher's X page, from the build settings. A build without one doesn't show it.
-    static let x = link(Bundle.main.object(forInfoDictionaryKey: "CoastalX") as? String)
+    static let github = URL(string: "https://github.com/cryptoxinu/coast-for-boosted")
+    /// The publisher's post or page on X, from the build settings. A build without one doesn't show it.
+    private static let x = link(Bundle.main.object(forInfoDictionaryKey: "CoastalX") as? String)
+        ?? (sample ? link("https://x.com/example/status/1") : nil)
+    static let post = x.flatMap(post)
+    static let profile = x.flatMap(profile)
 
     static let askedKey = "supportAsked"
     static let ridesBeforeAsking = 3
@@ -20,6 +23,14 @@ enum SupportLinks {
 
     static func link(_ text: String?) -> URL? {
         text.flatMap(URL.init(string:)).flatMap { $0.scheme == "https" && ["x.com", "www.x.com", "twitter.com"].contains($0.host()) ? $0 : nil }
+    }
+
+    /// The link itself when it's a post, x.com/name/status/number.
+    static func post(_ link: URL) -> URL? { link.pathComponents.dropFirst(2).first == "status" ? link : nil }
+
+    /// The page a post is on, or the link itself.
+    static func profile(_ link: URL) -> URL? {
+        link.pathComponents.dropFirst().first.flatMap { URL(string: "https://x.com/" + $0) }
     }
 
     /// After a few saved rides, with the last one on screen. Never in the demo.
@@ -38,7 +49,7 @@ struct SupportCard: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Enjoying Coastal?").font(.headline).accessibilityAddTraits(.isHeader)
-                    Text("It’s free, and made by one rider. A star or a follow helps others find it.").font(.subheadline).foregroundStyle(Color.quiet)
+                    Text("It’s free, and made by one rider. A star or a like helps others find it.").font(.subheadline).foregroundStyle(Color.quiet)
                 }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: close) { Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(Color.quiet).tapArea() }
                     .accessibilityLabel("Dismiss").accessibilityIdentifier("dismissSupport")
@@ -53,7 +64,8 @@ struct SupportCard: View {
 
     @ViewBuilder private var buttons: some View {
         if let url = SupportLinks.github { button("Star on GitHub", "star.fill", url) }
-        if let url = SupportLinks.x { button("Follow on X", "heart.fill", url) }
+        if let url = SupportLinks.post { button("Like on X", "heart.fill", url) }
+        else if let url = SupportLinks.profile { button("Follow on X", "heart.fill", url) }
     }
 
     private func button(_ title: String, _ icon: String, _ url: URL) -> some View {

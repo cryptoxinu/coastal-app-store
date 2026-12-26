@@ -47,7 +47,8 @@ struct Garage: View {
             }
             Section {
                 if let url = SupportLinks.github { SwiftUI.Link(destination: url) { Label("Star on GitHub", systemImage: "star") } }
-                if let url = SupportLinks.x { SwiftUI.Link(destination: url) { Label("Follow on X", systemImage: "heart") } }
+                if let url = SupportLinks.post { SwiftUI.Link(destination: url) { Label("Like on X", systemImage: "heart") } }
+                if let url = SupportLinks.profile { SwiftUI.Link(destination: url) { Label("Follow on X", systemImage: "person.badge.plus") } }
             } header: { Text("Show some love") } footer: { Text("Coastal is free. A star helps other riders find it.") }
                 .tint(Color.ink)
             if state.access.permits(.controls), session.savedID != nil, !session.demo {
