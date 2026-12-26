@@ -24,7 +24,8 @@ extension XCUIApplication {
     @MainActor private func drag(by distance: CGFloat) {
         let height = windows.firstMatch.frame.height
         let most = height * 0.36
-        let start = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: distance > 0 ? 0.7 : 0.33))
+        // Clear of the keyboard and of Plan's Start directions button, which don't scroll.
+        let start = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: distance > 0 ? 0.6 : 0.33))
         let end = start.withOffset(CGVector(dx: 0, dy: -min(max(distance, -most), most)))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0.1)
     }

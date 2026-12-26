@@ -67,7 +67,8 @@ final class PlacesAndHelp: XCTestCase {
         name.typeText(" on Sundays with friends")
         shot(app, "Places-named" + tag)
         app.buttons["Save"].tap()
-        XCTAssertTrue(app.buttons["Edit saved places"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["New place"].waitForNonExistence(timeout: 20))
+        app.bringIntoView(app.buttons["Edit saved places"])
         shot(app, "Places-list" + tag)
 
         app.bringIntoView(home)
@@ -85,7 +86,6 @@ final class PlacesAndHelp: XCTestCase {
         app.buttons["Clear start and destination"].tap()
         to.tap()
         let edit = app.buttons["Edit saved places"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 20))
         app.bringIntoView(edit)
         edit.tap()
         XCTAssertTrue(app.navigationBars["Saved places"].waitForExistence(timeout: 20))
@@ -188,7 +188,13 @@ final class PlacesAndHelp: XCTestCase {
             let card = app.buttons["Star on GitHub"]
             XCTAssertTrue(card.waitForExistence(timeout: 60))
             shot(app, "Support-card" + (large ? "-largest" : ""))
-            app.buttons["dismissSupport"].tap()
+            app.bringIntoView(card)
+            let window = app.windows.firstMatch.frame
+            XCTAssertTrue(window.minX <= card.frame.minX && card.frame.maxX <= window.maxX, "The card fits the screen")
+            shot(app, "Support-card-buttons" + (large ? "-largest" : ""))
+            let dismiss = app.buttons["dismissSupport"]
+            app.bringIntoView(dismiss)
+            dismiss.tap()
             XCTAssertTrue(card.waitForNonExistence(timeout: 10))
             app.terminate()
         }

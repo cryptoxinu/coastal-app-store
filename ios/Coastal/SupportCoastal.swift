@@ -56,6 +56,7 @@ struct SupportCard: View {
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { buttons }
+                // With the largest text a name takes two lines. Held to one, it would push Board wider than the screen.
                 VStack(spacing: 8) { buttons }
             }
         }
@@ -70,8 +71,8 @@ struct SupportCard: View {
 
     private func button(_ title: String, _ icon: String, _ url: URL) -> some View {
         Button { openURL(url); close() } label: {
-            Label(title, systemImage: icon).font(.subheadline.weight(.semibold)).fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44).background(Color.raised, in: Capsule())
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 44).background(Color.raised, in: RoundedRectangle(cornerRadius: 22))
         }.accessibilityHint("Opens your browser or that app.")
     }
 }
