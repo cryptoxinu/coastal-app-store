@@ -535,7 +535,7 @@ def add_wheel(m, axle, side, drive):
         put([(0, w - 12), (6.1, w - 12), (6.1, w - 9.9), (9.1, w - 9.9), (9.1, w - 13), (0, w - 13)], 'rubber', 72)
         put([(0, w - 12), (5.6, w - 12), (5.6, w - 8.2), (0, w - 8.2)], 'steel', 48, .3)
         nut = np.array([0, side * (middle + w - 8.2), 0]) + axle
-        m.put(hexagon(nut, (0, side, 0), 12.6, 6.4), 'steel', 'wheels')
+        m.put(hexagon(nut, (0, side, 0), 12.6, 6.4), 'bolt' if s.get('stock') else 'steel', 'wheels')
         m.put(frame(nut + (0, side * 6, 0), (0, side, 0))(lathe([(0, 0), (3.6, 0), (3.4, 2), (0, 2)], 28)), 'dark-steel', 'wheels')
     lip = 6.5
     face = [(core - 1, -w + 6), (core, -w + 6), (core + 2, -w + 5), (big - 13, -w + 2.2), (big - 12.2, -w + 2.8), (big - 11.4, -w + 2.1), (big - 6, -w)]
