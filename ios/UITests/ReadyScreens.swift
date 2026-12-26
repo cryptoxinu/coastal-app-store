@@ -206,8 +206,11 @@ extension ReviewScreens {
         XCTAssertFalse(app.buttons["Try the demo"].exists)
         shot("declined")
         app.tabBars.buttons["Garage"].tap()
-        XCTAssertTrue(app.buttons["privacy"].waitForExistence(timeout: 15))
-        reveal("privacy").tap()
+        // On the smallest phone with the largest text the row doesn't exist until the list scrolls.
+        XCTAssertTrue(app.navigationBars["Garage"].waitForExistence(timeout: 15))
+        let privacy = app.buttons["privacy"]
+        app.bringIntoView(privacy)
+        privacy.tap()
         XCTAssertTrue(app.navigationBars["Legal & privacy"].waitForExistence(timeout: 15))
         shot("privacy")
         // A swipe goes past it on the smallest phone.
