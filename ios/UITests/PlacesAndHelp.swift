@@ -198,6 +198,7 @@ final class PlacesAndHelp: XCTestCase {
             app.bringIntoView(card)
             let window = app.windows.firstMatch.frame
             XCTAssertTrue(window.minX <= card.frame.minX && card.frame.maxX <= window.maxX, "The card fits the screen")
+            if !large { XCTAssertLessThan(card.frame.height, 50, "Its name stays on one line") }
             shot(app, "Support-card-buttons" + (large ? "-largest" : ""))
             let dismiss = app.buttons["dismissSupport"]
             app.bringIntoView(dismiss)

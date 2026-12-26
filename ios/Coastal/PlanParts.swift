@@ -280,10 +280,12 @@ struct StreetMixLegend: View {
     let quality: RouteQuality
     var coverage = 1.0
     @ScaledMetric(relativeTo: .caption) private var swatch: CGFloat = 18
+    /// Grows with the text until one name has the row to itself. In two columns a large name breaks mid-word.
+    @ScaledMetric(relativeTo: .caption) private var column: CGFloat = 150
 
     var body: some View {
         let mix = quality.percents(coverage: coverage)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: min(column, 240)), spacing: 8, alignment: .leading)], alignment: .leading, spacing: 6) {
             ForEach(mix.known, id: \.kind) { item in
                 HStack(spacing: 6) {
                     Canvas { context, size in

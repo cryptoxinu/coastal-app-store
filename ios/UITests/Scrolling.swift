@@ -7,9 +7,15 @@ extension XCUIApplication {
         let height = windows.firstMatch.frame.height
         let titles = navigationBars.allElementsBoundByIndex.map { $0.frame.maxY }.max() ?? 0
         // A list drops the rows it has scrolled away. On a slow Mac a drag can carry a row off the top, so look back then.
-        var search = height * 0.35
+        var search = height * 0.35, missed = 0
         for _ in 0..<40 {
-            guard element.exists else { drag(by: search); continue }
+            guard element.exists else {
+                // The row may be behind, so turn round after a while.
+                missed += 1
+                if missed % 8 == 0 { search = -search }
+                drag(by: search)
+                continue
+            }
             let before = element.frame
             if element.isHittable, before.midY > titles, before.midY < height * 0.72 { return }
             let distance = before.midY - height / 2

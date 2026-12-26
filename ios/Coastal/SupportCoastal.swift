@@ -55,23 +55,23 @@ struct SupportCard: View {
                     .accessibilityLabel("Dismiss").accessibilityIdentifier("dismissSupport")
             }
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { buttons }
+                HStack(spacing: 8) { buttons(oneLine: true) }
                 // With the largest text a name takes two lines. Held to one, it would push Board wider than the screen.
-                VStack(spacing: 8) { buttons }
+                VStack(spacing: 8) { buttons(oneLine: false) }
             }
         }
         .panel().accessibilityElement(children: .contain).accessibilityIdentifier("supportCard")
     }
 
-    @ViewBuilder private var buttons: some View {
-        if let url = SupportLinks.github { button("Star on GitHub", "star.fill", url) }
-        if let url = SupportLinks.post { button("Like on X", "heart.fill", url) }
-        else if let url = SupportLinks.profile { button("Follow on X", "heart.fill", url) }
+    @ViewBuilder private func buttons(oneLine: Bool) -> some View {
+        if let url = SupportLinks.github { button("Star on GitHub", "star.fill", url, oneLine) }
+        if let url = SupportLinks.post { button("Like on X", "heart.fill", url, oneLine) }
+        else if let url = SupportLinks.profile { button("Follow on X", "heart.fill", url, oneLine) }
     }
 
-    private func button(_ title: String, _ icon: String, _ url: URL) -> some View {
+    private func button(_ title: String, _ icon: String, _ url: URL, _ oneLine: Bool) -> some View {
         Button { openURL(url); close() } label: {
-            Label(title, systemImage: icon).font(.subheadline.weight(.semibold))
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold)).fixedSize(horizontal: oneLine, vertical: false)
                 .padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 44).background(Color.raised, in: RoundedRectangle(cornerRadius: 22))
         }.accessibilityHint("Opens your browser or that app.")
     }
