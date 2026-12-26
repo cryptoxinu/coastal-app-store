@@ -20,6 +20,8 @@ Coastal is new. An earlier version was ridden on one Boosted model, the Mini X. 
 
 Battery level, speed, range, location, routes, street conditions, weather, transit times and board settings can be inaccurate, late or missing. The app can stop or lose its connection at any time.
 
+Coastal connects to your board. It could affect the board, its settings, its battery or its remote, and one of them could be damaged or stop working for good.
+
 Coastal can't tell whether your board, its battery, its brakes or a route is safe. Directions, including skating directions, are for information only. A new ride mode can change how your board accelerates and brakes.
 
 ## Before and during every ride
@@ -40,7 +42,7 @@ Coastal can't tell whether your board, its battery, its brakes or a route is saf
 
 ## I RELEASE CERTAIN CLAIMS
 
-**I release the publisher of Coastal, its owners and the people who contributed to Coastal from claims for injury, death or property damage caused by their ordinary NEGLIGENCE and arising from my use of Coastal. This includes ordinary negligence in how Coastal was designed, built, tested, updated or explained, in the information it shows, in its warnings, and in a board setting it changes, even if I am hurt later.**
+**I release the publisher of Coastal, its owners and the people who contributed to Coastal from claims for injury, death or property damage, including a damaged board, battery or remote or one that stops working for good, caused by their ordinary NEGLIGENCE and arising from my use of Coastal. This includes ordinary negligence in how Coastal was designed, built, tested, updated or explained, in the information it shows, in its warnings, and in a board setting it changes, even if I am hurt later.**
 
 This means that I give up the right to sue them for those claims, even if they were careless.
 

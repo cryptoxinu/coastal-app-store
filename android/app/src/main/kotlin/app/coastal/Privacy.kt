@@ -149,7 +149,7 @@ class PublisherInfo(name: String, contact: String) {
     /// Someone else's build may use another site, and must not send its riders looking on Reddit.
     private val onReddit = this.contact?.let { Uri.parse(it).host }?.let { it == "reddit.com" || it.endsWith(".reddit.com") } == true
     val messageLabel = if (onReddit) "Message us on Reddit" else "Contact the publisher"
-    val messageNote = (if (onReddit) "Reddit" else "That website") + " receives what you send there. Leave out locations and serial numbers."
+    val messageNote = "For bugs and updates to the app, not board repairs. " + (if (onReddit) "Reddit" else "That website") + " receives what you send there. Leave out locations and serial numbers."
 
     companion object { val bundled = PublisherInfo(BuildConfig.PUBLISHER, BuildConfig.CONTACT) }
 }

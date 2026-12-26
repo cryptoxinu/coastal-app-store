@@ -12,7 +12,7 @@ struct PublisherInfo: Equatable {
     var onReddit: Bool { contact?.host().map { $0 == "reddit.com" || $0.hasSuffix(".reddit.com") } ?? false }
     var messageLabel: String { onReddit ? "Message us on Reddit" : "Contact the publisher" }
     var messageNote: String {
-        (onReddit ? "Reddit" : "That website") + " receives what you send there. Leave out health data, locations and serial numbers."
+        "For bugs and updates to the app, not board repairs. " + (onReddit ? "Reddit" : "That website") + " receives what you send there. Leave out health data, locations and serial numbers."
     }
 
     /// A build from source has neither value. Only an https link is ever opened.

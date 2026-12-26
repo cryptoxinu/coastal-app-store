@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Updated December 25, 2026.
+Updated December 26, 2026.
 
 ## The short version
 
@@ -17,7 +17,7 @@ We use this information only to run Coastal: to connect to your board, record an
 - **Routes.** The path of a ride. On iPhone, routes are saved if GPS speed and route saving are both on, and route saving is already on when you turn on GPS speed. On Android, they are saved only if you turn on route saving. Kept until you delete the ride or its route.
 - **Ride log, on iPhone.** Speed, battery and mode during a ride. With GPS on, it also has GPS speed and direction. It has no map positions. It is kept even if route saving is off or you delete the route. Delete the ride to remove it.
 - **Riding and charging you didn't record, on iPhone.** To improve range estimates, Coastal works out up to 60 trips and 30 charges from your board's readings. It keeps times, distance and battery use, not location. They don't appear in your ride list. Delete all rides or forget the board to remove them.
-- **Places and trips, on iPhone.** Up to 8 recent places, and the names of destinations for up to 50 recorded trips. Trip names are removed when the last ride of that trip is deleted.
+- **Places and trips, on iPhone.** Home, Work and other places you save, with the name, address and position of each. They are kept until you delete them. Also up to 8 recent places, and the names of destinations for up to 50 recorded trips. Trip names are removed when the last ride of that trip is deleted.
 - **Your board.** Its Bluetooth identity, motor ID, battery ID, firmware, mileage, last reading, settings and photo. Forgetting the board removes these from its profile. Your rides, battery notes and wheel setups stay. Rides and notes keep the board's Bluetooth identity and battery ID until you delete them.
 - **Your weight.** Only if you enter it on the Battery health page, which works without it. It sharpens the battery health estimate and, on iPhone, how much battery hills take in Plan. It stays on your phone and is left out of exports. Choose **Clear weight** to remove it.
 - **Heart rate, on iPhone and Apple Watch.** Only if you turn it on. The Consumer Health Data Privacy Policy covers it.
@@ -43,7 +43,7 @@ These services see your IP address, and their own privacy policies apply. We don
 
 ## Backups
 
-An iPhone backup can include ride history, riding and charging you didn't record, board settings, your weight if you entered it, the names of places you followed a trip to, and the IDs your board, its motor and its battery report. It can also show that a ride has heart rate. Coastal leaves saved routes, heart rate readings and board photos out of it. You and your backup provider control the backup. On Android, Coastal turns system backup off.
+An iPhone backup can include ride history, riding and charging you didn't record, board settings, your weight if you entered it, the places you saved, the names of places you followed a trip to, and the IDs your board, its motor and its battery report. It can also show that a ride has heart rate. Coastal leaves saved routes, heart rate readings and board photos out of it. You and your backup provider control the backup. On Android, Coastal turns system backup off.
 
 ## What we never do
 
@@ -57,8 +57,8 @@ An issue you open on GitHub is public. GitHub keeps it, and anyone can read it.
 
 ## Your choices
 
-- Delete one ride, all rides or all Coastal data in the app, and export your data. On iPhone you can also delete recent places on their own.
-- On iPhone, import a Coastal backup file that you choose. Coastal reads it on your phone and adds the boards, setups, rides, routes, trips and photos you don't already have. Heart rate isn't imported.
+- Delete one ride, all rides or all Coastal data in the app, and export your data. On iPhone you can also delete saved places and recent places on their own.
+- On iPhone, import a Coastal backup file that you choose. Coastal reads it on your phone and adds the boards, setups, rides, routes, trips, saved places and photos you don't already have. Heart rate isn't imported.
 - Turn off location, Bluetooth, notifications or Health for Coastal in your phone's settings. Some features then stop working.
 - When you delete data in the iPhone app, an Apple Watch that is out of reach clears its copy when it next connects.
 - If you delete the iPhone app itself, it can't clear your Watch. Delete all Coastal data in the app first, or delete Coastal from the Watch too.

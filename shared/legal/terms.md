@@ -56,15 +56,23 @@ Coastal is free and is provided **"AS IS" and "WITH ALL FAULTS"**. We make no pr
 
 In particular, we do not warrant battery level, speed, distance, range, location, routes, transit times, weather, ride recordings, heart rate, alerts, board settings, compatibility with your board, or that the app will keep running or stay connected.
 
-**The entire risk as to the quality and performance of Coastal is with you, including the cost of all necessary servicing or repair.**
+**The entire risk as to the quality and performance of Coastal is with you, including the cost of all necessary servicing or repair.** That includes your board, battery, remote, phone and watch. If any of them is damaged, loses its settings, or stops working for good ("bricked") while you use Coastal, repairing or replacing it is up to you.
+
+Using Coastal with a board may affect a warranty you have on the board. We give no warranty on any board, battery, remote or part.
 
 This section does not remove a warranty that the law of your state does not allow us to remove.
 
 ## LIMIT ON MONEY DAMAGES
 
-Coastal is free. If we owe you money for a loss connected with the app, the most we will pay is **US$100 in total**. We are not responsible for lost profits, lost data, or a missed trip or connection.
+Coastal is free. If we owe you money for a loss connected with the app, the most we will pay is **US$100 in total**. We are not responsible for lost profits, lost data, a missed trip or connection, or the cost of repairing or replacing a board, battery, remote, phone or watch.
 
 **Nothing in this section applies to** injury or death, gross negligence, recklessness, intentional harm, fraud, breach of a privacy, health data, consumer protection or safety law, or any loss for which the law where you live does not allow a limit.
+
+## Support
+
+Support covers the Coastal app only. You can tell us about a bug or ask about an update, and we may fix it in a later version. We don't promise to answer, to fix a problem, or to release an update by any date.
+
+We don't repair, service, replace or give refunds for boards, batteries, remotes or parts. We don't tell you whether a board is safe to ride, and nothing we write in a message changes these terms or the Risk Agreement.
 
 ## Services from others
 
