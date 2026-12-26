@@ -72,7 +72,7 @@ final class CoastalUITests: XCTestCase {
     private func addWheels(_ app: XCUIApplication, name: String, increments: Int = 0, smallerPulley: Bool = false) {
         let new = app.buttons["newSetup"]
         XCTAssertTrue(app.navigationBars["Your board"].waitForExistence(timeout: 20))
-        reveal(new, in: app)
+        app.bringIntoView(new)
         new.tap()
         let field = app.textFields["Setup name"]
         XCTAssertTrue(field.waitForExistence(timeout: 20))

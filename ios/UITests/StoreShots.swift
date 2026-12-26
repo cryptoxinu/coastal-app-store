@@ -107,7 +107,7 @@ final class StoreShots: XCTestCase {
         camo.tap()
         for (name, color, taps) in [("Smooth paths", "Teal", 0), ("Rough streets", "Ivory", 5)] {
             let new = app.buttons["newSetup"]
-            scroll(app, to: new)
+            app.bringIntoView(new)
             new.tap()
             let field = app.textFields["Setup name"]
             XCTAssertTrue(field.waitForExistence(timeout: 15))

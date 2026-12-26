@@ -25,7 +25,7 @@ struct DashboardSettings: View {
             .accessibilityIdentifier("boardPhoto")
             if photoFailed { Text("Couldn’t open the photo. Try another one.").foregroundStyle(Color.caution) }
             Toggle("Show underside first", isOn: $session.prefs.profile.underneath)
-        } header: { Text("Look") } footer: { Text("Changes the pictures in Coastal and its widgets, never the board.") }
+        } header: { Text("Look") }
         .disabled(loading)
         .onChange(of: pick) { _, item in
             guard let item else { return }

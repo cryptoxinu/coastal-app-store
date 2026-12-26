@@ -108,7 +108,7 @@ final class ReviewScreens: XCTestCase {
         XCTAssertTrue(camo.wait(for: \.isSelected, toEqual: true, timeout: 15))
         capture(app, "Your-board-camo")
         let new = app.buttons["newSetup"]
-        for _ in 0..<4 where !new.isHittable { app.swipeUp() }
+        app.bringIntoView(new)
         new.tap()
         let name = app.textFields["Setup name"]
         XCTAssertTrue(name.waitForExistence(timeout: 15))
