@@ -90,7 +90,10 @@ final class PlacesAndHelp: XCTestCase {
         edit.tap()
         XCTAssertTrue(app.navigationBars["Saved places"].waitForExistence(timeout: 20))
         shot(app, "Places-edit-list" + tag)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Civic Center Park'")).firstMatch.tap()
+        // By its address: with the largest text a tap lands inside the name, so the typed words go there.
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Civic Center Park' AND identifier == ''")).firstMatch
+        app.bringIntoView(row)
+        row.tap()
         let delete = app.buttons["Delete place"]
         app.bringIntoView(delete)
         shot(app, "Places-edit" + tag)
@@ -119,8 +122,12 @@ final class PlacesAndHelp: XCTestCase {
     @MainActor func testBarsInDetailsAreNamed() {
         for large in [false, true] {
             let app = open(["-plan", "-plan-sample", "-plan-clock", "12:00", "-plan-battery", "80", "-skip-first-run"] + (large ? Self.largest : []))
-            XCTAssertTrue(app.buttons["option-skate"].waitForExistence(timeout: 60))
+            let skate = app.buttons["option-skate"]
+            XCTAssertTrue(skate.waitForExistence(timeout: 60))
             app.buttons["Show details"].tap()
+            // Only a trip skated all the way has both bars.
+            app.bringIntoView(skate)
+            skate.tap()
             let details = app.buttons["planDetails"]
             app.bringIntoView(details)
             details.tap()

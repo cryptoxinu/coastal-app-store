@@ -71,12 +71,17 @@ struct SavedPlaceButtons: View {
     let places: [SavedPlace]
     let choose: (SavedPlace) -> Void
 
+    /// One long name mustn't push the others off the screen.
+    static func short(_ name: String) -> String {
+        name.count > 20 ? name.prefix(19).trimmingCharacters(in: .whitespaces) + "…" : name
+    }
+
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(places) { place in
                     Button { choose(place) } label: {
-                        Label(place.name, systemImage: place.kind.icon).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Label(Self.short(place.name), systemImage: place.kind.icon).font(.subheadline.weight(.semibold)).lineLimit(1)
                             .padding(.horizontal, 14).frame(minHeight: 44).background(Color.raised, in: Capsule())
                     }
                     .buttonStyle(PressStyle()).accessibilityLabel("Go to \(place.name)").accessibilityIdentifier("goto-\(place.name)")

@@ -200,6 +200,12 @@ final class SupportCoastalTests: XCTestCase {
         XCTAssertFalse(FirstTour.isNew(prefs, savedBoard: nil))
     }
 
+    @MainActor func testALongNameLeavesRoomForTheOtherButtons() {
+        XCTAssertEqual(SavedPlaceButtons.short("Home"), "Home")
+        XCTAssertEqual(SavedPlaceButtons.short("Twenty letters here."), "Twenty letters here.")
+        XCTAssertEqual(SavedPlaceButtons.short("Civic Center Park on Sundays"), "Civic Center Park o…")
+    }
+
     /// The help says what the code does, so a changed number changes here too.
     func testHelpMatchesTheNumbersItExplains() {
         XCTAssertEqual(RoadScore.graceMiles, 0.1)

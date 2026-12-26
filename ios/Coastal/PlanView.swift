@@ -230,7 +230,7 @@ struct PlanView: View {
             Text(field.rawValue).font(.footnote.weight(.medium)).foregroundStyle(Color.quiet)
                 .fixedSize().accessibilityHidden(true)
             let hint = field == .from && model.locationAllowed && model.destination?.isHere != true ? "My location"
-                : field == .from && !model.canChooseLocation ? (stacked ? "Location off" : "Location is off. Choose a start") : "Choose place"
+                : field == .from && !model.canChooseLocation ? "Choose a start" : "Choose place"
             TextField(field.rawValue, text: text, prompt: Text(editing == field ? "Search" : place?.name ?? hint)
                 .foregroundStyle(place == nil || editing == field ? Color.quiet : .primary))
                 .focused($focused, equals: field).submitLabel(.search).autocorrectionDisabled()

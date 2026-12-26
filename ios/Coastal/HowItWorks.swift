@@ -52,19 +52,19 @@ enum HowTopic: String, CaseIterable, Identifiable {
              Factor(icon: "mountain.2.fill", title: "Hills, wind and traffic", text: "Added when you plan a trip, where the route is known.")]
         case .health:
             [Factor(icon: "point.bottomleft.forward.to.point.topright.scurvepath", title: "Which rides count", text: "Rides that use 10% or more. Shorter ones are added together. Newer rides count more."),
-             Factor(icon: "slider.horizontal.3", title: "Taken out first", text: "Ride mode, wheels and cold, so they don’t look like wear."),
-             Factor(icon: "arrow.left.and.right", title: "Why it’s a range", text: "Extra weight, hills and stops look like wear. Adding your weight narrows it."),
+             Factor(icon: "slider.horizontal.3", title: "Already allowed for", text: "Ride mode, wheels and cold, so they don’t look like wear."),
+             Factor(icon: "arrow.left.and.right", title: "Why it isn’t exact", text: "Extra weight, hills and stops look like wear. Adding your weight narrows it."),
              Factor(icon: "exclamationmark.shield", title: "What it can’t say", text: "Whether a battery is safe. Stop using one that is hot, swollen or damaged.")]
         case .streets:
             [Factor(icon: "building.columns", title: "Where it comes from", text: "New York City’s open data. City inspectors rate pavement out of 10, and below 4 counts as poor here."),
              Factor(icon: "exclamationmark.triangle", title: "Bad stretches", text: "More than a tenth of a mile of poor or unpaved street costs extra points."),
-             Factor(icon: "questionmark", title: "Grey on the bar", text: "No street data. With too much of it, there is no score."),
+             Factor(icon: "questionmark", title: "No street data", text: "That part of the bar stays dark. With too much of it, there is no score."),
              Factor(icon: "map", title: "Other cities", text: "No score yet. Coastal has pavement data for New York City only.")]
         case .best:
             [Factor(icon: "xmark.octagon", title: "Ruled out", text: "Skating on ice, or arriving below your reserve."),
              Factor(icon: "cloud.rain.fill", title: "Rain and wet streets", text: "The longer you skate, the more they add."),
              Factor(icon: "car.fill", title: "Busy roads", text: "They add more without a bike lane, and more in the dark."),
-             Factor(icon: "tram.fill", title: "Changes and long walks", text: "Each change adds minutes. So does walking past the first ten."),
+             Factor(icon: "tram.fill", title: "Train changes and long walks", text: "Each change adds minutes. So does walking past the first ten."),
              Factor(icon: "eye.slash", title: "What it can’t see", text: "Crashes, roadwork, or whether you may ride there. You decide.")]
         case .speed:
             [Factor(icon: "circle.circle", title: "Your sizes", text: "Set your wheel and pulley sizes in Garage. A wrong size makes every mile wrong."),
@@ -178,7 +178,7 @@ private struct ExampleLabel: View {
 
 private struct RangeDrawing: View {
     let prefs: Preferences
-    private static let steps: [(name: String, miles: Double)] = [("New battery", 14), ("The way you ride", 11.5), ("Cold day", 10), ("Down to your reserve", 8.5)]
+    private static let steps: [(name: String, miles: Double)] = [("New battery, full", 14), ("The way you ride", 11.5), ("Cold day", 10), ("Charged to 80%", 8), ("Miles left to your reserve", 6.5)]
 
     var body: some View {
         VStack(spacing: 14) {
@@ -247,9 +247,9 @@ private struct BestWayDrawing: View {
 
     private func way(_ name: String, icon: String, minutes: Int, added: Int, reason: String, best: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Label(name, systemImage: icon).font(.headline)
-                if best { Text("Recommended").font(.caption.weight(.bold)).foregroundStyle(Color.charge) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { heading(name, icon: icon, best: best) }
+                VStack(alignment: .leading, spacing: 2) { heading(name, icon: icon, best: best) }
             }
             GeometryReader { space in
                 HStack(spacing: 2) {
@@ -260,6 +260,11 @@ private struct BestWayDrawing: View {
             Text("\(minutes) min + \(added) for \(reason)").font(.subheadline).foregroundStyle(Color.quiet).monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }.accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func heading(_ name: String, icon: String, best: Bool) -> some View {
+        Label(name, systemImage: icon).font(.headline)
+        if best { Text("Recommended").font(.caption.weight(.bold)).foregroundStyle(Color.charge).lineLimit(1).minimumScaleFactor(0.7) }
     }
 }
 

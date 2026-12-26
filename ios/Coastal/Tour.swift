@@ -5,14 +5,15 @@ enum TourStep: Int, CaseIterable, Identifiable {
     case board, plan, rides, wheels, pair
 
     static let seenKey = "tourSeen"
+    static let pairing = ["Turn on the board.", "Press its power button 5 times.", "Tap Connect, then Pair."]
     var id: Int { rawValue }
 
     var title: String {
         switch self {
         case .board: "Your board at a glance"
-        case .plan: "Know you’ll get there"
+        case .plan: "See if you’ll make it"
         case .rides: "Look back on every ride"
-        case .wheels: "Make it yours"
+        case .wheels: "Set your wheels"
         case .pair: "Pair in three steps"
         }
     }
@@ -21,8 +22,8 @@ enum TourStep: Int, CaseIterable, Identifiable {
         case .board: "Charge, miles left and ride mode, on your iPhone and Apple Watch."
         case .plan: "Skate, train or bus, with the battery you’ll arrive with. Save Home and Work for one-tap trips."
         case .rides: "Tap Start ride. Turn on GPS speed to add the map."
-        case .wheels: "Set your wheel and pulley sizes, so speed and distance are right."
-        case .pair: "Turn on the board. Press its power button 5 times. Tap Connect, then Pair."
+        case .wheels: "Add your wheel and pulley sizes, so speed and distance are right."
+        case .pair: Self.pairing.joined(separator: " ")
         }
     }
 }
@@ -74,11 +75,22 @@ struct TourView: View {
                     .frame(maxWidth: .infinity).accessibilityHidden(true)
                 VStack(spacing: 8) {
                     Text(item.title).font(.system(.title, design: .rounded, weight: .bold)).accessibilityAddTraits(.isHeader)
-                    Text(item.text).font(.title3).foregroundStyle(Color.quiet)
+                    if item == .pair { pairing } else { Text(item.text).font(.title3).foregroundStyle(Color.quiet) }
                 }.multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             }.padding(.horizontal, 24).padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var pairing: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(TourStep.pairing.indices, id: \.self) { index in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(index + 1)").fontWeight(.bold).foregroundStyle(Color.ember).monospacedDigit()
+                    Text(TourStep.pairing[index]).foregroundStyle(Color.quiet).multilineTextAlignment(.leading)
+                }.accessibilityElement(children: .combine)
+            }
+        }.font(.title3)
     }
 
     @ViewBuilder private func art(_ item: TourStep, moving: Bool) -> some View {
@@ -111,14 +123,14 @@ private struct TourRoute: View {
                     streets.move(to: CGPoint(x: 0, y: down)); streets.addLine(to: CGPoint(x: size.width, y: down + size.height * 0.05))
                 }
                 context.stroke(streets, with: .color(.line), lineWidth: 3)
-                let points = Self.line.map { CGPoint(x: size.width * $0.x, y: size.height * $0.y) }
+                let points = line.map { at($0, size) }
                 var route = Path()
                 route.addLines(points)
                 context.stroke(route, with: .color(.ember), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
             }
             GeometryReader { space in
-                mark(places ? "house.fill" : "circle.fill").position(at(Self.line[0], space.size))
-                mark(places ? "briefcase.fill" : "flag.fill").position(at(Self.line[Self.line.count - 1], space.size))
+                mark(places ? "house.fill" : "circle.fill").position(at(line[0], space.size))
+                mark(places ? "briefcase.fill" : "flag.fill").position(at(line[line.count - 1], space.size))
             }
         }
         .background(Color.surface).clipShape(RoundedRectangle(cornerRadius: 22)).overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.line))
@@ -129,8 +141,18 @@ private struct TourRoute: View {
         }
     }
 
-    private static let line = [CGPoint(x: 0.16, y: 0.24), CGPoint(x: 0.36, y: 0.27), CGPoint(x: 0.34, y: 0.5), CGPoint(x: 0.6, y: 0.54),
-                               CGPoint(x: 0.58, y: 0.71), CGPoint(x: 0.84, y: 0.75)]
+    /// The corners it turns at, as street numbers from the left and from the top.
+    private var line: [CGPoint] {
+        let turns: [(across: Double, down: Double)] = places
+            ? [(1, 1), (2, 1), (2, 3), (4, 3), (4, 4), (5, 4)] : [(1, 3), (1, 1), (3, 1), (3, 2), (5, 2), (5, 4)]
+        return turns.map { Self.corner(across: $0.across, down: $0.down) }
+    }
+
+    /// Where two of the slanted streets drawn above cross.
+    private static func corner(across: Double, down: Double) -> CGPoint {
+        let x = (across - 0.08 * down) / 6 / 1.004
+        return CGPoint(x: x, y: down / 6 + 0.05 * x)
+    }
 
     private func at(_ point: CGPoint, _ size: CGSize) -> CGPoint { CGPoint(x: size.width * point.x, y: size.height * point.y) }
 
