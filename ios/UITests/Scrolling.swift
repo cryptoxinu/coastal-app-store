@@ -6,11 +6,14 @@ extension XCUIApplication {
     @MainActor func bringIntoView(_ element: XCUIElement) {
         let height = windows.firstMatch.frame.height
         let titles = navigationBars.allElementsBoundByIndex.map { $0.frame.maxY }.max() ?? 0
+        // A list drops the rows it has scrolled away. On a slow Mac a drag can carry a row off the top, so look back then.
+        var search = height * 0.35
         for _ in 0..<40 {
-            guard element.exists else { drag(by: height * 0.35); continue }
+            guard element.exists else { drag(by: search); continue }
             let before = element.frame
             if element.isHittable, before.midY > titles, before.midY < height * 0.72 { return }
             let distance = before.midY - height / 2
+            search = distance > 0 ? -height * 0.35 : height * 0.35
             if distance > height * 1.5 { swipeUp(velocity: .slow) } else { drag(by: distance) }
             // Nothing left to scroll: a button at the foot of a screen stays where it is.
             if element.exists, element.isHittable, element.frame == before { return }
